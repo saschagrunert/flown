@@ -316,7 +316,7 @@ class TestBuildPathMetadataDict:
 
     def test_with_aircraft_in_filename(self):
         result = _build_path_metadata_dict(
-            kml_file="20250204_0937_EDDS_DEAGJ_C172.kml",
+            kml_file="1_DEAGJ_DA20.kml",
             path_start=[50.0, 8.5, 100.0],
             airport_name="EDDS",
             timestamp="2025-02-04T10:35:01Z",
