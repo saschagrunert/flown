@@ -1,541 +1,389 @@
 """Tests for airport_lookup module."""
 
 import csv
-import os
-from pathlib import Path
-from unittest.mock import patch
+import time
+import urllib.error
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+import kml_heatmap.airport_lookup as lookup_module
 from kml_heatmap.airport_lookup import (
+    MAX_DOWNLOAD_BYTES,
+    _download_airport_database,
+    _is_cache_valid,
+    _is_valid_csv_file,
     _load_airport_database,
+    _read_airport_csv,
+    extract_icao_codes_from_name,
     get_cache_info,
     lookup_airport_coordinates,
     lookup_airport_country,
     standardize_airport_name,
 )
 
+VALID_CSV = (
+    b'"id","ident","type","name","latitude_deg","longitude_deg","iso_country"\n'
+    b'1,"EDDF","large_airport","Frankfurt Main Airport",50.026706,8.55835,"DE"\n'
+    b'2,"TEST","small_airport","Test Airport",50.0,8.5,"DE"\n'
+)
 
-@pytest.fixture(autouse=True)
-def preserve_airport_cache():
-    """Preserve and restore the global airport cache between tests."""
-    import kml_heatmap.airport_lookup as lookup_module
 
-    # Save current cache state
-    original_cache = lookup_module._airport_cache
-
-    yield
-
-    # Restore original cache state after test
-    lookup_module._airport_cache = original_cache
+def _mock_response(payload):
+    response = MagicMock()
+    response.read.return_value = payload
+    response.__enter__ = MagicMock(return_value=response)
+    response.__exit__ = MagicMock(return_value=False)
+    return response
 
 
 class TestLookupAirportCoordinates:
-    """Tests for lookup_airport_coordinates function."""
-
-    def test_lookup_existing_airport(self):
-        """Test lookup of existing airport (will download database on first run)."""
+    def test_lookup_existing_airport_from_fixture(self):
         result = lookup_airport_coordinates("EDDP")
         assert result is not None
         lat, lon, name = result
-        # OurAirports has slightly different coordinates than our old hardcoded values
-        assert abs(lat - 51.42) < 0.1  # Close to Leipzig
-        assert abs(lon - 12.23) < 0.1  # Close to Leipzig
-        assert "Leipzig" in name or "Halle" in name
+        assert lat == pytest.approx(51.420657)
+        assert lon == pytest.approx(12.232705)
+        assert name == "Leipzig/Halle Airport"
 
     def test_lookup_lowercase_icao(self):
-        """Test lookup with lowercase ICAO code."""
         result = lookup_airport_coordinates("eddp")
         assert result is not None
-        lat, lon, _name = result
-        assert abs(lat - 51.42) < 0.1
-        assert abs(lon - 12.23) < 0.1
+        assert result[2] == "Leipzig/Halle Airport"
 
     def test_lookup_nonexistent_airport(self):
-        """Test lookup of non-existent airport."""
-        result = lookup_airport_coordinates("XXXX")
-        assert result is None
+        assert lookup_airport_coordinates("XXXX") is None
 
-    def test_lookup_invalid_icao_too_short(self):
-        """Test lookup with too short ICAO code."""
-        result = lookup_airport_coordinates("EDD")
-        assert result is None
+    @pytest.mark.parametrize("code", ["EDD", "EDDDP", "", None])
+    def test_lookup_invalid_codes(self, code):
+        assert lookup_airport_coordinates(code) is None
 
-    def test_lookup_invalid_icao_too_long(self):
-        """Test lookup with too long ICAO code."""
-        result = lookup_airport_coordinates("EDDDP")
-        assert result is None
+    def test_fixture_contains_test_airports(self):
+        for code in ("EDAQ", "EDDC", "EDAU", "EDDF", "EDDM", "LOAV", "EDAV", "EDBH"):
+            assert lookup_airport_coordinates(code) is not None
 
-    def test_lookup_empty_string(self):
-        """Test lookup with empty string."""
-        result = lookup_airport_coordinates("")
-        assert result is None
 
-    def test_lookup_none(self):
-        """Test lookup with None - should handle gracefully."""
-        result = lookup_airport_coordinates(None)  # type: ignore
-        assert result is None
+class TestLookupAirportCountry:
+    def test_country_from_fixture(self):
+        assert lookup_airport_country("EDDF") == "DE"
+        assert lookup_airport_country("LOAV") == "AT"
 
-    def test_lookup_multiple_airports(self):
-        """Test that database contains multiple airports."""
-        # Test a few known airports
-        assert lookup_airport_coordinates("EDDP") is not None
-        assert lookup_airport_coordinates("EDDH") is not None
-        assert lookup_airport_coordinates("EDDC") is not None
-        # These smaller airports should also be in OurAirports
-        assert lookup_airport_coordinates("EDAQ") is not None
+    def test_nonexistent_airport(self):
+        assert lookup_airport_country("XXXX") is None
+
+    @pytest.mark.parametrize("code", ["", "EDD", None])
+    def test_invalid_icao(self, code):
+        assert lookup_airport_country(code) is None
+
+    def test_empty_country_is_none(self):
+        lookup_module._airport_cache = {"TEST": (50.0, 8.5, "Test Airport", "")}
+        assert lookup_airport_country("TEST") is None
 
 
 class TestCacheInfo:
-    """Tests for cache info function."""
-
-    def test_get_cache_info(self):
-        """Test getting cache information."""
+    def test_get_cache_info_keys(self):
         info = get_cache_info()
-        assert "cache_file" in info
-        assert "cache_exists" in info
-        assert "cache_valid" in info
-        assert "database_loaded" in info
-        assert isinstance(info["cache_exists"], bool)
+        assert info["cache_exists"] is True
+        assert info["cache_valid"] is True
+        assert info["database_loaded"] is False
+        assert info["cache_size_mb"] > 0
 
-
-class TestDownloadAndCaching:
-    """Tests for download and caching functionality."""
-
-    def test_empty_database_on_download_failure(self):
-        """Test that empty database is returned when download fails."""
-        with (
-            patch(
-                "kml_heatmap.airport_lookup.urlopen",
-                side_effect=OSError("Network error"),
-            ),
-            patch("kml_heatmap.airport_lookup.CACHE_FILE") as mock_cache,
-        ):
-            # Make cache file not exist
-            mock_cache.exists.return_value = False
-
-            # Reset global cache to force reload
-            import kml_heatmap.airport_lookup as lookup_module
-
-            lookup_module._airport_cache = None
-
-            # Should return None (empty database)
-            result = lookup_airport_coordinates("EDDP")
-            assert result is None
-
-    def test_cache_validity_check(self):
-        """Test cache validity checking."""
-        import time
-        from unittest.mock import MagicMock, patch
-
-        from kml_heatmap.airport_lookup import _is_cache_valid
-
-        # Test with non-existent cache
-        with patch("kml_heatmap.airport_lookup.CACHE_FILE") as mock_cache:
-            mock_cache.exists.return_value = False
-            assert _is_cache_valid() is False
-
-        # Test with old cache
-        with patch("kml_heatmap.airport_lookup.CACHE_FILE") as mock_cache:
-            mock_cache.exists.return_value = True
-            mock_stat = MagicMock()
-            # Cache from 31 days ago
-            mock_stat.st_mtime = time.time() - (31 * 24 * 3600)
-            mock_cache.stat.return_value = mock_stat
-            assert _is_cache_valid() is False
-
-        # Test with recent cache
-        with patch("kml_heatmap.airport_lookup.CACHE_FILE") as mock_cache:
-            mock_cache.exists.return_value = True
-            mock_stat = MagicMock()
-            # Cache from 1 day ago
-            mock_stat.st_mtime = time.time() - (1 * 24 * 3600)
-            mock_cache.stat.return_value = mock_stat
-            assert _is_cache_valid() is True
-
-    def test_load_database_with_invalid_csv(self):
-        """Test loading database with invalid CSV data."""
-        import tempfile
-        from pathlib import Path
-
-        from kml_heatmap.airport_lookup import _load_airport_database
-
-        # Create temporary file with invalid data
-        with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".csv") as f:
-            f.write("invalid,csv,data\n")
-            f.write("no,proper,headers\n")
-            temp_path = Path(f.name)
-
-        try:
-            with (
-                patch("kml_heatmap.airport_lookup.CACHE_FILE", temp_path),
-                patch("kml_heatmap.airport_lookup._is_cache_valid", return_value=True),
-            ):
-                # Reset global cache
-                import kml_heatmap.airport_lookup as lookup_module
-
-                lookup_module._airport_cache = None
-
-                # Should handle invalid CSV gracefully
-                db = _load_airport_database()
-                # May return empty or partially loaded database
-                assert isinstance(db, dict)
-        finally:
-            if temp_path.exists():
-                temp_path.unlink()
-
-    def test_load_database_with_non_numeric_coordinates(self):
-        """Test loading database with non-numeric coordinates."""
-        import tempfile
-        from pathlib import Path
-
-        from kml_heatmap.airport_lookup import _load_airport_database
-
-        # Create CSV with invalid coordinates
-        csv_content = """ident,latitude_deg,longitude_deg,name
-XXXX,not_a_number,8.5,Test Airport
-YYYY,50.0,not_a_number,Test Airport 2
-"""
-
-        with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".csv") as f:
-            f.write(csv_content)
-            temp_path = Path(f.name)
-
-        try:
-            with (
-                patch("kml_heatmap.airport_lookup.CACHE_FILE", temp_path),
-                patch("kml_heatmap.airport_lookup._is_cache_valid", return_value=True),
-            ):
-                # Reset global cache
-                import kml_heatmap.airport_lookup as lookup_module
-
-                lookup_module._airport_cache = None
-
-                # Should skip invalid entries
-                db = _load_airport_database()
-                # Should not contain invalid airports
-                assert "XXXX" not in db
-                assert "YYYY" not in db
-        finally:
-            if temp_path.exists():
-                temp_path.unlink()
-
-    def test_load_database_returns_cached_data(self):
-        """Test that load_airport_database returns cached data on subsequent calls."""
-        from kml_heatmap.airport_lookup import _load_airport_database
-
-        # Load once
-        db1 = _load_airport_database()
-
-        # Should return same cached instance
-        db2 = _load_airport_database()
-
-        assert db1 is db2  # Same object reference
-
-    def test_file_locking_without_fcntl(self):
-        """Test that code works without fcntl (Windows)."""
-        import kml_heatmap.airport_lookup as lookup_module
-        from kml_heatmap.airport_lookup import _load_airport_database
-
-        # Reset cache
-        lookup_module._airport_cache = None
-
-        # Temporarily disable fcntl
-        with (
-            patch("kml_heatmap.airport_lookup.HAS_FCNTL", False),
-            patch("kml_heatmap.airport_lookup._is_cache_valid", return_value=True),
-            patch("kml_heatmap.airport_lookup.CACHE_FILE") as mock_cache,
-            patch("builtins.open", create=True),
-            patch("csv.DictReader", return_value=[]),
-        ):
-            mock_cache.exists.return_value = True
-            # Should not raise even without fcntl
-            result = _load_airport_database()
-            assert isinstance(result, dict)
-
-    def test_download_failure_handling(self):
-        """Test handling of download failures."""
-        from kml_heatmap.airport_lookup import _download_airport_database
-
-        with patch("kml_heatmap.airport_lookup.urlopen") as mock_retrieve:
-            mock_retrieve.side_effect = OSError("Network error")
-
-            # Should return False and not raise
-            result = _download_airport_database()
-            assert result is False
-
-    def test_empty_cache_file_after_download(self):
-        """Test handling of empty cache file after download."""
-        import tempfile
-        from unittest.mock import MagicMock
-
-        from kml_heatmap.airport_lookup import _download_airport_database
-
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".csv") as f:
-            temp_path = Path(f.name)
-
-        try:
-            with patch("kml_heatmap.airport_lookup.CACHE_FILE", temp_path):
-                mock_response = MagicMock()
-                mock_response.read.return_value = b""
-                mock_response.__enter__ = MagicMock(return_value=mock_response)
-                mock_response.__exit__ = MagicMock(return_value=False)
-                with patch(
-                    "kml_heatmap.airport_lookup.urlopen", return_value=mock_response
-                ):
-                    result = _download_airport_database()
-                    # Should detect empty file
-                    assert result is False
-        finally:
-            if os.path.exists(temp_path):
-                os.unlink(temp_path)
-
-    def test_successful_download(self):
-        """Test successful database download."""
-        import tempfile
-        from pathlib import Path
-        from unittest.mock import MagicMock
-
-        from kml_heatmap.airport_lookup import _download_airport_database
-
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".csv") as f:
-            temp_path = Path(f.name)
-
-        try:
-            csv_content = (
-                b"ident,latitude_deg,longitude_deg,name\n"
-                b"EDDF,50.0,8.5,Frankfurt Airport\n"
-            )
-            mock_response = MagicMock()
-            mock_response.read.return_value = csv_content
-            mock_response.__enter__ = MagicMock(return_value=mock_response)
-            mock_response.__exit__ = MagicMock(return_value=False)
-            with (
-                patch("kml_heatmap.airport_lookup.CACHE_FILE", temp_path),
-                patch(
-                    "kml_heatmap.airport_lookup.urlopen",
-                    return_value=mock_response,
-                ),
-            ):
-                result = _download_airport_database()
-                # Should succeed
-                assert result is True
-        finally:
-            if temp_path.exists():
-                temp_path.unlink()
-
-    def test_load_database_csv_exception(self):
-        """Test handling of CSV reading exceptions."""
-        import tempfile
-        from pathlib import Path
-
-        from kml_heatmap.airport_lookup import _load_airport_database
-
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".csv") as f:
-            temp_path = Path(f.name)
-
-        try:
-            with (
-                patch("kml_heatmap.airport_lookup.CACHE_FILE", temp_path),
-                patch("kml_heatmap.airport_lookup._is_cache_valid", return_value=True),
-            ):
-                # Create file that exists but will fail to read
-                with open(temp_path, "w") as f:
-                    f.write("test")
-
-                # Reset cache
-                import kml_heatmap.airport_lookup as lookup_module
-
-                lookup_module._airport_cache = None
-
-                # Mock csv.DictReader to raise exception
-                with patch("csv.DictReader", side_effect=csv.Error("CSV error")):
-                    db = _load_airport_database()
-                    # Should return empty dict on error
-                    assert db == {}
-        finally:
-            if temp_path.exists():
-                temp_path.unlink()
-
-    def test_lookup_with_valid_database(self):
-        """Test lookup with a valid pre-loaded database."""
-        import kml_heatmap.airport_lookup as lookup_module
-        from kml_heatmap.airport_lookup import lookup_airport_coordinates
-
-        # Pre-populate cache with test data
+    def test_get_cache_info_with_loaded_database(self):
         lookup_module._airport_cache = {
             "TEST": (50.0, 8.5, "Test Airport", "DE"),
             "EDDF": (50.0333, 8.5706, "Frankfurt Airport", "DE"),
         }
-
-        # Lookup should succeed
-        result = lookup_airport_coordinates("TEST")
-        assert result is not None
-        assert result[0] == 50.0
-        assert result[1] == 8.5
-        assert result[2] == "Test Airport"
-
-        # Lookup non-existent should return None
-        result = lookup_airport_coordinates("ZZZZ")
-        assert result is None
-
-    def test_file_lock_close_exception(self):
-        """Test that file lock close exceptions are handled."""
-        import tempfile
-        from pathlib import Path
-
-        from kml_heatmap.airport_lookup import HAS_FCNTL, _load_airport_database
-
-        if not HAS_FCNTL:
-            # Skip on Windows
-            return
-
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".csv") as f:
-            temp_path = Path(f.name)
-            # Write valid CSV
-            f.write(b"ident,latitude_deg,longitude_deg,name\n")
-            f.write(b"TEST,50.0,8.5,Test Airport\n")
-
-        try:
-            with (
-                patch("kml_heatmap.airport_lookup.CACHE_FILE", temp_path),
-                patch("kml_heatmap.airport_lookup._is_cache_valid", return_value=True),
-            ):
-                # Reset cache
-                import kml_heatmap.airport_lookup as lookup_module
-
-                lookup_module._airport_cache = None
-
-                # Should handle any errors during cleanup
-                db = _load_airport_database()
-                assert isinstance(db, dict)
-        finally:
-            if temp_path.exists():
-                temp_path.unlink()
+        assert get_cache_info()["airport_count"] == 2
 
 
-class TestAdditionalCoverage:
-    """Additional tests to improve coverage."""
+class TestIsValidCsvFile:
+    def test_valid_file(self, tmp_path):
+        path = tmp_path / "airports.csv"
+        path.write_bytes(VALID_CSV)
+        assert _is_valid_csv_file(path) is True
 
-    def test_get_cache_info_with_loaded_database(self):
-        """Test get_cache_info when database is loaded (covers line 223)."""
-        import kml_heatmap.airport_lookup as lookup_module
-        from kml_heatmap.airport_lookup import get_cache_info
+    def test_empty_file_invalid(self, tmp_path):
+        path = tmp_path / "airports.csv"
+        path.write_bytes(b"")
+        assert _is_valid_csv_file(path) is False
 
-        # Pre-populate cache to ensure line 223 is covered
-        original_cache = lookup_module._airport_cache
-        try:
-            lookup_module._airport_cache = {
-                "TEST": (50.0, 8.5, "Test Airport", "DE"),
-                "EDDF": (50.0333, 8.5706, "Frankfurt Airport", "DE"),
-            }
+    def test_truncated_file_invalid(self, tmp_path):
+        path = tmp_path / "airports.csv"
+        path.write_bytes(VALID_CSV[:-10])
+        assert _is_valid_csv_file(path) is False
 
-            info = get_cache_info()
-            assert "airport_count" in info
-            assert info["airport_count"] == 2
-        finally:
-            lookup_module._airport_cache = original_cache
+    def test_headerless_file_invalid(self, tmp_path):
+        path = tmp_path / "airports.csv"
+        path.write_bytes(b"invalid,csv,data\nno,proper,headers\n")
+        assert _is_valid_csv_file(path) is False
 
-
-class TestLookupAirportCountry:
-    """Tests for lookup_airport_country function."""
-
-    def test_lookup_existing_airport_country(self):
-        """Test country lookup for a known airport."""
-        import kml_heatmap.airport_lookup as lookup_module
-
-        original_cache = lookup_module._airport_cache
-        try:
-            lookup_module._airport_cache = {
-                "EDDF": (50.0333, 8.5706, "Frankfurt Airport", "DE"),
-                "KJFK": (40.6399, -73.7787, "JFK Airport", "US"),
-            }
-
-            assert lookup_airport_country("EDDF") == "DE"
-            assert lookup_airport_country("KJFK") == "US"
-        finally:
-            lookup_module._airport_cache = original_cache
-
-    def test_lookup_nonexistent_airport(self):
-        """Test country lookup for a non-existent airport."""
-        assert lookup_airport_country("XXXX") is None
-
-    def test_lookup_invalid_icao(self):
-        """Test country lookup with invalid ICAO codes."""
-        assert lookup_airport_country("") is None
-        assert lookup_airport_country("EDD") is None
-        assert lookup_airport_country(None) is None
-
-    def test_lookup_airport_with_empty_country(self):
-        """Test country lookup when country field is empty."""
-        import kml_heatmap.airport_lookup as lookup_module
-
-        original_cache = lookup_module._airport_cache
-        try:
-            lookup_module._airport_cache = {
-                "TEST": (50.0, 8.5, "Test Airport", ""),
-            }
-
-            assert lookup_airport_country("TEST") is None
-        finally:
-            lookup_module._airport_cache = original_cache
+    def test_missing_file_invalid(self, tmp_path):
+        assert _is_valid_csv_file(tmp_path / "missing.csv") is False
 
 
-class TestStandardizeAirportNamePartialRoute:
-    """Tests for standardize_airport_name with partial route lookups."""
+class TestIsCacheValid:
+    def test_missing_cache(self, tmp_path):
+        with patch.object(lookup_module, "CACHE_FILE", tmp_path / "missing.csv"):
+            assert _is_cache_valid() is False
+
+    def test_old_cache_invalid(self, tmp_path):
+        path = tmp_path / "airports.csv"
+        path.write_bytes(VALID_CSV)
+        with patch.object(lookup_module, "CACHE_FILE", path):
+            mock_stat = MagicMock()
+            mock_stat.st_mtime = time.time() - (31 * 24 * 3600)
+            with patch.object(type(path), "stat", return_value=mock_stat):
+                assert _is_cache_valid() is False
+
+    def test_recent_valid_cache(self):
+        assert _is_cache_valid() is True
+
+    def test_recent_but_headerless_cache_invalid(self, tmp_path):
+        path = tmp_path / "airports.csv"
+        path.write_bytes(b"no,header,here\n")
+        with patch.object(lookup_module, "CACHE_FILE", path):
+            assert _is_cache_valid() is False
+
+
+class TestDownloadAirportDatabase:
+    def test_successful_download_is_atomic(self, tmp_path):
+        cache_file = tmp_path / "airports.csv"
+        with (
+            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            patch.object(
+                lookup_module, "urlopen", return_value=_mock_response(VALID_CSV)
+            ),
+        ):
+            assert _download_airport_database() is True
+
+        assert cache_file.read_bytes() == VALID_CSV
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    def test_empty_response_rejected(self, tmp_path):
+        cache_file = tmp_path / "airports.csv"
+        cache_file.write_bytes(VALID_CSV)
+        with (
+            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            patch.object(lookup_module, "urlopen", return_value=_mock_response(b"")),
+        ):
+            assert _download_airport_database() is False
+
+        # Existing cache is left untouched and no temp file remains
+        assert cache_file.read_bytes() == VALID_CSV
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    def test_truncated_response_rejected(self, tmp_path):
+        cache_file = tmp_path / "airports.csv"
+        with (
+            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            patch.object(
+                lookup_module, "urlopen", return_value=_mock_response(VALID_CSV[:-5])
+            ),
+        ):
+            assert _download_airport_database() is False
+        assert not cache_file.exists()
+
+    def test_headerless_response_rejected(self, tmp_path):
+        cache_file = tmp_path / "airports.csv"
+        with (
+            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            patch.object(
+                lookup_module,
+                "urlopen",
+                return_value=_mock_response(b"a,b,c\n1,2,3\n"),
+            ),
+        ):
+            assert _download_airport_database() is False
+        assert not cache_file.exists()
+
+    def test_oversized_response_rejected(self, tmp_path):
+        cache_file = tmp_path / "airports.csv"
+        oversized = b"x" * (MAX_DOWNLOAD_BYTES + 1)
+        with (
+            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            patch.object(
+                lookup_module, "urlopen", return_value=_mock_response(oversized)
+            ),
+        ):
+            assert _download_airport_database() is False
+        assert not cache_file.exists()
+
+    def test_read_is_capped(self, tmp_path):
+        cache_file = tmp_path / "airports.csv"
+        response = _mock_response(VALID_CSV)
+        with (
+            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            patch.object(lookup_module, "urlopen", return_value=response),
+        ):
+            _download_airport_database()
+        response.read.assert_called_once_with(MAX_DOWNLOAD_BYTES + 1)
+
+    def test_url_error_handled(self, tmp_path):
+        with (
+            patch.object(lookup_module, "CACHE_FILE", tmp_path / "airports.csv"),
+            patch.object(
+                lookup_module,
+                "urlopen",
+                side_effect=urllib.error.URLError("offline"),
+            ),
+        ):
+            assert _download_airport_database() is False
+
+    def test_os_error_handled(self, tmp_path):
+        with (
+            patch.object(lookup_module, "CACHE_FILE", tmp_path / "airports.csv"),
+            patch.object(lookup_module, "urlopen", side_effect=OSError("Network")),
+        ):
+            assert _download_airport_database() is False
+
+    def test_uses_timeout_and_tls_context(self, tmp_path):
+        with (
+            patch.object(lookup_module, "CACHE_FILE", tmp_path / "airports.csv"),
+            patch.object(
+                lookup_module, "urlopen", return_value=_mock_response(VALID_CSV)
+            ) as mock_urlopen,
+        ):
+            _download_airport_database()
+        _, kwargs = mock_urlopen.call_args
+        assert kwargs["timeout"] == lookup_module.DOWNLOAD_TIMEOUT_SECONDS
+        assert kwargs["context"] is not None
+
+
+class TestReadAirportCsv:
+    def test_skips_non_numeric_coordinates(self, tmp_path):
+        path = tmp_path / "airports.csv"
+        path.write_text(
+            "ident,latitude_deg,longitude_deg,name\n"
+            "XXXX,not_a_number,8.5,Test Airport\n"
+            "YYYY,50.0,not_a_number,Test Airport 2\n"
+            "ZZZZ,50.0,8.5,Valid Airport\n"
+        )
+        db = _read_airport_csv(path)
+        assert set(db) == {"ZZZZ"}
+
+    def test_skips_short_rows_and_non_icao(self, tmp_path):
+        path = tmp_path / "airports.csv"
+        path.write_text(
+            "ident,latitude_deg,longitude_deg,name\n"
+            "ABCDE,50.0,8.5,Too long\n"
+            "ABCD\n"
+            "EFGH,50.0,8.5,\n"
+        )
+        assert _read_airport_csv(path) == {}
+
+
+class TestLoadAirportDatabase:
+    def test_loads_fixture_and_caches_instance(self):
+        db1 = _load_airport_database()
+        db2 = _load_airport_database()
+        assert db1 is db2
+        assert "EDDP" in db1
+
+    def test_invalid_cache_triggers_redownload(self, tmp_path):
+        cache_file = tmp_path / "airports.csv"
+        cache_file.write_bytes(b"no,header\n")
+        with (
+            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            patch.object(
+                lookup_module, "urlopen", return_value=_mock_response(VALID_CSV)
+            ) as mock_urlopen,
+        ):
+            db = _load_airport_database()
+
+        mock_urlopen.assert_called_once()
+        assert "TEST" in db
+        assert cache_file.read_bytes() == VALID_CSV
+
+    def test_empty_database_on_download_failure(self, tmp_path):
+        with (
+            patch.object(lookup_module, "CACHE_FILE", tmp_path / "missing.csv"),
+            patch.object(lookup_module, "urlopen", side_effect=OSError("offline")),
+        ):
+            assert _load_airport_database() == {}
+            assert lookup_airport_coordinates("EDDP") is None
+
+    def test_csv_error_returns_empty(self, tmp_path):
+        cache_file = tmp_path / "airports.csv"
+        cache_file.write_bytes(VALID_CSV)
+        with (
+            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            patch.object(lookup_module, "_is_cache_valid", return_value=True),
+            patch("csv.DictReader", side_effect=csv.Error("CSV error")),
+        ):
+            assert _load_airport_database() == {}
+
+    def test_works_without_fcntl(self, tmp_path):
+        cache_file = tmp_path / "airports.csv"
+        cache_file.write_bytes(VALID_CSV)
+        with (
+            patch.object(lookup_module, "HAS_FCNTL", False),
+            patch.object(lookup_module, "CACHE_FILE", cache_file),
+        ):
+            db = _load_airport_database()
+        assert "EDDF" in db
+
+    def test_lock_release_failure_is_handled(self):
+        original_flock = lookup_module.fcntl.flock
+
+        def flock_side_effect(fd, op):
+            if op == lookup_module.fcntl.LOCK_UN:
+                raise OSError("mock unlock failure")
+            return original_flock(fd, op)
+
+        with patch.object(lookup_module.fcntl, "flock", side_effect=flock_side_effect):
+            db = _load_airport_database()
+        assert "EDDP" in db
+
+
+class TestExtractIcaoCodesFromName:
+    def test_single_icao_code(self):
+        assert extract_icao_codes_from_name("EDDF Frankfurt") == ["EDDF"]
+
+    def test_multiple_icao_codes(self):
+        codes = extract_icao_codes_from_name("EDDF Frankfurt - EDDM Munich")
+        assert codes == ["EDDF", "EDDM"]
+
+    def test_no_icao_codes(self):
+        assert extract_icao_codes_from_name("Log Start: 04 Feb 2025") == []
+
+    def test_invalid_region_prefix_filtered(self):
+        assert extract_icao_codes_from_name("JUNE XRAY QUIT") == []
+
+    @pytest.mark.parametrize("value", ["", None])
+    def test_empty_input(self, value):
+        assert extract_icao_codes_from_name(value) == []
+
+
+class TestStandardizeAirportName:
+    def test_single_airport_from_fixture(self):
+        assert standardize_airport_name("EDDP") == "EDDP Leipzig/Halle"
+
+    def test_route_from_fixture(self):
+        assert (
+            standardize_airport_name("EDDF - EDDM")
+            == "EDDF Frankfurt Main - EDDM Munich"
+        )
+
+    def test_airfield_suffix_stripped(self):
+        assert standardize_airport_name("LOAV") == "LOAV Vöslau-Kottingbrunn"
+
+    def test_no_icao_codes_returns_original(self):
+        assert standardize_airport_name("Some Airport") == "Some Airport"
+
+    @pytest.mark.parametrize("value", [None, ""])
+    def test_empty_returns_input(self, value):
+        assert standardize_airport_name(value) == value
 
     def test_only_first_airport_found(self):
-        """Test route where only the departure airport is in the database."""
-        with patch(
-            "kml_heatmap.airport_lookup.lookup_airport_coordinates"
-        ) as mock_lookup:
-
-            def side_effect(icao):
-                if icao == "EDAQ":
-                    return (51.5528, 12.1022, "Halle-Oppin Airport")
-                return None
-
-            mock_lookup.side_effect = side_effect
-
-            result = standardize_airport_name("EDAQ Halle - ZZZZ SomePlace")
-            assert result == "EDAQ Halle-Oppin - ZZZZ SomePlace"
+        result = standardize_airport_name("EDAQ Halle - ZZZZ SomePlace")
+        assert result == "EDAQ Halle-Oppin - ZZZZ SomePlace"
 
     def test_only_second_airport_found(self):
-        """Test route where only the arrival airport is in the database."""
-        with patch(
-            "kml_heatmap.airport_lookup.lookup_airport_coordinates"
-        ) as mock_lookup:
+        result = standardize_airport_name("ZZZZ SomePlace - EDMV Vilsh")
+        assert result == "ZZZZ SomePlace - EDMV Vilshofen"
 
-            def side_effect(icao):
-                if icao == "EDMV":
-                    return (48.6353, 13.1953, "Vilshofen Airfield")
-                return None
+    def test_unknown_single_airport_returns_original(self):
+        assert standardize_airport_name("ZZZZ Nowhere") == "ZZZZ Nowhere"
 
-            mock_lookup.side_effect = side_effect
-
-            result = standardize_airport_name("ZZZZ SomePlace - EDMV Vilsh")
-            assert result == "ZZZZ SomePlace - EDMV Vilshofen"
-
-
-class TestLoadAirportDatabaseLockCleanup:
-    def test_lock_release_failure_is_handled(self):
-        import kml_heatmap.airport_lookup as mod
-
-        original_cache = mod._airport_cache
-        mod._airport_cache = None
-        try:
-            original_flock = mod.fcntl.flock
-            call_count = 0
-
-            def flock_side_effect(fd, op):
-                nonlocal call_count
-                call_count += 1
-                if op == mod.fcntl.LOCK_UN:
-                    raise OSError("mock unlock failure")
-                return original_flock(fd, op)
-
-            with patch.object(mod.fcntl, "flock", side_effect=flock_side_effect):
-                result = _load_airport_database()
-            assert isinstance(result, dict)
-        finally:
-            mod._airport_cache = original_cache
+    def test_route_with_unknown_airports_returns_original(self):
+        assert standardize_airport_name("ZZZZ - YYYY") == "ZZZZ - YYYY"
