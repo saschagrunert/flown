@@ -1,17 +1,12 @@
 """Tests for export_writers module."""
 
-import json
-
 import pytest
 
-from kml_heatmap.export_writers import export_airports_data, export_metadata
-
-
-def _parse(path, prefix):
-    content = path.read_text()
-    assert content.startswith(prefix)
-    assert content.endswith(";")
-    return json.loads(content[len(prefix) : -1])
+from kml_heatmap.export_writers import (
+    export_airports_data,
+    export_metadata,
+    exported_airport_names,
+)
 
 
 def _airport(name, lat=48.6899, lon=9.2220, timestamps=None, is_at_path_end=False):
@@ -24,14 +19,28 @@ def _airport(name, lat=48.6899, lon=9.2220, timestamps=None, is_at_path_end=Fals
     }
 
 
+class TestExportedAirportNames:
+    def test_names_follow_the_export(self):
+        airports = [
+            _airport("EDDS Stuttgart - EDDP Leipzig"),
+            _airport("EDDS Stuttgart - EDDP Leipzig", is_at_path_end=True),
+            _airport("Log Start: 04 Feb 2025"),
+            _airport(None),
+        ]
+        assert exported_airport_names(airports) == ["EDDS Stuttgart", "EDDP Leipzig"]
+
+    def test_empty(self):
+        assert exported_airport_names([]) == []
+
+
 class TestExportAirportsData:
-    def test_valid_airport_with_country(self, tmp_path):
+    def test_valid_airport_with_country(self, tmp_path, parse_js):
         airports = [_airport("EDDS Stuttgart", timestamps=["t1"])]
         filepath, size = export_airports_data(airports, str(tmp_path))
 
         assert filepath == str(tmp_path / "airports.js")
         assert size == (tmp_path / "airports.js").stat().st_size
-        data = _parse(tmp_path / "airports.js", "window.KML_AIRPORTS = ")
+        data = parse_js(tmp_path / "airports.js", "KML_AIRPORTS")
         assert data == {
             "airports": [
                 {
@@ -43,20 +52,20 @@ class TestExportAirportsData:
             ]
         }
 
-    def test_timestamps_never_exported(self, tmp_path):
+    def test_timestamps_never_exported(self, tmp_path, parse_js):
         export_airports_data(
             [_airport("EDDS Stuttgart", timestamps=["t1"])], str(tmp_path)
         )
-        data = _parse(tmp_path / "airports.js", "window.KML_AIRPORTS = ")
+        data = parse_js(tmp_path / "airports.js", "KML_AIRPORTS")
         assert "timestamps" not in data["airports"][0]
         assert "icao" not in data["airports"][0]
 
-    def test_unknown_icao_has_no_country(self, tmp_path):
+    def test_unknown_icao_has_no_country(self, tmp_path, parse_js):
         export_airports_data([_airport("ZZZZ Nowhere")], str(tmp_path))
-        data = _parse(tmp_path / "airports.js", "window.KML_AIRPORTS = ")
+        data = parse_js(tmp_path / "airports.js", "KML_AIRPORTS")
         assert "country" not in data["airports"][0]
 
-    def test_route_name_uses_position(self, tmp_path):
+    def test_route_name_uses_position(self, tmp_path, parse_js):
         airports = [
             _airport("EDDS Stuttgart - EDDP Leipzig", is_at_path_end=False),
             _airport(
@@ -67,37 +76,38 @@ class TestExportAirportsData:
             ),
         ]
         export_airports_data(airports, str(tmp_path))
-        data = _parse(tmp_path / "airports.js", "window.KML_AIRPORTS = ")
+        data = parse_js(tmp_path / "airports.js", "KML_AIRPORTS")
         assert [a["name"] for a in data["airports"]] == [
             "EDDS Stuttgart",
             "EDDP Leipzig",
         ]
 
     @pytest.mark.parametrize("name", ["", "Unknown", "Log Start: 04 Feb 2025", None])
-    def test_invalid_names_filtered(self, tmp_path, name):
+    def test_invalid_names_filtered(self, tmp_path, name, parse_js):
         export_airports_data([_airport(name)], str(tmp_path))
-        data = _parse(tmp_path / "airports.js", "window.KML_AIRPORTS = ")
+        data = parse_js(tmp_path / "airports.js", "KML_AIRPORTS")
         assert data["airports"] == []
 
-    def test_duplicate_locations_deduplicated(self, tmp_path):
+    def test_every_deduplicated_airport_is_written(self, tmp_path, parse_js):
+        """Merging nearby airports is the deduplicator's job, not the writer's."""
         airports = [
             _airport("EDDS Stuttgart", timestamps=["t1"]),
             _airport("EDDS Stuttgart", lat=48.68991, lon=9.22201, timestamps=["t2"]),
         ]
         export_airports_data(airports, str(tmp_path))
-        data = _parse(tmp_path / "airports.js", "window.KML_AIRPORTS = ")
-        assert len(data["airports"]) == 1
+        data = parse_js(tmp_path / "airports.js", "KML_AIRPORTS")
+        assert len(data["airports"]) == 2
 
-    def test_flight_count_never_exported(self, tmp_path):
+    def test_flight_count_never_exported(self, tmp_path, parse_js):
         """The frontend counts flights per active filter; see export_writers."""
         airports = [_airport("EDDS Stuttgart", timestamps=["t1", "t2", "t3"])]
         export_airports_data(airports, str(tmp_path))
-        data = _parse(tmp_path / "airports.js", "window.KML_AIRPORTS = ")
+        data = parse_js(tmp_path / "airports.js", "KML_AIRPORTS")
         assert "flight_count" not in data["airports"][0]
 
-    def test_empty_list(self, tmp_path):
+    def test_empty_list(self, tmp_path, parse_js):
         export_airports_data([], str(tmp_path))
-        data = _parse(tmp_path / "airports.js", "window.KML_AIRPORTS = ")
+        data = parse_js(tmp_path / "airports.js", "KML_AIRPORTS")
         assert data == {"airports": []}
 
 
@@ -114,11 +124,11 @@ class TestExportMetadata:
         kwargs.update(overrides)
         return export_metadata(**kwargs)
 
-    def test_d2_shape(self, tmp_path):
+    def test_d2_shape(self, tmp_path, parse_js):
         filepath, size = self._export(tmp_path)
         assert filepath == str(tmp_path / "metadata.js")
         assert size == (tmp_path / "metadata.js").stat().st_size
-        data = _parse(tmp_path / "metadata.js", "window.KML_METADATA = ")
+        data = parse_js(tmp_path / "metadata.js", "KML_METADATA")
         assert data == {
             "stats": {"total_points": 10},
             "min_groundspeed_knots": 50.0,
@@ -140,19 +150,19 @@ class TestExportMetadata:
         ids=["inf-min", "nan-both", "neg-inf-both", "inf-max"],
     )
     def test_non_finite_speeds_become_zero(
-        self, tmp_path, min_speed, max_speed, expected_min, expected_max
+        self, tmp_path, min_speed, max_speed, expected_min, expected_max, parse_js
     ):
         self._export(
             tmp_path, min_groundspeed_knots=min_speed, max_groundspeed_knots=max_speed
         )
-        data = _parse(tmp_path / "metadata.js", "window.KML_METADATA = ")
+        data = parse_js(tmp_path / "metadata.js", "KML_METADATA")
         assert data["min_groundspeed_knots"] == expected_min
         assert data["max_groundspeed_knots"] == expected_max
 
-    def test_groundspeed_rounding(self, tmp_path):
+    def test_groundspeed_rounding(self, tmp_path, parse_js):
         self._export(
             tmp_path, min_groundspeed_knots=55.678, max_groundspeed_knots=199.123
         )
-        data = _parse(tmp_path / "metadata.js", "window.KML_METADATA = ")
+        data = parse_js(tmp_path / "metadata.js", "KML_METADATA")
         assert data["min_groundspeed_knots"] == 55.7
         assert data["max_groundspeed_knots"] == 199.1

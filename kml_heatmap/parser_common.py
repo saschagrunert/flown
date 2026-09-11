@@ -1,5 +1,6 @@
 """Shared KML parsing utilities and helpers."""
 
+import math
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -7,22 +8,13 @@ from typing import TYPE_CHECKING
 
 from .aircraft import parse_aircraft_from_filename
 from .airport_lookup import standardize_airport_name
-from .constants import (
-    LANDING_FALLBACK_ALTITUDE_M,
-    LANDING_MAX_ALTITUDE_M,
-    LANDING_MAX_VARIATION_M,
-    MID_FLIGHT_MAX_VARIATION_M,
-    MID_FLIGHT_MIN_ALTITUDE_M,
-    PATH_SAMPLE_MAX_SIZE,
-    PATH_SAMPLE_MIN_SIZE,
-)
-from .kml_parsers import validate_and_normalize_coordinate
+from .constants import ALT_MAX_M, ALT_MIN_M, LAT_MAX, LAT_MIN, LON_MAX, LON_MIN
 from .logger import logger
 
 if TYPE_CHECKING:
     from lxml import etree
 
-    from .types import FlightPath, PathMetadata, PlacemarkMetadata, TrackPoint
+    from .types import PathMetadata, PlacemarkMetadata, TrackPoint
 
 # Pre-compiled regex patterns for performance
 DATE_PATTERN = re.compile(r"(\d{2}\s+\w{3}\s+\d{4}|\d{4}-\d{2}-\d{2})")
@@ -62,63 +54,30 @@ def extract_year_from_timestamp(timestamp: str | None) -> int | None:
     return None
 
 
-def sample_path_altitudes(
-    path: FlightPath, from_end: bool = False
-) -> dict[str, float] | None:
-    """Extract altitude statistics from a path sample."""
-    if len(path) <= 10:
+def validate_and_normalize_coordinate(
+    lat: float, lon: float, alt: float | None, filename: str
+) -> tuple[float, float, float | None] | None:
+    """Validate a coordinate point.
+
+    Returns None if the latitude/longitude are invalid. An altitude that is
+    non-finite or outside the plausible range is treated as missing (None);
+    valid negative altitudes (down to ALT_MIN_M) are kept.
+    """
+    if not (
+        math.isfinite(lat)
+        and math.isfinite(lon)
+        and LAT_MIN <= lat <= LAT_MAX
+        and LON_MIN <= lon <= LON_MAX
+    ):
+        logger.debug("Invalid coordinates [%s, %s] in %s", lat, lon, filename)
         return None
 
-    sample_size = min(PATH_SAMPLE_MAX_SIZE, len(path) // 4)
-    if sample_size <= PATH_SAMPLE_MIN_SIZE:
-        return None
+    normalized_alt = alt
+    if alt is not None and not (math.isfinite(alt) and ALT_MIN_M <= alt <= ALT_MAX_M):
+        logger.debug("Invalid altitude %sm in %s, treating as missing", alt, filename)
+        normalized_alt = None
 
-    sample = path[-sample_size:] if from_end else path[:sample_size]
-    alts = [point.alt for point in sample if point.alt is not None]
-    if not alts:
-        return None
-    return {"min": min(alts), "max": max(alts), "variation": max(alts) - min(alts)}
-
-
-def is_mid_flight_start(path: FlightPath, start_alt: float | None) -> bool:
-    """Detect if a path started mid-flight by analyzing altitude patterns."""
-    if start_alt is None:
-        return False
-
-    sample = sample_path_altitudes(path, from_end=False)
-    if not sample:
-        return False
-
-    # Mid-flight indicators:
-    # - Starting altitude above typical airports
-    # - AND altitude variation in first part is small (not climbing/descending much)
-    is_mid_flight = (
-        start_alt > MID_FLIGHT_MIN_ALTITUDE_M
-        and sample["variation"] < MID_FLIGHT_MAX_VARIATION_M
-    )
-
-    if is_mid_flight:
-        logger.debug(
-            "Detected mid-flight start at %.0fm (variation: %.0fm)",
-            start_alt,
-            sample["variation"],
-        )
-
-    return is_mid_flight
-
-
-def is_valid_landing(path: FlightPath, end_alt: float | None) -> bool:
-    """Check if a path ends with a valid landing."""
-    sample = sample_path_altitudes(path, from_end=True)
-    if not sample:
-        # Short path, just accept if altitude seems reasonable
-        return end_alt is not None and end_alt < LANDING_FALLBACK_ALTITUDE_M
-
-    # Valid landing: either descending significantly OR stable at low variation
-    # Also accept any endpoint if variation at end is small - indicates stable landing
-    return sample["variation"] < LANDING_MAX_VARIATION_M or (
-        end_alt is not None and end_alt < LANDING_MAX_ALTITUDE_M
-    )
+    return (lat, lon, normalized_alt)
 
 
 def parse_coordinate_point(
@@ -170,6 +129,12 @@ def find_xml_elements(
     return elems
 
 
+def _element_text(elem: etree._Element | None) -> str | None:
+    if elem is None or not elem.text:
+        return None
+    return elem.text.strip() or None
+
+
 def extract_charterware_timestamp(description: str | None) -> str | None:
     """Extract an ISO timestamp from a Charterware description field."""
     if not description:
@@ -200,29 +165,42 @@ def extract_charterware_timestamp(description: str | None) -> str | None:
     return None
 
 
+def _extract_time_range(
+    placemark: etree._Element, namespaces: dict[str, str]
+) -> tuple[str | None, str | None]:
+    """The first and last timestamp of a placemark.
+
+    ``<when>`` elements (gx:Track and TimeStamp) win; a placemark without
+    them may still carry a ``<TimeSpan>`` with ``<begin>`` and ``<end>``.
+    """
+    time_elems = find_xml_elements(placemark, ".//kml:when", ".//when", namespaces)
+    if time_elems:
+        timestamp = _element_text(time_elems[0])
+        end_timestamp = _element_text(time_elems[-1]) if len(time_elems) > 1 else None
+        return timestamp, end_timestamp
+
+    begin = find_xml_element(
+        placemark, ".//kml:TimeSpan/kml:begin", ".//TimeSpan/begin", namespaces
+    )
+    end = find_xml_element(
+        placemark, ".//kml:TimeSpan/kml:end", ".//TimeSpan/end", namespaces
+    )
+    return _element_text(begin), _element_text(end)
+
+
 def extract_placemark_metadata(
     placemark: etree._Element, namespaces: dict[str, str]
 ) -> PlacemarkMetadata:
     """Extract metadata from a KML Placemark element."""
     name_elem = find_xml_element(placemark, ".//kml:name", ".//name", namespaces)
-    kml_name = (
-        name_elem.text.strip() if name_elem is not None and name_elem.text else None
-    )
+    kml_name = _element_text(name_elem)
 
     # Standardize airport name using ICAO codes from the name itself
     airport_name = standardize_airport_name(kml_name)
 
-    # Timestamps: <when> elements of gx:Track and TimeStamp/TimeSpan alike
-    time_elems = find_xml_elements(placemark, ".//kml:when", ".//when", namespaces)
+    timestamp, end_timestamp = _extract_time_range(placemark, namespaces)
 
-    timestamp = None
-    end_timestamp = None
-    if time_elems:
-        if time_elems[0].text:
-            timestamp = time_elems[0].text.strip()
-        if len(time_elems) > 1 and time_elems[-1].text:
-            end_timestamp = time_elems[-1].text.strip()
-    elif kml_name:
+    if timestamp is None and kml_name:
         # Try to extract date from original KML name (before standardization)
         # (e.g., "Log Start: 04 Feb 2025 10:35 Z" or "EDDS to EDDP - 16 Aug 2026")
         match = DATE_PATTERN.search(kml_name)
@@ -234,8 +212,7 @@ def extract_placemark_metadata(
         desc_elem = find_xml_element(
             placemark, ".//kml:description", ".//description", namespaces
         )
-        if desc_elem is not None and desc_elem.text:
-            timestamp = extract_charterware_timestamp(desc_elem.text.strip())
+        timestamp = extract_charterware_timestamp(_element_text(desc_elem))
 
     return {
         "airport_name": airport_name,
@@ -286,8 +263,5 @@ def _build_path_metadata_dict(
         aircraft_type = aircraft_info.get("type")
         if aircraft_type is not None:
             meta["aircraft_type"] = aircraft_type
-
-        if route is not None:
-            meta["route"] = route
 
     return meta
