@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from kml_heatmap.cli import main
+from kml_heatmap.exceptions import KMLHeatmapError
 
 MINIMAL_KML = "<?xml version='1.0'?><kml></kml>"
 
@@ -20,6 +21,16 @@ def workspace(tmp_path):
     kml = input_dir / "test.kml"
     kml.write_text(MINIMAL_KML)
     return input_dir, kml, tmp_path / "out"
+
+
+@pytest.fixture(autouse=True)
+def bundle(tmp_path, monkeypatch):
+    """A stand-in for the bundle, which the Python tests do not build."""
+    path = tmp_path / "static" / "mapApp.bundle.js"
+    path.parent.mkdir()
+    path.write_text("/* bundle */")
+    monkeypatch.setattr("kml_heatmap.renderer.BUNDLE_FILE", path)
+    return path
 
 
 def _run(argv, create_return=True):
@@ -45,6 +56,7 @@ class TestArgumentParsing:
         assert e.value.code == 0
         out = capsys.readouterr().out
         assert "--output-dir" in out
+        assert "(default: docs)" in out
         assert "--debug" in out
         assert "IN PLACE" in out
 
@@ -109,22 +121,24 @@ class TestFileCollection:
         assert exc_info.value.code == 1
         assert "No KML files specified or found" in capsys.readouterr().err
 
-    def test_nonexistent_file_is_skipped(self, workspace):
+    def test_nonexistent_input_is_an_error(self, workspace, capsys):
+        """A mistyped input must not publish a site without its flights."""
         input_dir, kml, out = workspace
         missing = input_dir / "nonexistent.kml"
-        mock_create = _run([str(missing), str(kml), "--output-dir", str(out)])
-        assert mock_create.call_args[0][0] == [str(kml)]
-
-    def test_no_valid_files_exits_with_stderr_message(self, tmp_path, capsys):
+        mock_create = MagicMock(return_value=True)
         with (
-            patch("sys.argv", ["kml-heatmap", str(tmp_path / "nonexistent.kml")]),
+            patch(
+                "sys.argv",
+                ["kml-heatmap", str(kml), str(missing), "--output-dir", str(out)],
+            ),
+            patch("kml_heatmap.renderer.create_progressive_heatmap", mock_create),
             pytest.raises(SystemExit) as exc_info,
         ):
             main()
         assert exc_info.value.code == 1
-        captured = capsys.readouterr()
-        assert "No KML files specified or found" in captured.err
-        assert "No KML files" not in captured.out
+        assert f"File or directory not found: {missing}" in capsys.readouterr().err
+        mock_create.assert_not_called()
+        assert not out.exists()
 
     def test_duplicate_inputs_are_processed_once(self, tmp_path, capsys):
         kml_dir = tmp_path / "flights"
@@ -198,8 +212,40 @@ class TestOutputHandling:
         monkeypatch.chdir(input_dir)
         mock_create = _run([kml.name])
         args = mock_create.call_args[0]
-        assert args[1] == str(Path(".") / "index.html")
-        assert args[2] == str(Path(".") / "data")
+        # Not the current directory, whose index.html it would overwrite
+        assert args[1] == str(Path("docs") / "index.html")
+        assert args[2] == str(Path("docs") / "data")
+        assert (input_dir / "docs").is_dir()
+
+    def test_unusable_output_dir_is_one_line(self, workspace, capsys):
+        _, kml, out = workspace
+        out.write_text("a file, not a directory")
+        with pytest.raises(SystemExit) as exc_info:
+            _run([str(kml), "--output-dir", str(out)])
+        assert exc_info.value.code == 1
+        err = capsys.readouterr().err
+        assert err.startswith("Error: [Errno")
+        assert "Traceback" not in err
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            KMLHeatmapError("Airport database unavailable"),
+            PermissionError(13, "Permission denied"),
+        ],
+    )
+    def test_pipeline_errors_are_one_line(self, workspace, capsys, error):
+        _, kml, out = workspace
+        with (
+            patch("sys.argv", ["kml-heatmap", str(kml), "--output-dir", str(out)]),
+            patch("kml_heatmap.renderer.create_progressive_heatmap", side_effect=error),
+            pytest.raises(SystemExit) as exc_info,
+        ):
+            main()
+        assert exc_info.value.code == 1
+        err = capsys.readouterr().err
+        assert f"Error: {error}" in err
+        assert "Traceback" not in err
 
 
 class TestDebugFlag:
@@ -296,6 +342,46 @@ class TestObfuscateFlag:
 
         assert "2025-01-01T08:25:15Z" in kml.read_text()
 
+    def test_renamed_charterware_files_are_processed_under_their_new_name(
+        self, tmp_path
+    ):
+        input_dir = tmp_path / "input"
+        input_dir.mkdir()
+        kml = input_dir / "2025-02-04_1002h_OE-AKI_LOAV-LOAV.kml"
+        kml.write_text(
+            "<kml><Placemark><gx:Track>"
+            "<when>2025-02-04T10:02:15Z</when><gx:coord>12.0 51.5 100</gx:coord>"
+            "</gx:Track></Placemark></kml>"
+        )
+
+        mock_create = _run([str(input_dir), "--output-dir", str(tmp_path / "out")])
+
+        renamed = input_dir / "2025-01-01_0000h_OE-AKI_LOAV-LOAV.kml"
+        assert not kml.exists()
+        assert "2025-01-01T08:25:15Z" in renamed.read_text()
+        assert mock_create.call_args.args[0] == [str(renamed)]
+
+
+class TestMissingBundle:
+    def test_stops_before_touching_the_inputs(self, tmp_path, bundle, capsys):
+        bundle.unlink()
+        input_dir = tmp_path / "input"
+        input_dir.mkdir()
+        kml = input_dir / "2025-02-04_1002h_OE-AKI_LOAV-LOAV.kml"
+        original = (
+            "<kml><Placemark><gx:Track><when>2025-02-04T10:02:15Z</when>"
+            "<gx:coord>12.0 51.5 100</gx:coord></gx:Track></Placemark></kml>"
+        )
+        kml.write_text(original)
+
+        with pytest.raises(SystemExit) as excinfo:
+            _run([str(input_dir), "--output-dir", str(tmp_path / "out")])
+
+        assert excinfo.value.code == 1
+        assert "npm run build" in capsys.readouterr().err
+        assert kml.read_text() == original
+        assert not (tmp_path / "out").exists()
+
 
 class TestObfuscationFailsClosed:
     def test_exits_when_a_file_still_contains_dates(self, tmp_path, monkeypatch):
@@ -313,3 +399,38 @@ class TestObfuscationFailsClosed:
         with pytest.raises(SystemExit) as excinfo:
             _run([str(kml), "--output-dir", str(tmp_path / "out")])
         assert excinfo.value.code == 1
+
+    def test_names_the_dates_it_could_not_remove(self, tmp_path, capsys):
+        input_dir = tmp_path / "input"
+        input_dir.mkdir()
+        # A date in a place the obfuscation does not rewrite
+        kml = input_dir / "2024-03-14 EDAQ.kml"
+        kml.write_text(
+            '<?xml version="1.0"?><kml><when>2024-01-01T10:00:00Z</when></kml>',
+            encoding="utf-8",
+        )
+
+        with pytest.raises(SystemExit):
+            _run([str(kml), "--output-dir", str(tmp_path / "out")])
+
+        err = capsys.readouterr().err
+        assert "File name contains a date: 2024-03-14" in err
+        assert "removed by hand" in err
+
+    def test_lists_a_few_dates_and_counts_the_rest(self, tmp_path, capsys):
+        input_dir = tmp_path / "input"
+        input_dir.mkdir()
+        kml = input_dir / "flight.kml"
+        dates = " ".join(f"2024-03-{day:02d}" for day in range(10, 20))
+        kml.write_text(
+            "<kml><when>2024-01-01T10:00:00Z</when>"
+            f"<ExtendedData>{dates}</ExtendedData></kml>",
+            encoding="utf-8",
+        )
+
+        with pytest.raises(SystemExit):
+            _run([str(kml), "--output-dir", str(tmp_path / "out")])
+
+        err = capsys.readouterr().err
+        assert "2024-03-14" in err
+        assert "... and 5 more" in err
