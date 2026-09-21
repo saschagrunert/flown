@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from .airport_lookup import standardize_airport_names, standardize_route
 from .constants import ALT_MAX_M, ALT_MIN_M, LAT_MAX, LAT_MIN, LON_MAX, LON_MIN
-from .helpers import DATE_PATTERN
+from .helpers import DATE_PATTERN, parse_iso_timestamp
 from .logger import logger
 
 if TYPE_CHECKING:
@@ -18,10 +18,41 @@ if TYPE_CHECKING:
 
 # Pre-compiled regex patterns for performance
 YEAR_PATTERN = re.compile(r"\b(20\d{2})\b")
+# A KML time without a time of day: xsd:date, xsd:gYearMonth or xsd:gYear
+_DATE_ONLY_PATTERN = re.compile(r"\d{4}(?:-\d{2}(?:-\d{2})?)?(?:Z|[+-]\d{2}:\d{2})?")
 # Charterware description: "Flight Jan 12 2026 03:01PM" or "Flight January 12 ..."
 CHARTERWARE_PATTERN = re.compile(
     r"Flight\s+(\w{3,9})\s+(\d{1,2})\s+(\d{4})\s+(\d{2}):(\d{2})(AM|PM)"
 )
+
+
+# altitudeMode values under which a coordinate's altitude is not its height
+# above mean sea level. clampToGround (and clampToSeaFloor) tell a viewer to
+# ignore the altitude; relativeToGround (and relativeToSeaFloor) make it a
+# height above the terrain, which only a terrain model could turn into an
+# altitude. Neither can be mixed into altitudes above sea level: the colors,
+# the altitude statistics and the airport heuristics all compare them. So
+# the altitudes of such a geometry are treated as unknown. A missing
+# altitudeMode is read as absolute, although KML defaults to clampToGround:
+# flight logs that leave it out still write altitudes above sea level.
+NON_MSL_ALTITUDE_MODES = frozenset(
+    {"clampToGround", "clampToSeaFloor", "relativeToGround", "relativeToSeaFloor"}
+)
+
+
+def local_name(tag: object) -> str:
+    """Return the tag name of an element without its namespace."""
+    if not isinstance(tag, str):
+        return ""
+    return tag.rsplit("}", 1)[-1]
+
+
+def altitude_mode(geometry: etree._Element) -> str | None:
+    """The altitudeMode (kml: or gx:) of a LineString or gx:Track, if any."""
+    for child in geometry:
+        if local_name(child.tag) == "altitudeMode":
+            return (child.text or "").strip() or None
+    return None
 
 
 def empty_placemark_metadata() -> PlacemarkMetadata:
@@ -44,15 +75,11 @@ def extract_year_from_timestamp(timestamp: str | None) -> int | None:
     # Try to parse ISO format timestamp (e.g., "2025-02-04T10:35:01Z").
     # The obfuscator anchors on the UTC date, so this is the UTC year:
     # 2025-01-01T00:30:00+02:00 belongs to 2024 before and after it.
-    if "T" in timestamp:
-        try:
-            parsed = datetime.fromisoformat(timestamp)
-        except ValueError as e:
-            logger.debug("Could not parse timestamp '%s': %s", timestamp, e)
-        else:
-            if parsed.tzinfo is not None:
-                parsed = parsed.astimezone(UTC)
-            return parsed.year
+    parsed = parse_iso_timestamp(timestamp)
+    if parsed is not None:
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone(UTC)
+        return parsed.year
 
     # A date string ("04 Feb 2025", "2025-02-04"), also one that holds a "T"
     # without being an ISO timestamp ("Takeoff: 04 Feb 2025 10:35 Z")
@@ -67,15 +94,18 @@ def validate_and_normalize_coordinate(
 ) -> tuple[float, float, float | None] | None:
     """Validate a coordinate point.
 
-    Returns None if the latitude/longitude are invalid. An altitude that is
-    non-finite or outside the plausible range is treated as missing (None);
-    valid negative altitudes (down to ALT_MIN_M) are kept.
+    Returns None if the latitude/longitude are invalid, including 0,0: a GPS
+    receiver without a fix reports it, and a flight to "Null Island" in the
+    Gulf of Guinea would stretch the map across half the globe. An altitude
+    that is non-finite or outside the plausible range is treated as missing
+    (None); valid negative altitudes (down to ALT_MIN_M) are kept.
     """
     if not (
         math.isfinite(lat)
         and math.isfinite(lon)
         and LAT_MIN <= lat <= LAT_MAX
         and LON_MIN <= lon <= LON_MAX
+        and (lat != 0 or lon != 0)
     ):
         logger.debug("Invalid coordinates [%s, %s] in %s", lat, lon, filename)
         return None
@@ -178,6 +208,37 @@ def extract_charterware_timestamp(description: str | None) -> str | None:
     return None
 
 
+def _usable_time(text: str | None) -> str | None:
+    """A KML time as it was written, or None when it cannot be read.
+
+    A timestamp has to parse; a date without a time of day (xsd:date,
+    gYearMonth and gYear are valid KML times) still tells the year. An
+    unreadable <when> must not take the place of a date that the name or
+    the description still holds.
+    """
+    if text is None:
+        return None
+    if parse_iso_timestamp(text) is not None or _DATE_ONLY_PATTERN.fullmatch(text):
+        return text
+    return None
+
+
+def _time_span(
+    element: etree._Element, prefix: str, namespaces: dict[str, str]
+) -> tuple[str | None, str | None]:
+    """The ``<TimeSpan>`` begin and end below ``element`` (see ``prefix``)."""
+    begin = find_xml_element(
+        element,
+        f"{prefix}kml:TimeSpan/kml:begin",
+        f"{prefix}TimeSpan/begin",
+        namespaces,
+    )
+    end = find_xml_element(
+        element, f"{prefix}kml:TimeSpan/kml:end", f"{prefix}TimeSpan/end", namespaces
+    )
+    return _usable_time(_element_text(begin)), _usable_time(_element_text(end))
+
+
 def _extract_time_range(
     placemark: etree._Element, namespaces: dict[str, str]
 ) -> tuple[str | None, str | None]:
@@ -185,20 +246,53 @@ def _extract_time_range(
 
     ``<when>`` elements (gx:Track and TimeStamp) win; a placemark without
     them may still carry a ``<TimeSpan>`` with ``<begin>`` and ``<end>``.
+    Times that cannot be read are skipped (see ``_usable_time``).
     """
-    time_elems = find_xml_elements(placemark, ".//kml:when", ".//when", namespaces)
-    if time_elems:
-        timestamp = _element_text(time_elems[0])
-        end_timestamp = _element_text(time_elems[-1]) if len(time_elems) > 1 else None
-        return timestamp, end_timestamp
+    elems = find_xml_elements(placemark, ".//kml:when", ".//when", namespaces)
+    # Only the first and the last usable one are needed: a gx:Track holds
+    # thousands, and reading every one of them took a third of the parse
+    first = next(
+        (
+            index
+            for index, elem in enumerate(elems)
+            if _usable_time(_element_text(elem)) is not None
+        ),
+        None,
+    )
+    if first is None:
+        return _time_span(placemark, ".//", namespaces)
+    last = next(
+        index
+        for index in range(len(elems) - 1, first - 1, -1)
+        if _usable_time(_element_text(elems[index])) is not None
+    )
+    end = _element_text(elems[last]) if last != first else None
+    return _element_text(elems[first]), end
 
-    begin = find_xml_element(
-        placemark, ".//kml:TimeSpan/kml:begin", ".//TimeSpan/begin", namespaces
-    )
-    end = find_xml_element(
-        placemark, ".//kml:TimeSpan/kml:end", ".//TimeSpan/end", namespaces
-    )
-    return _element_text(begin), _element_text(end)
+
+def _inherited_time_range(
+    placemark: etree._Element, namespaces: dict[str, str]
+) -> tuple[str | None, str | None]:
+    """The time of the nearest Folder or Document around a placemark.
+
+    In KML a feature without a time of its own takes the one of its
+    container. Only a container's own ``<TimeStamp>`` or ``<TimeSpan>``
+    counts, never one of another placemark inside it.
+    """
+    for ancestor in placemark.iterancestors():
+        when = _usable_time(
+            _element_text(
+                find_xml_element(
+                    ancestor, "kml:TimeStamp/kml:when", "TimeStamp/when", namespaces
+                )
+            )
+        )
+        if when is not None:
+            return when, None
+        begin, end = _time_span(ancestor, "", namespaces)
+        if begin is not None or end is not None:
+            return begin, end
+    return None, None
 
 
 def extract_placemark_metadata(
@@ -226,6 +320,10 @@ def extract_placemark_metadata(
             placemark, ".//kml:description", ".//description", namespaces
         )
         timestamp = extract_charterware_timestamp(_element_text(desc_elem))
+
+    # Last, the time of the Folder or Document the placemark is in
+    if timestamp is None:
+        timestamp, end_timestamp = _inherited_time_range(placemark, namespaces)
 
     return {
         "airport_name": airport_names.name,
