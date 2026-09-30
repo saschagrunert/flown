@@ -1,14 +1,28 @@
 """Tests for CLI module."""
 
 import json
+import logging
 import os
+import shutil
+import subprocess
+import sys
+import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from kml_heatmap.cli import main
-from kml_heatmap.exceptions import KMLHeatmapError
+from kml_heatmap import workers
+from kml_heatmap.aircraft import merge_aircraft_data
+from kml_heatmap.cli import format_listing, main
+from kml_heatmap.exceptions import (
+    ExportError,
+    InvalidInputError,
+    KMLHeatmapError,
+    OutputRefusedError,
+)
+from kml_heatmap.logger import logger, set_log_level
+from kml_heatmap.renderer import FlightListing
 from kml_heatmap.terrain import TerrariumTiles
 
 MINIMAL_KML = "<?xml version='1.0'?><kml></kml>"
@@ -31,6 +45,7 @@ def bundle(tmp_path, monkeypatch):
     path.parent.mkdir()
     path.write_text("/* bundle */")
     monkeypatch.setattr("kml_heatmap.site_assets.BUNDLE_FILE", path)
+    monkeypatch.setattr("kml_heatmap.site_assets.BUNDLE_FILES", (path,))
     return path
 
 
@@ -141,7 +156,7 @@ class TestSiteUrl:
         with pytest.raises(SystemExit) as exc_info:
             _run([str(kml), "--output-dir", str(out), "--site-url", "/flights"])
 
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == 2
         assert "absolute http(s) address" in capsys.readouterr().err
         assert not out.exists()
 
@@ -192,7 +207,7 @@ class TestFileCollection:
             pytest.raises(SystemExit) as exc_info,
         ):
             main()
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == 2
         assert "No KML files specified or found" in capsys.readouterr().err
 
     def test_nonexistent_input_is_an_error(self, workspace, capsys):
@@ -209,7 +224,7 @@ class TestFileCollection:
             pytest.raises(SystemExit) as exc_info,
         ):
             main()
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == 2
         assert f"File or directory not found: {missing}" in capsys.readouterr().err
         mock_create.assert_not_called()
         assert not out.exists()
@@ -263,10 +278,52 @@ class TestOutputHandling:
 
     def test_processing_failure_exits_with_stderr_message(self, workspace, capsys):
         _, kml, out = workspace
-        with pytest.raises(SystemExit) as exc_info:
-            _run([str(kml), "--output-dir", str(out)], create_return=False)
+        with (
+            patch("sys.argv", ["kml-heatmap", str(kml), "--output-dir", str(out)]),
+            patch(
+                "kml_heatmap.renderer.create_progressive_heatmap",
+                side_effect=ExportError("Export failed: disk full"),
+            ),
+            pytest.raises(SystemExit) as exc_info,
+        ):
+            main()
         assert exc_info.value.code == 1
-        assert "failed" in capsys.readouterr().err.lower()
+        assert capsys.readouterr().err == "Error: Export failed: disk full\n"
+
+    @pytest.mark.parametrize(
+        ("error", "status"),
+        [
+            (InvalidInputError("1 of 2 file(s) hold no flight"), 2),
+            (OutputRefusedError("Refusing"), 2),
+            (ExportError("Export failed"), 1),
+            (KMLHeatmapError("bundle"), 1),
+            (KeyboardInterrupt(), 130),
+        ],
+    )
+    def test_the_exit_status_tells_the_failures_apart(
+        self, workspace, capsys, error, status
+    ):
+        _, kml, out = workspace
+        with (
+            patch("sys.argv", ["kml-heatmap", str(kml), "--output-dir", str(out)]),
+            patch("kml_heatmap.renderer.create_progressive_heatmap", side_effect=error),
+            pytest.raises(SystemExit) as exc_info,
+        ):
+            main()
+        assert exc_info.value.code == status
+        err = capsys.readouterr().err
+        assert err.count("\n") == 1
+        assert err.startswith("Error: ")
+        assert "Traceback" not in err
+
+    def test_a_usage_error_exits_with_2(self, capsys):
+        with (
+            patch("sys.argv", ["kml-heatmap", "--jobs", "0", "x.kml"]),
+            pytest.raises(SystemExit) as exc_info,
+        ):
+            main()
+        assert exc_info.value.code == 2
+        assert "must be at least 1" in capsys.readouterr().err
 
     def test_overlapping_output_dir_refused_before_processing(self, tmp_path, capsys):
         # The output data directory (<output-dir>/data) would be the input dir
@@ -276,7 +333,7 @@ class TestOutputHandling:
         kml.write_text(MINIMAL_KML)
         with pytest.raises(SystemExit) as exc_info:
             _run([str(kml), "--output-dir", str(tmp_path)])
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == 2
         assert "Refusing" in capsys.readouterr().err
         assert not (tmp_path / "index.html").exists()
 
@@ -285,7 +342,7 @@ class TestOutputHandling:
         input_dir, kml, _ = workspace
         with pytest.raises(SystemExit) as exc_info:
             _run([str(kml), "--output-dir", str(input_dir)])
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == 2
         assert "Refusing to use output directory" in capsys.readouterr().err
         assert not (input_dir / "index.html").exists()
 
@@ -294,7 +351,7 @@ class TestOutputHandling:
         _, kml, _ = workspace
         with pytest.raises(SystemExit) as exc_info:
             _run([str(kml), "--output-dir", os.path.expanduser(dangerous)])
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == 2
         assert "dangerous" in capsys.readouterr().err
 
     def test_default_output_dir_next_to_input_is_accepted(self, workspace, monkeypatch):
@@ -316,7 +373,7 @@ class TestOutputHandling:
         with pytest.raises(SystemExit) as exc_info:
             _run([str(kml), "--output-dir", str(out)])
 
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == 2
         assert "--force" in capsys.readouterr().err
         assert (out / "index.html").read_text() == "my own page"
 
@@ -554,6 +611,24 @@ class TestObfuscateFlag:
         assert "2025-01-01T00:00:00Z" in renamed.read_text()
         assert mock_create.call_args.args[0] == [str(renamed)]
 
+    def test_a_charterware_kmz_is_refused_under_its_own_name(self, tmp_path, capsys):
+        input_dir = tmp_path / "input"
+        input_dir.mkdir()
+        kmz = input_dir / "2025-02-04_1002h_OE-AKI_LOAV-LOAV.kmz"
+        with zipfile.ZipFile(kmz, "w") as archive:
+            archive.writestr(
+                "doc.kml",
+                "<kml><Placemark><gx:Track><when>2025-02-04T10:02:15Z</when>"
+                "<gx:coord>12.0 51.5 100</gx:coord></gx:Track></Placemark></kml>",
+            )
+
+        with pytest.raises(SystemExit) as exc_info:
+            _run(["--obfuscate-inputs", str(kmz), "--output-dir", str(tmp_path / "o")])
+
+        assert exc_info.value.code != 0
+        assert list(input_dir.iterdir()) == [kmz]
+        assert f"Not obfuscated: {kmz}" in capsys.readouterr().err
+
 
 class TestMissingBundle:
     def test_stops_before_touching_the_inputs(self, tmp_path, bundle, capsys):
@@ -641,3 +716,215 @@ class TestObfuscationFailsClosed:
         err = capsys.readouterr().err
         assert "2024-03-14" in err
         assert "... and 5 more" in err
+
+
+FIXTURE_FLIGHTS = Path(__file__).parent / "fixtures" / "visual"
+
+LISTING = """\
+    file               year  aircraft  airports                                                   points  timed  note
+ok  1_DEAGJ_DA20.kml   2025  D-EAGJ    EDAQ Halle-Oppin - EDAQ Halle-Oppin                        612     yes    published
+--  2_DEAGJ_DA20.kml   2025  D-EAGJ    EDAQ Halle-Oppin - EDAQ Halle-Oppin                        612     yes    an exact copy of another file's flight
+ok  49_DEHYL_DA40.kml  2025  D-EHYL    EDDH Hamburg Helmut Schmidt - EDDH Hamburg Helmut Schmidt  697     yes    published
+ok  55_DEAGJ_DA20.kml  2025  D-EAGJ    EDAW Roitzschjora - EDAQ Halle-Oppin                       423     yes    published
+ok  61_DELGD_C182.kml  2025  D-ELGD    EDBA Arnstadt-Alkersleben - EDAQ Halle-Oppin               779     yes    published
+ok  75_DEHYL_DA40.kml  2026  D-EHYL    EDAQ Halle-Oppin - EDAQ Halle-Oppin                        469     yes    published
+--  90_DEAGJ_DA20.kml  -     -         -                                                          0       no     File is empty: <dir>/90_DEAGJ_DA20.kml
+5 of 7 flight(s) would be published
+"""  # noqa: E501
+
+
+class TestList:
+    def test_prints_every_flight_and_why_one_is_left_out(self, tmp_path, capsys):
+        flights = tmp_path / "flights"
+        shutil.copytree(FIXTURE_FLIGHTS, flights)
+        shutil.copy(flights / "1_DEAGJ_DA20.kml", flights / "2_DEAGJ_DA20.kml")
+        (flights / "90_DEAGJ_DA20.kml").write_text("")
+        before = sorted(path.name for path in flights.iterdir())
+
+        with (
+            patch("sys.argv", ["kml-heatmap", "--list", "-q", str(flights)]),
+            patch("kml_heatmap.terrain.TerrariumTiles") as tiles,
+        ):
+            main()
+
+        out = capsys.readouterr().out
+        assert out.replace(str(flights), "<dir>") == LISTING
+        # Nothing is written, and no tile is asked for
+        tiles.assert_not_called()
+        assert not (tmp_path / "docs").exists()
+        assert sorted(path.name for path in flights.iterdir()) == before
+
+    def test_the_symbols_on_a_terminal(self, monkeypatch):
+        monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+        text = format_listing(
+            [FlightListing("a.kml", 2025), FlightListing("b.kml", skipped="why")]
+        )
+        assert [line[:1] for line in text.splitlines()[1:3]] == ["✓", "⚠"]
+
+    def test_nothing_to_list_is_a_usage_error(self, tmp_path, capsys):
+        with (
+            patch("sys.argv", ["kml-heatmap", "--list", str(tmp_path)]),
+            pytest.raises(SystemExit) as exc_info,
+        ):
+            main()
+        assert exc_info.value.code == 2
+        assert "No KML files" in capsys.readouterr().err
+
+
+@pytest.fixture
+def restore_log_level():
+    """Put the logger back at INFO after a test that changes it."""
+    yield
+    set_log_level(logging.INFO)
+
+
+@pytest.mark.usefixtures("restore_log_level")
+class TestQuiet:
+    def test_only_the_final_line(self, workspace, capsys):
+        _, kml, out = workspace
+        result = MagicMock(years=[2025, 2026])
+
+        _run(["-q", str(kml), "--output-dir", str(out)], create_return=result)
+
+        assert logger.getEffectiveLevel() == logging.WARNING
+        assert capsys.readouterr().out == f"Wrote the site to {out} (2025, 2026)\n"
+
+    def test_debug_wins(self, workspace, capsys):
+        _, kml, out = workspace
+
+        _run(["-q", "--debug", str(kml), "--output-dir", str(out)])
+
+        assert logger.getEffectiveLevel() == logging.DEBUG
+        assert "KML Heatmap Generator" in capsys.readouterr().out
+
+
+class TestPrivate:
+    def test_is_passed_to_the_pipeline(self, workspace):
+        _, kml, out = workspace
+        plain = _run([str(kml), "--output-dir", str(out)])
+        private = _run(["--private", str(kml), "--output-dir", str(out)])
+        assert plain.call_args.kwargs["private"] is False
+        assert private.call_args.kwargs["private"] is True
+
+
+class TestJobs:
+    def test_caps_every_pool(self, workspace, monkeypatch):
+        _, kml, out = workspace
+        monkeypatch.setattr(workers, "_worker_limit", None)
+        monkeypatch.setattr(os, "process_cpu_count", lambda: 16)
+
+        _run(["--jobs", "3", str(kml), "--output-dir", str(out)])
+
+        assert workers.default_worker_count() == 3
+        assert workers.parse_worker_count(["a.kml"] * 8) <= 3
+
+    @pytest.mark.parametrize("value", ["0", "-1", "many"])
+    def test_refuses_a_count_that_is_none(self, value, capsys):
+        with (
+            patch("sys.argv", ["kml-heatmap", "--jobs", value, "x.kml"]),
+            pytest.raises(SystemExit) as exc_info,
+        ):
+            main()
+        assert exc_info.value.code == 2
+        assert "--jobs" in capsys.readouterr().err
+
+
+class TestCacheDir:
+    def test_is_set_before_the_pipeline_is_imported(self, workspace, monkeypatch):
+        input_dir, kml, out = workspace
+        cache = input_dir.parent / "cache"
+        monkeypatch.setenv("KML_HEATMAP_CACHE_DIR", "unchanged")
+
+        _run(["--cache-dir", str(cache), str(kml), "--output-dir", str(out)])
+
+        assert os.environ["KML_HEATMAP_CACHE_DIR"] == str(cache.resolve())
+
+    def test_the_cache_module_reads_it(self, tmp_path):
+        """In a fresh interpreter, as a run of the command line is one."""
+        script = (
+            "import sys; from kml_heatmap import cli; argv = sys.argv[1:]; "
+            "sys.argv = ['kml-heatmap', '--cache-dir', argv[0], '--list', argv[1]]\n"
+            "try:\n    cli.main()\nexcept SystemExit:\n    pass\n"
+            "from kml_heatmap import cache; print(cache.CACHE_DIR)"
+        )
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        env = {k: v for k, v in os.environ.items() if k != "KML_HEATMAP_CACHE_DIR"}
+        result = subprocess.run(  # noqa: S603
+            [sys.executable, "-c", script, str(tmp_path / "c"), str(empty)],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+        assert result.stdout.strip() == str((tmp_path / "c").resolve())
+
+
+class TestRefreshAirports:
+    def test_marks_the_cached_database_for_a_download_first(self, workspace, caplog):
+        _, kml, out = workspace
+        with (
+            patch("kml_heatmap.airport_lookup.refresh_airport_databases") as refresh,
+            caplog.at_level(logging.INFO, logger="kml_heatmap"),
+        ):
+            mock_create = _run(
+                ["--refresh-airports", str(kml), "--output-dir", str(out)]
+            )
+        refresh.assert_called_once_with()
+        mock_create.assert_called_once()
+        # The files stay until a download replaces them
+        assert (
+            "Marked the cached airport database for a fresh download" in caplog.messages
+        )
+
+    def test_not_without_the_flag(self, workspace):
+        _, kml, out = workspace
+        with patch("kml_heatmap.airport_lookup.refresh_airport_databases") as refresh:
+            _run([str(kml), "--output-dir", str(out)])
+        refresh.assert_not_called()
+
+
+class TestAircraftFilesUpToTheRoot:
+    def test_the_root_file_covers_its_subdirectories(self, tmp_path):
+        root = tmp_path / "data"
+        (root / "2025").mkdir(parents=True)
+        (root / "2025" / "x.kml").write_text(MINIMAL_KML)
+        (root / "aircraft.json").write_text(json.dumps({"D-EAGJ": "A"}))
+
+        mock_create = _run([str(root), "--output-dir", str(tmp_path / "out")])
+
+        assert mock_create.call_args.kwargs["aircraft_files"] == [
+            (root / "aircraft.json").resolve()
+        ]
+
+    def test_the_nearest_file_comes_first(self, tmp_path):
+        root = tmp_path / "data"
+        (root / "2025").mkdir(parents=True)
+        (root / "y.kml").write_text(MINIMAL_KML)
+        (root / "2025" / "x.kml").write_text(MINIMAL_KML)
+        (root / "aircraft.json").write_text(
+            json.dumps({"D-EAGJ": "root", "D-EHYL": "only at the root"})
+        )
+        (root / "2025" / "aircraft.json").write_text(json.dumps({"D-EAGJ": "near"}))
+
+        mock_create = _run([str(root), "--output-dir", str(tmp_path / "out")])
+
+        files = mock_create.call_args.kwargs["aircraft_files"]
+        assert files == [
+            (root / "2025" / "aircraft.json").resolve(),
+            (root / "aircraft.json").resolve(),
+        ]
+        assert merge_aircraft_data(files) == {
+            "D-EAGJ": "near",
+            "D-EHYL": "only at the root",
+        }
+
+    def test_not_above_the_input_root(self, tmp_path):
+        root = tmp_path / "data"
+        root.mkdir()
+        (root / "x.kml").write_text(MINIMAL_KML)
+        (tmp_path / "aircraft.json").write_text(json.dumps({"D-EAGJ": "above"}))
+
+        mock_create = _run([str(root), "--output-dir", str(tmp_path / "out")])
+
+        assert mock_create.call_args.kwargs["aircraft_files"] == []
