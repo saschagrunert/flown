@@ -42,7 +42,7 @@
     "@babel/parser": "^8.1.2",
     "@babel/types": "^8.1.2",
     "@eslint/js": "^10.0.1",
-    "@maplibre/maplibre-gl-style-spec": "26.8.0",
+    "@maplibre/maplibre-gl-style-spec": "26.9.0",
     "@playwright/test": "^1.65.1",
     "@types/geojson": "7946.0.16",
     "@types/node": "^26.6.6",
