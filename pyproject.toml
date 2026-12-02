@@ -43,7 +43,7 @@ dev = [
     # The audit of .github/workflows (make lint and the CI lint job)
     "zizmor>=1.33.1",
     # scripts/check_pins.py
-    "packaging>=26.3",
+    "packaging>=26.4",
     # The spell check (make lint, the pre-commit hook and the CI lint job),
     # a prebuilt binary of crate-ci/typos
     "typos>=1.52.2",
