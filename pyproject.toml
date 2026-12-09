@@ -33,7 +33,7 @@ test = [
     "pytest-xdist>=3.8.0",
     "pytest-randomly>=5.1.0",
     "coverage>=7.18.0",
-    "hypothesis>=6.170.24",
+    "hypothesis>=6.170.27",
     "lxml-stubs>=0.5.1",
 ]
 dev = [

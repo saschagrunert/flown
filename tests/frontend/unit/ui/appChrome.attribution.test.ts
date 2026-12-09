@@ -3,7 +3,7 @@
  * expands it (followAttributionHeight in ui/appChrome.ts)
  */
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { followAttributionHeight } from "../../../../flown/frontend/ui/appChrome";
 
 /** The ResizeObservers made since the last test, with what each observes */
@@ -50,14 +50,38 @@ function mapWithCredit(height: number | null): {
   };
 }
 
-/** Run the callback of the one observer, as a resize of the credit would */
+/** The frames asked for and not yet run or cancelled */
+const frames = new Map<number, FrameRequestCallback>();
+let lastFrame = 0;
+
+beforeEach(() => {
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    frames.set(++lastFrame, callback);
+    return lastFrame;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+});
+
+/** Run the frames asked for so far */
+function flushFrames(): void {
+  const pending = [...frames.values()];
+  frames.clear();
+  for (const callback of pending) callback(0);
+}
+
+/**
+ * Run the callback of the one observer, as a resize of the credit would,
+ * and the frame it asks for
+ */
 function resize(): void {
   const [observer] = observers;
   observer!.callback([], {} as ResizeObserver);
+  flushFrames();
 }
 
 afterEach(() => {
   observers.length = 0;
+  frames.clear();
   document.documentElement.style.removeProperty("--attribution-h");
 });
 
@@ -70,6 +94,23 @@ describe("followAttributionHeight", () => {
 
     expect(observers[0]!.observed).toEqual([credit]);
     resize();
+    expect(
+      document.documentElement.style.getPropertyValue("--attribution-h"),
+    ).toBe("18px");
+  });
+
+  it("sets the height a frame after the resize, not in the callback", () => {
+    // WebKit reports the left column's resize in the observers' own round
+    // as a "ResizeObserver loop" error
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const { map } = mapWithCredit(18);
+    followAttributionHeight(map, new AbortController().signal);
+
+    observers[0]!.callback([], {} as ResizeObserver);
+    expect(
+      document.documentElement.style.getPropertyValue("--attribution-h"),
+    ).toBe("");
+    flushFrames();
     expect(
       document.documentElement.style.getPropertyValue("--attribution-h"),
     ).toBe("18px");
@@ -111,9 +152,14 @@ describe("followAttributionHeight", () => {
     const lifetime = new AbortController();
     followAttributionHeight(map, lifetime.signal);
 
+    observers[0]!.callback([], {} as ResizeObserver);
     lifetime.abort();
+    flushFrames();
 
     expect(observers[0]!.disconnected).toBe(true);
+    expect(
+      document.documentElement.style.getPropertyValue("--attribution-h"),
+    ).toBe("");
     credit!.querySelector("span")!.click();
     expect(credit!.classList.contains("is-expanded")).toBe(false);
   });
