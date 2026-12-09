@@ -174,7 +174,7 @@ export function followAttributionHeight(
     { signal },
   );
   if (typeof ResizeObserver === "undefined") return;
-  const observer = new ResizeObserver(() => {
+  const measure = (): void => {
     const height = credit.getBoundingClientRect().height;
     // Hidden while a sheet covers its corner: the chrome keeps its place
     if (height > 0) {
@@ -183,9 +183,21 @@ export function followAttributionHeight(
         `${height}px`,
       );
     }
+  };
+  // A frame later, not in the observer's callback: the property stops the
+  // left column above a legend (styles.css), which another observer
+  // watches (utils/scrollFade.ts), and WebKit reports a resize of that in
+  // the same round as an error, "ResizeObserver loop completed"
+  let frame = 0;
+  const observer = new ResizeObserver(() => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(measure);
   });
   observer.observe(credit);
-  signal.addEventListener("abort", () => observer.disconnect());
+  signal.addEventListener("abort", () => {
+    cancelAnimationFrame(frame);
+    observer.disconnect();
+  });
 }
 
 /**
