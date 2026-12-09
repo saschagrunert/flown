@@ -1568,19 +1568,20 @@ class TestKmz:
         with pytest.raises(KMLParseError, match="is encrypted"):
             _parse_kml_tree(str(kmz))
 
-    def test_an_unknown_compression_is_refused(self, tmp_path, monkeypatch):
-        kmz = _kmz(tmp_path / "deflate64.kmz", {"doc.kml": KMZ_TRACK})
-        real = zipfile.ZipFile.infolist
+    def test_an_unknown_compression_is_refused(self, tmp_path):
+        kmz = Path(_kmz(tmp_path / "deflate64.kmz", {"doc.kml": KMZ_TRACK}))
+        with zipfile.ZipFile(kmz) as archive:
+            info = archive.infolist()[0]
+            central = archive.start_dir
+        data = bytearray(kmz.read_bytes())
+        # Deflate64 (method 9) in the local header and in the central
+        # directory: zipfile 3.14.11 refuses a mismatch between the two
+        data[info.header_offset + 8 : info.header_offset + 10] = b"\x09\x00"
+        data[central + 10 : central + 12] = b"\x09\x00"
+        kmz.write_bytes(bytes(data))
 
-        def deflate64(archive):
-            infos = real(archive)
-            for info in infos:
-                info.compress_type = 9
-            return infos
-
-        monkeypatch.setattr(zipfile.ZipFile, "infolist", deflate64)
         with pytest.raises(KMLParseError, match="uses a compression"):
-            _parse_kml_tree(kmz)
+            _parse_kml_tree(str(kmz))
 
     def test_a_damaged_member_is_refused(self, tmp_path):
         kmz = Path(_kmz(tmp_path / "damaged.kmz", {"doc.kml": KMZ_TRACK}))
