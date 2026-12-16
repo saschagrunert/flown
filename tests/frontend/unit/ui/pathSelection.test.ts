@@ -12,6 +12,7 @@ import {
   createMockApp,
   createDataset,
   createSegment,
+  expectGestureEndedBefore,
   asMapApp,
   measureSafeArea,
   type MockApp,
@@ -1171,6 +1172,7 @@ describe("PathSelection", () => {
           ],
           { padding: expect.any(Object) as unknown },
         );
+        expectGestureEndedBefore(map.stop, map.fitBounds);
       });
 
       it("frames one under its own profile", async () => {

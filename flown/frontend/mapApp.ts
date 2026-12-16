@@ -61,6 +61,7 @@ import { applyGradientTokens } from "./utils/colors";
 import { renderControlIcons } from "./utils/icons";
 import {
   cssVar,
+  endGesture,
   DOUBLE_TAP_MS,
   followContextLoss,
   isOnMarker,
@@ -1061,7 +1062,9 @@ export class MapApp {
     // Measured first, as the fit itself does, and compared once it is over:
     // the moves of its animation end in the camera it aims at.
     const map = this.map;
-    map?.fitBounds(this.measureStartView(map), {
+    if (!map) return;
+    endGesture(map);
+    map.fitBounds(this.measureStartView(map), {
       padding: startViewPadding(map.getContainer()),
       pitch: 0,
     });

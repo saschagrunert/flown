@@ -33,6 +33,7 @@ import {
   asMapApp,
   createDataset,
   createMockApp,
+  expectGestureEndedBefore,
   isHeld,
   el,
   segmentOf,
@@ -182,6 +183,7 @@ describe("hotspot tour", () => {
     });
     expect((fly["center"] as number[])[0]).toBeCloseTo(HOME[1], 2);
     expect(tag).toBe(REPLAY_CAMERA_MOVE);
+    expectGestureEndedBefore(map().stop, map().flyTo);
 
     expect(panel().hidden).toBe(false);
     expect(text("hotspot-tour-count")).toBe("1 of 2");

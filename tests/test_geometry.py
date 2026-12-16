@@ -20,7 +20,7 @@ from flown.geometry import (
     longitude_difference,
     planar_km,
     planar_metres,
-    trim_path_ends,
+    trim_span,
     true_bearing,
     web_mercator,
 )
@@ -31,6 +31,11 @@ DATA_DIR = Path(__file__).parent.parent / "data"
 
 latitudes = st.floats(min_value=-90.0, max_value=90.0)
 longitudes = st.floats(min_value=-180.0, max_value=180.0)
+
+
+def trim_path_ends(path, metres, smoothed=None):
+    """The points of ``path`` that ``trim_span`` keeps."""
+    return list(path[trim_span(path, metres, smoothed)])
 
 
 class TestHaversineDistance:

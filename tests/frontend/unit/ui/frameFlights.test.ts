@@ -18,6 +18,7 @@ import {
   createMockApp,
   createSegment,
   type MockApp,
+  expectGestureEndedBefore,
 } from "../../testHelpers";
 
 /** A flight north from the Rhine, two fixes and one segment */
@@ -83,6 +84,7 @@ describe("frameFlights", () => {
       expect.objectContaining({ bearing: 20, maxZoom: AUTO_ZOOM_FOLLOW }),
     ]);
     expect(tilted["animate"]).toBe(true);
+    expectGestureEndedBefore(map.stop, map.easeTo);
   });
 
   it("frames a flight across the antimeridian there, not the whole world", () => {

@@ -34,7 +34,7 @@ import {
   mockControl,
   resetMapLibreMock,
 } from "../../../mocks/maplibre-gl";
-import { measureSafeArea } from "../../testHelpers";
+import { measureSafeArea, expectGestureEndedBefore } from "../../testHelpers";
 import { resetSafeArea } from "../../../../flown/frontend/utils/safeArea";
 import { logError } from "../../../../flown/frontend/utils/logger";
 
@@ -345,6 +345,8 @@ describe("mapHelpers", () => {
       panPopupIntoView(map, openPopup(map, rect(100, 100, 300, 300)), 16);
 
       expect(map.panBy).not.toHaveBeenCalled();
+      // Nor is a drag of the user's ended for nothing
+      expect(map.stop).not.toHaveBeenCalled();
     });
 
     it("pans by what sticks out at the top left, plus the padding", () => {
@@ -352,6 +354,16 @@ describe("mapHelpers", () => {
       panPopupIntoView(map, openPopup(map, rect(-20, 6, 180, 200)), 16);
 
       expect(map.panBy).toHaveBeenCalledWith([-36, -10], { animate: true });
+      // Not as its content changes, which may be under a drag
+      expect(map.stop).not.toHaveBeenCalled();
+    });
+
+    it("ends the gesture before the pan of a popup the user opened", () => {
+      const map = mapStub();
+      const popup = openPopup(map, rect(-20, 6, 180, 200));
+      panPopupIntoView(map, popup, 16, true, true);
+
+      expectGestureEndedBefore(map.stop, map.panBy);
     });
 
     it("pans by what sticks out at the bottom right", () => {

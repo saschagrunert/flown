@@ -35,7 +35,7 @@ import {
 } from "./heldControls";
 import { domCache } from "../utils/domCache";
 import { setControlIcon } from "../utils/icons";
-import { FIELDS, isPageEscape } from "../utils/mapHelpers";
+import { endGesture, FIELDS, isPageEscape } from "../utils/mapHelpers";
 import { prefersReducedMotion } from "../utils/motion";
 import { announceInRegion, announceStatus, showToast } from "../utils/toast";
 import { nameButton } from "./crossSectionElements";
@@ -246,6 +246,7 @@ export class ReplayAllControls {
     const fit = this.fit(before === null ? pitch : TILT_PITCH, panel);
     if (fit) {
       const { flat, ...camera } = fit;
+      endGesture(map);
       map.easeTo({
         ...camera,
         animate: !prefersReducedMotion(),
@@ -312,6 +313,7 @@ export class ReplayAllControls {
     const map = this.app.map;
     state.pitchBefore = null;
     if (pitch !== null && map) {
+      endGesture(map);
       map.easeTo({ pitch });
       // Until the map gets there: a tilt the user gives it later is theirs
       // (see restingPitch). Registered after the ease, whose start ends the

@@ -34,7 +34,6 @@ __all__ = [
     "longitude_difference",
     "planar_km",
     "planar_metres",
-    "trim_path_ends",
     "trim_span",
     "true_bearing",
     "web_mercator",
@@ -273,12 +272,12 @@ def _flight_span(path: Sequence[TrackPoint]) -> tuple[int | None, int | None]:
     )
 
 
-def trim_path_ends(
+def trim_span(
     path: Sequence[TrackPoint],
     metres: float,
     smoothed: Sequence[TrackPoint] | None = None,
-) -> list[TrackPoint]:
-    """``path`` without its ground at either end and what is near it.
+) -> slice:
+    """``path`` without its ground at either end and what is near it, as a slice.
 
     Where the times tell where the flight began and ended (``_flight_span``,
     of the path with the glitches of its altitudes ``smoothed`` over, or as
@@ -291,21 +290,8 @@ def trim_path_ends(
     ends with the last that is farther from its last. A path that never
     leaves the circles (a recording of a taxi) is left with its first point
     alone, which the export leaves out as a path that does not move: kept
-    whole, it would publish the spot. The points left are those of
-    ``trim_span``.
-    """
-    return list(path[trim_span(path, metres, smoothed)])
-
-
-def trim_span(
-    path: Sequence[TrackPoint],
-    metres: float,
-    smoothed: Sequence[TrackPoint] | None = None,
-) -> slice:
-    """The points of ``path`` that ``trim_path_ends`` keeps, as a slice.
-
-    It cuts ``smoothed`` alike, which has the points of ``path`` in their
-    order.
+    whole, it would publish the spot. The slice cuts ``smoothed``
+    alike, which has the points of ``path`` in their order.
     """
     if metres <= 0 or len(path) < 2:
         return slice(0, len(path))

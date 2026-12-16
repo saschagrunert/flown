@@ -40,6 +40,7 @@ import {
   createMockApp,
   isHeld,
   segmentOf,
+  expectGestureEndedBefore,
 } from "../../testHelpers";
 import { setColorLayer } from "../../../../flown/frontend/ui/layerVisibility";
 import * as motion from "../../../../flown/frontend/utils/motion";
@@ -243,6 +244,7 @@ describe("ReplayManager activation", () => {
       expect(easeTo).toHaveBeenCalledWith(
         expect.objectContaining({ center: [16.0, 48.0] }),
       );
+      expectGestureEndedBefore(mockApp.map!.stop, mockApp.map!.easeTo);
       replayManager.toggleReplay();
       easeTo.mockClear();
 
@@ -264,7 +266,16 @@ describe("ReplayManager activation", () => {
       );
       replayManager.toggleReplay();
 
+      // The end of a move tells its listeners, which forget where it was
+      // going: so does ending the gesture for the replay's own (regression)
+      mockApp.map!.stop.mockImplementation(() => {
+        mockApp.replayState.layingBack = null;
+        mockApp.replayState.returningTo = null;
+        return mockApp.map!;
+      });
+
       // The replay of all flights lays the map back flat
+      mockApp.map!.jumpTo({ pitch: 40 });
       mockApp.replayState.layingBack = 0;
       easeTo.mockClear();
       replayManager.toggleReplay();
@@ -1408,7 +1419,9 @@ describe("ReplayManager activation", () => {
       // nothing to the map until the flight left the viewport
       const [lat, lon] = replayInProgress();
 
+      mockApp.map!.stop.mockClear();
       replayManager.toggleAutoZoom();
+      expectGestureEndedBefore(mockApp.map!.stop, mockApp.map!.easeTo);
 
       expect(mockApp.map!.easeTo).toHaveBeenCalledWith({
         center: [lon, lat],

@@ -875,7 +875,7 @@ def trim_paths(
 ) -> tuple[FlightPathGroup, list[PathMetadata], FlightPathGroup | None]:
     """Every path without its ground at its ends and what is near it.
 
-    See ``trim_path_ends``, which reads where each flight began and ended
+    See ``trim_span``, which reads where each flight began and ended
     with the glitches of its altitudes smoothed over, as the statistics
     are; the paths as they are for 0. For the build (``_plan``) and
     ``--list`` (``listing.list_flights``) alike, so that the list shows
@@ -1258,7 +1258,7 @@ def build_site(
     meta tag in the page). ``trim_ends`` leaves out the ground of every
     flight before its takeoff and after its landing, and its points within
     that many metres of where the rest starts and ends (see
-    ``geometry.trim_path_ends``): the taxiing, and the spot the aircraft is
+    ``geometry.trim_span``): the taxiing, and the spot the aircraft is
     parked on.
     """
     if trim_ends < 0:

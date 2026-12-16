@@ -356,7 +356,7 @@ def _generate(
     the site. ``quiet`` leaves out the banner and prints one line at the end.
     ``trim_ends`` leaves out the ground of every flight before its takeoff
     and after its landing, and its points within that many metres of where
-    the rest starts and ends (see ``geometry.trim_path_ends``).
+    the rest starts and ends (see ``geometry.trim_span``).
 
     The generated site never carries a flight date finer than the year,
     whatever the inputs hold: the exported paths keep their year, their

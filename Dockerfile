@@ -7,10 +7,10 @@
 # uv, which installs the Python dependencies from uv.lock below. Only its
 # binary is used, mounted into the step that runs it, so it never becomes a
 # layer of the image. The same release as CI (scripts/check_pins.py).
-FROM ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 # Stage 1: build the JavaScript bundles
-FROM docker.io/library/node:26.12.1-slim@sha256:94816674c62774da0d099a947bf4613b9e1972a2733abd0d0cd80e795f8411d0 AS js-builder
+FROM docker.io/library/node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS js-builder
 
 WORKDIR /build
 

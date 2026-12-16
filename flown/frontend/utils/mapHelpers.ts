@@ -485,18 +485,32 @@ export function slideMapBesideRail(
 }
 
 /**
+ * End what the user's hand is doing to the map, before a camera move a
+ * control asks for. MapLibre lets a gesture go on under a camera move of
+ * the app (since 6.17) and ends the move for it in the next frame, and the
+ * wheel counts as one for 200 ms after its last turn: a control pressed
+ * right after a zoom would do nothing. Not for the moves the app makes on
+ * its own, as the follow of a replay: those leave the map to the user.
+ */
+export function endGesture(map: MapLibreMap): void {
+  map.stop();
+}
+
+/**
  * Pan the map just far enough that an open popup is inside it, `padding`
  * pixels clear of every edge. Leaflet did this by itself (autoPan); MapLibre
  * opens a popup wherever its anchor is, half outside the map if need be.
  * A popup larger than the map is aligned at its top left, where it starts
  * to read. Where the map fills the screen, the edges are those of the safe
- * area, clear of the status bar and the home indicator.
+ * area, clear of the status bar and the home indicator. `pressed` when the
+ * user has just opened it (see endGesture), not as its content changes.
  */
 export function panPopupIntoView(
   map: MapLibreMap,
   popup: Popup,
   padding = 16,
   animate = true,
+  pressed = false,
 ): void {
   if (!popup.isOpen()) return;
   const box = popup.getElement().getBoundingClientRect();
@@ -521,6 +535,7 @@ export function panPopupIntoView(
     box.bottom - (bottom - padding),
   );
   if (dx === 0 && dy === 0) return;
+  if (pressed) endGesture(map);
   if (map.getPitch() === 0 && map.getProjection()?.type !== "globe") {
     map.panBy([dx, dy], { animate });
     return;

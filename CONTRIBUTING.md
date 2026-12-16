@@ -172,7 +172,8 @@ here, not an oversight: adding the parentheses back is undone on the next
 - The published page carries MapLibre GL JS and html-to-image itself:
   `scripts/vendor.js` takes them out of `node_modules` at build time, so
   `package-lock.json` is the only place their versions are pinned and Dependabot
-  can bump them like anything else. Nothing loads from a CDN, and the e2e
+  can bump them like anything else. The page itself loads no code from a CDN;
+  only the worker of Your flights does ([SECURITY.md](SECURITY.md)). The e2e
   fixture fails any test whose page reaches a third-party origin.
 - AI assistant files (`AGENTS.md`, `.claude/`) are ignored by git and the
   container build context; keep them local.
@@ -181,7 +182,7 @@ here, not an oversight: adding the parentheses back is undone on the next
 
 - Use conventional prefixes as seen in the history: `fix:`, `feat:`, `perf:`,
   `refactor:`, `build:`, `ui:`, `test:`, `docs:`, `chore:`, `ci:` (Dependabot
-  uses `npm`, `uv`, `docker`, `pre-commit` and `ci`).
+  uses `npm`, `uv`, `docker` and `ci`).
 - Sign off every commit: `git commit -s`. The Developer Certificate of Origin
   applies.
 - Keep one commit per branch. Amend it when addressing review feedback and keep

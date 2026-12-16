@@ -61,6 +61,7 @@ import {
   isHeld,
   mountElements,
   type MockApp,
+  expectGestureEndedBefore,
 } from "../../testHelpers";
 
 const toast = vi.hoisted(() => ({
@@ -874,10 +875,12 @@ describe("the replay of all flights", () => {
 
       expect(fitted()).toMatchObject({ pitch: 50 });
       expect(map().getPitch()).toBe(50);
+      expectGestureEndedBefore(map().stop, map().easeTo);
 
       controls.close();
 
       expect(map().easeTo).toHaveBeenLastCalledWith({ pitch: 0 });
+      expectGestureEndedBefore(map().stop, map().easeTo);
       expect(map().getPitch()).toBe(0);
     });
 

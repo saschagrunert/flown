@@ -1180,10 +1180,17 @@ jobs:
   # Publishing waits for every test job, through the one job that checks
   # them all. The security and pyodide jobs are not gates: a new advisory
   # for a test dependency or an outage of Pyodide's CDN must not hold back
-  # new flights, and the weekly run reports either anyway.
+  # new flights, and the weekly run reports either anyway. Whether they
+  # passed is up to checks alone: without a status function in its condition
+  # GitHub skips a job as soon as one anywhere up the chain was skipped, and
+  # a copy with FLOWN_OWN_FLIGHTS, whose e2e jobs are, published nothing. So
+  # for deploy.
   publishable:
     needs: checks
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: >-
+      !cancelled() && needs.checks.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -1263,7 +1270,9 @@ jobs:
     needs:
       - publishable
       - site
-    if: needs.publishable.outputs.publish == 'true'
+    if: >-
+      !cancelled() && needs.site.result == 'success' &&
+      needs.publishable.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Deployments never overlap and are never cancelled half way

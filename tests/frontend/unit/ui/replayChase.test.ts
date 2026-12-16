@@ -25,6 +25,7 @@ import {
   unmountReplayDom,
   type MockApp,
 } from "./replayTestSetup";
+import { expectGestureEndedBefore } from "../../testHelpers";
 
 vi.mock("../../../../flown/frontend/utils/htmlGenerators", () => ({
   generateSegmentPopupHtml: vi.fn(() => "<div>popup</div>"),
@@ -190,12 +191,14 @@ describe("ReplayManager chase view", () => {
     replayManager.toggleChase();
     replayManager.playReplay();
     vi.advanceTimersByTime(160);
+    map.stop.mockClear();
 
     replayManager.toggleReplay();
 
     // Told once, before the ease; the ease ends in a `moveend` of its own
     expect(ends).toEqual(["zoomend", "moveend"]);
     expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expectGestureEndedBefore(map.stop, map.easeTo);
   });
 
   it("leaves a map without its WebGL context alone as the replay closes, and tells it of the rest once it is back", () => {
