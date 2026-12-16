@@ -94,7 +94,8 @@ export const MAP_MAX_PITCH = 85;
 /**
  * The sky above the horizon of a steeply tilted map: the dark of the base
  * style, a shade lighter at the horizon, with the far ground fading into
- * it, so the map ends in a haze rather than an edge against nothing. A
+ * it, so the map ends in a haze rather than an edge against nothing. Since
+ * MapLibre 6.22 also where no terrain is drawn, as without the 3D view. A
  * style property, which the base style does not set; the app's styles
  * carry it (see FALLBACK_STYLE and withDataLayers).
  */
