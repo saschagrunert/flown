@@ -29,7 +29,12 @@ import { announceStatus } from "../../../../flown/frontend/utils/toast";
 import * as motion from "../../../../flown/frontend/utils/motion";
 import type { Airport } from "../../../../flown/frontend/types";
 import type { Map as MockMap } from "../../../mocks/maplibre-gl";
-import { asMapApp, createMockApp, type MockApp } from "../../testHelpers";
+import {
+  asMapApp,
+  createMockApp,
+  type MockApp,
+  expectGestureEndedBefore,
+} from "../../testHelpers";
 
 vi.mock("../../../../flown/frontend/utils/toast", async (original) => ({
   ...(await original<
@@ -820,6 +825,7 @@ describe("a pick", () => {
       bearing: 30,
       animate: true,
     });
+    expectGestureEndedBefore(map.stop, map.fitBounds);
     // Clear of the panels over the map
     expect(Object.keys(options["padding"] as object).sort()).toEqual([
       "bottom",

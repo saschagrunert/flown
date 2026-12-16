@@ -1,7 +1,7 @@
 /**
  * Test helper types and utilities
  */
-import { vi, type Mock } from "vitest";
+import { expect, vi, type Mock } from "vitest";
 import type { MapApp } from "../../flown/frontend/mapApp";
 import type { DataManager } from "../../flown/frontend/ui/dataManager";
 import type {
@@ -895,4 +895,17 @@ export function stubAnimationFrames(): StubbedAnimationFrames {
     },
     pending: () => frames.size,
   };
+}
+
+/**
+ * That the last call of a camera move came right after the gesture on the
+ * map was ended (endGesture in utils/mapHelpers.ts), which MapLibre would
+ * otherwise drop the move for
+ */
+export function expectGestureEndedBefore(stop: Mock, move: Mock): void {
+  expect(move).toHaveBeenCalled();
+  const moved = move.mock.invocationCallOrder.at(-1)!;
+  const stopped = stop.mock.invocationCallOrder.filter((at) => at < moved);
+  const earlier = move.mock.invocationCallOrder.at(-2) ?? 0;
+  expect(stopped.at(-1) ?? 0).toBeGreaterThan(earlier);
 }

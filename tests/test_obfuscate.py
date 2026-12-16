@@ -1558,6 +1558,45 @@ class TestCheckObfuscated:
             ["File name may contain a date in another language: 16 kolovoza 2026"],
         )
 
+    def test_the_id_of_a_line_style_is_no_date_and_time(self, tmp_path):
+        """Google My Maps names its styles by colour and width (regression)"""
+        kml_file = tmp_path / "1_DEHYL_DA40.kml"
+        body = (
+            '<Style id="line-010101-1200-nodesc"/><Placemark>'
+            "<name>{}</name><styleUrl>#line-010101-1200-nodesc</styleUrl>"
+            # Not free text either, which the rewrite would not change
+            "<styleUrl>line-010101-1200</styleUrl>"
+            "</Placemark>"
+        )
+        kml_file.write_text(_kml(body.format("EDDS")), encoding="utf-8")
+        assert check_kml(kml_file)[0] == []
+
+        kml_file.write_text(_kml(body.format("EDDS 260101_1430")), encoding="utf-8")
+        assert check_kml(kml_file)[0] == [
+            "Time of day gives the flight away, remove it: 1430"
+        ]
+        assert obfuscate_kml_file(kml_file)
+        assert "<name>EDDS 260101</name>" in kml_file.read_text(encoding="utf-8")
+        assert check_kml(kml_file)[0] == []
+
+    def test_the_name_of_a_recorder_file_warns(self, tmp_path):
+        """A glider's recorder names its files by the day: August 16th 2026"""
+        name = "68GV0FS1"
+        kml_file = tmp_path / f"{name}.kml"
+        kml_file.write_text(
+            f"<kml><Placemark><name>{name}.IGC</name>"
+            "<styleUrl>#7C8FA0B1</styleUrl></Placemark></kml>",
+            encoding="utf-8",
+        )
+        assert check_kml(kml_file) == (
+            [],
+            [
+                "File name may be a flight recorder's, which starts with the date: "
+                + name,
+                "Name may be a flight recorder's, which starts with the date: " + name,
+            ],
+        )
+
     def test_the_directory_check_keeps_the_warnings_apart(self, tmp_path):
         (tmp_path / "1_DEHYL_DA40.kml").write_text(
             "<kml><Placemark><name>Let 16 kolovoza 2026</name>"
@@ -2657,6 +2696,8 @@ class TestRenameDatedFiles:
             ("Flug_2026_Mai.kml", "Flug.kml"),
             ("Repules_2026_augusztus_16_DA40.kml", "Repules_DA40.kml"),
             ("Lot_16.VII.2026_DA40.kml", "Lot_DA40.kml"),
+            # The time after a short date of January 1st (regression)
+            ("1_DEHYL_260101_143012.kml", "1_DEHYL_260101.kml"),
         ],
     )
     def test_names(self, tmp_path, name, renamed):

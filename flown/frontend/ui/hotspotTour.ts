@@ -55,7 +55,13 @@ import {
 import { domCache } from "../utils/domCache";
 import { DEGREES_TO_RADIANS, metresPerPixel } from "../utils/geometry";
 import { setControlIcon, type IconName } from "../utils/icons";
-import { FIELDS, isPageEscape, mapSize, toLngLat } from "../utils/mapHelpers";
+import {
+  endGesture,
+  FIELDS,
+  isPageEscape,
+  mapSize,
+  toLngLat,
+} from "../utils/mapHelpers";
 import { prefersReducedMotion } from "../utils/motion";
 import { announceInRegion, announceStatus, showToast } from "../utils/toast";
 import {
@@ -404,6 +410,7 @@ export function createHotspotTour(app: MapApp): HotspotTour {
       // or a resize of the window one more or one less: measured as it
       // changes, not only as a step is shown. Taken off as the tour ends.
       followPanelHeight(panel.root, listening.signal, TOUR_PANEL_HEIGHT_VAR);
+      endGesture(map);
       goTo(0);
       (stepping ? panel.next : panel.play).focus();
     },

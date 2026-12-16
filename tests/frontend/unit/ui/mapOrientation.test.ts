@@ -10,6 +10,7 @@ import { REPLAY_CAMERA_MOVE } from "../../../../flown/frontend/utils/mapHelpers"
 import {
   asMapApp,
   createMockApp,
+  expectGestureEndedBefore,
   mountElements,
   type MockApp,
 } from "../../testHelpers";
@@ -158,6 +159,8 @@ describe("MapOrientation", () => {
       orientation.resetNorth();
 
       expect(app.map!.easeTo).toHaveBeenCalledWith({ bearing: 0, pitch: 0 });
+      // A wheel zoom just before would drop the move (regression)
+      expectGestureEndedBefore(app.map!.stop, app.map!.easeTo);
       expect(app.map!.getBearing()).toBe(0);
       expect(app.map!.getPitch()).toBe(0);
     });
@@ -259,6 +262,7 @@ describe("MapOrientation", () => {
 
       expect(app.threeDVisible).toBe(true);
       expect(app.map!.easeTo).toHaveBeenCalledWith({ pitch: 50 });
+      expectGestureEndedBefore(app.map!.stop, app.map!.easeTo);
       expect(app.uiToggles.toggleAltitude).not.toHaveBeenCalled();
     });
 

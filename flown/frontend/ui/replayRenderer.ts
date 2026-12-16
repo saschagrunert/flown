@@ -457,9 +457,14 @@ export class ReplayRenderer {
   /**
    * Fill the airplane popup with the data of the segment at the current
    * replay time, and open it. Pass the already known segment index to avoid
-   * a second lookup when called from the frame loop.
+   * a second lookup when called from the frame loop, and `pressed` when the
+   * user has just opened it (see panPopupIntoView).
    */
-  updateAirplanePopup(state: ReplayState, index?: number): void {
+  updateAirplanePopup(
+    state: ReplayState,
+    index?: number,
+    pressed = false,
+  ): void {
     if (!state.airplaneMarker || !this.app.replayActive) return;
 
     const segments = state.segments;
@@ -493,7 +498,13 @@ export class ReplayRenderer {
     // click on an airplane near the top edge opened the popup off the map.
     const map = this.app.map;
     if (map && !state.playing) {
-      panPopupIntoView(map, airplane.popup, undefined, !prefersReducedMotion());
+      panPopupIntoView(
+        map,
+        airplane.popup,
+        undefined,
+        !prefersReducedMotion(),
+        pressed,
+      );
     }
   }
 

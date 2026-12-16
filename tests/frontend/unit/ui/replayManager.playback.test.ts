@@ -20,6 +20,7 @@ import {
   unmountReplayDom,
   type MockApp,
 } from "./replayTestSetup";
+import { expectGestureEndedBefore } from "../../testHelpers";
 
 vi.mock("../../../../flown/frontend/utils/htmlGenerators", () => ({
   generateSegmentPopupHtml: vi.fn(() => "<div>popup</div>"),
@@ -140,7 +141,10 @@ describe("ReplayManager playback", () => {
       replayManager.state.currentTime = replayManager.state.maxTime;
       replayManager.state.autoZoom = true;
 
+      mockApp.map!.stop.mockClear();
+      mockApp.map!.easeTo.mockClear();
       replayManager.playReplay();
+      expectGestureEndedBefore(mockApp.map!.stop, mockApp.map!.easeTo);
 
       // The follow zoom in map units, over half a second in milliseconds
       expect(AUTO_ZOOM_FOLLOW).toBe(15);

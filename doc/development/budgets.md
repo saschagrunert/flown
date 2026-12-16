@@ -50,7 +50,7 @@ The policy is written above the budgets in `build.js`:
   paid for in the commit message; the comment above the budget only says what it
   covers and how large that was when it was set
 - An app bundle gets about 2 KB of raw and 1 KB of gzipped room over its size
-  when the budget is set, a vendored file about 1 %
+  when the budget is set, MapLibre about 5 %
 - The gzipped budget catches what the raw one rewards the wrong way: a change
   that saves raw bytes by making the code harder to compress
 - Size a raise by the sizes CI prints (the "Build the JavaScript bundle" step of

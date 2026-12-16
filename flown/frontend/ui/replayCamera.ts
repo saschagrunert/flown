@@ -13,6 +13,7 @@ import {
 } from "./replayState";
 import { AUTO_ZOOM_MIN, MAX_FRAME_S } from "../utils/constants";
 import {
+  endGesture,
   hasLostContext,
   isBehindGlobe,
   mapSize,
@@ -266,10 +267,11 @@ class UserMapMovement {
 
   /**
    * A start that carries a DOM event is the user's. One that carries none
-   * is a camera move of the app, and every camera move of MapLibre resets
-   * the gesture handlers first: whatever the user was doing has ended with
-   * it. That is the only word of it for a drag or a pinch, which MapLibre
-   * ends without a `moveend` when it is cut short this way.
+   * is a camera move of the app, and one a control asked for has ended
+   * whatever the user was doing (endGesture). That is the only word of it
+   * for a drag or a pinch, which MapLibre ends without a `moveend` when it
+   * is cut short this way. The app's other moves wait for the user's hand
+   * (keepAirplaneInView).
    */
   private readonly onMoveStart = (e: { originalEvent?: unknown }): void => {
     this.moving = e.originalEvent !== undefined;
@@ -744,6 +746,7 @@ export class ReplayCamera {
           ? { ...saved, center: { lng: position[1], lat: position[0] } }
           : saved;
       const animate = !prefersReducedMotion();
+      endGesture(map);
       map.easeTo({ ...camera, duration: CHASE_RESTORE_MS, animate });
       this.restoring = {
         camera,
@@ -787,9 +790,9 @@ export class ReplayCamera {
     // A zoom in flight, auto-zoom's own or the user's, is left to finish:
     // a camera move of MapLibre ends the one before it, and the pan would
     // freeze the zoom half way
-    // The same goes for the user's hand on the map: a camera move resets
-    // every gesture, so a pan on each frame would end a drag or a pinch the
-    // moment it starts. The follow picks up again once the airplane nears
+    // The same goes for the user's hand on the map: a drag or a pinch ends
+    // the pan of every frame, and the two would pull the map both ways. The
+    // follow picks up again once the airplane nears
     // the edge after they let go, and so it does after the compass on its
     // way north, which is a move of the app.
     // And a move of the replay's own to the next of several flights (see

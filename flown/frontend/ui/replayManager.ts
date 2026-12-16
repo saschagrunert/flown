@@ -24,6 +24,7 @@ import { groundProfilesFt } from "../calculations/groundProfile";
 import { shownSelection } from "../calculations/datasetIndex";
 import { appendCurve } from "../calculations/curves";
 import {
+  endGesture,
   FIELDS,
   isPageEscape,
   toBounds,
@@ -667,8 +668,8 @@ export class ReplayManager {
     this.app.layerManager.closeSegmentPopup();
   }
 
-  updateReplayAirplanePopup(): void {
-    this.renderer.updateAirplanePopup(this.state);
+  updateReplayAirplanePopup(pressed = false): void {
+    this.renderer.updateAirplanePopup(this.state, undefined, pressed);
   }
 
   initializeReplay(moveCamera = true): boolean {
@@ -933,7 +934,7 @@ export class ReplayManager {
     this.state.airplaneMarker = new AirplaneMarker(
       this.app.map,
       [startCoords[0], startCoords[1]],
-      () => this.updateReplayAirplanePopup(),
+      () => this.updateReplayAirplanePopup(true),
     );
 
     return true;
@@ -944,12 +945,14 @@ export class ReplayManager {
     const startCoords = firstSegment?.coords[0];
     if (!startCoords || !this.app.map) return;
 
+    // A lay-back, or a flight back to the user's view, it cuts short goes
+    // on to where it was going: read before it ends, which forgets that
+    const pitch = userView(this.app)?.pitch ?? 0;
+    endGesture(this.app.map);
     this.app.map.easeTo({
       center: toLngLat(startCoords),
       ...(this.state.autoZoom ? { zoom: AUTO_ZOOM_FOLLOW } : {}),
-      // A lay-back, or a flight back to the user's view, it cuts short goes
-      // on to where it was going
-      pitch: userView(this.app)?.pitch ?? 0,
+      pitch,
       duration: AUTO_ZOOM_PAN_MS,
       animate: !prefersReducedMotion(),
     });
@@ -967,6 +970,7 @@ export class ReplayManager {
 
       const startCoords = this.state.segments[0]?.coords[0];
       if (startCoords && this.state.autoZoom) {
+        endGesture(this.app.map);
         this.app.map.easeTo({
           center: toLngLat(startCoords),
           zoom: AUTO_ZOOM_FOLLOW,
@@ -1157,7 +1161,9 @@ export class ReplayManager {
   toggleAutoZoom(): void {
     this.state.autoZoom = !this.state.autoZoom;
     this.updateAutoZoomButton();
-    if (this.state.autoZoom) this.zoomToAircraft();
+    if (!this.state.autoZoom) return;
+    if (this.app.map) endGesture(this.app.map);
+    this.zoomToAircraft();
   }
 
   /**

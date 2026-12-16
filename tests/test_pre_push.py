@@ -374,6 +374,11 @@ class TestCommitMessages:
         sha = commit(repo, {"data/2.kml": CLEAN_KML, "data/3.kml": CLEAN_KML}, message)
         assert run_check(repo, push_of(sha)) == 1
 
+    def test_refuses_a_time_after_a_short_january_first(self, repo, capsys):
+        sha = commit(repo, {"data/2.kml": CLEAN_KML}, "Add flight 260101_1430")
+        assert run_check(repo, push_of(sha)) == 1
+        assert "1430" in capsys.readouterr().err
+
     def test_passes_an_airport_code_that_looks_like_a_week(self, repo):
         sha = commit(
             repo,
@@ -388,6 +393,10 @@ class TestCommitMessages:
             "Obfuscate: every flight starts at 00:00:00 UTC",
             "Charterware descriptions at 12:00AM",
             "Move the flights to 2026-01-01T00:00:00Z",
+            "Move the timestamps to Jan 1 00:00:00 UTC",
+            "Move the flights to January 1st, 00:00",
+            "Add flight, 01 Jan 12:00 AM",
+            "Add 260101_000000",
         ],
     )
     def test_passes_midnight(self, repo, message):

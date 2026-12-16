@@ -18,7 +18,11 @@ import { HEAT_LINES } from "../utils/constants";
 import { isTouchDevice } from "../utils/device";
 import { domCache } from "../utils/domCache";
 import { DEGREES_TO_RADIANS } from "../utils/geometry";
-import { isReplayCameraMove, onMapReady } from "../utils/mapHelpers";
+import {
+  endGesture,
+  isReplayCameraMove,
+  onMapReady,
+} from "../utils/mapHelpers";
 import { storedFlag, storeFlag } from "../utils/storedFlag";
 import { dismissToast, showToast, TOAST_DURATION_MS } from "../utils/toast";
 
@@ -362,8 +366,11 @@ export class MapOrientation {
 
   /** Turn the map north up and lay it flat, the way every view starts */
   resetNorth(): void {
+    const map = this.app.map;
+    if (!map) return;
+    endGesture(map);
     // Shortened to nothing under reduced motion by the map itself
-    this.app.map?.easeTo({ bearing: 0, pitch: 0 });
+    map.easeTo({ bearing: 0, pitch: 0 });
   }
 
   toggleGlobe(): void {
@@ -398,7 +405,10 @@ export class MapOrientation {
       !this.app.airspeedVisible;
     if (lit) this.app.uiToggles.toggleAltitude();
     const pitch = map?.getPitch() ?? THREE_D_MIN_PITCH;
-    if (pitch < THREE_D_MIN_PITCH) map!.easeTo({ pitch: THREE_D_PITCH });
+    if (pitch < THREE_D_MIN_PITCH) {
+      endGesture(map!);
+      map!.easeTo({ pitch: THREE_D_PITCH });
+    }
     this.undoThreeD = () => {
       this.undoThreeD = () => {};
       if (lit && this.app.altitudeVisible) this.app.uiToggles.toggleAltitude();

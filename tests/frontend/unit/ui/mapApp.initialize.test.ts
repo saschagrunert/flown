@@ -11,7 +11,7 @@ import {
   startViewPadding,
 } from "../../../../flown/frontend/mapApp";
 import { resetSafeArea } from "../../../../flown/frontend/utils/safeArea";
-import { measureSafeArea } from "../../testHelpers";
+import { measureSafeArea, expectGestureEndedBefore } from "../../testHelpers";
 import {
   Marker as MockMarker,
   resetMapLibreMock,
@@ -687,6 +687,7 @@ describe("MapApp.initialize", () => {
         ],
         { padding: START_PADDING, pitch: 0 },
       );
+      expectGestureEndedBefore(mockMap(app).stop, fitBounds);
       expect(app.map!.getBearing()).toBe(0);
       expect(app.map!.getPitch()).toBe(0);
     });

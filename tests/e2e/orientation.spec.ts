@@ -30,6 +30,7 @@ import {
   mapSurface,
   setOrientation,
   setView,
+  wheelZoomIn,
   zoomControl,
 } from "./map";
 
@@ -105,6 +106,36 @@ test.describe("Map orientation", () => {
     await compass(page).click();
 
     await expect.poll(() => getOrientation(page)).toMatchObject({ pitch: 0 });
+  });
+
+  test.describe("with motion", () => {
+    // The suite asks for reduced motion, under which the controls jump
+    test.use({ reducedMotion: "no-preference" });
+
+    for (const id of ["compass-btn", "reset-view-btn"]) {
+      test(`#${id} works right after a turn of the wheel`, async ({ page }) => {
+        await setOrientation(page, { bearing: 60, pitch: 40 });
+        // Pressed from the page, 100 ms after the wheel: MapLibre waits
+        // 40 ms for a second turn, takes the zoom for under way for 200 ms
+        // more, and dropped the move of the control for it. A click of
+        // Playwright's may come later.
+        await page.evaluate((button) => {
+          window.addEventListener(
+            "wheel",
+            () => {
+              setTimeout(() => document.getElementById(button)!.click(), 100);
+            },
+            { once: true, capture: true },
+          );
+        }, id);
+
+        await wheelZoomIn(page);
+
+        await expect
+          .poll(() => getOrientation(page))
+          .toMatchObject({ bearing: 0, pitch: 0 });
+      });
+    }
   });
 
   test("the globe switch changes the projection and back", async ({ page }) => {
