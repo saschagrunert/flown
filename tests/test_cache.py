@@ -183,6 +183,49 @@ class TestMakeBuildCache:
         commands = self._build_commands(tmp_path, "CACHE_DIR=/a b/cache")
         assert '-v "/a b/cache:/cache:Z"' in commands
 
+    def _run_build(self, tmp_path, *variables):
+        assert MAKE is not None
+        return subprocess.run(  # noqa: S603
+            [
+                MAKE,
+                "-s",
+                "-f",
+                str(MAKEFILE),
+                "-C",
+                str(tmp_path),
+                "build",
+                "CONTAINER_RUNTIME=echo",
+                *variables,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    @pytest.mark.parametrize("cache", ["docs", "docs/cache", "alias/a b", "docs-cache"])
+    def test_cache_must_be_outside_the_published_site(self, tmp_path, cache):
+        (tmp_path / "data").mkdir()
+        (tmp_path / "docs").mkdir()
+        (tmp_path / "alias").symlink_to("docs", target_is_directory=True)
+        result = self._run_build(tmp_path, f"CACHE_DIR={cache}")
+        if cache == "docs-cache":
+            assert result.returncode == 0
+            assert "run --rm" in result.stdout
+        else:
+            assert result.returncode != 0
+            assert "CACHE_DIR must be outside OUTPUT_DIR" in result.stdout
+            assert "run --rm" not in result.stdout
+
+    @pytest.mark.parametrize("input_dir", ["data", "data/flights"])
+    def test_the_host_mounts_must_not_alias_the_inputs(self, tmp_path, input_dir):
+        (tmp_path / input_dir).mkdir(parents=True)
+        (tmp_path / "docs").symlink_to("data", target_is_directory=True)
+        result = self._run_build(tmp_path, "CACHE_DIR=cache", f"INPUT_DIR={input_dir}")
+
+        assert result.returncode != 0
+        assert "OUTPUT_DIR resolves to" in result.stdout
+        assert "run --rm" not in result.stdout
+
 
 @pytest.mark.skipif(MAKE is None, reason="needs make")
 class TestMakeContainersAreConfined:

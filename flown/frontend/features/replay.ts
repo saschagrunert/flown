@@ -88,7 +88,7 @@ export function legAt(legs: readonly ReplayLeg[], time: number): number {
 }
 
 /**
- * Longest time the last segment takes (s), which ends at no fix: one
+ * Longest estimated time for a last segment without a logged end (s). One
  * logged at a crawl would otherwise hold the replay for minutes
  */
 const LAST_SEGMENT_MAX_S = 120;
@@ -203,10 +203,8 @@ export function replayCurve(
   const speed = (i: number): number | null =>
     seconds[i]! > 0 ? length[i]! / seconds[i]! : null;
   // Each flight from where the one before has landed and the pause has
-  // passed, the first from 0. The last segment of a flight has no next one
-  // to end at: it takes the time its length does at its logged
-  // groundspeed, or at the speed of the one before, and the airplane flies
-  // it rather than jumping to its end.
+  // passed, the first from 0. For older exports without a logged end,
+  // estimate the last segment from its groundspeed or the previous speed.
   const legs: ReplayLeg[] = [];
   let end = 0;
   for (let first = 0; first < count;) {
@@ -215,22 +213,24 @@ export function replayCurve(
     const start = legs.length ? end + pauseS : 0;
     const shift = start - times[first]!;
     for (let i = first; i <= last; i++) times[i] = times[i]! + shift;
-    const knots = segments[last]!.groundspeed_knots;
-    const metresPerSecond =
-      knots > 0
-        ? knots * KNOTS_TO_METRES_PER_SECOND
-        : joined(last)
-          ? speed(last - 1)
+    const loggedEnd = segments[last]!.end_time;
+    if (loggedEnd !== undefined) {
+      end = Math.round((loggedEnd + shift) * 10) / 10;
+    } else {
+      const knots = segments[last]!.groundspeed_knots;
+      const metresPerSecond =
+        knots > 0
+          ? knots * KNOTS_TO_METRES_PER_SECOND
+          : joined(last)
+            ? speed(last - 1)
+            : 0;
+      const flown =
+        length[last]! > 0 && metresPerSecond
+          ? Math.min(length[last]! / metresPerSecond, LAST_SEGMENT_MAX_S)
           : 0;
-    const flown =
-      length[last]! > 0 && metresPerSecond
-        ? Math.min(length[last]! / metresPerSecond, LAST_SEGMENT_MAX_S)
-        : 0;
-    // Up to a whole second, a step of the timeline's slider: one between
-    // two could not be reached by dragging to its end. A last fix parked
-    // where the one before is gets the rest of its second too.
-    seconds[last] = Math.ceil(times[last]! + flown) - times[last]!;
-    end = times[last]! + seconds[last]!;
+      end = Math.ceil(times[last]! + flown);
+    }
+    seconds[last] = Math.max(0, end - times[last]!);
     legs.push({ first, end: last + 1, start, finish: end });
     first = last + 1;
   }

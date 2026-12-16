@@ -354,10 +354,15 @@ def process_year_chunk(
             # was sampled at its positions, which stay, and the landings
             # read the path as recorded
             drawn = path if smoothed else without_altitude_spikes(path)
-            start, rows = process_path_segments(drawn, path_duration(metadata))
+            start, rows, end_time = process_path_segments(
+                drawn, path_duration(metadata)
+            )
             info = build_path_info(
                 drawn, metadata, path_id, year, airport_names, landings
             )
+
+            if end_time is not None:
+                info["end_time"] = end_time
 
             # json.dumps rather than json.dump: only the one-shot encoder is
             # the C implementation, dumping to a file uses the Python one

@@ -275,6 +275,29 @@ class TestFileCollection:
         assert exc_info.value.code == 2
         assert "No KML files specified or found" in capsys.readouterr().err
 
+    @pytest.mark.parametrize("options", [[], ["--list"], ["--obfuscate-inputs"]])
+    def test_refuses_a_partial_directory_listing(
+        self, workspace, monkeypatch, capsys, options
+    ):
+        inputs, kml, out = workspace
+        missing = inputs / "2024"
+        missing.mkdir()
+        iterdir = Path.iterdir
+
+        def list_readable(path):
+            if path == missing:
+                raise PermissionError("unreadable")
+            return iterdir(path)
+
+        monkeypatch.setattr(Path, "iterdir", list_readable)
+        with pytest.raises(SystemExit) as exc_info:
+            _run([str(inputs), "--output-dir", str(out), *options])
+
+        assert exc_info.value.code == 2
+        assert f"Cannot list input directories: {missing}" in capsys.readouterr().err
+        assert not out.exists()
+        assert kml.read_text() == MINIMAL_KML
+
     def test_nonexistent_input_is_an_error(self, workspace, capsys):
         """A mistyped input must not publish a site without its flights."""
         input_dir, kml, out = workspace
@@ -893,7 +916,8 @@ class TestList:
             main()
 
         out = capsys.readouterr().out
-        assert "Aunt farm - Home strip" in out
+        # The two names at one field merge into a single marker.
+        assert "Aunt farm - Aunt farm" in out
         assert "VII" not in out
 
     def test_the_log_goes_to_stderr_and_the_table_alone_to_stdout(
@@ -1024,6 +1048,36 @@ class TestJobs:
 
 
 class TestCacheDir:
+    @pytest.mark.parametrize("nested", [False, True])
+    def test_refuses_to_publish_the_parse_cache(self, workspace, nested):
+        _, kml, out = workspace
+        alias = out.parent / "alias"
+        alias.symlink_to(out, target_is_directory=True)
+        cache = alias / "cache" if nested else out
+        # A fresh interpreter reads the cache directory the run actually uses.
+        result = subprocess.run(  # noqa: S603
+            [
+                sys.executable,
+                "-m",
+                "flown",
+                str(kml),
+                "--output-dir",
+                str(out),
+                "--force",
+                *(["--cache-dir", str(cache)] if nested else []),
+            ],
+            env={
+                **os.environ,
+                "FLOWN_CACHE_DIR": str(cache if not nested else alias.parent),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 2
+        assert "must be outside the output directory" in result.stderr
+        assert not out.exists()
+
     def test_is_set_before_the_pipeline_is_imported(self, workspace, monkeypatch):
         input_dir, kml, out = workspace
         cache = input_dir.parent / "cache"

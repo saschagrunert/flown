@@ -26,6 +26,7 @@ const BLOBS = "blobs";
 const DATASET = "dataset";
 const INFO = "info";
 const INFO_KEY = "info";
+const REMOVAL_KEY = "removal";
 
 /** A dropped file as the panel lists it */
 export interface StoredFile {
@@ -88,10 +89,17 @@ export interface DatasetFile {
   bytes: ArrayBuffer;
 }
 
-/** What tells a set of files from another: a line per file, in name order */
+/**
+ * One line per file, in name order. Include the modification time where
+ * known, since two tabs can replace a file in the same browser clock tick.
+ */
 export function fileStamp(files: readonly StoredFile[]): string {
   return files
-    .map((file) => `${file.name}\u0000${file.size}\u0000${file.added}`)
+    .map(({ name, size, added, modified }) =>
+      [name, size, added, ...(modified === undefined ? [] : [modified])].join(
+        "\u0000",
+      ),
+    )
     .sort()
     .join("\n");
 }
@@ -207,8 +215,12 @@ export function readFileBytes(name: string): Promise<Blob | null> {
 
 function keep(
   files: (StoredFile & { bytes: Blob | ArrayBuffer })[],
+  onRemoval: (current: unknown) => void,
 ): Promise<void> {
-  return withStores([FILES, BLOBS], "readwrite", (t) => {
+  return withStores([FILES, BLOBS, INFO], "readwrite", async (t) => {
+    const current: unknown =
+      (await settle(t.objectStore(INFO).get(REMOVAL_KEY))) ?? 0;
+    onRemoval(current);
     const listing = t.objectStore(FILES);
     const blobs = t.objectStore(BLOBS);
     // The bytes of every file first: a Blob WebKit refuses after a put of
@@ -233,8 +245,14 @@ function keep(
  * readFileBytes hands out as Blobs.
  */
 export async function putFiles(files: StoredFileWithBytes[]): Promise<void> {
+  let removal: unknown;
+  const checkRemoval = (current: unknown): void => {
+    if (removal !== undefined && removal !== current)
+      throw new Error(CACHE_GONE_MESSAGE);
+    removal = current;
+  };
   try {
-    await keep(files);
+    await keep(files, checkRemoval);
   } catch (error) {
     const name = (error as { name?: unknown } | null)?.name;
     if (name !== "UnknownError" && name !== "DataCloneError") throw error;
@@ -245,6 +263,7 @@ export async function putFiles(files: StoredFileWithBytes[]): Promise<void> {
           bytes: await file.bytes.arrayBuffer(),
         })),
       ),
+      checkRemoval,
     );
   }
 }
@@ -257,18 +276,17 @@ export function removeFile(name: string): Promise<void> {
 }
 
 /**
- * Replace the dataset and what is known about it, unless the files are
- * gone: another tab's Remove all while it was built, which may clear them
- * before this or after (CACHE_GONE_MESSAGE then)
+ * Verify the build inputs in the transaction that replaces the dataset.
+ * Another tab may have replaced a file or removed just one while it ran.
  */
 export function putDataset(
   files: DatasetFile[],
   info: LocalInfo,
 ): Promise<void> {
   return withStores([FILES, DATASET, INFO], "readwrite", async (t) => {
-    if (!(await settle(t.objectStore(FILES).count()))) {
-      throw new Error(CACHE_GONE_MESSAGE);
-    }
+    const kept = (await settle(t.objectStore(FILES).getAll())) as StoredFile[];
+    if (!kept.length) throw new Error(CACHE_GONE_MESSAGE);
+    if (fileStamp(kept) !== info.stamp) throw new Error(FILES_CHANGED_MESSAGE);
     const dataset = t.objectStore(DATASET);
     dataset.clear();
     for (const file of files) dataset.put(file);
@@ -292,12 +310,24 @@ export function readDatasetFile(path: string): Promise<ArrayBuffer | null> {
   });
 }
 
-/** Everything goes: the files, the dataset and what was known about it */
-export function clearAll(): Promise<void> {
-  return withStores([FILES, BLOBS, DATASET, INFO], "readwrite", (t) => {
-    for (const name of [FILES, BLOBS, DATASET, INFO]) {
-      t.objectStore(name).clear();
+/** Clear storage. After removing the last file, leave new drops alone. */
+export function clearAll(onlyIfEmpty = false): Promise<boolean> {
+  return withStores([FILES, BLOBS, DATASET, INFO], "readwrite", async (t) => {
+    const listing = t.objectStore(FILES);
+    if (onlyIfEmpty && (await settle(listing.count()))) return false;
+    const info = t.objectStore(INFO);
+    if (!onlyIfEmpty) {
+      // A Blob write in another tab can be between attempts. Its fallback
+      // must see the deletion in the same transaction as the file writes.
+      const removal = (await settle(info.get(REMOVAL_KEY))) as
+        number | undefined;
+      info.put((removal ?? 0) + 1, REMOVAL_KEY);
+      listing.clear();
     }
+    t.objectStore(BLOBS).clear();
+    t.objectStore(DATASET).clear();
+    info.delete(INFO_KEY);
+    return true;
   });
 }
 
@@ -314,6 +344,13 @@ export const CACHE_BUSY_MESSAGE =
  * tab's Remove all deleted (services/localWorker.ts, watchCache)
  */
 export const CACHE_GONE_MESSAGE = "Your files were removed in another tab";
+export const FILES_CHANGED_MESSAGE =
+  "Your files changed during the build. Show your flights again to use the latest files.";
+
+/** A listed file with no stored bytes, or bytes the worker cannot read. */
+export function unreadFileMessage(name: string): string {
+  return `Could not read ${name}. Remove it and add it again.`;
+}
 
 /**
  * Delete the worker's cache: the airport database, the elevation tiles

@@ -34,9 +34,8 @@ const MAX_SEGMENT_S = 120;
 
 /**
  * How long a segment took. A segment's time is when it starts, so the time
- * of the next one of its path is when it ends. The last segment of a path,
- * and a track without times (a planned route, an old export), fall back to
- * its length at its groundspeed, and to no time at all without either.
+ * of the next one or the final end_time is when it ends. For missing times
+ * use its length at its groundspeed, or zero without a speed.
  * The heat cloud of the 3D view counts the time alike (heatCloud.ts). It
  * is at most `most` seconds, MAX_SEGMENT_S for the heat.
  */
@@ -45,14 +44,11 @@ export function segmentSeconds(
   next: PathSegment | undefined,
   most = MAX_SEGMENT_S,
 ): number {
-  let seconds = -1;
-  if (
-    next?.path_id === segment.path_id &&
-    segment.time !== undefined &&
-    next.time !== undefined
-  ) {
-    seconds = next.time - segment.time;
-  }
+  const end =
+    segment.end_time ??
+    (next?.path_id === segment.path_id ? next.time : undefined);
+  let seconds =
+    end !== undefined && segment.time !== undefined ? end - segment.time : -1;
   if (seconds < 0 || seconds > MAX_LOGGED_STEP_S) {
     const knots = segment.groundspeed_knots;
     seconds =

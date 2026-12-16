@@ -3,10 +3,8 @@
  * list of the statistics rail shows and sorts by (ui/flightList.ts), and
  * the rows of an airport's popup name (ui/airportFlights.ts).
  *
- * path_info carries neither, so both are worked out from the segments in
- * one pass over all of them, by the rules the statistics use: the time is
- * the span from the first to the last timed segment (perPathSeconds in
- * panelStats.ts), the distance the sum of the segments' great-circle
+ * One pass over all segments gives the time from the first timed start
+ * to the last logged end and the sum of the segments' great-circle
  * lengths (segmentDistance, which the other statistics share). The result
  * is kept for as long as the dataset's index is (calculations/
  * datasetIndex.ts), so every filter, search and sort of the list reads it
@@ -31,6 +29,16 @@ interface Running {
   last: number;
 }
 
+/** Extend a flight's logged span, including its last segment when known. */
+export function includeSegmentTime(
+  span: Pick<Running, "first" | "last">,
+  segment: PathSegment,
+): void {
+  if (segment.time === undefined) return;
+  span.first = Math.min(span.first, segment.time);
+  span.last = Math.max(span.last, segment.end_time ?? segment.time);
+}
+
 /** The totals of a dataset, kept per index and so per dataset */
 const kept = new WeakMap<DatasetIndex, Map<number, FlightTotals>>();
 
@@ -49,11 +57,7 @@ export function computeFlightTotals(
       running.set(segment.path_id, flight);
     }
     flight.km += segmentDistance(segment);
-    const time = segment.time;
-    if (time !== undefined) {
-      if (time < flight.first) flight.first = time;
-      if (time > flight.last) flight.last = time;
-    }
+    includeSegmentTime(flight, segment);
   }
 
   const totals = new Map<number, FlightTotals>();

@@ -33,14 +33,14 @@ from .constants import (
     AIRPORT_GRID_SIZE_DEGREES,
     LANDING_FALLBACK_ALTITUDE_M,
     LANDING_MAX_ALTITUDE_M,
-    LANDING_MAX_VARIATION_M,
+    LANDING_STOP_KNOTS,
     MID_FLIGHT_MAX_VARIATION_M,
     MID_FLIGHT_MIN_ALTITUDE_M,
     PATH_SAMPLE_MAX_SIZE,
     PATH_SAMPLE_MIN_SIZE,
 )
 from .date_tokens import strip_dates
-from .geometry import KM_PER_DEGREE, haversine_distance
+from .geometry import KM_PER_DEGREE, haversine_distance, window_knots
 from .logger import logger
 
 if TYPE_CHECKING:
@@ -207,11 +207,8 @@ def is_valid_landing(
         # Short path, just accept if the height seems reasonable
         return height is not None and height < LANDING_FALLBACK_ALTITUDE_M
 
-    # Valid landing: either descending significantly OR stable at low variation
-    # Also accept any endpoint if variation at end is small - indicates stable landing
-    return sample.variation < LANDING_MAX_VARIATION_M or (
-        height is not None and height < LANDING_MAX_ALTITUDE_M
-    )
+    # A level stretch may be a cruise thousands of metres above the field.
+    return height is not None and height < LANDING_MAX_ALTITUDE_M
 
 
 def is_point_marker(name: str | None) -> bool:
@@ -489,6 +486,25 @@ def _add_departures(
         entries.append(_Entry(start_lat, start_lon, name, idx, False))
 
 
+def _slow_arrival(path: FlightPath) -> bool:
+    """A level, slow finish can locate a landing without a field elevation."""
+    fixes = path[-max(5, min(PATH_SAMPLE_MAX_SIZE, len(path) // 4)) :]
+    times = [point.ts for point in fixes if point.ts is not None]
+    alts = [point.alt for point in fixes if point.alt is not None]
+    if (
+        len(fixes) < 5
+        or len(times) != len(fixes)
+        or len(alts) != len(fixes)
+        or times != sorted(times)
+        or max(alts) - min(alts) >= MID_FLIGHT_MAX_VARIATION_M
+    ):
+        return False
+    return all(
+        speed is not None and speed < LANDING_STOP_KNOTS
+        for speed in window_knots(fixes, times, haversine_distance)[-3:]
+    )
+
+
 def _add_arrivals(
     entries: list[_Entry],
     all_path_metadata: list[PathMetadata],
@@ -513,8 +529,11 @@ def _add_arrivals(
         if is_point_marker(route_name) or not end_airport:
             continue
 
-        reference = reference_altitude(path, airport_elevation(end_airport, True))
-        if is_valid_landing(path, end.alt, reference):
+        elevation = airport_elevation(end_airport, True)
+        reference = reference_altitude(path, elevation)
+        if is_valid_landing(path, end.alt, reference) or (
+            elevation is None and _slow_arrival(path)
+        ):
             entries.append(_Entry(end.lat, end.lon, end_airport, idx, True))
             logger.debug(
                 "Processed arrival airport for '%s' at %sm altitude",
@@ -526,6 +545,8 @@ def _add_arrivals(
 def deduplicate_airports(
     all_path_metadata: list[PathMetadata],
     all_path_groups: FlightPathGroup,
+    *,
+    endpoints: dict[tuple[int, bool], str] | None = None,
 ) -> list[AirportData]:
     """Deduplicate airports by location using spatial grid indexing.
 
@@ -535,7 +556,8 @@ def deduplicate_airports(
     ``AIRPORT_DISTANCE_THRESHOLD_KM``. The entries with a code are added
     first, so an entry without one joins the coded airport next to it
     whichever came first in the input; the airports are then returned in
-    the order the input first mentions them.
+    the order the input first mentions them. When supplied, ``endpoints``
+    records the marker name at each accepted (path index, is arrival).
     """
     entries: list[_Entry] = []
     _add_departures(entries, all_path_metadata, all_path_groups)
@@ -548,8 +570,23 @@ def deduplicate_airports(
 
     deduplicator = AirportDeduplicator()
     first_mention: dict[int, int] = {}
+    assigned: dict[tuple[int, bool], int] = {}
     for order in sorted(range(len(entries)), key=lambda i: not has_code(entries[i])):
-        apt_idx = deduplicator.add_or_update_airport(*entries[order])
+        entry = entries[order]
+        # An unpublished name (a single word or a bare date) must not
+        # acquire another flight's marker by proximity or hide a later one.
+        if not extract_airport_name(entry.name, entry.is_at_path_end):
+            continue
+        apt_idx = deduplicator.add_or_update_airport(*entry)
+        assigned[entry.path_index, entry.is_at_path_end] = apt_idx
         first_mention[apt_idx] = min(first_mention.get(apt_idx, order), order)
     airports = deduplicator.get_unique_airports()
+    if endpoints is not None:
+        names = [
+            extract_airport_name(marker.name or "", marker.is_at_path_end)
+            for marker in airports
+        ]
+        for key, index in assigned.items():
+            if name := names[index]:
+                endpoints[key] = name
     return [airports[i] for i in sorted(first_mention, key=first_mention.__getitem__)]

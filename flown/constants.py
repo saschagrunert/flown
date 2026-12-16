@@ -15,6 +15,8 @@ SECONDS_PER_HOUR = 3600
 # measurement: faster than any piston or turboprop aircraft with a good
 # tailwind, and than most light jets. Such a speed counts as unknown.
 MAX_GROUNDSPEED_KNOTS = 600
+# A longer final interval is a break in the log, not a timed segment.
+MAX_FINAL_SEGMENT_SECONDS = 600
 # The same in kilometres a second, how far two timed fixes may be apart
 MAX_KM_PER_SECOND = MAX_GROUNDSPEED_KNOTS / KM_TO_NAUTICAL_MILES / SECONDS_PER_HOUR
 # Faster than this up or down is no light aircraft but a logger that lost
@@ -64,7 +66,7 @@ MID_FLIGHT_MIN_ALTITUDE_M = 400  # Minimum height to consider mid-flight start
 MID_FLIGHT_MAX_VARIATION_M = 100  # Maximum altitude variation for stable flight
 
 # === Landing Detection ===
-LANDING_MAX_VARIATION_M = 50  # Maximum altitude variation for stable landing
+LANDING_STOP_KNOTS = 25.0
 LANDING_MAX_ALTITUDE_M = 600  # Maximum height for valid landing endpoint
 LANDING_FALLBACK_ALTITUDE_M = 1000  # Fallback height threshold for short paths
 

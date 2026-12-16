@@ -64,6 +64,7 @@ import {
 import {
   CACHE_BUSY_MESSAGE,
   CACHE_GONE_MESSAGE,
+  FILES_CHANGED_MESSAGE,
   fileStamp,
   type LocalInfo,
   type StoredFile,
@@ -200,7 +201,7 @@ const closeButton = (): HTMLElement =>
 
 /** Let the promise chains of the panel settle */
 async function settle(): Promise<void> {
-  for (let i = 0; i < 16; i++) await Promise.resolve();
+  for (let i = 0; i < 48; i++) await Promise.resolve();
 }
 
 function makePanel(
@@ -230,7 +231,7 @@ beforeEach(() => {
   store.putFiles.mockResolvedValue(undefined);
   store.removeFile.mockResolvedValue(undefined);
   store.putDataset.mockResolvedValue(undefined);
-  store.clearAll.mockResolvedValue(undefined);
+  store.clearAll.mockResolvedValue(true);
   store.requestPersistence.mockResolvedValue(true);
   store.readDatasetFile.mockResolvedValue(null);
   // A file's bytes are its name, but an aircraft file's: {} (file())
@@ -778,21 +779,18 @@ describe("adding files", () => {
     expect(add).toHaveBeenCalledTimes(2);
   });
 
-  it("builds without a file whose bytes went from the store meanwhile", async () => {
+  it("names a listed file whose bytes are missing and publishes nothing", async () => {
     store.listFiles.mockResolvedValue([stored("a.kml"), stored("b.kml")]);
     store.readFileBytes.mockImplementation((name: string) =>
       Promise.resolve(name === "a.kml" ? new Blob(["a"]) : null),
     );
-    const local = makePanel();
-    const adding = local.add([file("a.kml")]);
-    await settle();
-
-    const [inputs] = fake.build.mock.calls[0]! as unknown as [
-      { name: string }[],
-    ];
-    expect(inputs.map((i) => i.name)).toEqual(["a.kml"]);
-    fake.settlers[0]!.resolve(OUTCOME);
-    await adding;
+    const local = await openPanel();
+    await local.add([file("a.kml")]);
+    expect(alert().textContent).toBe(
+      "Could not read b.kml. Remove it and add it again.",
+    );
+    expect(fake.build).not.toHaveBeenCalled();
+    expect(store.putDataset).not.toHaveBeenCalled();
   });
 
   it("says so when the files cannot be kept", async () => {
@@ -836,18 +834,22 @@ describe("adding files", () => {
   });
 
   it("builds once more after a build that files arrived during", async () => {
-    store.listFiles.mockResolvedValue([stored("a.kml")]);
+    store.listFiles.mockResolvedValue([stored("a.kml", 6)]);
     const local = await openPanel();
     const first = local.add([file("a.kml")]);
     await settle();
-    store.listFiles.mockResolvedValue([stored("a.kml"), stored("b.kml")]);
+    store.listFiles.mockResolvedValue([stored("a.kml", 6), stored("b.kml", 6)]);
     const second = local.add([file("b.kml")]);
     await settle();
     expect(fake.build).toHaveBeenCalledTimes(1);
 
+    // The store now holds b.kml as well. Its input check rejects the old
+    // build, and the queued build includes both files.
+    store.putDataset.mockRejectedValueOnce(new Error(FILES_CHANGED_MESSAGE));
     fake.settlers[0]!.resolve(OUTCOME);
     await settle();
     expect(fake.build).toHaveBeenCalledTimes(2);
+    expect(alert().textContent).toBe("");
     expect(reload).not.toHaveBeenCalled();
 
     fake.settlers[1]!.resolve(OUTCOME);
@@ -956,6 +958,87 @@ describe("adding files", () => {
     expect(fake.build).not.toHaveBeenCalled();
     expect(status().textContent).toBe(REMOVED_MESSAGE);
     expect(alert().textContent).toBe("");
+  });
+
+  it.each(["this tab", "another tab"])(
+    "cancels active and queued drops after Remove all in %s",
+    async (tab) => {
+      store.listFiles.mockResolvedValue([stored("old.kml")]);
+      const local = await openPanel();
+      const slow = file("slow.kml");
+      let read!: (bytes: ArrayBuffer) => void;
+      const reading = vi
+        .spyOn(slow, "arrayBuffer")
+        .mockReturnValue(new Promise((resolve) => (read = resolve)));
+      const first = local.add([slow]);
+      const second = local.add([file("queued.kml")]);
+      await settle();
+      expect(reading).toHaveBeenCalledTimes(1);
+
+      store.listFiles.mockResolvedValue([]);
+      if (tab === "this tab") removeAll();
+      else
+        window.dispatchEvent(
+          new StorageEvent("storage", { key: REMOVED_KEY, newValue: "1" }),
+        );
+      await settle();
+      expect(names()).toEqual([]);
+      expect(status().textContent).toBe(REMOVED_MESSAGE);
+      read(new ArrayBuffer(6));
+      await Promise.all([first, second]);
+
+      expect(store.putFiles).not.toHaveBeenCalled();
+      expect(fake.build).not.toHaveBeenCalled();
+      expect(status().textContent).toBe(REMOVED_MESSAGE);
+    },
+  );
+
+  it("waits for a write after another tab cleared storage and shows any remaining files", async () => {
+    store.listFiles.mockResolvedValue([stored("old.kml")]);
+    const local = await openPanel();
+    let finish!: () => void;
+    store.putFiles.mockReturnValueOnce(
+      new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const adding = local.add([file("new.kml")]);
+    await settle();
+    expect(store.putFiles).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: REMOVED_KEY, newValue: "1" }),
+    );
+    await settle();
+    expect(status().textContent).not.toBe(REMOVED_MESSAGE);
+    store.listFiles.mockResolvedValue([stored("new.kml")]);
+    finish();
+    await adding;
+    await settle();
+
+    expect(names()).toEqual(["new.kml"]);
+    expect(alert().textContent).toContain("Files remain");
+    expect(fake.build).not.toHaveBeenCalled();
+  });
+
+  it("finishes a write already in progress before clearing the files", async () => {
+    store.listFiles.mockResolvedValue([stored("old.kml")]);
+    const local = await openPanel();
+    let finish!: () => void;
+    store.putFiles.mockReturnValueOnce(
+      new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const adding = local.add([file("new.kml")]);
+    await settle();
+    expect(store.putFiles).toHaveBeenCalledTimes(1);
+    removeAll();
+    await settle();
+    expect(store.clearAll).not.toHaveBeenCalled();
+    finish();
+    await adding;
+    await settle();
+
+    expect(store.clearAll).toHaveBeenCalledTimes(1);
+    expect(fake.build).not.toHaveBeenCalled();
+    expect(status().textContent).toBe(REMOVED_MESSAGE);
   });
 
   it("keeps files dropped during a Remove all once it is done, not before", async () => {
@@ -1653,6 +1736,21 @@ describe("adding files", () => {
     expect(fake.build).toHaveBeenCalledTimes(3);
   });
 
+  it("uses the current files when the ground checkbox triggers a build", async () => {
+    store.listFiles.mockResolvedValue([stored("a.kml"), stored("b.kml")]);
+    await openPanel();
+    store.listFiles.mockResolvedValue([stored("b.kml")]);
+    const box = panel().querySelector<HTMLInputElement>(
+      ".local-flights-terrain input",
+    )!;
+    box.click();
+    await settle();
+    expect(store.readFileBytes).toHaveBeenCalledExactlyOnceWith("b.kml");
+    expect(names()).toEqual(["b.kml"]);
+    fake.settlers[0]!.resolve(OUTCOME);
+    await settle();
+  });
+
   it("builds without the ground when another tab asked for it, and says so", async () => {
     store.listFiles.mockResolvedValue([stored("a.kml")]);
     const local = await openPanel();
@@ -1701,12 +1799,35 @@ describe("adding files", () => {
     // As the site's build, which a cached copy of another is not
     expect(fetch).toHaveBeenCalledWith(
       `site-data/metadata.json?v=${encodeURIComponent(siteBuild({ generator: "abc" })!)}`,
+      { signal: expect.any(AbortSignal) as AbortSignal },
     );
     expect(fake.build.mock.calls[0]![3]).toEqual({
       flags: ["de", "fr"],
       version: siteBuild({ generator: "abc" }),
       retry: false,
     });
+    fake.settlers[0]!.resolve(OUTCOME);
+    await adding;
+  });
+
+  it("proceeds without flags if the site's metadata stalls", async () => {
+    const controller = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, { signal }: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          signal?.addEventListener("abort", () => reject(new Error("timeout"))),
+        ),
+    );
+    store.listFiles.mockResolvedValue([stored("a.kml")]);
+    const local = await openPanel();
+    const adding = local.add([file("a.kml")]);
+    await settle();
+    expect(AbortSignal.timeout).toHaveBeenCalledWith(10_000);
+    controller.abort();
+    await settle();
+    expect(fake.build.mock.calls[0]![3]).toMatchObject({ flags: undefined });
     fake.settlers[0]!.resolve(OUTCOME);
     await adding;
   });
@@ -1948,6 +2069,35 @@ describe("removing a file", () => {
     panel().querySelector<HTMLElement>('[data-remove="a.kml"]')!.click();
     await settle();
     expect(document.activeElement).toBe(panel().querySelector("input"));
+  });
+
+  it("keeps a pending drop when the only listed file is removed", async () => {
+    store.listFiles.mockResolvedValue([stored("old.kml")]);
+    const local = await openPanel({ config: { localFlights: INFO } });
+    const slow = file("new.kml");
+    let read!: (bytes: ArrayBuffer) => void;
+    const reading = vi
+      .spyOn(slow, "arrayBuffer")
+      .mockReturnValue(new Promise((resolve) => (read = resolve)));
+    const adding = local.add([slow]);
+    await settle();
+    expect(reading).toHaveBeenCalledTimes(1);
+
+    store.listFiles.mockResolvedValue([]);
+    panel().querySelector<HTMLElement>('[data-remove="old.kml"]')!.click();
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+    store.putFiles.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      store.listFiles.mockResolvedValue([stored("new.kml")]);
+    });
+    read(new ArrayBuffer(7));
+    await settle();
+    expect(store.clearAll).toHaveBeenCalledWith(true);
+    expect(names()).toEqual(["new.kml"]);
+    expect(fake.build.mock.calls[0]![0]).toMatchObject([{ name: "new.kml" }]);
+    fake.settlers[0]!.resolve(OUTCOME);
+    await adding;
   });
 
   it("the last one clears everything and says so", async () => {
@@ -2654,6 +2804,22 @@ describe("a build that fails", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("refreshes the file list when another tab changed the build inputs", async () => {
+    store.listFiles.mockResolvedValue([stored("a.kml"), stored("b.kml")]);
+    const local = await openPanel();
+    const adding = local.add([file("a.kml")]);
+    await settle();
+    store.putDataset.mockRejectedValueOnce(new Error(FILES_CHANGED_MESSAGE));
+    store.listFiles.mockResolvedValue([stored("b.kml")]);
+    fake.settlers[0]!.resolve(OUTCOME);
+    await adding;
+
+    expect(names()).toEqual(["b.kml"]);
+    expect(alert().textContent).toBe(FILES_CHANGED_MESSAGE);
+    expect(reload).not.toHaveBeenCalled();
+    expect(fake.build).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps nothing it built when another tab removed the files meanwhile", async () => {
     store.listFiles.mockResolvedValue([stored("a.kml")]);
     const local = makePanel();
@@ -2832,6 +2998,27 @@ describe("while the page shows the visitor's flights", () => {
     expect(status().textContent).toBe(REMOVED_MESSAGE);
     expect(action("clear").hidden).toBe(true);
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the file list and reports a cancelled drop if Remove all fails", async () => {
+    store.listFiles.mockResolvedValue([stored("a.kml")]);
+    const local = await openPanel();
+    let finish!: () => void;
+    store.putFiles.mockReturnValueOnce(
+      new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const adding = local.add([file("b.kml")]);
+    await settle();
+    const queued = local.add([file("c.kml")]);
+    store.deleteCache.mockRejectedValueOnce(new Error(CACHE_BUSY_MESSAGE));
+    removeAll();
+    store.listFiles.mockResolvedValue([stored("a.kml"), stored("b.kml")]);
+    finish();
+    await Promise.all([adding, queued]);
+    await settle();
+    expect(names()).toEqual(["a.kml", "b.kml"]);
+    expect(alert().textContent).toContain("Pending drops were cancelled.");
+    expect(store.putFiles).toHaveBeenCalledTimes(1);
   });
 
   it("Remove all says another tab holds the files, and removes nothing", async () => {

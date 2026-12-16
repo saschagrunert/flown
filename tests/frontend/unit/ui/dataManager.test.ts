@@ -683,6 +683,28 @@ describe("DataManager", () => {
       expect(toastMock.showToast).not.toHaveBeenCalled();
     });
 
+    it("keeps the latest Retry when a superseded year reaches the cache", async () => {
+      let finish!: (data: KMLDataset) => void;
+      loaderMocks.loadData.mockReturnValueOnce(
+        new Promise((resolve) => (finish = resolve)),
+      );
+      const controller = new AbortController();
+      const first = dataManager.loadData("2025", controller.signal);
+      controller.abort();
+      loaderMocks.loadData.mockResolvedValueOnce(null);
+      const retry = { label: "Retry", run: vi.fn() };
+      await dataManager.loadData("2024", undefined, retry);
+      expect(toastMock.showToast).toHaveBeenCalledWith(
+        "Could not load the flights of 2024",
+        "error",
+        retry,
+      );
+
+      finish(baseData());
+      await first;
+      expect(toastMock.dismissToast).not.toHaveBeenCalled();
+    });
+
     it("toasts a dataset that is not there", async () => {
       loaderMocks.loadData.mockResolvedValue(null);
 

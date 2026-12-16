@@ -129,6 +129,9 @@ class TestIsValidLanding:
     def test_stable_low_end_is_a_landing(self):
         assert is_valid_landing(_flat(100), 100.0) is True
 
+    def test_level_cruise_high_above_the_field_is_no_landing(self):
+        assert not is_valid_landing(_flat(3000), 3000.0, 100.0)
+
     def test_descent_to_low_altitude_is_a_landing(self):
         descent = _profile(*range(3000, 90, -30))
         assert is_valid_landing(descent, descent[-1].alt) is True
@@ -471,6 +474,16 @@ class TestDeduplicateAirports:
 
         assert [a.name for a in result] == ["Alpine Strip"]
 
+    @pytest.mark.parametrize(("step", "landing"), [(0.00005, True), (0.001, False)])
+    def test_arrival_at_an_unknown_high_field_requires_low_speed(self, step, landing):
+        path = [TrackPoint(49.0, 8.0, 200.0, 0.0)]
+        path.extend(TrackPoint(50 + i * step, 8.0, 1700.0, 600 + i) for i in range(20))
+        metadata: list[PathMetadata] = [
+            {"start_point": [49, 8, 200], "airport_name": "Valley Field - Alpine Strip"}
+        ]
+        result = deduplicate_airports(metadata, [path])
+        assert any(airport.is_at_path_end for airport in result) is landing
+
     def test_landing_at_an_alpine_field(self):
         descent = [3500.0 - i * 60.0 for i in range(30)]
         path = _profile(*descent, 1707.0, 1707.0)
@@ -545,6 +558,22 @@ class TestDeduplicateAirports:
         ]
 
         assert deduplicate_airports(metadata, [path]) == []
+
+    def test_invalid_route_names_do_not_borrow_or_hide_nearby_markers(self):
+        path = _path((50.0, 8.5, 100), (50.1, 8.6, 200))
+        metadata: list[PathMetadata] = [
+            {
+                "start_point": [50.0, 8.5, 100],
+                "airport_name": f"{start} - {end}",
+                "start_airport": start,
+                "end_airport": end,
+            }
+            for start, end in [("Home", "Away field"), ("Home strip", "Away")]
+        ]
+        endpoints: dict[tuple[int, bool], str] = {}
+        markers = deduplicate_airports(metadata, [path, path], endpoints=endpoints)
+        assert [marker.name for marker in markers] == ["Home strip", "Away field"]
+        assert endpoints == {(1, False): "Home strip", (0, True): "Away field"}
 
     def test_equal_names_without_a_code_are_one_airport(self):
         """The page keys its airports by name: one name is one marker."""

@@ -142,8 +142,8 @@ const LEGEND_IDS = ["altitude-legend", "airspeed-legend"];
 
 /**
  * How far a key moves the timeline, as a share of the flight. The native
- * step is one second, which on a three hour flight took over ten thousand
- * presses end to end.
+ * step is a tenth of a second, which would take over 100,000
+ * presses end to end on a three hour flight.
  */
 const SLIDER_KEY_STEPS: Partial<Record<string, number>> = {
   ArrowRight: 0.01,
@@ -758,7 +758,8 @@ export class ReplayManager {
     this.state.segments = pathIds.flatMap((pathId) => {
       const segments = prepareReplaySegments(all, pathId);
       const first = segments[0]?.time ?? 0;
-      if (!((segments[segments.length - 1]?.time ?? 0) > first)) return [];
+      const last = segments.at(-1);
+      if ((last?.end_time ?? last?.time ?? 0) <= first) return [];
       kept.push(pathId);
       return segments;
     });

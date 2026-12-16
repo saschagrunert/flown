@@ -29,6 +29,7 @@ import {
   CACHE_BUSY_MESSAGE,
   CACHE_GONE_MESSAGE,
   CACHE_WAIT_MS,
+  unreadFileMessage,
 } from "./localStore";
 
 /** The Pyodide release, which matches the Python the package needs */
@@ -448,11 +449,16 @@ export class Runtime {
   private async load(report: ProgressReport): Promise<PyodideLike> {
     report(LOADING_RUNTIME_MESSAGE);
     const watch = this.watchStart();
+    // A stalled module import or interpreter may still be running after
+    // the timeout. Discard its worker before another build starts.
+    const failed = watch.failed.catch((error: unknown) => {
+      throw new RuntimeLost(RUNTIME_FAILED_MESSAGE, { cause: error });
+    });
     try {
-      const loadPyodide = await this.loadPyodide();
+      const loadPyodide = await Promise.race([this.loadPyodide(), failed]);
       return await Promise.race([
         loadPyodide({ indexURL: PYODIDE_URL }),
-        watch.failed,
+        failed,
       ]);
     } finally {
       watch.stop();
@@ -637,7 +643,7 @@ export class Runtime {
     // without it, as a single file would leave nothing to build, and a
     // build without one is easily taken for whole
     if (unread) {
-      throw new Error(`Could not read ${unread}; remove it and add it again`);
+      throw new Error(unreadFileMessage(unread));
     }
     pyodide.globals.set("report", (_level: string, message: string) =>
       report(message),
@@ -895,7 +901,9 @@ export async function fetchSources(
   const name = version
     ? `${SOURCES_FILE}?v=${encodeURIComponent(version)}`
     : versioned(SOURCES_FILE);
-  const response = await fetch(new URL(name, href));
+  const response = await fetch(new URL(name, href), {
+    signal: AbortSignal.timeout(DOWNLOAD_IDLE_MS),
+  });
   if (!response.ok) {
     throw new Error(`Could not fetch ${SOURCES_FILE}: HTTP ${response.status}`);
   }

@@ -1,6 +1,9 @@
 """Type definitions for Flown."""
 
-from typing import NamedTuple, NotRequired, TypedDict
+from typing import TYPE_CHECKING, NamedTuple, NotRequired, TypedDict
+
+if TYPE_CHECKING:
+    from lxml import etree
 
 
 class TrackPoint(NamedTuple):
@@ -51,6 +54,8 @@ class PlacemarkMetadata(TypedDict):
     timestamp: str | None
     end_timestamp: str | None
     year: int | None
+    # The shared XML element, only while parsing. It never enters the cache.
+    time_span: NotRequired[etree._Element]
 
 
 class PathMetadata(TypedDict):
@@ -78,6 +83,8 @@ class PathMetadata(TypedDict):
     # file name alone is not: two folders may hold files of one name. Set
     # by the run (pipeline), never cached or exported.
     source: NotRequired[str]
+    # The canonical departure and arrival assigned after airport deduplication.
+    airport_markers: NotRequired[tuple[str | None, str | None]]
 
 
 class PathInfo(TypedDict):
@@ -85,6 +92,7 @@ class PathInfo(TypedDict):
 
     id: int
     year: NotRequired[int]
+    end_time: NotRequired[float]
     aircraft_registration: NotRequired[str]
     aircraft_type: NotRequired[str]
     start_airport: NotRequired[str]

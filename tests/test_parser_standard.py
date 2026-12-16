@@ -234,3 +234,31 @@ class TestPositionSpikes:
         coordinates, _, _ = _run([_elem(route)])
 
         assert len(coordinates) == 5
+
+
+def test_joined_pieces_remember_the_climb_without_rescanning(monkeypatch):
+    from flown import parser_standard
+
+    visited = 0
+    original = parser_standard._height_range
+
+    def counted(path):
+        nonlocal visited
+        visited += len(path)
+        return original(path)
+
+    monkeypatch.setattr(parser_standard, "_height_range", counted)
+    # The climb was many pieces ago when the flight comes down. The next
+    # piece starts at the same spot but belongs to another flight.
+    points = [
+        TrackPoint(50.0, 8.0 + i / 1000, alt)
+        for i, alt in enumerate([100.0, *[500.0] * 100, 100.0, 300.0])
+    ]
+    paths = [points[i : i + 2] for i in range(len(points) - 1)]
+    metadata: list[PathMetadata] = [
+        {"airport_name": "A", "start_point": [path[0].lat, path[0].lon]}
+        for path in paths
+    ]
+    joined, _ = parser_standard.join_split_lines(paths, metadata)
+    assert joined == [points[:-1], points[-2:]]
+    assert visited <= 2 * len(points)

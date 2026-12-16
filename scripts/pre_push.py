@@ -155,25 +155,32 @@ def published(repo: Path, remote: str, lines: list[str], tracked: bool) -> list[
 
 def commits_to_check(
     repo: Path, exclude: list[str], pushed_shas: list[str]
-) -> list[str]:
-    """The commits being pushed that add or change a KML file, oldest first.
+) -> list[tuple[str, str]]:
+    """Hashes and messages of commits touching KML files, oldest first.
 
     --full-history keeps a side branch that adds a file and a later merge
     that drops it again; history simplification would skip exactly that.
+    Read each message with its hash so both checks see the same history.
     """
     if not pushed_shas:
         return []
     output = _git(
         repo,
-        "rev-list",
+        "log",
         "--reverse",
         "--full-history",
+        "--no-show-signature",
+        "-z",
+        "--format=%H%x00%B",
         *pushed_shas,
         *exclude,
         "--",
         *KML_PATHSPECS,
     )
-    return _text(output).split()
+    # -z terminates each record with NUL, the separator between its two
+    # fields as well. A commit message may contain any other character.
+    fields = _text(output).split("\0")[:-1]
+    return list(zip(fields[::2], fields[1::2], strict=True))
 
 
 def changed_kml_files(repo: Path, commit: str) -> list[str]:
@@ -203,6 +210,7 @@ def added_flights(repo: Path, exclude: list[str], pushed_shas: list[str]) -> lis
     output = _git(
         repo,
         "log",
+        "--full-history",
         "--diff-filter=A",
         "--name-only",
         "--format=",
@@ -213,7 +221,16 @@ def added_flights(repo: Path, exclude: list[str], pushed_shas: list[str]) -> lis
         *FLIGHT_PATHSPECS,
     )
     names = (name.strip("\n") for name in _text(output).split("\0"))
-    return list(dict.fromkeys(name for name in names if name))
+    # History also includes flights removed again by one of the pushed tips.
+    present = {
+        name.removeprefix("blob ")
+        for tip in pushed_shas
+        for name in _text(
+            _git(repo, "ls-tree", "-r", "-z", "--format=%(objecttype) %(path)", tip)
+        ).split("\0")
+        if name.startswith("blob ")
+    }
+    return list(dict.fromkeys(name for name in names if name in present))
 
 
 def _where(lon: str, lat: str) -> tuple[float, float] | None:
@@ -344,17 +361,13 @@ def touches_flights(repo: Path, exclude: list[str], pushed_shas: list[str]) -> b
     return bool(output.strip())
 
 
-def dated_messages(
-    repo: Path, exclude: list[str], pushed_shas: list[str]
-) -> list[tuple[str, str]]:
+def dated_messages(commits: list[tuple[str, str]]) -> list[tuple[str, str]]:
     """The dates and times of day in the messages of commits to KML files.
 
     The weekdays and holidays as well, each with the commit it is in, oldest
     commit first: a message is published with the flight its commit adds
     ("Add flight 16 Aug 2026", "Add flight EDDS-EDDF 1430Z").
     """
-    if not pushed_shas:
-        return []
     # Imported here: main() puts the checkout on the path first
     from flown.date_tokens import (  # noqa: PLC0415
         find_date_tokens,
@@ -365,21 +378,8 @@ def dated_messages(
         find_weekday_tokens,
     )
 
-    output = _git(
-        repo,
-        "log",
-        "--reverse",
-        "--format=%H%x00%B%x1e",
-        *pushed_shas,
-        *exclude,
-        "--",
-        *KML_PATHSPECS,
-    )
     found: list[tuple[str, str]] = []
-    for record in _text(output).split("\x1e"):
-        commit, _, message = record.strip("\n").partition("\0")
-        if not commit:
-            continue
+    for commit, message in commits:
         found.extend(
             (commit, token)
             for token in find_date_tokens(message, skip_near_jan_first=True)
@@ -471,7 +471,8 @@ def _refuse_dated(
 ) -> bool:
     """``_refuse_dated_commits``, with what may be a date put in ``warned``."""
     found = False
-    for commit in commits_to_check(repo, exclude, shas):
+    commits = commits_to_check(repo, exclude, shas)
+    for commit, _ in commits:
         for line in _lines(violations_in(repo, commit, warned), f"{commit[:7]} "):
             found = True
             _report(line)
@@ -483,7 +484,7 @@ def _refuse_dated(
             file=sys.stderr,
         )
         return True
-    messages = dated_messages(repo, exclude, shas)
+    messages = dated_messages(commits)
     for commit, token in messages:
         _report(f"  {commit[:7]} commit message: {token}")
     if messages:

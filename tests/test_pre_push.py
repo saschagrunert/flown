@@ -295,17 +295,30 @@ class TestTripWarning:
         assert run_check(repo, push_of(sha)) == 0
         assert capsys.readouterr().err == ""
 
-    def test_no_warning_for_a_flight_the_push_removes_again(self, repo, capsys):
+    def test_warns_about_the_trip_without_flights_removed_before_the_tip(
+        self, repo, capsys
+    ):
+        git(repo, "switch", "-q", "-c", "side")
+        commit(repo, {"data/5.kml": leg(AWAY, FURTHER)})
+        commit(repo, {"data/5.kml": None})
+        git(repo, "switch", "-q", "main")
         commit(
             repo,
             {
                 "data/2.kml": leg(HOME, AWAY),
                 "data/3.kml": leg(AWAY, FURTHER),
                 "data/4.kml": leg(FURTHER, AWAY),
-                "data/5.kml": leg(AWAY, FURTHER),
             },
         )
-        sha = commit(repo, {"data/5.kml": None})
+        git(repo, "merge", "-q", "--no-edit", "side")
+        assert run_check(repo, push_of(git(repo, "rev-parse", "HEAD"))) == 0
+        warning = capsys.readouterr().err
+        assert "flights of one trip (data/2.kml, data/3.kml, data/4.kml)" in warning
+        assert "data/5.kml" not in warning
+
+    def test_no_trip_warning_when_every_added_flight_is_removed(self, repo, capsys):
+        commit(repo, {"data/2.kml": CLEAN_KML})
+        sha = commit(repo, {"data/2.kml": None})
         assert run_check(repo, push_of(sha)) == 0
         assert capsys.readouterr().err == ""
 
@@ -336,6 +349,25 @@ class TestTripWarning:
 
 class TestCommitMessages:
     """A message is published with the flight its commit adds."""
+
+    def test_refuses_a_dated_message_even_when_a_merge_drops_the_flight(
+        self, repo, capsys
+    ):
+        base = git(repo, "rev-parse", "HEAD")
+        git(repo, "switch", "-q", "-c", "side")
+        dated = commit(repo, {"data/2.kml": CLEAN_KML}, "Add flight 16 Aug 2025")
+        commit(repo, {"data/2.kml": None})
+        git(repo, "switch", "-q", "main")
+        commit(repo, {"notes.txt": "x"})
+        git(repo, "merge", "-q", "--no-edit", "side")
+
+        head = git(repo, "rev-parse", "HEAD")
+        assert run_check(repo, push_of(head)) == 1
+        assert pre_push.check_range(repo, base, head) == 1
+        assert (
+            capsys.readouterr().err.count(f"{dated[:7]} commit message: 16 Aug 2025")
+            == 2
+        )
 
     def test_refuses_a_dated_message(self, repo, capsys):
         sha = commit(

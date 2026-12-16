@@ -1117,6 +1117,31 @@ describe("FilterManager", () => {
       );
     });
 
+    it.each(["success", "failure"])(
+      "supersedes a switch before its %s during the delay",
+      async (result) => {
+        let finish!: (data: KMLDataset | null) => void;
+        mockApp.dataManager.loadData.mockReturnValueOnce(
+          new Promise((resolve) => (finish = resolve)),
+        );
+        const first = filterManager.filterByYear("2025");
+        const signal = mockApp.dataManager.loadData.mock
+          .calls[0]![1] as AbortSignal;
+        yearSelect().value = "2024";
+        filterManager.pickYear();
+        expect(signal.aborted).toBe(true);
+        expect(filterManager.loading).toBe(true);
+
+        finish(result === "failure" ? null : allYearsData());
+        expect(await first).toBe(false);
+        expect(filterManager.loading).toBe(true);
+        expect(mockApp.selectedYear).toBe("all");
+        expect(yearSelect().value).toBe("2024");
+        await vi.advanceTimersByTimeAsync(YEAR_PICK_DELAY_MS);
+        expect(mockApp.selectedYear).toBe("2024");
+      },
+    );
+
     it("gives way to a switch that does not wait", async () => {
       yearSelect().value = "2026";
       filterManager.pickYear();

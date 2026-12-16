@@ -13,6 +13,7 @@ import {
   METERS_TO_FEET,
   NAUTICAL_MILES_TO_KM,
 } from "../utils/constants";
+import { includeSegmentTime } from "./flightTotals";
 import { formatFlightTime } from "../utils/statsFormat";
 import {
   aggregateAircraft,
@@ -46,21 +47,20 @@ export function perPathSeconds(
   segments: PathSegment[],
   pathIds?: Set<number>,
 ): Map<number, number> {
-  const bounds = new Map<number, { min: number; max: number }>();
+  const bounds = new Map<number, { first: number; last: number }>();
   for (const seg of segments) {
     if (seg.time === undefined) continue;
     if (pathIds && !pathIds.has(seg.path_id)) continue;
-    const range = bounds.get(seg.path_id);
+    let range = bounds.get(seg.path_id);
     if (!range) {
-      bounds.set(seg.path_id, { min: seg.time, max: seg.time });
-    } else {
-      if (seg.time < range.min) range.min = seg.time;
-      if (seg.time > range.max) range.max = seg.time;
+      range = { first: Infinity, last: -Infinity };
+      bounds.set(seg.path_id, range);
     }
+    includeSegmentTime(range, seg);
   }
   const result = new Map<number, number>();
-  for (const [pathId, { min, max }] of bounds) {
-    result.set(pathId, max - min);
+  for (const [pathId, { first, last }] of bounds) {
+    result.set(pathId, last - first);
   }
   return result;
 }

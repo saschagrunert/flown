@@ -26,7 +26,6 @@ from .parser_common import (
     NON_MSL_ALTITUDE_MODES,
     altitude_mode,
     extract_placemark_metadata,
-    find_xml_elements,
     local_name,
 )
 from .parser_gx_track import process_gx_track
@@ -431,27 +430,15 @@ def _document_namespaces(root: etree._Element) -> dict[str, str]:
 
 
 def _extract_kml_elements(
-    root: etree._Element, namespaces: dict[str, str], kml_file: str
+    root: etree._Element, kml_file: str
 ) -> tuple[list[etree._Element], list[etree._Element], list[etree._Element]]:
     """Extract coordinate elements, gx:Track elements and placemarks."""
-    coord_elements = root.findall(".//kml:coordinates", namespaces)
-    tracks = root.findall(".//gx:Track", namespaces)
-
-    # If no results, try without namespace (some KML files don't use it)
-    if not coord_elements and not tracks:
-        for elem in root.iter():
-            if isinstance(elem.tag, str) and "}" in elem.tag:
-                elem.tag = elem.tag.split("}", 1)[1]
-        coord_elements = root.findall(".//coordinates")
-        tracks = root.findall(".//Track")
-    else:
-        # One kind may still be in another (or no) namespace, such as an
-        # unprefixed <Track> next to a namespaced <Point>. The wildcard
-        # iteration runs in C and the tree is left as it is.
-        if not coord_elements:
-            coord_elements = list(root.iter("{*}coordinates"))
-        if not tracks:
-            tracks = list(root.iter("{*}Track"))
+    # Google Earth extensions, KML 2.3 and unprefixed geometry can all
+    # occur in one file. Collect each kind in document order, even when
+    # an earlier element of that kind used a different namespace.
+    coord_elements = list(root.iter("{*}coordinates"))
+    tracks = list(root.iter("{*}Track"))
+    placemarks = list(root.iter("{*}Placemark"))
 
     logger.debug("Found %d coordinate elements", len(coord_elements))
     for i, elem in enumerate(coord_elements[:2]):
@@ -474,10 +461,6 @@ def _extract_kml_elements(
                 Path(kml_file).name,
                 loose_gx_coords,
             )
-
-    placemarks = root.findall(".//kml:Placemark", namespaces)
-    if not placemarks:
-        placemarks = root.findall(".//Placemark")
 
     return coord_elements, tracks, placemarks
 
@@ -502,9 +485,7 @@ def _build_coord_metadata_map(
     coord_to_metadata: dict[int, PlacemarkMetadata] = {}
     track_fallback_lines: set[int] = set()
     for placemark in placemarks:
-        placemark_coords = find_xml_elements(
-            placemark, ".//kml:coordinates", ".//coordinates", namespaces
-        )
+        placemark_coords = list(placemark.iter("{*}coordinates"))
         if not placemark_coords:
             continue
 
@@ -735,9 +716,7 @@ def _parse_kml(kml_file: str) -> ParseResult:
     root, damage = _parse_kml_tree(kml_file)
     namespaces = _document_namespaces(root)
 
-    coord_elements, tracks, placemarks = _extract_kml_elements(
-        root, namespaces, kml_file
-    )
+    coord_elements, tracks, placemarks = _extract_kml_elements(root, kml_file)
     # The tracks first, which tell the LineStrings that only stand in for
     # one (see _build_coord_metadata_map), into lists of their own: their
     # points and paths still come after those of the LineStrings

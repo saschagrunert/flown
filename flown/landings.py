@@ -26,7 +26,7 @@ The rules, per timed fix of a flight:
   above its takeoff (or its last touch-and-go): otherwise every takeoff
   roll would read as a touch-and-go.
 - Within ``CONTACT_FT`` of the field's ground at ``CONTACT_KNOTS`` or more
-  is a touchdown. Below ``STOP_KNOTS``, still within ``CONTACT_FT`` of the
+  is a touchdown. Below ``LANDING_STOP_KNOTS``, still within ``CONTACT_FT`` of the
   ground, it is a full-stop landing; a climb of ``CLIMB_AWAY_FT`` without
   stopping makes it a touch-and-go. The height matters for the stop as
   well: a gap in the timestamps reads as a stop wherever it is. Within
@@ -78,6 +78,7 @@ from .airport_lookup import (
     load_runway_database,
 )
 from .constants import (
+    LANDING_STOP_KNOTS,
     MAX_GROUNDSPEED_KNOTS,
     MAX_VERTICAL_FT_PER_SECOND,
     METERS_TO_FEET,
@@ -126,7 +127,6 @@ ARMED_CLIMB_FT = 400.0
 CONTACT_FT = 60.0
 CONTACT_KNOTS = 35.0
 # Groundspeed below which a touchdown ends in a full stop
-STOP_KNOTS = 25.0
 # Climb after a touchdown or the lowest point of an approach that is a
 # touch-and-go or a go-around
 CLIMB_AWAY_FT = 300.0
@@ -360,7 +360,7 @@ def _logger_offset_ft(
         fix.alt_ft - near[0].elevation_ft
         for fix, speed, near in zip(fixes, speeds, nearest, strict=True)
         if speed is not None
-        and speed < STOP_KNOTS
+        and speed < LANDING_STOP_KNOTS
         and near is not None
         and near[0].elevation_ft is not None
     ]
@@ -380,7 +380,7 @@ def _taxi_grounds_ft(
     for fix, speed, near in zip(fixes, speeds, nearest, strict=True):
         if (
             speed is not None
-            and speed < STOP_KNOTS
+            and speed < LANDING_STOP_KNOTS
             and near is not None
             and near[0].elevation_ft is None
         ):
@@ -541,7 +541,7 @@ class _Detector:
         """
         contact_ground = self.ground_ft(contact_at)
         if (
-            speed < STOP_KNOTS
+            speed < LANDING_STOP_KNOTS
             and contact_ground is not None
             and abs(fix.alt_ft - contact_ground) <= CONTACT_FT
         ):
@@ -614,7 +614,7 @@ class _Detector:
             self.approach = None
             return
         if height <= CONTACT_FT:
-            if speed < STOP_KNOTS:
+            if speed < LANDING_STOP_KNOTS:
                 # Down and stopped between two fixes
                 self.result.landings += 1
                 self.touch_down(index, at, stopped=True)

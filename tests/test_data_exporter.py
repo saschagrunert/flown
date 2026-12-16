@@ -149,6 +149,7 @@ class TestYearFile:
             {
                 "id": 7,
                 "year": 2025,
+                "end_time": 600.0,
                 "min_altitude_ft": 328.1,
                 "max_altitude_ft": 984.3,
                 "altitude_gain_ft": 656.2,
@@ -485,6 +486,27 @@ class TestDropDuplicatePaths:
         paths = [_two_point_path(0), _two_point_path(0)]
         kept = _drop({2026: [0], 2025: [1]}, paths, [{}, {}])
         assert kept == {2026: [0]}
+
+    def test_identical_tracks_of_different_aircraft_are_both_exported(
+        self, tmp_path, parse_data
+    ):
+        registrations = [None, "D-EABC", "D-EXYZ", "d-eabc"]
+        metadata = _metadata(
+            [
+                {"year": 2025, "aircraft_registration": registration}
+                for registration in registrations
+            ]
+        )
+        export_all_data(
+            [_timed_path() for _ in metadata],
+            metadata,
+            [],
+            tmp_path,
+            available_flags=[],
+        )
+        info = parse_data(tmp_path / "2025" / "data.json")["path_info"]
+        assert [item["aircraft_registration"] for item in info] == ["D-EABC", "D-EXYZ"]
+        assert len({item["id"] for item in info}) == 2
 
     def test_the_copy_that_names_the_aircraft_is_kept(self):
         """Not the first: "track.kml" and "100_DEFGH_C172.kml" of one flight."""
