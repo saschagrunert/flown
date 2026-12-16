@@ -152,7 +152,11 @@ describe("layer handles", () => {
       const layer = map.layer(id);
       expect(layer.type).toBe("line");
       expect(layer.source).toBe(MAP_SOURCES.heatLines);
-      expect(layer.minzoom).toBe(HEAT_LINES.fromZoom);
+      expect(layer.minzoom).toBe(
+        id === MAP_LAYERS.heatLinesCore
+          ? HEAT_LINES.overviewZoom
+          : HEAT_LINES.fromZoom,
+      );
       expect(layer.layout["visibility"]).toBe("none");
       // The lines of one flight meet end to end where its heat changes:
       // round caps overlapped there, a brighter bead on translucent lines

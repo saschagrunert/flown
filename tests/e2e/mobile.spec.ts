@@ -109,6 +109,17 @@ test.describe("Mobile bar", () => {
     expect(relevantConsoleErrors(errors)).toEqual([]);
   });
 
+  test("the map shortcuts open search and statistics", async ({ page }) => {
+    await page.locator("#phone-brand").tap();
+    await expect(page.locator("#location-search-input")).toBeVisible();
+    await page.locator(".location-search-close").tap();
+    const summary = page.locator("#phone-summary");
+    await expect(summary).toContainText("flights");
+    await summary.tap();
+    await expect(page.locator("#stats-rail")).toBeVisible();
+    await expect(summary).toBeHidden();
+  });
+
   test("the bar replaces the control columns with five tabs", async ({
     page,
   }) => {
@@ -1041,6 +1052,19 @@ test.describe("Mobile bar", () => {
         expect(entry.resolves).toBe(true);
         expect(entry.text).toBeTruthy();
       }
+    });
+
+    test("phone replay keeps non-home airports on the map", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await activateReplay(page);
+      await expect(page.locator("#replay-view-btn")).toBeHidden();
+      await expect(
+        page
+          .locator(".airport-marker-root:not(.is-home) .airport-marker:visible")
+          .first(),
+      ).toBeVisible();
     });
 
     test("leaving replay hands focus back to a control that is on screen", async ({

@@ -66,7 +66,8 @@ describe("device", () => {
           const min = /\(min-width: (\d+)px\)/.exec(query!);
           const max = /^\(max-width: (\d+)\.98px\)/.exec(query!.trim());
           if (min && Number(min[1]) >= MOBILE_BREAKPOINT_PX) {
-            expect(query, name).toContain("and (min-height: 480.02px)");
+            const height = /and \(min-height: ([\d.]+)px\)/.exec(query!);
+            expect(Number(height?.[1]), name).toBeGreaterThan(480);
           } else if (max && Number(max[1]) >= MOBILE_BREAKPOINT_PX - 1) {
             expect(query, name).toContain(", (max-height: 480px)");
           }

@@ -21,6 +21,7 @@ import {
   EXPORT_SHARE_WAIT_MS,
   MAX_CANVAS_PIXELS,
   dataUrlToBlob,
+  exportPoster,
   exportScale,
   loadHtmlToImage,
   importFromVendor,
@@ -425,6 +426,92 @@ describe("UIToggles export and share", () => {
       );
       return share;
     }
+
+    describe("Wrapped poster", () => {
+      const fillText = vi.fn<CanvasRenderingContext2D["fillText"]>();
+      beforeEach(() => {
+        fillText.mockClear();
+        app.selectedYear = "2026";
+        el("map").innerHTML =
+          '<div id="wrapped-year">2026</div><div id="wrapped-stats"><div class="stat-card"><span class="stat-label">Flights</span><span class="stat-value">37</span></div></div>';
+        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+          fillText,
+          fillRect: vi.fn(),
+          drawImage: vi.fn(),
+        } as unknown as CanvasRenderingContext2D);
+        vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+          "data:image/jpeg;base64,aGVsbG8=",
+        );
+        vi.spyOn(HTMLImageElement.prototype, "width", "get").mockReturnValue(
+          800,
+        );
+        vi.spyOn(HTMLImageElement.prototype, "height", "get").mockReturnValue(
+          600,
+        );
+      });
+
+      it("waits for tiles, heat requests and the worker before reading a frame", async () => {
+        const map = app.map!;
+        map.areTilesLoaded.mockReturnValue(false);
+        const result = exportPoster(
+          asMapApp(app),
+          Date.now(),
+          new AbortController().signal,
+        );
+        await vi.advanceTimersByTimeAsync(100);
+        expect(map.triggerRepaint).not.toHaveBeenCalled();
+        map.areTilesLoaded.mockReturnValue(true);
+        app.dataManager.heatRequests = 1;
+        map.emit("render");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(map.triggerRepaint).not.toHaveBeenCalled();
+        app.dataManager.heatRequests = 0;
+        map.isSourceLoaded.mockImplementation(
+          (id) => id !== MAP_SOURCES.heatLines,
+        );
+        map.emit("render");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(map.triggerRepaint).not.toHaveBeenCalled();
+        map.isSourceLoaded.mockReturnValue(true);
+        map.emit("render");
+        await result;
+        expect(fillText.mock.calls.map((call) => call[0])).toContain("37");
+        expect(clickedLink().download).toBe("flown_2026_poster.jpg");
+      });
+
+      it("counts time spent loading extras against the phone share deadline", async () => {
+        const share = shareSheet();
+        app.map!.areTilesLoaded.mockReturnValue(false);
+        const tapped = Date.now();
+        await vi.advanceTimersByTimeAsync(300);
+        const result = exportPoster(
+          asMapApp(app),
+          tapped,
+          new AbortController().signal,
+        );
+        await vi.advanceTimersByTimeAsync(
+          EXPORT_SHARE_WAIT_MS - EXPORT_SHARE_FRAME_MS - 301,
+        );
+        expect(app.map!.triggerRepaint).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        await result;
+        expect(share).toHaveBeenCalledTimes(1);
+      });
+
+      it("cancels a pending capture when the cards change", async () => {
+        app.map!.areTilesLoaded.mockReturnValue(false);
+        const controller = new AbortController();
+        const result = exportPoster(
+          asMapApp(app),
+          Date.now(),
+          controller.signal,
+        );
+        controller.abort();
+        await result;
+        expect(app.map!.triggerRepaint).not.toHaveBeenCalled();
+        expect(clickSpy).not.toHaveBeenCalled();
+      });
+    });
 
     it("waits no longer than the share sheet allows on a phone", async () => {
       // navigator.share needs the tap on Export to be recent

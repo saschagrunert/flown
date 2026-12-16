@@ -207,7 +207,13 @@ describe("ReplayManager playback", () => {
           [16.0, 48.0],
           [16.3, 48.3],
         ],
-        { bearing: 0, padding: 50, duration: 1000, animate: true },
+        {
+          bearing: 0,
+          padding: 50,
+          maxZoom: AUTO_ZOOM_FOLLOW,
+          duration: 1000,
+          animate: true,
+        },
       );
       expect(liveRegionText()).toBe("Replay finished");
       expect(el("replay-play-btn").hidden).toBe(false);

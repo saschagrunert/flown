@@ -71,7 +71,7 @@ export const FALLBACK_STYLE: StyleSpecification = {
     {
       id: "background",
       type: "background",
-      paint: { "background-color": "#0e0e0e" },
+      paint: { "background-color": "#0b111a" },
     },
   ],
 };

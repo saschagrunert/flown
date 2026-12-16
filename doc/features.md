@@ -4,10 +4,23 @@ What the page shows and how it is used: the heat and the other layers, the
 controls, the filters, the links that share a view, and what the generator works
 out on its own.
 
+## Map overview
+
+On a wide screen the search field sits at the top left. The year and aircraft
+filters, collapsible **Layers** group and camera controls sit at the top right.
+The lower left shows flight time, flights, nautical miles and airports for the
+current filters. Distance takes the lead when the flights have no timing.
+**Statistics**, **Replay all** and **Wrapped** open from the same panel. At the
+lower right, **Tools** holds **Cross-section** and **Hotspot tour**.
+
+The controls stack into columns when there is less room or a selection is open.
+On a phone, tap the totals above the tab bar for statistics. The shortcuts at
+the top open search and share the current view.
+
 ## Heat and layers
 
-The Layers group holds the heatmap first, then what is drawn over or instead of
-it.
+Use **Layers** to show or hide the layer controls. A fine blue line traces each
+route over the heat at overview scale.
 
 ### Heatmap
 
@@ -139,10 +152,10 @@ says the charts show once zoomed in.
 
 ### Search
 
-Find an airport or a place and take the map there: **Search** at the top of the
-View group, `/` anywhere but in a text field or a dropdown (a checkbox or a
-slider is none) or an open sheet or dialog, or the Search row of the More sheet
-on a phone. The field lists the airports of this map first, found as you type by
+Find an airport or a place and take the map there with **Search** at the top
+left, `/` anywhere but in a text field or a dropdown (a checkbox or a slider is
+none) or an open sheet or dialog, or the Search row of the More sheet on a
+phone. The field lists the airports of this map first, found as you type by
 their ICAO code, name or country (without regard to case or accents), and then
 the places Photon finds in OpenStreetMap, each with a short line under it (the
 country, or the kind of place and its region). Places are searched from three
@@ -169,17 +182,17 @@ close it as they start.
 ### Your flights
 
 See your own flights on any Flown site, without a build of your own and without
-sending them anywhere: **Your flights** under Search in the View group, or the
-row of the More sheet on a phone, opens a panel that takes the KML or KMZ files
-of your flights (SkyDemon, Charterware and the other formats the site build
-takes, named as [the naming convention](usage.md#kml-file-naming-convention)
-says, since the aircraft comes from the name and the year from the times in the
-file, and an `aircraft.json` next to them for the model names), dropped on it,
-on the map anywhere (not while Wrapped is open, which says to close it first),
-or chosen with the file picker. A folder dropped gives the KML and KMZ files in
-it, however deep, but not those in its `.git`, which the site build leaves out
-too; of files of one name in different folders the first is kept, and the panel
-says so. A file dropped again as it is kept, of the same name, size and time, is
+sending them anywhere. **Your flights** on the map toolbar, or the row of the
+More sheet on a phone, opens a panel that takes the KML or KMZ files of your
+flights (SkyDemon, Charterware and the other formats the site build takes, named
+as [the naming convention](usage.md#kml-file-naming-convention) says, since the
+aircraft comes from the name and the year from the times in the file, and an
+`aircraft.json` next to them for the model names), dropped on it, on the map
+anywhere (not while Wrapped is open, which says to close it first), or chosen
+with the file picker. A folder dropped gives the KML and KMZ files in it,
+however deep, but not those in its `.git`, which the site build leaves out too;
+of files of one name in different folders the first is kept, and the panel says
+so. A file dropped again as it is kept, of the same name, size and time, is
 neither stored nor built again: a folder dropped again after a flight was added
 to it builds only once, for the new file, and a drop of nothing new shows the
 flights kept. Every `aircraft.json` dropped is kept, numbered on from those kept
@@ -282,6 +295,9 @@ own.
 
 ### Statistics
 
+The Distance section groups flights by length in nautical miles. The bars in
+Aircraft show the share of flights flown in each aircraft.
+
 View statistics (distance, altitude, landings, airports, flight time). A line at
 the top says what they are of: the year and the aircraft of the filter ("2026 ·
 All aircraft"), or the selected flights. Flight time runs from the first to the
@@ -333,6 +349,10 @@ instead. The link packs the whole view into one short token (see
 
 ### Wrapped
 
+**Save poster** combines the map as framed in the dialog and its headline
+figures in a 1080 by 1350 pixel JPEG. On phones that support sharing files it
+opens the share sheet. Elsewhere it downloads the image.
+
 View the year-in-review summary; Escape closes it. Opened from its button for
 the first time in a session for that year, it starts with the map filling the
 dialog and the title of the year over the globe, and, in an intro of about ten
@@ -358,6 +378,10 @@ earlier year did, once the page holds the earlier years (after the view of all
 years or each earlier year was shown); it does not load them itself.
 
 ### Replay
+
+Replay frames the route above the controls. On a desktop, **Map controls**
+brings the filters, layers and any open statistics back into view. The trail is
+brightest just behind the aircraft.
 
 Animate the selected flights with adjustable speed (1x to 1000x, default 50x)
 and an auto-zoom button that follows the airplane; Escape closes it. The whole

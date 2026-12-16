@@ -269,6 +269,7 @@ export const HEATMAP_CLUSTER = { radius: 6, maxZoom: 8 } as const;
  * Map units.
  */
 export const HEAT_LINES = {
+  overviewZoom: 3,
   fromZoom: 11,
   midZoom: 11.75,
   fullZoom: 12.75,

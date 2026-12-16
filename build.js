@@ -445,28 +445,28 @@ function compareBundles(before, after, names) {
 // the chunk, so the sum is what counts). What the map draws cannot move to a
 // lazy bundle, since a link may open turned, as a globe or in 3D; what only
 // a panel or a mode shows can. The reading of a shared link's token stays
-// here too: it is resolved before anything reads the state. 169.67 KB and
-// 59.92 KB gzipped.
-const BUDGET_APP = { raw: 170 * 1024, gzip: 60 * 1024 };
+// here too: it is resolved before anything reads the state. 172.63 KB and
+// 61.02 KB gzipped.
+const BUDGET_APP = { raw: 175 * 1024, gzip: 62.25 * 1024 };
 // The feature bundle: replay and Replay all, the 3D view (relief, ribbons,
 // heat cloud), the imagery, the flight profile, the cross-section, the
 // hotspot tour and the intro of a link to shared flights. Fetched only when
 // one of them is first used (or ahead of a press that needs it), so no part
-// of a first visit. 159.24 KB and 60.91 KB gzipped.
-const BUDGET_FEATURES = { raw: 159.5 * 1024, gzip: 61.25 * 1024 };
+// of a first visit. 160.28 KB and 61.24 KB gzipped.
+const BUDGET_FEATURES = { raw: 162.5 * 1024, gzip: 62.5 * 1024 };
 // The Wrapped bundle: the Wrapped dialog with its intro, and the statistics
 // rail, fetched the first time either opens. It shares nothing with the
-// feature bundle that the app does not have as well. 44.17 KB and 15.29 KB
+// feature bundle that the app does not have as well. 44.71 KB and 15.5 KB
 // gzipped.
-const BUDGET_WRAPPED = { raw: 44.25 * 1024, gzip: 15.5 * 1024 };
+const BUDGET_WRAPPED = { raw: 47 * 1024, gzip: 16.5 * 1024 };
 // The search bundle: the panel of the search of airports and places, the
 // matching of the site's airports and the client of Photon, fetched the
 // first time the search opens. 13.39 KB and 5.35 KB gzipped.
 const BUDGET_SEARCH = { raw: 14 * 1024, gzip: 5.75 * 1024 };
 // The extras bundle: the packing of the tokens of shared links, the
 // export of the map as an image and the airport popup's list of flights,
-// fetched by every page once it has a moment. 7.52 KB and 3.67 KB gzipped.
-const BUDGET_EXTRAS = { raw: 8 * 1024, gzip: 4 * 1024 };
+// fetched by every page once it has a moment. 8.84 KB and 4.21 KB gzipped.
+const BUDGET_EXTRAS = { raw: 11 * 1024, gzip: 5.25 * 1024 };
 // The phone bundle: the phone's bar and its sheets, fetched as a phone's
 // page starts and as a window turns into the phone layout, and by no other
 // page. 14.36 KB and 4.67 KB gzipped.

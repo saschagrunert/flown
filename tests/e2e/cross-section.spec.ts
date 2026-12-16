@@ -50,6 +50,7 @@ test.describe("Cross-section", () => {
     expect(found).not.toBeNull();
     const [a, b] = await lineAcross(page, found!.coord);
 
+    await page.locator("#tools-menu summary").click();
     const control = page.locator("#cross-section-btn");
     await control.click();
     const panel = page.locator("#cross-section");
@@ -101,6 +102,7 @@ test.describe("Cross-section", () => {
     expect(found).not.toBeNull();
     const [lat, lon] = found!.coord as [number, number];
 
+    await page.locator("#tools-menu summary").click();
     const control = page.locator("#cross-section-btn");
     await control.focus();
     await page.keyboard.press("Enter");
@@ -131,6 +133,7 @@ test.describe("Cross-section", () => {
     const found = await findSegmentFarFromAirports(page);
     expect(found).not.toBeNull();
     const [a, b] = await lineAcross(page, found!.coord);
+    await page.locator("#tools-menu summary").click();
     await page.locator("#cross-section-btn").click();
     // The tool is fetched on the first use: a click before it listens is
     // one on the map
@@ -158,7 +161,9 @@ test.describe("Cross-section", () => {
       .locator(
         "#cross-section .section-btn[aria-label='Close the cross-section']",
       )
-      .click();
+      .focus();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#tools-menu summary")).toBeFocused();
     await expect
       .poll(() => new URL(page.url()).searchParams.has("x"))
       .toBe(false);

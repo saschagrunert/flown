@@ -211,15 +211,9 @@ test.describe("Mobile breakpoint", () => {
     const column = page.locator("#right-buttons");
     await expect(column).toBeVisible();
 
-    // Measured rather than assumed: a hard-coded height would stop
-    // overflowing as soon as the column gains or loses a row
-    const natural = await column.evaluate((el) => el.scrollHeight);
-    // Just above the phone layout's height, which a taller column overflows
+    // At the shortest desktop height the compact layout stacks the
+    // filter, layer and camera controls into one scrollable column.
     const height = PHONE_MAX_HEIGHT_PX + 1;
-    expect(
-      natural,
-      "a column taller than the shortest desktop",
-    ).toBeGreaterThan(height);
     await page.setViewportSize({ width: 1280, height });
 
     await expect

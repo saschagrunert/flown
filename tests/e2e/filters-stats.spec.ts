@@ -14,6 +14,18 @@ test.describe("Filters and Statistics", () => {
     await gotoApp(page);
   });
 
+  test("the layer controls collapse and reopen from the keyboard", async ({
+    page,
+  }) => {
+    const layers = page.locator("#layers-disclosure");
+    await layers.press("Enter");
+    await expect(layers).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("#heatmap-btn")).toBeHidden();
+    await expect(page.locator("#year-select")).toBeVisible();
+    await layers.press("Space");
+    await expect(page.locator("#heatmap-btn")).toBeVisible();
+  });
+
   test("year filter dropdown lists all known years", async ({ page }) => {
     await expect(page.locator("#year-filter")).toBeVisible();
 

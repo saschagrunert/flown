@@ -1,0 +1,61 @@
+/** The totals on the map share the flight list's cached per-path figures. */
+import type { MapApp } from "../mapApp";
+import { datasetIndex, shownSelection } from "../calculations/datasetIndex";
+import { flightTotals } from "../calculations/flightTotals";
+import { NAUTICAL_MILES_TO_KM } from "../utils/constants";
+import { formatNumber } from "../utils/formatters";
+import { formatFlightTime } from "../utils/statsFormat";
+import { pluralFlights } from "../utils/htmlGenerators";
+
+export function followFlightOverview(app: MapApp): void {
+  const summaries = document.querySelectorAll<HTMLElement>(".overview-data");
+  if (!summaries.length) return;
+  const refresh = (): void => {
+    const data = app.currentData;
+    const view =
+      data && datasetIndex(data).filter(app.selectedYear, app.selectedAircraft);
+    const selection = shownSelection(app);
+    const paths =
+      view &&
+      (app.selectedPathIds.size
+        ? view.paths.filter((path) => selection.has(path.id))
+        : view.paths);
+    for (const summary of summaries) summary.hidden = !paths?.length;
+    if (!data || !paths?.length) return;
+    const totals = flightTotals(data);
+    let seconds = 0;
+    let km = 0;
+    const airports = new Set<string>();
+    for (const path of paths) {
+      const flight = totals.get(path.id);
+      seconds += flight?.seconds ?? 0;
+      km += flight?.km ?? 0;
+      if (path.start_airport) airports.add(path.start_airport);
+      if (path.end_airport) airports.add(path.end_airport);
+    }
+    const distance = formatNumber(km / NAUTICAL_MILES_TO_KM) + " nm";
+    const count = pluralFlights(paths.length);
+    const fields =
+      formatNumber(airports.size) +
+      (airports.size === 1 ? " airport" : " airports");
+    for (const summary of summaries) {
+      const phone = summary.parentElement?.id === "phone-summary";
+      summary.querySelector(".overview-label")!.textContent = seconds
+        ? "Flight time"
+        : "Distance";
+      summary.querySelector(".overview-time")!.textContent = seconds
+        ? formatFlightTime(seconds)
+        : distance;
+      summary.querySelector(".overview-counts")!.textContent = [
+        count,
+        ...(!phone && seconds ? [distance] : []),
+        fields,
+      ].join(" · ");
+    }
+  };
+  app.store.subscribeKeys(
+    ["currentData", "selectedYear", "selectedAircraft", "selectedPathIds"],
+    refresh,
+  );
+  refresh();
+}

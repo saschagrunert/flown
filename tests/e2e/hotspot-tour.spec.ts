@@ -72,6 +72,7 @@ test.describe("Hotspot tour", HEAVY, () => {
     page,
   }) => {
     const zoom = await getZoom(page);
+    await page.locator("#tools-menu summary").click();
     await page.locator("#hotspot-tour-btn").click();
 
     await tourExpect(page.locator("#hotspot-tour")).toBeVisible();
@@ -135,14 +136,17 @@ test.describe("Hotspot tour", HEAVY, () => {
   });
 
   test("stops on Escape", async ({ page }) => {
+    await page.locator("#tools-menu summary").click();
     await page.locator("#hotspot-tour-btn").click();
     await tourExpect(page.locator("#hotspot-tour")).toBeVisible();
 
+    const menu = page.locator("#tools-menu summary");
+    await menu.click();
+    await page.locator("#hotspot-tour-stop-btn").focus();
     await page.keyboard.press("Escape");
 
-    await tourExpect
-      .poll(() => tourState(page))
-      .toMatchObject({ panel: false, focused: "hotspot-tour-btn" });
+    await tourExpect(page.locator("#hotspot-tour")).toBeHidden();
+    await expect(menu).toBeFocused();
   });
 });
 

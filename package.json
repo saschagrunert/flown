@@ -31,6 +31,8 @@
   },
   "//dependencies": "Vendored into the page by scripts/vendor.js and published with the site",
   "dependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource/ibm-plex-mono": "5.3.2",
     "flag-icons": "7.8.0",
     "html-to-image": "1.11.13",
     "lucide": "1.93.0",

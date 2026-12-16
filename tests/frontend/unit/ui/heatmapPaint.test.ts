@@ -309,25 +309,27 @@ describe("heatmapPaint", () => {
     expect(HEAT_LINES.midZoom).toBeLessThan(HEAT_LINES.fullZoom);
   });
 
-  it("fades the heat lines in as the heatmap fades out", () => {
-    for (const linePaint of Object.values(heatLinesPaint())) {
-      const opacity = linePaint["line-opacity"] as unknown[];
-      expect(opacity.slice(0, 5)).toEqual([
-        "interpolate",
-        ["linear"],
-        ["zoom"],
-        HEAT_LINES.fromZoom,
-        0,
-      ]);
-      expect(opacity[5]).toBe(HEAT_LINES.midZoom);
-    }
-    // The glow is even, the core fainter where less time was spent
-    const glow = heatLinesPaint()[MAP_LAYERS.heatLinesGlow]["line-opacity"];
-    expect((glow as unknown[])[6]).toBeGreaterThan(0);
-    expect((glow as unknown[])[6]).toBeLessThan(1);
-    const core = (
-      heatLinesPaint()[MAP_LAYERS.heatLinesCore]["line-opacity"] as unknown[]
-    )[6] as unknown[];
+  it("draws the core at overview zoom and fades the glow in at close range", () => {
+    const glow = heatLinesPaint()[MAP_LAYERS.heatLinesGlow][
+      "line-opacity"
+    ] as unknown[];
+    expect(glow.slice(0, 6)).toEqual([
+      "interpolate",
+      ["linear"],
+      ["zoom"],
+      HEAT_LINES.fromZoom,
+      0,
+      HEAT_LINES.midZoom,
+    ]);
+    expect(glow[6]).toBeGreaterThan(0);
+    expect(glow[6]).toBeLessThan(1);
+    const trace = heatLinesPaint()[MAP_LAYERS.heatLinesCore][
+      "line-opacity"
+    ] as unknown[];
+    expect(trace.slice(3, 5)).toEqual([HEAT_LINES.overviewZoom, 0]);
+    expect(trace[6]).toBeGreaterThan(0);
+    expect(trace.at(-2)).toBe(HEAT_LINES.midZoom);
+    const core = trace.at(-1) as unknown[];
     expect(core.slice(0, 3)).toEqual([
       "interpolate",
       ["linear"],
@@ -342,8 +344,10 @@ describe("heatmapPaint", () => {
     const heatColors = colorStops()
       .slice(1)
       .map(([, r, g, b]) => `rgb(${r}, ${g}, ${b})`);
-    for (const linePaint of Object.values(heatLinesPaint())) {
-      const color = linePaint["line-color"] as unknown[];
+    for (const [layer, linePaint] of Object.entries(heatLinesPaint())) {
+      const ramp = linePaint["line-color"] as unknown[];
+      const color =
+        layer === MAP_LAYERS.heatLinesCore ? (ramp.at(-1) as unknown[]) : ramp;
       expect(color.slice(0, 3)).toEqual([
         "interpolate",
         ["linear"],

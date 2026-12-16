@@ -235,11 +235,17 @@ const START_VIEW_PADDING = 48;
 export function startViewPadding(
   container: HTMLElement,
 ): Required<PaddingOptions> {
+  // At overview width the search field is short. Use the fixed summary
+  // and the filters to measure the two sides, even with Layers collapsed.
+  const overview = document.querySelector(".flight-overview");
+  const wide = overview && getComputedStyle(overview).position === "fixed";
   const padding = mapChromePadding(
     { getContainer: () => container },
     START_VIEW_PADDING,
-    CONTROL_COLUMNS,
+    wide ? ".flight-overview, #right-buttons" : CONTROL_COLUMNS,
   );
+  if (wide)
+    padding.left = padding.right = Math.max(padding.left, padding.right);
   // --mobile-bar-h stays a plain px value: a calc() would read as 0 here
   if (isPhoneLayout())
     padding.bottom += parseFloat(cssVar("--mobile-bar-h")) || 0;

@@ -22,7 +22,7 @@
  * The app is imported for the bundler's sake: see features.ts.
  */
 import "./mapApp";
-export { exportImage } from "./ui/mapExport";
+export { exportImage, exportPoster } from "./ui/mapExport";
 export { packShareToken } from "./state/shareTokenPack";
 export { listFlights } from "./ui/airportFlights";
 

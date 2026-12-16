@@ -304,7 +304,10 @@ function addDataLayersTo(map: MapLibreMap): void {
         id,
         type: "line",
         source: MAP_SOURCES.heatLines,
-        minzoom: HEAT_LINES.fromZoom,
+        minzoom:
+          id === MAP_LAYERS.heatLinesCore
+            ? HEAT_LINES.overviewZoom
+            : HEAT_LINES.fromZoom,
         layout: {
           ...round,
           ...hidden,
@@ -423,7 +426,15 @@ function addDataLayersTo(map: MapLibreMap): void {
       paint: {
         "line-color": ["get", "color"],
         "line-width": REPLAY_TRAIL_LINE.width,
-        "line-opacity": REPLAY_TRAIL_LINE.opacity,
+        "line-opacity": [
+          "interpolate",
+          ["linear"],
+          ["get", "freshness"],
+          0,
+          0.42,
+          1,
+          1,
+        ],
       },
     },
     before,
@@ -587,14 +598,21 @@ export function withDataLayers(
   const onTop = own.filter((layer) => layer.type === "symbol");
   const below = own.filter((layer) => layer.type !== "symbol");
   const labels = next.layers.findIndex((layer) => layer.type === "symbol");
-  const layers = next.layers.map((layer) =>
-    layer.id === BORDER_BAND_LAYER && layer.type === "line"
+  const layers = next.layers.map((layer) => {
+    if (layer.type === "background")
+      return {
+        ...layer,
+        paint: { ...layer.paint, "background-color": "#0b111a" },
+      };
+    if (layer.type === "fill" && layer.id === "water")
+      return { ...layer, paint: { ...layer.paint, "fill-color": "#1c2a38" } };
+    return layer.id === BORDER_BAND_LAYER && layer.type === "line"
       ? {
           ...layer,
           paint: { ...layer.paint, "line-opacity": BORDER_BAND_OPACITY },
         }
-      : labelOverHeat(layer),
-  );
+      : labelOverHeat(layer);
+  });
   layers.splice(labels < 0 ? layers.length : labels, 0, ...below);
   layers.push(...onTop);
   const projection = previous.projection ?? next.projection;

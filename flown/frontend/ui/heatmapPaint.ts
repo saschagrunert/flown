@@ -149,6 +149,7 @@ const HEAT_LINE_CORE = {
    * flights that passed a place once stay hairlines behind it
    */
   width: [
+    [9, 1.2, 1.35],
     [12, 0.75, 2],
     [16, 1.5, 4],
   ],
@@ -470,15 +471,29 @@ export function heatLineOpacities(strength: number): {
       HEAT_LINE_GLOW.closeIn[0],
       HEAT_LINE_GLOW.closeIn[1] * strength,
     ]),
-    core: fadeInLines([
+    // A single fine trace at low zoom. Leave the density encoding to
+    // the bloom until the close-up lines take over.
+    core: [
       "interpolate",
       ["linear"],
-      ["get", "heat"],
-      ...HEAT_LINE_CORE.opacity.flatMap(([seconds, opacity]) => [
-        seconds,
-        opacity * strength,
-      ]),
-    ] as ExpressionSpecification),
+      ["zoom"],
+      HEAT_LINES.overviewZoom,
+      0,
+      4,
+      0.68 * strength,
+      HEAT_LINES.fromZoom,
+      0.52 * strength,
+      HEAT_LINES.midZoom,
+      [
+        "interpolate",
+        ["linear"],
+        ["get", "heat"],
+        ...HEAT_LINE_CORE.opacity.flatMap(([seconds, opacity]) => [
+          seconds,
+          opacity * strength,
+        ]),
+      ],
+    ] as ExpressionSpecification,
   };
 }
 
@@ -519,7 +534,15 @@ export function heatLinesPaint(): Record<
       "line-opacity": opacity.glow,
     },
     [MAP_LAYERS.heatLinesCore]: {
-      "line-color": heatLineColor(),
+      "line-color": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        HEAT_LINES.fromZoom,
+        "#85d9ff",
+        HEAT_LINES.midZoom,
+        heatLineColor(),
+      ],
       "line-width": heatLineCoreWidth(),
       "line-opacity": opacity.core,
     },

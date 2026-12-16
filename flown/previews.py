@@ -100,7 +100,7 @@ STATE_SCHEMA_VERSION = 4
 
 #: The page's background (--color-bg-primary in static/styles.css), which
 #: the glow is laid over
-BACKGROUND = 0x14
+BACKGROUND = (0x0C, 0x13, 0x1D)
 #: How fast each channel fills with heat, as in the heat cloud: blue first,
 #: then green, then red (``CLOUD_COLOUR`` in ui/heatCloudShaders.ts)
 CLOUD_COLOUR = (0.04, 0.26, 0.62)
@@ -412,13 +412,12 @@ def _palette() -> bytes:
     background, each channel filled at its rate: the square root spends
     the entries where the colour changes fastest, on the faint glow.
     """
-    background = BACKGROUND / 255
     palette = bytearray()
     for entry in range(_PALETTE_SIZE):
         heat = MAX_HEAT * (entry / (_PALETTE_SIZE - 1)) ** 2
-        for rate in CLOUD_COLOUR:
+        for background, rate in zip(BACKGROUND, CLOUD_COLOUR, strict=True):
             filled = 1 - math.exp(-heat * rate)
-            palette.append(round(255 * (filled + background * (1 - filled))))
+            palette.append(round(255 * filled + background * (1 - filled)))
     return bytes(palette)
 
 

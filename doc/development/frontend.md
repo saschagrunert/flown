@@ -190,6 +190,10 @@ anyway.
 
 ### Vendored libraries
 
+The build copies the Latin WOFF2 files for Inter and IBM Plex Mono and their
+licenses from Fontsource into `flown/static/vendor/`. The page loads both fonts
+from its own origin.
+
 The same command takes MapLibre GL JS and html-to-image out of `node_modules`
 into `flown/static/vendor/`, which is what the published page loads them from
 (html-to-image with `import()`, on the first export, as one module that

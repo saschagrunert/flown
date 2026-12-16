@@ -24,6 +24,7 @@ import {
 import {
   attributionControl,
   getCenter,
+  getZoom,
   getOrientation,
   satelliteOnMap,
   setOrientation,
@@ -437,6 +438,29 @@ test.describe("State Persistence", () => {
       await expectToggle(layerButton(page, "heatmap"), false);
       await expectToggle(layerButton(page, "airports"), true);
     });
+  });
+
+  test("Reset view fits between the panels with Layers collapsed @desktop", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    const reset = async (): Promise<number> => {
+      await setOrientation(page, { bearing: 20, pitch: 0 });
+      // The reset button itself is inside Layers.
+      await page.evaluate(() => window.mapApp!.resetView());
+      await waitForMapReady(page);
+      await expect
+        .poll(async () => (await getOrientation(page)).bearing)
+        .toBe(0);
+      return getZoom(page);
+    };
+    const expanded = await reset();
+    await page.locator("#layers-disclosure").click();
+    await expect(page.locator("#layers-disclosure")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(await reset()).toBeCloseTo(expanded, 4);
   });
 
   test("Reset view goes back to a first visit, saved and linked @heavy", async ({

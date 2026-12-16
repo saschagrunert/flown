@@ -70,6 +70,10 @@ test.describe("Replay", () => {
     await toggleStatsPanel(page);
     await activateReplay(page);
 
+    await expect(page.locator("#stats-rail")).toBeHidden();
+    await expect(page.locator("#right-buttons")).toBeHidden();
+    await page.locator("#replay-view-btn").click();
+    await expect(page.locator("#stats-rail")).toBeVisible();
     const legend = page.locator(".color-legend:visible");
     await expect(legend).toHaveCount(1);
     const column = page.locator("#left-buttons");

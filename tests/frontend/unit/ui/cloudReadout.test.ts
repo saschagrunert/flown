@@ -434,30 +434,33 @@ describe("the readout of the heat cloud", () => {
     }
   });
 
-  it("keeps clear of the panels over the map where it can", () => {
-    enter3D();
-    map().jumpTo({ center: [7.6, 50.3] });
-    // The compass floats over the top of a phone's map
-    const panel = document.createElement("div");
-    panel.id = "compass-float-btn";
-    panel.getBoundingClientRect = () =>
-      ({ left: 0, top: 200, right: 800, bottom: 280 }) as DOMRect;
-    document.body.append(panel);
-    try {
-      touch();
-      click(400, 300);
-      // Below the finger, not under the panel
-      expect(box()!.style.transform).toBe("translate(400px, 328px)");
-      // Hidden, it is no panel
+  it.each(["#compass-float-btn", ".flight-overview", "#quick-tools"])(
+    "keeps clear of %s where it can",
+    (selector) => {
+      enter3D();
+      map().jumpTo({ center: [7.6, 50.3] });
+      const panel = document.createElement("div");
+      if (selector.startsWith(".")) panel.className = selector.slice(1);
+      else panel.id = selector.slice(1);
       panel.getBoundingClientRect = () =>
-        ({ left: 0, top: 0, right: 0, bottom: 0 }) as DOMRect;
-      touch();
-      click(400, 300);
-      expect(box()!.style.transform).toBe("translate(400px, 272px)");
-    } finally {
-      panel.remove();
-    }
-  });
+        ({ left: 0, top: 200, right: 800, bottom: 280 }) as DOMRect;
+      document.body.append(panel);
+      try {
+        touch();
+        click(400, 300);
+        // Below the finger, not under the panel
+        expect(box()!.style.transform).toBe("translate(400px, 328px)");
+        // Hidden, it is no panel
+        panel.getBoundingClientRect = () =>
+          ({ left: 0, top: 0, right: 0, bottom: 0 }) as DOMRect;
+        touch();
+        click(400, 300);
+        expect(box()!.style.transform).toBe("translate(400px, 272px)");
+      } finally {
+        panel.remove();
+      }
+    },
+  );
 
   it("takes a tap's readout along as the app moves the map", async () => {
     enter3D();

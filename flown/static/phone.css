@@ -458,3 +458,78 @@
     background-color: HighlightText;
   }
 }
+
+/* The bar stays in thumb reach. Keep the shortcuts off sheets, popups,
+   the compass and the selection's own controls. */
+@media (max-width: 767.98px) and (min-height: 600px) {
+  body:has(.mobile-bar):not(
+      .stats-open,
+      .replay-active,
+      .replay-all-active,
+      .hotspot-tour-active,
+      .cross-section-open
+    ):has(#selection-chip[hidden]):not(
+      :has(
+        .mobile-sheet.is-open,
+        .maplibregl-popup,
+        #wrapped-modal:not([hidden]),
+        .location-search:not([hidden]),
+        #compass-float-btn:not([hidden])
+      )
+    )
+    .phone-shortcuts {
+    display: contents;
+  }
+  .phone-shortcuts button {
+    position: fixed;
+    top: calc(var(--safe-top) + var(--space-md));
+    z-index: var(--z-controls);
+    border-radius: var(--radius-panel);
+    background: var(--color-bg-secondary);
+    box-shadow: var(--shadow-panel);
+  }
+  #phone-brand {
+    left: calc(var(--safe-left) + var(--space-md));
+    flex-direction: row-reverse;
+  }
+  #phone-brand .flown-brand {
+    display: flex;
+    padding-right: var(--space-sm);
+    border-right: 1px solid var(--color-border);
+  }
+  body:has(#share-btn[aria-disabled="true"]) #phone-share {
+    display: none;
+  }
+  #phone-share {
+    right: calc(var(--safe-right) + var(--space-md));
+  }
+  #phone-summary {
+    top: auto;
+    bottom: calc(
+      var(--mobile-bar-h) + var(--safe-bottom) + var(--attribution-h) +
+        var(--space-sm)
+    );
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    max-width: 95%;
+    font-size: var(--text-sm);
+  }
+  #phone-summary .overview-data:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+  }
+  #phone-summary .overview-label {
+    display: none;
+  }
+  #phone-summary .overview-time {
+    color: var(--color-accent-blue);
+    padding-right: var(--space-sm);
+    border-right: 1px solid var(--color-border);
+  }
+  #phone-summary:has([hidden]),
+  body:has(.toast-visible) #phone-summary {
+    display: none;
+  }
+}
