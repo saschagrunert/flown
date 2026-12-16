@@ -32,6 +32,8 @@ export interface DecodedYear {
   speeds: Float64Array;
   /** Per row, in seconds from the start of the path; NaN for a row without */
   times: Float64Array;
+  /** Indexed by decoded path, skipping listings without rows */
+  endTimes: (number | undefined)[];
   /** Per row, feet of ground under its end; NaN for a path without */
   grounds: Float64Array;
   /** What the decoder had to say about broken paths */
@@ -119,6 +121,8 @@ function addRows(
       previous = next;
     }
     if (row === pathEnd) {
+      const end = decoded.endTimes[path];
+      if (end !== undefined) path_segments[row - 1]!.end_time = end;
       previous = null;
       path++;
     }

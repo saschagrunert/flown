@@ -104,6 +104,7 @@ export function decodeYear(raw: RawYearData): DecodedYear {
   const altitudes = new Float64Array(maxRows);
   const speeds = new Float64Array(maxRows);
   const times = new Float64Array(maxRows);
+  const endTimes: (number | undefined)[] = [];
   const grounds = new Float64Array(maxRows);
   const warnings: string[] = [];
 
@@ -196,6 +197,17 @@ export function decodeYear(raw: RawYearData): DecodedYear {
     if (!Number.isFinite(groundScaled)) grounds.fill(NaN, firstRow, rows);
 
     if (row > 0) {
+      // A broken path can stop early. Its original end is then unrelated
+      // to the last row that survived.
+      const end = pathInfo[index]!.end_time;
+      if (
+        row === latDeltas.length &&
+        end !== undefined &&
+        Number.isFinite(end) &&
+        end >= times[rows - 1]!
+      ) {
+        endTimes[paths] = end;
+      }
       ids[paths] = id;
       rowCounts[paths] = row;
       paths++;
@@ -212,6 +224,7 @@ export function decodeYear(raw: RawYearData): DecodedYear {
     altitudes: trimmed(altitudes, rows),
     speeds: trimmed(speeds, rows),
     times: trimmed(times, rows),
+    endTimes,
     grounds: trimmed(grounds, rows),
     warnings,
   };

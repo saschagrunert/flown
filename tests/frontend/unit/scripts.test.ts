@@ -5,7 +5,13 @@
  * also holds to its Python mirror).
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -15,6 +21,7 @@ import {
   slowestAttempts,
 } from "../../../scripts/e2e_durations.js";
 import {
+  assertBuildPackages,
   BANNER_PATTERN,
   buildBanner,
   computeSourceHash,
@@ -113,6 +120,26 @@ describe("e2e_durations", () => {
 });
 
 describe("source-hash", () => {
+  it("checks installed packages against the versions the banner represents", () => {
+    assertBuildPackages();
+    const modules = mkdtempSync(join(tmpdir(), "flown-build-"));
+    try {
+      expect(() => assertBuildPackages(modules)).toThrow(
+        /esbuild.*missing.*npm ci/,
+      );
+      mkdirSync(join(modules, "esbuild"));
+      writeFileSync(
+        join(modules, "esbuild", "package.json"),
+        '{"version":"0.0.0"}',
+      );
+      expect(() => assertBuildPackages(modules)).toThrow(
+        /esbuild.*0\.0\.0.*npm ci/,
+      );
+    } finally {
+      rmSync(modules, { recursive: true, force: true });
+    }
+  });
+
   it("hashes the sources into the banner every bundle starts with", () => {
     const hash = computeSourceHash();
 

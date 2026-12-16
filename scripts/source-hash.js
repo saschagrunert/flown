@@ -16,7 +16,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -47,6 +47,8 @@ const BUILD_FILES = [
  */
 const BUILD_PACKAGES = [
   "esbuild",
+  "@babel/parser",
+  "@babel/types",
   "lucide",
   "maplibre-gl",
   "html-to-image",
@@ -55,16 +57,35 @@ const BUILD_PACKAGES = [
 
 /**
  * The version package-lock.json pins for each of BUILD_PACKAGES
- * @returns {string[]}
+ * @returns {{ name: string, version: string }[]}
  */
 function buildPackageVersions() {
   const lock = JSON.parse(
     readFileSync(join(REPO_ROOT, "package-lock.json"), "utf8"),
   );
-  return BUILD_PACKAGES.map(
-    (name) =>
-      `${name} ${String(lock.packages[`node_modules/${name}`].version)}`,
-  );
+  return BUILD_PACKAGES.map((name) => ({
+    name,
+    version: String(lock.packages[`node_modules/${name}`].version),
+  }));
+}
+
+/**
+ * Check what the build will actually use before replacing any generated files.
+ * The banner and the versions reported by vendor.js both come from the lock.
+ * @param {string} [modules] - Directory of installed packages
+ */
+export function assertBuildPackages(modules = join(REPO_ROOT, "node_modules")) {
+  for (const { name, version } of buildPackageVersions()) {
+    const manifest = join(modules, name, "package.json");
+    const installed = existsSync(manifest)
+      ? String(JSON.parse(readFileSync(manifest, "utf8")).version)
+      : "missing";
+    if (installed !== version) {
+      throw new Error(
+        `${name} in node_modules is ${installed}, package-lock.json requires ${version}. Run npm ci before building.`,
+      );
+    }
+  }
 }
 
 /** First line of every bundle; the capture group is the source hash */
@@ -103,8 +124,8 @@ export function computeSourceHash() {
     hash.update(readFileSync(file));
     hash.update("\0");
   }
-  for (const version of buildPackageVersions()) {
-    hash.update(version);
+  for (const { name, version } of buildPackageVersions()) {
+    hash.update(`${name} ${version}`);
     hash.update("\0");
   }
   return hash.digest("hex").slice(0, 12);

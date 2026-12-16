@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from .airport_lookup import load_airport_database, pin_runway_database
-from .airports import deduplicate_airports
 from .data_exporter import ExportSelection, select_exported_paths
 from .date_tokens import strip_dates
 from .export_writers import free_text_airport_names
@@ -19,6 +18,7 @@ from .pipeline import (
     ParsedFile,
     no_flight_reason,
     parse_files,
+    published_airports,
     trim_paths,
     trimmed_away_files,
 )
@@ -73,6 +73,11 @@ def _listed_airports(metadata: PathMetadata) -> str:
     out of what they publish (``date_tokens.strip_dates``), so the list does
     as well; a name with nothing left is "?".
     """
+    if "airport_markers" in metadata:
+        start, end = metadata["airport_markers"]
+        if not end and not metadata.get("end_airport"):
+            return start or ""
+        return f"{start or '?'} - {end or '?'}" if start or end else ""
     start, end = metadata.get("start_airport"), metadata.get("end_airport")
     if start or end:
         return f"{strip_dates(start) or '?'} - {strip_dates(end) or '?'}"
@@ -173,7 +178,9 @@ def list_flights(kml_files: Sequence[str], trim_ends: float = 0) -> Listing:
     paths, metadata = trimmed, trimmed_metadata
     exportable = [is_exportable_path(path) for path in paths]
     selection = select_exported_paths(paths, metadata, exportable)
-    exported = set(selection.exported())
+    published = selection.exported()
+    airports = published_airports(paths, metadata, published)
+    exported = set(published)
     for index, (path, meta) in enumerate(zip(paths, metadata, strict=True)):
         rows.append(
             FlightListing(
@@ -193,9 +200,4 @@ def list_flights(kml_files: Sequence[str], trim_ends: float = 0) -> Listing:
         )
     order = {kml_file: position for position, kml_file in enumerate(kml_files)}
     rows.sort(key=lambda row: order.get(row.file, len(order)))
-    # The airports of the build: those of the published paths alone
-    published = selection.exported()
-    airports = deduplicate_airports(
-        [metadata[index] for index in published], [paths[index] for index in published]
-    )
     return Listing(rows, free_text_airport_names(airports))

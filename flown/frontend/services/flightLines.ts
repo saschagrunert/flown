@@ -49,12 +49,15 @@ export interface FlightColumns {
   speeds: Float64Array;
   /** NaN for a segment without a time */
   times: Float64Array;
+  /** Sparse pairs of final segment index and logged end time */
+  ends: Float64Array;
 }
 
 /** The columns of `segments`, see FlightColumns */
 export function flightColumns(segments: readonly PathSegment[]): FlightColumns {
   const count = segments.length;
-  const columns: FlightColumns = {
+  const ends: number[] = [];
+  const columns = {
     pathIds: new Float64Array(count),
     coords: new Float64Array(count * 4),
     speeds: new Float64Array(count),
@@ -70,8 +73,9 @@ export function flightColumns(segments: readonly PathSegment[]): FlightColumns {
     coords[index * 4 + 3] = end[1];
     speeds[index] = segment.groundspeed_knots;
     times[index] = segment.time ?? NaN;
+    if (segment.end_time !== undefined) ends.push(index, segment.end_time);
   });
-  return columns;
+  return { ...columns, ends: Float64Array.from(ends) };
 }
 
 /** The buffers of `columns`, for the transfer list of postMessage */
@@ -147,6 +151,10 @@ export function flightsOf(columns: FlightColumns): Flights {
     const time = times[index]!;
     if (!Number.isNaN(time)) segment.time = time;
     segments.push(segment);
+  }
+  const { ends } = columns;
+  for (let i = 0; i < ends.length; i += 2) {
+    segments[ends[i]!]!.end_time = ends[i + 1]!;
   }
   return { segments, curves: flatCurves(segments, heldChains(segments)) };
 }

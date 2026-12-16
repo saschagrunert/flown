@@ -124,6 +124,9 @@ displayed, and they count towards the totals, but they belong to no aircraft:
 
 ## Aircraft model data
 
+Model names are public. The exporter strips recognized dates and times from
+them, but you should still check the labels for private notes.
+
 Aircraft model names are resolved from an `aircraft.json` file, a manually
 maintained mapping of registrations (written as the map shows them; a key
 without the hyphen, `DEHYL`, is read as `D-EHYL`) to full model names. The file
@@ -197,7 +200,8 @@ Variables:
   lie inside it or contain it, and the two need different base names
 - `CACHE_DIR` - Host directory mounted as `/cache`, a relative one from where
   `make` runs (default: `FLOWN_CACHE_DIR` when it is set, else `~/.cache/flown`,
-  see [Cache directory](output.md#cache-directory))
+  see [Cache directory](output.md#cache-directory)). Keep it outside
+  `OUTPUT_DIR`.
 - `HOST_BIND` - Address `make serve` binds on the host (default: `127.0.0.1`;
   use `0.0.0.0` for the local network)
 - `PORT` - Host port for `make serve` (default: `8000`)
@@ -342,8 +346,8 @@ version and exits.
   processed in numeric order per directory; the AppleDouble files of macOS
   (`._1_x.kml`) and `.git` are skipped. `aircraft.json` is looked up next to
   every input file and above it (see
-  [Aircraft model data](#aircraft-model-data)). A path that does not exist is an
-  error, and a file named twice is read once.
+  [Aircraft model data](#aircraft-model-data)). A missing path or a directory
+  that cannot be listed stops the run. A file named twice is read once.
 
 Output:
 
@@ -426,7 +430,10 @@ Network and cache:
   for it, and the 3D view puts each flight on a line between its airfields
 - `--cache-dir DIR` - Where the OurAirports database, the elevation tiles, the
   link preview images and the parse cache are kept (default: `FLOWN_CACHE_DIR`,
-  else `~/.cache/flown`)
+  else `~/.cache/flown`). The cache must be outside the output directory. It
+  holds original flight dates and locations, even with `--trim-ends`. If you
+  previously kept a cache there, move it out before publishing again. Changing
+  the setting leaves the old files in place.
 - `--refresh-airports` - Download the OurAirports airport and runway lists again
   instead of using the cached copies, which are otherwise renewed every 30 days.
   It marks the cached copies expired rather than deleting them, and a complete
@@ -553,11 +560,12 @@ One broken file stops the whole run, so a site never silently misses a flight:
   to where it ends, with a warning that gives the parser's message with the line
   (`<file>: damaged, the points after it may be missing (...)`); white space
   before the XML declaration and `gx:` elements without the declaration of their
-  namespace are read as if they were right. Only `LineString` and `gx:Track`
-  geometry (also inside a `MultiGeometry`) forms a flight; polygons are skipped
-  with a warning. So is a track whose `altitudeMode` is `clampToGround` or
-  `relativeToGround`, because its altitudes are not above sea level. A track
-  without `altitudeMode` is read as absolute, which is what flight logs write.
+  namespace are read as if they were right. Flights can use `LineString`,
+  `gx:Track` or KML 2.3 `Track` geometry, even in the same file or inside a
+  `MultiGeometry`. Polygons are skipped with a warning. So is a track whose
+  `altitudeMode` is `clampToGround` or `relativeToGround`, because its altitudes
+  are not above sea level. A track without `altitudeMode` is read as absolute,
+  which is what flight logs write.
 - `<file>: <n> line(s) without times next to a timed track ignored`: the file
   holds a recording with times and, in another placemark, a `LineString` without
   any (the planned route some apps add). Such a line is no flight. A line whose
@@ -643,13 +651,17 @@ looked up in the [OurAirports](https://ourairports.com/) database:
   word: `farm` is an airport in South Africa.
 - A recording that starts in the air (more than 400 m above the airport and
   level) gets no departure marker, and the arrival only gets one when the name
-  is a route and the track ends in a landing. A name that is a single airport
-  (`EDDS` for a local flight) gets its marker at the start, and the flight
-  counts for it.
+  is a route and the track ends in a landing. A level cruise high above the
+  field does not count as a landing. When the database has no elevation for the
+  field, a level finish at taxi speed can also count. The check applies to each
+  flight, even if another flight used the same field. A name that is a single
+  airport (`EDDS` for a local flight) gets its marker at the start, and the
+  flight counts for it.
 - Markers with the same ICAO code are merged into one. A name without a code is
   merged with the marker of the same name, wherever that is, or else with a
   marker closer than 1.5 km. Two different ICAO codes are never merged, however
-  close the airports are.
+  close the airports are. Flights that share a marker use its name in the list
+  and on the map.
 
 ### A flight appears twice
 
@@ -681,13 +693,18 @@ the one before ended, splits one flight into pieces, and the parser joins them
 again: a line continues the one before it when both have the same placemark
 name, the one before did not end on the ground, and the line starts within 50 m
 of its end, at the same `<TimeSpan>` or within 30 minutes of its end. Without
-times, only the point of the split written twice joins them. The `gx:Track`s of
-placemarks are joined the same way, when the times of the one after begin no
-earlier than those of the one before end, and also further than 50 m away when
-the aircraft could have flown there in the time between them at 600 kt (a logger
-that lost its fix for a while); the tracks of one `gx:MultiTrack` are one flight
-anyway. Give the pieces of a flight one name, and flights of their own different
-names or times.
+times, only the point of the split written twice joins them. Lines that remain
+separate and inherit one `<TimeSpan>` share its duration in proportion to their
+distances. Separate spans with identical times also share their duration, except
+when they begin on January 1st UTC, when obfuscation can give independent
+flights identical times.
+
+The `gx:Track`s of placemarks are joined the same way, when the times of the one
+after begin no earlier than those of the one before end, and also further than
+50 m away when the aircraft could have flown there in the time between them at
+600 kt (a logger that lost its fix for a while); the tracks of one
+`gx:MultiTrack` are one flight anyway. Give the pieces of a flight one name, and
+flights of their own different names or times.
 
 ### The flights show but the map behind them is black
 

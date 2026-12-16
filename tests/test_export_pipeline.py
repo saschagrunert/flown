@@ -721,7 +721,7 @@ class TestSegmentGroundspeed:
             path[-1]._replace(lat=path[-1].lat + degrees_per_second, ts=start + 1921)
         )
 
-        _, rows = process_path_segments(path, 1921.0)
+        _, rows, _ = process_path_segments(path, 1921.0)
 
         # The minute before the gap flew at 100 kt; the gap stood still
         # and is not drawn, the second after it flew at 100 kt again
@@ -731,20 +731,44 @@ class TestSegmentGroundspeed:
 
 class TestProcessPathSegments:
     def test_generates_rows_with_time(self):
-        start, rows = process_path_segments(_make_path(timed=True), 540.0)
+        start, rows, _ = process_path_segments(_make_path(timed=True), 540.0)
         assert start == [50.0, 8.5]
         assert len(rows) == 9
         assert all(len(row) == 5 for row in rows)
         assert rows[0][4] == 0.0
         assert rows[1][4] == 60.0
 
+    @pytest.mark.parametrize(("gap", "end"), [(600, 660), (601, None), (7200, None)])
+    def test_end_time_ignores_a_long_final_gap(self, gap, end):
+        path = [
+            TrackPoint(50.0, 8.5, 1000.0, 0.0),
+            TrackPoint(50.1, 8.5, 1000.0, 60.0),
+            TrackPoint(50.2, 8.5, 1000.0, 60.0 + gap),
+        ]
+        _, rows, end_time = process_path_segments(path, 60.0 + gap)
+        assert [row[4] for row in rows] == [0, 60]
+        assert end_time == end
+
+    def test_end_time_excludes_stationary_fixes(self):
+        path = [
+            TrackPoint(50.0, 8.5, 1000.0, 900.0),
+            TrackPoint(50.0, 8.5, 1000.0, 910.0),
+            TrackPoint(50.1, 8.5, 1000.0, 970.14),
+            TrackPoint(50.100001, 8.5, 1000.0, 990.0),
+        ]
+        _, rows, end_time = process_path_segments(path, 90.0)
+        assert [row[4] for row in rows] == [10.0]
+        assert end_time == 70.1
+        path.append(TrackPoint(50.2, 8.5, 1000.0, None))
+        assert process_path_segments(path, 90.0)[2] is None
+
     def test_rows_without_time(self):
-        _, rows = process_path_segments(_make_path(count=3), 600.0)
+        _, rows, _ = process_path_segments(_make_path(count=3), 600.0)
         assert all(len(row) == 4 for row in rows)
 
     def test_rows_are_contiguous(self):
         """Each row starts where the previous one ended, so only ends are stored."""
-        start, rows = process_path_segments(_make_path(count=5), 600.0)
+        start, rows, _ = process_path_segments(_make_path(count=5), 600.0)
         path = _make_path(count=5)
         assert start == [round(path[0].lat, 5), round(path[0].lon, 5)]
         for row, point in zip(rows, path[1:], strict=True):
@@ -755,7 +779,7 @@ class TestProcessPathSegments:
             TrackPoint(50.123456789, 8.987654321, 1000.0, None),
             TrackPoint(50.223456789, 8.887654321, 1000.0, None),
         ]
-        start, rows = process_path_segments(path, 60.0)
+        start, rows, _ = process_path_segments(path, 60.0)
         assert start == [50.12346, 8.98765]
         assert rows[0][:2] == [50.22346, 8.88765]
 
@@ -765,7 +789,7 @@ class TestProcessPathSegments:
             TrackPoint(50.0, 8.5, 1100.0, None),
             TrackPoint(50.1, 8.6, 1200.0, None),
         ]
-        start, rows = process_path_segments(path, 120.0)
+        start, rows, _ = process_path_segments(path, 120.0)
         assert len(rows) == 1
         # The dropped segment had zero length, so the chain stays contiguous
         assert start == [50.0, 8.5]
@@ -780,7 +804,7 @@ class TestProcessPathSegments:
             TrackPoint(50.1, 8.6, 1200.0, 60.0),
             TrackPoint(50.100003, 8.600001, 1200.0, 61.0),
         ]
-        start, rows = process_path_segments(path, 61.0)
+        start, rows, _ = process_path_segments(path, 61.0)
         assert start == [50.0, 8.5]
         assert [row[:2] for row in rows] == [[50.1, 8.6]]
         # The kept row is the segment that starts at the last standstill point
@@ -791,21 +815,21 @@ class TestProcessPathSegments:
             TrackPoint(50.0, 8.5, 1523.5, None),
             TrackPoint(50.1, 8.6, 1523.5, None),
         ]
-        _, rows = process_path_segments(path, 60.0)
+        _, rows, _ = process_path_segments(path, 60.0)
         # 4998.4 ft
         assert rows[0][2] == 5000
         path = [
             TrackPoint(50.0, 8.5, 1000.0, None),
             TrackPoint(50.1, 8.6, 1000.0, None),
         ]
-        _, rows = process_path_segments(path, 60.0)
+        _, rows, _ = process_path_segments(path, 60.0)
         # 3280.8 ft, which the 100 ft of format 4 rounded to 3300
         assert rows[0][2] == 3280
         assert rows[0][2] % ALTITUDE_STEP == 0
 
     def test_missing_altitude_on_one_end_uses_the_other(self):
         path = [TrackPoint(50.0, 8.5, None, None), TrackPoint(50.1, 8.6, 304.8, None)]
-        _, rows = process_path_segments(path, 60.0)
+        _, rows, _ = process_path_segments(path, 60.0)
         assert rows[0][2] == 1000
 
     def test_missing_altitude_on_both_ends_keeps_the_segment(self):
@@ -815,14 +839,14 @@ class TestProcessPathSegments:
             TrackPoint(50.1, 8.6, None, None),
             TrackPoint(50.2, 8.7, 100.0, None),
         ]
-        start, rows = process_path_segments(path, 60.0)
+        start, rows, _ = process_path_segments(path, 60.0)
         assert start == [50.0, 8.5]
         assert [row[:2] for row in rows] == [[50.1, 8.6], [50.2, 8.7]]
         assert rows[0][2] == 0.0  # no altitude known yet
         assert rows[1][2] == 320  # 100 m rounded to the nearest 20 ft
 
     def test_groundspeed_rounded(self):
-        _, rows = process_path_segments(_make_path(timed=True), 540.0)
+        _, rows, _ = process_path_segments(_make_path(timed=True), 540.0)
         for row in rows:
             assert row[3] == round(row[3])
             assert row[3] > 0
@@ -852,7 +876,7 @@ class TestProcessPathSegments:
             TrackPoint(50.0 + i * step_km / 111.195, 8.5, 100.0, 60.0 * i)
             for i in range(5)
         ]
-        _, rows = process_path_segments(path, 240.0)
+        _, rows, _ = process_path_segments(path, 240.0)
         assert rows
         assert all(row[3] == 1.0 for row in rows)
 
@@ -862,7 +886,7 @@ class TestProcessPathSegments:
             TrackPoint(50.1, 8.6, 100.0, 1000.0 + 61.26),
             TrackPoint(50.2, 8.7, 100.0, 1000.0 + 120.0),
         ]
-        _, rows = process_path_segments(path, 120.0)
+        _, rows, _ = process_path_segments(path, 120.0)
         assert rows[1][4] == 61.3
 
     def test_fast_aircraft_keeps_its_speed(self):
@@ -872,19 +896,19 @@ class TestProcessPathSegments:
             TrackPoint(50.0 + i * step_km / 111.195, 8.5, 3000.0, 60.0 * i)
             for i in range(10)
         ]
-        _, rows = process_path_segments(path, 540.0)
+        _, rows, _ = process_path_segments(path, 540.0)
         assert all(row[3] == pytest.approx(280.0, abs=0.5) for row in rows)
 
     def test_unknown_speed_is_exported_as_zero(self):
         """The frontend reads 0 as "no speed" (see process_path_segments)."""
         path = [TrackPoint(50.0, 8.5, 100.0, None), TrackPoint(50.1, 8.6, 100.0, None)]
-        _, rows = process_path_segments(path, 0.0)
+        _, rows, _ = process_path_segments(path, 0.0)
         assert rows[0][3] == 0.0
 
     def test_empty_path_has_no_start(self):
-        _, rows = process_path_segments([], 0.0)
+        _, rows, _ = process_path_segments([], 0.0)
         assert rows == []
-        start, _ = process_path_segments([], 0.0)
+        start, _, _ = process_path_segments([], 0.0)
         assert start == []
 
 
@@ -912,7 +936,7 @@ class TestProcessPathSegmentsProperties:
             TrackPoint(lat, lon, alt, float(i) if timed else None)
             for i, (lat, lon, alt) in enumerate(points)
         ]
-        start, rows = process_path_segments(path, 60.0)
+        start, rows, _ = process_path_segments(path, 60.0)
 
         assert len(start) == (2 if rows else 0)
         for row in rows:

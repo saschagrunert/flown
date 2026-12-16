@@ -252,9 +252,17 @@ def _usable_time(text: str | None) -> str | None:
     return None
 
 
+def _view_time(element: etree._Element) -> bool:
+    """Whether a timestamp belongs to the saved view, rather than the flight."""
+    return any(
+        local_name(parent.tag) in {"LookAt", "Camera"}
+        for parent in element.iterancestors()
+    )
+
+
 def _time_span(
-    element: etree._Element, prefix: str, namespaces: dict[str, str]
-) -> tuple[str | None, str | None]:
+    element: etree._Element, prefix: str
+) -> tuple[str | None, str | None, etree._Element | None]:
     """The ``<TimeSpan>`` begin and end below ``element`` (see ``prefix``).
 
     A span with only an ``<end>`` (or one whose ``<begin>`` cannot be read)
@@ -263,19 +271,22 @@ def _time_span(
     ``_inherited_time_range``) does not take its place. An end before the
     begin, as a writer that swapped them leaves, comes first.
     """
-    begin = find_xml_element(
-        element,
-        f"{prefix}kml:TimeSpan/kml:begin",
-        f"{prefix}TimeSpan/begin",
-        namespaces,
+    span = next(
+        (
+            candidate
+            for candidate in element.iterfind(f"{prefix}{{*}}TimeSpan")
+            if not _view_time(candidate)
+        ),
+        None,
     )
-    end = find_xml_element(
-        element, f"{prefix}kml:TimeSpan/kml:end", f"{prefix}TimeSpan/end", namespaces
-    )
+    if span is None:
+        return None, None, None
+    begin = span.find("{*}begin")
+    end = span.find("{*}end")
     begin_time = _usable_time(_element_text(begin))
     end_time = _usable_time(_element_text(end))
     if begin_time is None:
-        return end_time, None
+        return end_time, None, None
     if end_time is not None:
         begin_epoch = parse_timestamp_epoch(begin_time)
         end_epoch = parse_timestamp_epoch(end_time)
@@ -284,13 +295,13 @@ def _time_span(
             and end_epoch is not None
             and end_epoch < begin_epoch
         ):
-            return end_time, begin_time
-    return begin_time, end_time
+            return end_time, begin_time, span
+    return begin_time, end_time, span
 
 
 def _extract_time_range(
     placemark: etree._Element, namespaces: dict[str, str]
-) -> tuple[str | None, str | None]:
+) -> tuple[str | None, str | None, etree._Element | None]:
     """The first and last timestamp of a placemark.
 
     ``<when>`` elements (gx:Track and TimeStamp) win; a placemark without
@@ -304,24 +315,25 @@ def _extract_time_range(
         (
             index
             for index, elem in enumerate(elems)
-            if _usable_time(_element_text(elem)) is not None
+            if _usable_time(_element_text(elem)) is not None and not _view_time(elem)
         ),
         None,
     )
     if first is None:
-        return _time_span(placemark, ".//", namespaces)
+        return _time_span(placemark, ".//")
     last = next(
         index
         for index in range(len(elems) - 1, first - 1, -1)
         if _usable_time(_element_text(elems[index])) is not None
+        and not _view_time(elems[index])
     )
     end = _element_text(elems[last]) if last != first else None
-    return _element_text(elems[first]), end
+    return _element_text(elems[first]), end, None
 
 
 def _inherited_time_range(
-    placemark: etree._Element, namespaces: dict[str, str]
-) -> tuple[str | None, str | None]:
+    placemark: etree._Element,
+) -> tuple[str | None, str | None, etree._Element | None]:
     """The time of the nearest Folder or Document around a placemark.
 
     In KML a feature without a time of its own takes the one of its
@@ -329,32 +341,32 @@ def _inherited_time_range(
     counts, never one of another placemark inside it.
     """
     for ancestor in placemark.iterancestors():
-        when = _usable_time(
-            _element_text(
-                find_xml_element(
-                    ancestor, "kml:TimeStamp/kml:when", "TimeStamp/when", namespaces
-                )
-            )
-        )
+        # A container can use a different KML namespace than the placemark.
+        when = _usable_time(_element_text(ancestor.find("{*}TimeStamp/{*}when")))
         if when is not None:
-            return when, None
-        begin, end = _time_span(ancestor, "", namespaces)
+            return when, None, None
+        begin, end, span = _time_span(ancestor, "")
         if begin is not None:
-            return begin, end
-    return None, None
+            return begin, end, span
+    return None, None, None
 
 
 def extract_placemark_metadata(
     placemark: etree._Element, namespaces: dict[str, str]
 ) -> PlacemarkMetadata:
     """Extract metadata from a KML Placemark element."""
+    # A nested Document can change the namespace of its placemarks.
+    if placemark.tag.startswith("{"):
+        namespace = placemark.tag[1:].partition("}")[0]
+        if namespace != namespaces["kml"]:
+            namespaces = {**namespaces, "kml": namespace}
     name_elem = find_xml_element(placemark, ".//kml:name", ".//name", namespaces)
     kml_name = _element_text(name_elem)
 
     # Standardize airport name using ICAO codes from the name itself
     airport_names = standardize_airport_names(kml_name)
 
-    timestamp, end_timestamp = _extract_time_range(placemark, namespaces)
+    timestamp, end_timestamp, span = _extract_time_range(placemark, namespaces)
 
     if timestamp is None and kml_name:
         # Try to extract date from original KML name (before standardization)
@@ -372,9 +384,9 @@ def extract_placemark_metadata(
 
     # Last, the time of the Folder or Document the placemark is in
     if timestamp is None:
-        timestamp, end_timestamp = _inherited_time_range(placemark, namespaces)
+        timestamp, end_timestamp, span = _inherited_time_range(placemark)
 
-    return {
+    metadata: PlacemarkMetadata = {
         "airport_name": airport_names.name,
         "start_airport": airport_names.start_airport,
         "end_airport": airport_names.end_airport,
@@ -382,6 +394,9 @@ def extract_placemark_metadata(
         "end_timestamp": end_timestamp,
         "year": extract_year_from_timestamp(timestamp),
     }
+    if span is not None and end_timestamp is not None:
+        metadata["time_span"] = span
+    return metadata
 
 
 def build_path_metadata_dict(

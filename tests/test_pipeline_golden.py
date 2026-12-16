@@ -64,7 +64,7 @@ GOLDEN = {
     "airport_names": ["EDAQ Halle-Oppin", "EDVM Hildesheim"],
     "available_years": [2025, 2026],
     "distance_km": {2025: 387.5, 2026: 1176.2},
-    "flight_seconds": {2025: 12338.5, 2026: 23987.6},
+    "flight_seconds": {2025: 12348.4, 2026: 24004.8},
     # Paths with a ground, and its lowest, highest and mean, over Hills
     "ground_ft": {2025: (4, 50.0, 510.0, 328.7), 2026: (4, -50.0, 950.0, 403.5)},
     # Whole knots, and a positive speed at 1 kt at least
@@ -201,7 +201,7 @@ def _observed_values(data_dir):
         # the format changed and did not move with it.
         distance = 0.0
         seconds = 0.0
-        for entry in entries:
+        for info, entry in zip(data["path_info"], entries, strict=True):
             rows = decode_rows(entry["start"], entry["columns"])
             previous = [value / COORDINATE_SCALE for value in entry["start"]]
             for row in rows:
@@ -209,7 +209,7 @@ def _observed_values(data_dir):
                 previous = row
             times = [row[4] for row in rows if len(row) > 4]
             if times:
-                seconds += max(times) - min(times)
+                seconds += info["end_time"] - min(times)
         distance_km[year] = round(distance, 1)
         flight_seconds[year] = round(seconds, 1)
         grounds = [
@@ -369,6 +369,7 @@ def test_year_data_shape_and_unique_ids(golden_output):
                 "aircraft_registration",
                 "aircraft_type",
                 "year",
+                "end_time",
                 "start_airport",
                 "end_airport",
                 "min_altitude_ft",

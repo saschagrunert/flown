@@ -574,7 +574,7 @@ describe("Runtime", () => {
     ];
 
     await expect(runtime.build(inputs, true, vi.fn())).rejects.toThrow(
-      "Could not read b.kml; remove it and add it again",
+      "Could not read b.kml. Remove it and add it again.",
     );
     // No build ran on the rest, and nothing of them stays
     expect(pyodide.python.join("\n")).not.toContain("browser.build(");
@@ -1059,6 +1059,23 @@ describe("fetchSources", () => {
       "Could not fetch flown-src.zip: HTTP 403",
     );
   });
+
+  it("aborts a stalled archive download", async () => {
+    const controller = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    const pending = fetchSources(
+      href,
+      (_url, init) =>
+        new Promise((_resolve, reject) =>
+          init?.signal?.addEventListener("abort", () =>
+            reject(new Error("timeout")),
+          ),
+        ),
+    );
+    expect(AbortSignal.timeout).toHaveBeenCalledWith(DOWNLOAD_IDLE_MS);
+    controller.abort();
+    await expect(pending).rejects.toThrow("timeout");
+  });
 });
 
 describe("a start of the runtime that never comes", () => {
@@ -1082,6 +1099,25 @@ describe("a start of the runtime that never comes", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("times out during the initial module imports and ignores a late import", async () => {
+    vi.useFakeTimers();
+    let finish!: (loader: PyodideLoader) => void;
+    const runtime = new Runtime(
+      () => new Promise((resolve) => (finish = resolve)),
+      () => Promise.resolve(new ArrayBuffer(8)),
+    );
+    const failed = expect(runtime.build([], true, vi.fn())).rejects.toThrow(
+      RUNTIME_FAILED_MESSAGE,
+    );
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_IDLE_MS);
+    await failed;
+
+    const loader = vi.fn(() => Promise.resolve(new FakePyodide()));
+    finish(loader);
+    await Promise.resolve();
+    expect(loader).not.toHaveBeenCalled();
   });
 
   it("fails the build when a file of it fails, and the next one tries again", async () => {

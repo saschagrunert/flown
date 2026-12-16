@@ -1,7 +1,9 @@
 """Standard KML <coordinates> processing."""
 
 import re
+from datetime import UTC, datetime
 from itertools import pairwise
+from math import inf
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -66,6 +68,9 @@ def process_standard_coordinates(
     # Once per file: parse_coordinate_point runs once per coordinate
     filename = Path(kml_file).name
     first_path = len(path_groups)
+    # The first piece's metadata survives joining. Keep XML references out
+    # of the path metadata that goes to the cache and the workers.
+    spans: dict[int, etree._Element] = {}
 
     for idx, coord_elem in enumerate(coord_elements):
         if coord_elem.text is None:
@@ -124,6 +129,8 @@ def process_standard_coordinates(
                     kml_file, current_path[0], metadata, aircraft_info
                 )
             )
+            if (span := metadata.get("time_span")) is not None:
+                spans[id(path_metadata[-1])] = span
         elif element_coords > 1 and altitude_known:
             lines_without_altitude += 1
 
@@ -138,7 +145,7 @@ def process_standard_coordinates(
     )
     path_groups[first_path:] = joined_paths
     path_metadata[first_path:] = joined_metadata
-    _share_time_spans(path_groups[first_path:], path_metadata[first_path:])
+    _share_time_spans(joined_paths, joined_metadata, spans)
 
     if lines_without_altitude:
         # Only the file's point count would show it otherwise, and that is
@@ -150,7 +157,12 @@ def process_standard_coordinates(
         )
 
 
-def _ends_on_ground(path: FlightPath) -> bool:
+def _height_range(path: FlightPath) -> tuple[float, float]:
+    altitudes = [point.alt for point in path if point.alt is not None]
+    return min(altitudes, default=inf), max(altitudes, default=-inf)
+
+
+def _ends_on_ground(path: FlightPath, heights: tuple[float, float]) -> bool:
     """Whether a line ends on the ground: the flight it holds has landed.
 
     A line has no speeds, so the ground is told by the altitudes and the
@@ -158,11 +170,14 @@ def _ends_on_ground(path: FlightPath) -> bool:
     that had climbed well above it, or its last points stand still. A track
     split in flight ends at the height it was flying at, and moving.
     """
-    altitudes = [point.alt for point in path if point.alt is not None]
-    if altitudes:
-        last, lowest = altitudes[-1], min(altitudes)
-        if last - lowest <= GROUND_MARGIN_M and max(altitudes) - last >= GROUND_CLIMB_M:
-            return True
+    lowest, highest = heights
+    last = path[-1].alt
+    if (
+        last is not None
+        and last - lowest <= GROUND_MARGIN_M
+        and highest - last >= GROUND_CLIMB_M
+    ):
+        return True
     if len(path) < GROUND_FIXES:
         return False
     end = path[-1]
@@ -178,7 +193,7 @@ def _starts_on_ground(path: FlightPath) -> bool:
     ``_ends_on_ground`` the other way round: it climbs well above where it
     starts, or its first points stand still.
     """
-    return _ends_on_ground(path[::-1])
+    return _ends_on_ground(path[::-1], _height_range(path))
 
 
 def _continues(
@@ -186,6 +201,7 @@ def _continues(
     before_meta: PathMetadata,
     after: FlightPath,
     after_meta: PathMetadata,
+    heights: tuple[float, float],
     timed: bool = False,
 ) -> bool:
     """Whether a line continues the one before it, as one flight.
@@ -209,7 +225,7 @@ def _continues(
     that is the next flight, after one whose recording stopped on final.
     """
     name = before_meta.get("airport_name")
-    if name != after_meta.get("airport_name") or _ends_on_ground(before):
+    if name != after_meta.get("airport_name") or _ends_on_ground(before, heights):
         return False
     end, start = before[-1], after[0]
     distance_km = haversine_distance(end.lat, end.lon, start.lat, start.lon)
@@ -249,15 +265,23 @@ def join_split_lines(
     The tracks of gx:Track placemarks are split the same way, and joined
     with ``timed`` (see ``_continues``).
     """
+    if len(paths) < 2:
+        return paths, metadata
     joined_paths: FlightPathGroup = []
     joined_metadata: list[PathMetadata] = []
+    # Only scan each new piece. A split after every fix used to rescan
+    # the whole flight at every join to tell whether it had landed.
+    heights = (inf, -inf)
     for path, meta in zip(paths, metadata, strict=True):
         if joined_paths and _continues(
-            joined_paths[-1], joined_metadata[-1], path, meta, timed
+            joined_paths[-1], joined_metadata[-1], path, meta, heights, timed
         ):
             last = joined_paths[-1]
             shared = (last[-1].lat, last[-1].lon) == (path[0].lat, path[0].lon)
-            last.extend(path[1:] if shared else path)
+            added = path[1:] if shared else path
+            last.extend(added)
+            low, high = _height_range(added)
+            heights = min(heights[0], low), max(heights[1], high)
             previous = joined_metadata[-1]
             if (meta.get("timestamp"), meta.get("end_timestamp")) != (
                 previous.get("timestamp"),
@@ -269,6 +293,7 @@ def join_split_lines(
                     or previous.get("end_timestamp")
                 )
             continue
+        heights = _height_range(path)
         joined_paths.append(list(path))
         joined_metadata.append(meta)
     if len(joined_paths) < len(paths):
@@ -285,23 +310,35 @@ def _path_distance_km(path: FlightPath) -> float:
     )
 
 
-def _share_time_spans(paths: FlightPathGroup, metadata: list[PathMetadata]) -> None:
+def _share_time_spans(
+    paths: FlightPathGroup,
+    metadata: list[PathMetadata],
+    spans: dict[int, etree._Element],
+) -> None:
     """Split a time span that several lines have between them.
 
     A TimeSpan of a MultiGeometry, or one the lines inherit from their Folder
     or Document, is the time of all of them together, not of each one: taken
     for each line, it made every one of them as slow as all of them. The
-    lines of a file with the same begin and end share it, each by its part
-    of their distance (``span_share``, see ``export_pipeline.path_duration``).
-    That gives every line the average speed of all of them, the best guess
-    without the times of the lines themselves; their order in time is not
-    known, so no line gets a begin or end of its own.
+    lines share it by distance (``span_share``, see
+    ``export_pipeline.path_duration``). Some writers repeat the same span on
+    each piece. Only group repeated spans by time when they start outside
+    January 1st UTC, where the obfuscator can give separate flights
+    identical timestamps.
     """
-    sharing: dict[tuple[str, str], list[int]] = {}
+    sharing: dict[etree._Element | tuple[float, float], list[int]] = {}
     for index, meta in enumerate(metadata):
-        begin, end = meta.get("timestamp"), meta.get("end_timestamp")
-        if begin and end:
-            sharing.setdefault((begin, end), []).append(index)
+        span = spans.get(id(meta))
+        if span is None:
+            continue
+        begin = parse_timestamp_epoch(meta.get("timestamp"))
+        end = parse_timestamp_epoch(meta.get("end_timestamp"))
+        key: etree._Element | tuple[float, float] = span
+        if begin is not None and end is not None:
+            date = datetime.fromtimestamp(begin, UTC)
+            if (date.month, date.day) != (1, 1):
+                key = (begin, end)
+        sharing.setdefault(key, []).append(index)
     for indices in sharing.values():
         if len(indices) < 2:
             continue

@@ -218,12 +218,12 @@ python scripts/check_site_files.py --package
 
 Sets up and checks the small sites the `packaging` job generates the way a user
 would, from the wheel and from the image. `prepare <dir>` makes `<dir>/input`
-with the first three flights of `data/`, `<dir>/cache` with the airport and
-runway fixtures in place of the OurAirports downloads and an empty `<dir>/site`
-(`--world-writable` for a run as the image's own user); `check <dir>` runs the
-site check above and fails when the fixtures in the cache were replaced, that is
-when the build downloaded something. Standard library only, since the image's
-builds run it with the runner's Python.
+with the flights and aircraft of `tests/fixtures/visual/`, `<dir>/cache` with
+the airport and runway fixtures in place of the OurAirports downloads and an
+empty `<dir>/site` (`--world-writable` for a run as the image's own user);
+`check <dir>` runs the site check above and fails when the fixtures in the cache
+were replaced, that is when the build downloaded something. Standard library
+only, since the image's builds run it with the runner's Python.
 
 ```bash
 python scripts/smoke_site.py prepare /tmp/smoke
@@ -274,21 +274,21 @@ The content hash of everything that shapes a built site: the TypeScript sources
 in `flown/frontend/`, the files in `BUILD_FILES` (`build.js`,
 `scripts/build-helpers.js`, `scripts/vendor.js`, `tsconfig.json` and the
 stylesheets) and the versions `package-lock.json` pins for `BUILD_PACKAGES`
-(esbuild, Lucide as the one package bundled into the page, and MapLibre,
-html-to-image and flag-icons, which are vendored next to the bundles).
-`build.js` writes it into the first line of every bundle. A Playwright fixture
-(`tests/e2e/site-check.ts`) compares that line in the `mapApp.bundle.js` of the
-site under test (`docs/`, or `visual-site/` for the snapshots) with the
-checkout, so the e2e tests refuse to run against a stale site, and the generator
-warns when the bundle it is about to publish is stale. `flown/site_assets.py`
-mirrors the hash in Python; `TestSourceHashParity` in
-`tests/test_site_assets.py` checks that both implementations agree. Two more
-hashes live there: `computeGeneratorHash`, of the Python package, its templates
-and the static files besides the bundles, which `generator_hash` in
-`site_assets.py` writes into `map_config.js` (`TestGeneratorHashParity`), and
-`computeFixtureHash`, of what the fixture site is made of, which
-`build_visual_site.py` writes into `visual-site/fixture.sha1`. The site check
-compares both with the checkout.
+(esbuild, Babel's parser and types, Lucide, MapLibre, html-to-image and
+flag-icons). Before replacing any assets, `build.js` checks the installed
+versions against the lock. Run `npm ci` if they differ. The first line of every
+bundle carries the hash. A Playwright fixture (`tests/e2e/site-check.ts`)
+compares that line in the `mapApp.bundle.js` of the site under test (`docs/`, or
+`visual-site/` for the snapshots) with the checkout, so the e2e tests refuse to
+run against a stale site, and the generator warns when the bundle it is about to
+publish is stale. `flown/site_assets.py` mirrors the hash in Python;
+`TestSourceHashParity` in `tests/test_site_assets.py` checks that both
+implementations agree. Two more hashes live there: `computeGeneratorHash`, of
+the Python package, its templates and the static files besides the bundles,
+which `generator_hash` in `site_assets.py` writes into `map_config.js`
+(`TestGeneratorHashParity`), and `computeFixtureHash`, of what the fixture site
+is made of, which `build_visual_site.py` writes into `visual-site/fixture.sha1`.
+The site check compares both with the checkout.
 
 ## vendor.js
 

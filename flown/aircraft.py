@@ -236,6 +236,15 @@ def resolve_aircraft_models(
     models: dict[str, str] = {}
     for registration in sorted({reg for reg in registrations if reg}):
         model = aircraft_data.get(registration) if aircraft_data else None
+        # Model names go straight into public metadata. Keep short numeric
+        # model numbers (e.g. 172), which strip_dates treats as empty names.
+        if model and not re.fullmatch(r"[0-9]{1,3}", model):
+            public = strip_dates(model)
+            if public != model:
+                logger.warning(
+                    "Removed sensitive or empty model text for %s", registration
+                )
+            model = public
         if model:
             logger.info("  ✓ %s: %s", registration, model)
             models[registration] = model

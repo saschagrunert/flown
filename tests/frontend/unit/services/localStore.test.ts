@@ -15,6 +15,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   CACHE_BUSY_MESSAGE,
   CACHE_GONE_MESSAGE,
+  FILES_CHANGED_MESSAGE,
   clearAll,
   closeStore,
   deleteCache,
@@ -92,6 +93,10 @@ describe("fileStamp", () => {
     expect(fileStamp([{ name: "a.kml", size: 2, added: 10 }])).not.toBe(
       fileStamp([{ name: "a.kml", size: 1, added: 10 }]),
     );
+    const sameTick = { name: "a.kml", size: 1, added: 10 };
+    expect(fileStamp([{ ...sameTick, modified: 8 }])).not.toBe(
+      fileStamp([{ ...sameTick, modified: 9 }]),
+    );
     expect(fileStamp([])).toBe("");
   });
 });
@@ -155,7 +160,7 @@ describe("the dataset", () => {
   });
 
   it("keeps the files and what is known about them", async () => {
-    await putFiles([file("a.kml", 10)]);
+    await putFiles([file("a.kml", 10), file("b.kml", 20)]);
     await putDataset(
       [
         { path: "metadata.json", bytes: bytes("{}") },
@@ -170,7 +175,7 @@ describe("the dataset", () => {
   });
 
   it("keeps nothing once the files are gone, removed in another tab", async () => {
-    await putFiles([file("a.kml", 10)]);
+    await putFiles([file("a.kml", 10), file("b.kml", 20)]);
     await putDataset([{ path: "2024/data.json", bytes: bytes("old") }], INFO);
     // That tab's Remove all came first
     await clearAll();
@@ -183,8 +188,32 @@ describe("the dataset", () => {
     await expect(readDatasetFile("2025/data.json")).resolves.toBeNull();
   });
 
+  it.each(["remove", "replace", "add"])(
+    "keeps the newer build after another tab changes inputs (%s)",
+    async (change) => {
+      await putFiles([file("a.kml", 10), file("b.kml", 20)]);
+      if (change === "remove") await removeFile("a.kml");
+      else if (change === "replace")
+        await putFiles([file("a.kml", 30, "other")]);
+      else await putFiles([file("c.kml", 30)]);
+      const kept = await listFiles();
+      const newer = {
+        ...INFO,
+        files: kept.map((f) => f.name),
+        stamp: fileStamp(kept),
+      };
+      await putDataset([{ path: "metadata.json", bytes: bytes("new") }], newer);
+
+      await expect(
+        putDataset([{ path: "metadata.json", bytes: bytes("old") }], INFO),
+      ).rejects.toThrow(FILES_CHANGED_MESSAGE);
+      await expect(readInfo()).resolves.toEqual(newer);
+      expect(text(await readDatasetFile("metadata.json"))).toBe("new");
+    },
+  );
+
   it("replaces the dataset before it whole", async () => {
-    await putFiles([file("a.kml", 10)]);
+    await putFiles([file("a.kml", 10), file("b.kml", 20)]);
     await putDataset([{ path: "2024/data.json", bytes: bytes("old") }], {
       ...INFO,
       years: [2024],
@@ -200,7 +229,7 @@ describe("the dataset", () => {
 
 describe("clearAll", () => {
   it("leaves no file, no bytes, no dataset and no info", async () => {
-    await putFiles([file("a.kml", 10)]);
+    await putFiles([file("a.kml", 10), file("b.kml", 20)]);
     await putDataset([{ path: "metadata.json", bytes: bytes("{}") }], INFO);
 
     await clearAll();
@@ -356,6 +385,42 @@ describe("a transaction that fails", () => {
       "c.kml",
     ]);
     await expect(blobText(await readFileBytes("b.kml"))).resolves.toBe("bee");
+  });
+
+  it("does not restore a refused Blob after another tab removes all files", async () => {
+    const incoming = file("new.kml", 20);
+    const raw = bytes("new.kml");
+    let finish!: (buffer: ArrayBuffer) => void;
+    const fallback = new Promise<ArrayBuffer>((resolve) => (finish = resolve));
+    let reading!: () => void;
+    const started = new Promise<void>((resolve) => (reading = resolve));
+    vi.spyOn(incoming.bytes, "arrayBuffer").mockImplementation(() => {
+      reading();
+      return fallback;
+    });
+    const put = refuseBlobs(() => {
+      throw new DOMException("Blobs are not supported", "DataCloneError");
+    });
+
+    const write = putFiles([incoming]);
+    await started;
+    await clearAll();
+    finish(raw);
+
+    await expect(write).rejects.toThrow(CACHE_GONE_MESSAGE);
+    put.mockRestore();
+    await expect(listFiles()).resolves.toEqual([]);
+    await expect(readFileBytes("new.kml")).resolves.toBeNull();
+    await putFiles([file("later.kml", 30)]);
+    expect((await listFiles()).map(({ name }) => name)).toEqual(["later.kml"]);
+  });
+
+  it("keeps concurrently added files when cleaning up after the last removal", async () => {
+    await putFiles([file("new.kml", 20)]);
+    await expect(clearAll(true)).resolves.toBe(false);
+    await expect(blobText(await readFileBytes("new.kml"))).resolves.toBe(
+      "new.kml",
+    );
   });
 
   it("keeps the bytes where a put of a Blob throws, as an older Safari's", async () => {

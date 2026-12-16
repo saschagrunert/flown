@@ -108,8 +108,21 @@ build: require-runtime ## Build the image and generate OUTPUT_DIR from INPUT_DIR
 	@test "$(INPUT_MOUNT)" != "$(OUTPUT_MOUNT)" || { \
 	  echo "error: INPUT_DIR and OUTPUT_DIR must have different base names"; \
 	  exit 1; }
-	$(CONTAINER_RUNTIME) build -t $(IMAGE_NAME) .
+# Resolve symlinks on the host before the separate mounts hide their relationship.
 	mkdir -p "$(CACHE_MOUNT)" "$(OUTPUT_DIR)"
+	@input=$$(cd -P "$(abspath $(INPUT_DIR))" && pwd -P) || exit 1; \
+	  output=$$(cd -P "$(abspath $(OUTPUT_DIR))" && pwd -P) || exit 1; \
+	  cache=$$(cd -P "$(CACHE_MOUNT)" && pwd -P) || exit 1; \
+	  case "$$output/" in "$${input%/}/"*) \
+	    echo "error: OUTPUT_DIR resolves to INPUT_DIR or a directory inside it"; \
+	    exit 1;; esac; \
+	  case "$$input/" in "$${output%/}/"*) \
+	    echo "error: OUTPUT_DIR resolves to a directory containing INPUT_DIR"; \
+	    exit 1;; esac; \
+	  case "$$cache/" in "$${output%/}/"*) \
+	    echo "error: CACHE_DIR must be outside OUTPUT_DIR. It holds original flight dates and positions."; \
+	    exit 1;; esac
+	$(CONTAINER_RUNTIME) build -t $(IMAGE_NAME) .
 	$(CONTAINER_RUNTIME) run --rm $(CONFINED) -e HOME=/tmp \
 	  -e CARTO_API_KEY -e FLOWN_SITE_URL \
 	  -e FLOWN_COMMIT -e FLOWN_REPOSITORY -e SOURCE_DATE_EPOCH \

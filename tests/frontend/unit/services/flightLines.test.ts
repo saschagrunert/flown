@@ -79,7 +79,7 @@ describe("flightColumns and flightsOf", () => {
     expect(columnBuffers(columns)).toEqual(
       Object.values(columns).map((column: Float64Array) => column.buffer),
     );
-    expect(columnBuffers(columns)).toHaveLength(4);
+    expect(columnBuffers(columns)).toHaveLength(5);
   });
 
   it("smooth a flight the worker had once before again only for another dataset's segments", () => {

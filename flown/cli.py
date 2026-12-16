@@ -24,7 +24,7 @@ from .exceptions import (
     OutputRefusedError,
 )
 from .logger import logger, set_debug_mode, set_info_stream, set_log_level
-from .validation import find_kml_files, validate_kml_file
+from .validation import list_kml_files, validate_kml_file
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -91,7 +91,7 @@ def _fatal(message: str, status: int = EXIT_FAILED) -> NoReturn:
 def _collect_kml_files(paths: list[str]) -> tuple[list[str], dict[str, Path]]:
     """Resolve KML files from file and directory arguments.
 
-    A directory is searched with its subdirectories (see ``find_kml_files``,
+    A directory is searched with its subdirectories (see ``list_kml_files``,
     which the obfuscation check uses as well). A file named more than once
     (directly, or through its directory) is processed once; it would otherwise
     be counted twice in every statistic. Paths are normalized but symlinks are
@@ -118,12 +118,15 @@ def _collect_kml_files(paths: list[str]) -> tuple[list[str], dict[str, Path]]:
     for path in paths:
         p = Path(path)
         if p.is_dir():
-            dir_kml_files = [str(f) for f in find_kml_files(p)]
-            if dir_kml_files:
-                for kml_file in dir_kml_files:
-                    add(kml_file, p)
+            listing = list_kml_files(p)
+            if listing.unlisted:
+                missing = ", ".join(map(str, listing.unlisted))
+                raise InvalidInputError(f"Cannot list input directories: {missing}")
+            if listing.files:
+                for kml_file in listing.files:
+                    add(str(kml_file), p)
                 logger.info(
-                    "Found %d KML file(s) in directory: %s", len(dir_kml_files), path
+                    "Found %d KML file(s) in directory: %s", len(listing.files), path
                 )
             else:
                 logger.warning("No KML files found in directory: %s", path)

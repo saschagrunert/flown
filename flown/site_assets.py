@@ -129,6 +129,8 @@ BUILD_HASH_FILES = (
 # order. Keep in step with BUILD_PACKAGES in the same script.
 BUILD_HASH_PACKAGES = (
     "esbuild",
+    "@babel/parser",
+    "@babel/types",
     "lucide",
     "maplibre-gl",
     "html-to-image",
