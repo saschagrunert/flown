@@ -390,11 +390,11 @@ describe("vendored third-party files", () => {
         "latin1",
       );
       expect(() => stripControlStyles(renamed, "maplibre-gl.css")).toThrow(
-        /61 rules of maplibre-gl\.css .* not 62/,
+        /60 rules of maplibre-gl\.css .* not 61/,
       );
       const twice = Buffer.concat([original(), original()]);
       expect(() => stripControlStyles(twice, "maplibre-gl.css")).toThrow(
-        /124 rules/,
+        /122 rules/,
       );
       // A stylesheet that is not minified rules cannot be cut by its braces
       expect(() =>

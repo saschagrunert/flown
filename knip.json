@@ -21,7 +21,8 @@
     "flown/frontend/services/localWorker.ts!",
     "scripts/*.js",
     "tests/**/*.test.ts",
-    "tests/e2e/*.spec.ts"
+    "tests/e2e/*.spec.ts",
+    "tests/e2e/serve-site.ts"
   ],
   "project": [
     "flown/frontend/**/*.ts!",

@@ -1041,7 +1041,7 @@ jobs:
             package.json package-lock.json tsconfig.json pyproject.toml uv.lock \
             .github/workflows/test.yml .github/actions .github/images/playwright playwright.config.ts \
             tests/e2e/local-flights-pyodide.spec.ts tests/e2e/fixtures.ts tests/e2e/helpers.ts \
-            tests/e2e/map.ts tests/e2e/site-check.ts tests/e2e/sites.ts \
+            tests/e2e/map.ts tests/e2e/serve-site.ts tests/e2e/site-check.ts tests/e2e/sites.ts \
             tests/fixtures/visual/1_DEAGJ_DA20.kml tests/fixtures/visual/49_DEHYL_DA40.kml; then
             echo "PYODIDE_BUILD=false" >> "$GITHUB_ENV"
             echo "::notice::none of the inputs of the Pyodide build changed; skipping it"

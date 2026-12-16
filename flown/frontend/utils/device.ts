@@ -18,7 +18,7 @@ let lists = new Map<string, MediaQueryList>();
 let listsOf: unknown = null;
 
 /**
- * The list of a media query, null where there are none (jsdom). One per
+ * The list of a media query, null where there are none (the tests). One per
  * query: a MediaQueryList follows the page by itself, and the hover of the
  * pointer asks on every frame.
  */
@@ -46,7 +46,7 @@ export function matchesMedia(query: string): boolean {
 }
 
 /**
- * Whether the page has the phone layout. Without media queries (jsdom), by
+ * Whether the page has the phone layout. Without media queries (the tests), by
  * the size of the window.
  */
 export function isPhoneLayout(): boolean {

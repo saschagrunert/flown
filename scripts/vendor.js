@@ -309,7 +309,7 @@ export const VENDOR_CSS_STRIPS = {
       "maplibregl-ctrl-logo",
       "maplibregl-ctrl-scale",
     ],
-    rules: 62,
+    rules: 61,
   },
 };
 
