@@ -153,7 +153,7 @@ when the release was pinned (`PYODIDE_INTEGRITY`). Neither Dependabot nor
 `scripts/check_pins.py` sees them, so a new release is taken by hand:
 
 1. Take a release of the Python in `.python-version`: Pyodide names its releases
-   after it since 314 (`314.0.7` runs Python 3.14), and its lock file has to
+   after it since 314 (`314.0.8` runs Python 3.14), and its lock file has to
    carry lxml.
 2. Set `PYODIDE_VERSION`, and the five hashes from the files of that release,
    which the npm package `pyodide` of the same version holds byte for byte:

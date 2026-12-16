@@ -41,11 +41,9 @@ const TOUCH_ONLY = /@touch\b/;
 
 function siteServer(site: Site) {
   return {
-    command: `python3 -m http.server ${site.port} -d ${site.dir}`,
+    command: `node tests/e2e/serve-site.ts ${site.dir} ${site.port}`,
     port: site.port,
     reuseExistingServer: !isCI,
-    // http.server logs every request to stderr
-    stderr: "ignore" as const,
   };
 }
 

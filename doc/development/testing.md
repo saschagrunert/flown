@@ -205,14 +205,14 @@ podman run --rm --ipc=host --network host --userns=keep-id --user "$(id -u):$(id
 
 ### Test server and reports
 
-The test server starts `python3 -m http.server` serving `docs/` on port 8000, or
-on `E2E_PORT` when that is set, and the fixture site of the visual project on
-the port after it: two checkouts tested at the same time (git worktrees, for
-one) need a port each, or the second would reuse the first one's server and test
-the wrong site. The visual project runs in a container; with `--network host`,
-as in [CONTRIBUTING.md](../../CONTRIBUTING.md#visual-snapshots), it shares the
-host's ports and needs the variable passed in (`-e E2E_PORT`). Failed tests keep
-their traces in `test-results/`, and every run writes an HTML report to
+The test server (`tests/e2e/serve-site.ts`) serves `docs/` on port 8000, or on
+`E2E_PORT` when that is set, and the fixture site of the visual project on the
+port after it: two checkouts tested at the same time (git worktrees, for one)
+need a port each, or the second would reuse the first one's server and test the
+wrong site. The visual project runs in a container; with `--network host`, as in
+[CONTRIBUTING.md](../../CONTRIBUTING.md#visual-snapshots), it shares the host's
+ports and needs the variable passed in (`-e E2E_PORT`). Failed tests keep their
+traces in `test-results/`, and every run writes an HTML report to
 `playwright-report/` (`npx playwright show-report`).
 
 In CI every e2e job also uploads the duration of each test, as the
