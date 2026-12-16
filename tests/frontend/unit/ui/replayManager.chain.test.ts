@@ -293,6 +293,7 @@ describe("ReplayManager with several flights", () => {
     open(1, 2);
     replayManager.toggleAutoZoom();
     const map = mockApp.map!;
+    map.fitBounds.mockClear();
     replayManager.seekReplay(String(legs()[1]!.start - 1e-3));
     replayManager.state.speed = 1e5;
 

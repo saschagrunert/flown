@@ -193,6 +193,14 @@ const PANEL_SETTLE_MS = 350;
  */
 const CHROME_SELECTOR = [
   "#left-buttons",
+  ".flight-overview",
+  "#phone-summary",
+  "#phone-brand",
+  "#phone-share",
+  "#quick-tools",
+  "#tools-menu",
+  "#tools-menu[open] .control-row",
+  "#layers-disclosure",
   "#right-buttons",
   "#stats-rail",
   "#mobile-bar",
@@ -376,10 +384,11 @@ export class AirportCodes {
   private places = new Map<string, CodePlace | null>();
   /** The angle each code is drawn at, unwound so it turns the short way */
   private readonly angles = new Map<string, number>();
-  private readonly sizes = new WeakMap<HTMLElement, ChipSize>();
+  private sizes = new WeakMap<HTMLElement, ChipSize>();
   /** The codes shown again in this pass, which jump there (endJumps) */
   private jumping: HTMLElement[] = [];
   private taken: Box[] = [];
+  private obscured = new Set<CodeMarker>();
   /**
    * The squares the map's other markers take the pointer in (otherTargets),
    * which the codes keep off and the airports' squares give way to
@@ -420,6 +429,16 @@ export class AirportCodes {
       this.bounds = null;
       this.schedule(true);
     };
+    // The first pass may measure the fallback face while the local fonts
+    // load. A wider code must not cover an adjacent airport's target.
+    document.fonts?.addEventListener(
+      "loadingdone",
+      () => {
+        this.sizes = new WeakMap();
+        this.schedule(true);
+      },
+      { signal },
+    );
     map.on("move", move);
     map.on("moveend", rest);
     map.on("resize", resize);
@@ -463,7 +482,13 @@ export class AirportCodes {
         followed.add(element);
         panels.observe(element, {
           attributes: true,
-          attributeFilter: ["hidden", "class", "style"],
+          attributeFilter: [
+            "hidden",
+            "class",
+            "style",
+            "aria-expanded",
+            "open",
+          ],
           childList: true,
         });
         found = true;
@@ -571,6 +596,9 @@ export class AirportCodes {
       // once it was panned to, and its code left out as off the map
       const { x, y } = map.project([unwrapLng(marker.lng, centre), marker.lat]);
       if (!dots || x < 0 || y < 0 || x > width || y > height) {
+        // A button can still reach into the map behind the attribution
+        // even when its dot is outside the viewport.
+        if (dots) under.add(marker);
         room.push({ marker, x, y });
         continue;
       }
@@ -606,7 +634,9 @@ export class AirportCodes {
       items,
       {
         dot: stepAt(DOT_SIZE_STEPS, zoom) / 2,
-        target: MARKER_TARGET_HALF_PX,
+        // MapLibre rounds marker centres and browsers round the measured
+        // text widths. Allow for both on either side of the button.
+        target: MARKER_TARGET_HALF_PX + 2,
         press: 2 * MARKER_TARGET_HALF_PX,
         bounds: this.bounds,
         taken: this.taken,
@@ -628,6 +658,25 @@ export class AirportCodes {
     // where the code is now (an open popup keeps clear of it)
     const before = this.places;
     this.places = places;
+    // Keep chips that double as an airport's only separate hit target.
+    // Reuse the target pass, including its cached results during a move.
+    // When replay follows the plane the map may never settle. Restore
+    // targets as soon as airports return to view.
+    if (
+      settle ||
+      under.size !== this.obscured.size ||
+      drawn.some(({ marker }) => this.obscured.has(marker))
+    ) {
+      this.target(ranked, drawn, under);
+    }
+    this.obscured = under;
+    if (!overview && zoom < 8) {
+      const limit = Math.round((phone ? 8 : 14) * 2 ** Math.max(0, zoom - 6));
+      for (let i = limit; i < items.length; i++) {
+        const name = items[i]!.name;
+        if (!this.chipTargets.has(name)) places.set(name, null);
+      }
+    }
     let targetLost = false;
     for (const marker of ranked) {
       const place = places.get(marker.name) ?? null;
@@ -641,7 +690,7 @@ export class AirportCodes {
     // At rest; and in a move as soon as a code that is its airport's target
     // goes, which left the airport without one for as long as the map kept
     // moving, as it does all through a replay that follows the aircraft
-    if (settle || targetLost) this.target(ranked, drawn, under);
+    if (targetLost) this.target(ranked, drawn, under);
   }
 
   /**
@@ -652,11 +701,9 @@ export class AirportCodes {
    * and the code is drawn (placement keeps chips off every square), and
    * otherwise the largest square clear of the others, which is smaller
    * than the 24 pixels a finger is asked for. That is left for a crowd
-   * with no room for a code at all. A marker a panel lies over takes
-   * nothing: it cannot be seen, a tap there is the panel's, and the
-   * keyboard is not to go behind it; the one that has the focus keeps it.
-   * Markers not drawn (hidden by the zoom, the relief, the globe, or off
-   * the map) keep their full square.
+   * with no room for a code at all. A marker off the map or under a
+   * panel takes nothing unless it already has focus. Markers hidden by
+   * the zoom, the relief or the globe keep their full square.
    */
   private target(
     ranked: readonly CodeMarker[],

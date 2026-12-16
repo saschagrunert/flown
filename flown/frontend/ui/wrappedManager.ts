@@ -31,6 +31,8 @@ import { datasetIndex, type FilterView } from "../calculations/datasetIndex";
 import { flightsKey } from "../state/localFlags";
 import { knownNewAreaKm2, yearNewAreaKm2 } from "../calculations/newAreas";
 import { whenIdle } from "../utils/whenIdle";
+import { loadExtras } from "../services/featureLoader";
+import { showToast } from "../utils/toast";
 import { logError } from "../utils/logger";
 import { STATS_FAILED_HTML } from "./statsManager";
 import {
@@ -172,6 +174,7 @@ export class WrappedManager {
    * they wait for none
    */
   private statsAbort: AbortController | null = null;
+  private posterAbort: AbortController | null = null;
   private destroyed = false;
   private unsubscribeData: () => void;
   /** Counts the openings, so a late answer knows its own */
@@ -237,6 +240,10 @@ export class WrappedManager {
     domCache
       .get("wrapped-skip-btn")
       ?.addEventListener("click", () => this.intro?.skip(), { signal });
+    const poster = domCache.get("wrapped-poster", HTMLButtonElement);
+    poster?.addEventListener("click", () => void this.savePoster(poster), {
+      signal,
+    });
     // A card on: the next to the top of the column. The first is taller
     // than the column where its figures need it, so a page down could stop
     // short of the next.
@@ -537,7 +544,7 @@ export class WrappedManager {
    * work.
    */
   private fillCards(): void {
-    this.stopStats();
+    this.stopCardWork();
     const view = this.filterView();
     const controller = new AbortController();
     const stats = view
@@ -567,8 +574,9 @@ export class WrappedManager {
     );
   }
 
-  /** Stop the statistics the cards wait for, if they wait for any */
-  private stopStats(): void {
+  /** A close or a new filter invalidates both the figures and their poster. */
+  private stopCardWork(): void {
+    this.posterAbort?.abort();
     this.statsAbort?.abort();
     this.statsAbort = null;
   }
@@ -596,6 +604,27 @@ export class WrappedManager {
     }
   }
 
+  private async savePoster(button: HTMLButtonElement): Promise<void> {
+    if (button.disabled) return;
+    const tapped = Date.now();
+    const controller = new AbortController();
+    this.posterAbort = controller;
+    button.disabled = true;
+    try {
+      const extras = await loadExtras();
+      if (controller.signal.aborted) return;
+      if (!extras) throw new Error("Export unavailable");
+      await extras.exportPoster(this.app, tapped, controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      logError(error);
+      showToast("Could not save the poster. Try again.", "error");
+    } finally {
+      this.posterAbort = null;
+      button.disabled = false;
+    }
+  }
+
   /**
    * Say the cards are being prepared, in the words and the style of the
    * statistics panel's loading line, in place of the figures. The column is
@@ -606,6 +635,7 @@ export class WrappedManager {
    */
   private renderLoading(): void {
     this.renderTitle();
+    domCache.get("wrapped-poster")?.setAttribute("hidden", "");
     const statsEl = domCache.get("wrapped-stats");
     if (statsEl) {
       const what = this.app.selectedYear === "all" ? "flight history" : "year";
@@ -652,6 +682,7 @@ export class WrappedManager {
 
     const statsEl = domCache.get("wrapped-stats");
     if (statsEl) statsEl.innerHTML = trustedHtml(statsHtml);
+    domCache.get("wrapped-poster")?.removeAttribute("hidden");
 
     // Build fun facts section with dynamic, varied facts
     const renderFacts = (newAreaKm2: number | null): void => {
@@ -911,7 +942,7 @@ export class WrappedManager {
     this.intro?.stop();
     this.listening.abort();
     this.cancelHover();
-    this.stopStats();
+    this.stopCardWork();
     this.unsubscribeData();
     this.cancelPendingMapTimers();
     this.cardsScroll?.stop();
@@ -941,7 +972,7 @@ export class WrappedManager {
       this.app.forcedHeatCloud = false;
     });
     // Cards nobody will see are not worked out any further
-    this.stopStats();
+    this.stopCardWork();
     this.cancelPendingMapTimers();
     this.cardsScroll?.stop();
     this.cardsScroll = null;

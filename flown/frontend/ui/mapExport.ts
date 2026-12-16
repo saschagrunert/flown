@@ -321,6 +321,26 @@ async function deliverImage(
   return "downloaded";
 }
 
+/** Wait for the current tiles and heat, keeping time for the share sheet
+ * from the original tap, including any lazy imports. */
+function waitForExport(
+  app: MapApp,
+  map: MapLibreMap,
+  tapped: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  const timeout = sharesFiles()
+    ? tapped + EXPORT_SHARE_WAIT_MS - EXPORT_SHARE_FRAME_MS - Date.now()
+    : MAP_COMPLETE_TIMEOUT_MS;
+  return whenMapComplete(
+    map,
+    () => !app.dataManager.heatRequests,
+    [MAP_SOURCES.heat, MAP_SOURCES.heatIsolated, MAP_SOURCES.heatLines],
+    timeout,
+    signal,
+  );
+}
+
 /**
  * Capture the map of `app` as an image and hand it over: to the share
  * sheet of a phone, or as a download. `tapped` is when Export was tapped
@@ -332,7 +352,6 @@ export async function exportImage(
   mapContainer: HTMLElement,
   tapped: number,
 ): Promise<void> {
-  const shareBy = sharesFiles() ? tapped + EXPORT_SHARE_WAIT_MS : null;
   const htmlToImage = await loadHtmlToImage();
   if (!htmlToImage) {
     showToast(EXPORT_UNAVAILABLE_MESSAGE, "error");
@@ -347,8 +366,8 @@ export async function exportImage(
     // The canvas is the map's CSS size times this; the clone keeps the
     // map's own layout
     pixelRatio: scale,
-    // The page has no web fonts to inline, so there is no point in
-    // reading every stylesheet to look for them
+    // html-to-image resolves font URLs through a base element, which
+    // the site's content security policy blocks.
     skipFonts: true,
     backgroundColor:
       getComputedStyle(document.documentElement)
@@ -356,26 +375,11 @@ export async function exportImage(
         .trim() || "#1a1a1a",
     quality: 0.95,
   };
-  // Not before the map is complete: an export taken while its tiles or
-  // the heat of a year that has just come in were on their way had gaps
-  // in the map, or the heat of before.
   // html-to-image copies DOM, and the map's WebGL canvas copies blank, so
   // the map stands still as an image of itself while it is captured,
   // drawn at the scale of the export so it is as sharp as the page on it.
-  // Not as long on the way to the share sheet, which needs the tap on
-  // Export to be recent: the waits keep within one deadline (see
-  // EXPORT_SHARE_WAIT_MS), where a download follows that is not.
   const map = app.map;
-  if (map) {
-    await whenMapComplete(
-      map,
-      () => !app.dataManager.heatRequests,
-      [MAP_SOURCES.heat, MAP_SOURCES.heatIsolated, MAP_SOURCES.heatLines],
-      shareBy === null
-        ? MAP_COMPLETE_TIMEOUT_MS
-        : shareBy - EXPORT_SHARE_FRAME_MS - Date.now(),
-    );
-  }
+  if (map) await waitForExport(app, map, tapped);
   const capture = (): Promise<string> =>
     htmlToImage.toJpeg(mapContainer, options);
   const dataUrl = map
@@ -392,4 +396,70 @@ export async function exportImage(
   } else if (outcome === "downloaded") {
     showToast("Map exported", "info");
   }
+}
+
+/** Save the year and the current Wrapped map together. Read the rendered
+ * figures so untimed flights and all-years summaries match the dialog. */
+export async function exportPoster(
+  app: MapApp,
+  tapped: number,
+  signal: AbortSignal,
+): Promise<void> {
+  const map = app.map;
+  if (!map) return;
+  await waitForExport(app, map, tapped, signal);
+  if (signal.aborted) return;
+  const year = app.selectedYear;
+  const title = document.getElementById("wrapped-year")?.textContent ?? year;
+  const figures = Array.from(
+    document.querySelectorAll("#wrapped-stats .stat-card"),
+    (tile) => ({
+      label: tile.querySelector(".stat-label")!.textContent,
+      value: tile.querySelector(".stat-value")!.textContent,
+    }),
+  );
+  const image = new Image();
+  image.src = await nextFrameAsDataUrl(map);
+  await image.decode();
+  if (signal.aborted) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1080;
+  canvas.height = 1350;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#0b111a";
+  ctx.fillRect(0, 0, 1080, 1350);
+  ctx.fillStyle = "#77cdff";
+  ctx.font = "600 36px Inter, sans-serif";
+  ctx.fillText("Flown   /   Flight log", 60, 86);
+  ctx.fillStyle = "#f2f7ff";
+  ctx.textAlign = "right";
+  ctx.font = "650 68px Inter, sans-serif";
+  ctx.fillText(title, 1020, 91, 525);
+  const scale = Math.min(1080 / image.width, 730 / image.height);
+  const w = image.width * scale,
+    h = image.height * scale;
+  ctx.drawImage(image, (1080 - w) / 2, 140 + (730 - h) / 2, w, h);
+  ctx.font = "20px Inter, sans-serif";
+  ctx.fillText(
+    map.getContainer().querySelector(".maplibregl-ctrl-attrib-inner")
+      ?.textContent ?? "",
+    1020,
+    897,
+    960,
+  );
+  ctx.textAlign = "left";
+  figures.forEach(({ label, value }, i) => {
+    const x = 60 + (i % 2) * 500,
+      y = 995 + Math.floor(i / 2) * 126;
+    ctx.fillStyle = "#f2f7ff";
+    ctx.font = "600 56px Inter, sans-serif";
+    ctx.fillText(value, x, y, 460);
+    ctx.font = "500 23px Inter, sans-serif";
+    ctx.fillStyle = "#90d5ff";
+    ctx.fillText(label.toUpperCase(), x, y + 34, 460);
+  });
+  await deliverImage(
+    canvas.toDataURL("image/jpeg", 0.95),
+    "flown_" + year + "_poster.jpg",
+  );
 }

@@ -61,6 +61,12 @@ const FLAG_SOURCE = join(NODE_MODULES, "flag-icons/flags/4x3");
  * @type {Record<string, string>}
  */
 export const VENDOR_FILES = {
+  "inter.woff2":
+    "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
+  "plex-mono.woff2":
+    "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2",
+  "inter-license.txt": "@fontsource-variable/inter/LICENSE",
+  "plex-mono-license.txt": "@fontsource/ibm-plex-mono/LICENSE",
   "maplibre-gl.mjs": "maplibre-gl/dist/maplibre-gl.mjs",
   "maplibre-gl-worker.mjs": "maplibre-gl/dist/maplibre-gl-worker.mjs",
   "maplibre-gl.css": "maplibre-gl/dist/maplibre-gl.css",

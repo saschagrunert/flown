@@ -229,7 +229,12 @@ export function focusWasIn(panel: Element | null): boolean {
  * stands in for them, takes it.
  */
 export function focusModeControl(app: MapApp, id: string): void {
-  document
-    .getElementById(app.mobileBar?.isVisible() ? "mobile-tab-more" : id)
-    ?.focus();
+  const control = document.getElementById(
+    app.mobileBar?.isVisible() ? "mobile-tab-more" : id,
+  );
+  // A shared link can open a tool without ever expanding its menu.
+  const summary = control
+    ?.closest("details:not([open])")
+    ?.querySelector("summary");
+  (summary ?? control)?.focus();
 }

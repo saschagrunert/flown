@@ -79,13 +79,15 @@ from flown.site_assets import CSS_FILES, STATIC_DIR, _copy_and_minify_css
 # tabs of the bar, which left styles.css (6,818 B after), and from 7 KB for
 # the toasts centred on the map beside a landscape phone's sheet (7,141 B
 # before, 7,415 B after).
+# The overview and compact controls take styles.css from 38,940 to 46,348 B
+# and phone.css from 7,415 to 8,896 B, 9,044 and 2,194 B gzipped.
 STYLESHEET_BUDGET_BYTES = {
-    "styles.css": 40 * 1024,
+    "styles.css": 48 * 1024,
     "features.css": int(21.5 * 1024),
     "wrapped.css": 36 * 1024,
     "search.css": int(5.75 * 1024),
     "local.css": int(6.5 * 1024),
-    "phone.css": int(7.25 * 1024),
+    "phone.css": int(9.25 * 1024),
     "extras.css": int(1.5 * 1024),
 }
 
@@ -102,12 +104,12 @@ STYLESHEET_BUDGET_BYTES = {
 # to 1.8125 KB for the toasts beside a landscape phone's sheet (1,752 B
 # before, 1,842 B after).
 STYLESHEET_GZIP_BUDGET_BYTES = {
-    "styles.css": 8 * 1024,
+    "styles.css": int(9.5 * 1024),
     "features.css": int(3.875 * 1024),
     "wrapped.css": int(6.125 * 1024),
     "search.css": int(1.25 * 1024),
     "local.css": int(1.5 * 1024),
-    "phone.css": int(1.8125 * 1024),
+    "phone.css": int(2.25 * 1024),
     "extras.css": int(0.625 * 1024),
 }
 

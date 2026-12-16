@@ -44,6 +44,7 @@ import {
   setStatsTitle,
   STATS_PANEL_ID as PANEL_ID,
 } from "./statsPanel";
+import { flightTotals } from "../calculations/flightTotals";
 import { FlightList } from "./flightList";
 import { trustedHtml } from "../utils/trustedHtml";
 
@@ -197,6 +198,7 @@ function metricSection(
   iconName: IconName,
   label: string,
   metrics: Metric[],
+  chart = "",
 ): string {
   if (metrics.length === 0) return "";
   return (
@@ -205,6 +207,7 @@ function metricSection(
     '<ul class="stats-list">' +
     metrics.map(metricRow).join("") +
     "</ul>" +
+    chart +
     "</section>"
   );
 }
@@ -271,6 +274,37 @@ function airportsSection(stats: FilteredStatistics): string {
   );
 }
 
+/** Counts are printed alongside these bars, including the zero bins. */
+function usageBar(count: number, total: number): string {
+  return `<progress aria-hidden="true" max="${total}" value="${count}"></progress>`;
+}
+
+function distanceBands(app: MapApp): string {
+  const data = app.currentData;
+  if (!data) return "";
+  const ids = app.selectedPathIds.size
+    ? shownSelection(app)
+    : datasetIndex(data).filter(app.selectedYear, app.selectedAircraft).pathIds;
+  if (ids.size < 2) return "";
+  const totals = flightTotals(data);
+  const bins = [0, 0, 0, 0];
+  for (const id of ids) {
+    const miles = (totals.get(id)?.km ?? 0) / NAUTICAL_MILES_TO_KM;
+    const index = miles < 50 ? 0 : miles < 100 ? 1 : miles < 250 ? 2 : 3;
+    bins[index]!++;
+  }
+  return (
+    '<ul class="distance-bands" aria-label="Flights by distance in nautical miles">' +
+    ["Under 50", "50 to <100", "100 to <250", "250+"]
+      .map(
+        (label, i) =>
+          `<li><span>${escapeHtml(label)} nm</span>${usageBar(bins[i]!, ids.size)}<strong>${bins[i]}</strong></li>`,
+      )
+      .join("") +
+    "</ul>"
+  );
+}
+
 /** Aircraft section: registration, type and flight count per aircraft */
 function aircraftSection(stats: FilteredStatistics): string {
   if (stats.num_aircraft === 0 || stats.aircraft_list.length === 0) return "";
@@ -279,6 +313,7 @@ function aircraftSection(stats: FilteredStatistics): string {
   for (const aircraft of stats.aircraft_list) {
     rows +=
       '<li class="stats-metric stats-aircraft">' +
+      icon("aircraft", 16) +
       '<span class="stats-metric-label">' +
       '<span class="stats-code">' +
       escapeHtml(aircraft.registration) +
@@ -303,6 +338,7 @@ function aircraftSection(stats: FilteredStatistics): string {
           "</span>"
         : "") +
       "</span>" +
+      usageBar(aircraft.flights, stats.num_paths) +
       "</li>";
   }
 
@@ -752,7 +788,12 @@ export class StatsManager {
       leadItem(formatNumber(stats.num_airports), "", "Airports") +
       "</div>";
 
-    html += metricSection("distance", "Distance", distanceMetrics(stats));
+    html += metricSection(
+      "distance",
+      "Distance",
+      distanceMetrics(stats),
+      distanceBands(this.app),
+    );
     html += metricSection("speed", "Speed", speedMetrics(stats));
     html += metricSection("altitude", "Altitude", altitudeMetrics(stats));
     html += metricSection("airport", "Landings", landingMetrics(stats));

@@ -54,8 +54,8 @@ describe("color utilities", () => {
     });
 
     it("stays clear of the basemap at its darkest end", () => {
-      // #141414, the page background under the tiles
-      const background = 0.0144;
+      // The page background under the tiles (#0c131d).
+      const background = luminance("rgb(12,19,29)");
       expect(luminance(getColorForAltitude(0, 0, 10000))).toBeGreaterThan(
         background * 3,
       );

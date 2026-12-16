@@ -13,6 +13,8 @@ import {
   TOAST_STATUS_ID,
   showToast,
 } from "../../../../flown/frontend/utils/toast";
+import * as loader from "../../../../flown/frontend/services/featureLoader";
+import * as extras from "../../../../flown/frontend/extras";
 import * as motion from "../../../../flown/frontend/utils/motion";
 import * as statistics from "../../../../flown/frontend/calculations/panelStats";
 import * as logger from "../../../../flown/frontend/utils/logger";
@@ -52,6 +54,46 @@ describe("WrappedManager dialog", () => {
     wrappedManager.showWrapped();
     vi.advanceTimersByTime(50);
   }
+
+  it("cancels a pending poster when the dialog closes", async () => {
+    const exportPoster = vi.fn<typeof extras.exportPoster>(
+      (_app, _tapped, signal) =>
+        new Promise((resolve) =>
+          signal.addEventListener("abort", () => resolve(), { once: true }),
+        ),
+    );
+    vi.spyOn(loader, "loadExtras").mockResolvedValue({
+      ...extras,
+      exportPoster,
+    });
+    openWrapped();
+    const button = el("wrapped-poster") as HTMLButtonElement;
+    const tapped = Date.now();
+    button.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(button.disabled).toBe(true);
+    expect(exportPoster).toHaveBeenCalledWith(
+      mockApp,
+      tapped,
+      expect.any(AbortSignal),
+    );
+    wrappedManager.closeWrapped();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(exportPoster.mock.calls[0]![2].aborted).toBe(true);
+    expect(button.disabled).toBe(false);
+  });
+
+  it("allows another try after the poster bundle fails to load", async () => {
+    const logged = vi.spyOn(logger, "logError").mockImplementation(() => {});
+    vi.spyOn(loader, "loadExtras").mockResolvedValue(null);
+    openWrapped();
+    const button = el("wrapped-poster") as HTMLButtonElement;
+    button.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(logged).toHaveBeenCalledWith(new Error("Export unavailable"));
+    expect(document.body.textContent).toContain("Could not save the poster");
+    expect(button.disabled).toBe(false);
+  });
 
   describe("More below", () => {
     /** The column with the button in its first card */

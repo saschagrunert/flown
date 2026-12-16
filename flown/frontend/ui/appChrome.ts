@@ -15,6 +15,7 @@
  */
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { MapApp } from "../mapApp";
+import { followFlightOverview } from "./flightOverview";
 import { TOGGLES } from "../state/toggles";
 import { syncLegend, syncToggleButton } from "../utils/buttonState";
 import { domCache } from "../utils/domCache";
@@ -31,6 +32,31 @@ import { updateReplayButtonState } from "./replayButton";
  * (see ui/layerVisibility.ts).
  */
 export function setupButtonSync(app: MapApp): void {
+  followFlightOverview(app);
+  const layers = document.getElementById("layers-disclosure");
+  layers?.addEventListener(
+    "click",
+    () => {
+      layers.setAttribute(
+        "aria-expanded",
+        String(layers.getAttribute("aria-expanded") !== "true"),
+      );
+    },
+    { signal: app.signal },
+  );
+  for (const [shortcut, target] of [
+    ["phone-brand", "search-btn"],
+    ["phone-share", "share-btn"],
+    ["phone-summary", "mobile-tab-stats"],
+  ] as const) {
+    document
+      .getElementById(shortcut)
+      ?.addEventListener(
+        "click",
+        () => document.getElementById(target)?.click(),
+        { signal: app.signal },
+      );
+  }
   for (const toggle of TOGGLES) {
     if ("pressed" in toggle) {
       syncToggleButton(app.store, toggle.key, toggle.button);

@@ -161,6 +161,7 @@ export function truncateTrail(state: ReplayState, time: number): void {
 
 /** What a feature of the trail carries: its colour, and a ribbon its height */
 interface TrailProperties extends Partial<RibbonProperties> {
+  freshness?: number;
   color: string;
 }
 
@@ -244,7 +245,13 @@ export function trailFeatureCollection(
         return [
           {
             type: "Feature" as const,
-            properties: { color: run.color },
+            properties: {
+              color: run.color,
+              // Keep the flown route legible while the newest segments shine.
+              freshness:
+                (run.lastIndex + 1) /
+                ((runs.at(-1)?.lastIndex ?? run.lastIndex) + 1),
+            },
             geometry: { type: "LineString" as const, coordinates },
           },
         ];

@@ -68,6 +68,7 @@ import { drawnWorlds } from "./glLayer";
 import { mercatorX } from "../utils/mercator";
 import { safeAreaInsets } from "../utils/safeArea";
 import { onMapReady } from "../utils/mapHelpers";
+import { MAP_CONTROLS } from "./pathSelection";
 
 /** The class of the box, styled in features.css */
 const READOUT_CLASS = "cloud-readout";
@@ -86,8 +87,7 @@ const CLEAR_GAP_PX = 4;
  * of the map
  */
 const MAP_PANELS_SELECTOR = [
-  "#left-buttons",
-  "#right-buttons",
+  MAP_CONTROLS,
   "#selection-chip",
   "#flight-profile",
   "#mobile-bar",

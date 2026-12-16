@@ -30,6 +30,10 @@
     "*.js",
     "scripts/*.js"
   ],
-  "ignoreDependencies": ["flag-icons"],
+  "ignoreDependencies": [
+    "flag-icons",
+    "@fontsource-variable/inter",
+    "@fontsource/ibm-plex-mono"
+  ],
   "includeEntryExports": true
 }

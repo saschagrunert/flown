@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { test, expect, type Locator, type Page } from "./fixtures";
 import {
   findSegmentFarFromAirports,
@@ -382,6 +383,27 @@ test.describe("Wrapped and Export", () => {
       }),
     );
   }
+
+  test("saves the Wrapped overview as a portrait JPEG", async ({ page }) => {
+    await openWrapped(page);
+    await waitForWrappedMap(page);
+    const downloaded = page.waitForEvent("download");
+    await page.locator("#wrapped-poster").click();
+    const poster = await downloaded;
+    expect(poster.suggestedFilename()).toMatch(/^flown_.*_poster\.jpg$/);
+    const bytes = await readFile(await poster.path());
+    expect(bytes.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+    const size = await page.evaluate(
+      async (source) => {
+        const image = new Image();
+        image.src = source;
+        await image.decode();
+        return [image.naturalWidth, image.naturalHeight];
+      },
+      "data:image/jpeg;base64," + bytes.toString("base64"),
+    );
+    expect(size).toEqual([1080, 1350]);
+  });
 
   test("export button triggers download", async ({ page }) => {
     await fakeHtmlToImage(page);

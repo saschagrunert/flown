@@ -53,6 +53,8 @@ const BUILD_PACKAGES = [
   "maplibre-gl",
   "html-to-image",
   "flag-icons",
+  "@fontsource-variable/inter",
+  "@fontsource/ibm-plex-mono",
 ];
 
 /**

@@ -444,73 +444,6 @@ body:has(#wrapped-modal:not([hidden]))
   text-shadow: 0 0 30px rgba(var(--color-accent-blue-rgb), 0.5);
   position: relative;
 }
-.wrapped-square-card .year::before,
-.wrapped-square-card .year::after {
-  content: "";
-  position: absolute;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  top: 50%;
-  opacity: 0;
-  pointer-events: none;
-  will-change: transform, opacity;
-}
-.wrapped-square-card .year::before {
-  left: 10%;
-  animation: firework-left 2.7s ease-out 0.3s infinite;
-  box-shadow:
-    -25px -90px 1px var(--color-accent-pink),
-    35px -75px 0 var(--color-accent-cyan),
-    -65px -35px 2px var(--color-accent-gold),
-    -80px 15px 0 var(--color-accent-blue),
-    15px 80px 1px var(--color-accent-red),
-    -45px 60px 0 var(--color-accent-pink),
-    40px -50px 2px var(--color-accent-gold),
-    -55px -65px 0 var(--color-accent-cyan),
-    -15px 45px 1px var(--color-accent-blue),
-    50px 25px 0 var(--color-accent-red);
-}
-.wrapped-square-card .year::after {
-  right: 10%;
-  animation: firework-right 3.1s ease-out 1.2s infinite;
-  box-shadow:
-    50px -80px 0 var(--color-accent-gold),
-    -25px -95px 2px var(--color-accent-pink),
-    70px -20px 1px var(--color-accent-cyan),
-    80px 50px 0 var(--color-accent-blue),
-    -15px 85px 2px var(--color-accent-red),
-    55px 65px 0 var(--color-accent-gold),
-    -40px -55px 1px var(--color-accent-pink),
-    35px -40px 0 var(--color-accent-cyan),
-    -60px 30px 2px var(--color-accent-blue),
-    20px 40px 1px var(--color-accent-red);
-}
-#wrapped-card-stats::after {
-  content: "";
-  position: absolute;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  left: 50%;
-  top: 30%;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 0;
-  will-change: transform, opacity;
-  animation: firework-center 3.7s ease-out 0.7s infinite;
-  box-shadow:
-    -35px -85px 2px var(--color-accent-cyan),
-    45px -70px 0 var(--color-accent-gold),
-    -75px -10px 1px var(--color-accent-pink),
-    70px -45px 0 var(--color-accent-blue),
-    -20px 75px 2px var(--color-accent-gold),
-    60px 55px 1px var(--color-accent-red),
-    -50px 40px 0 var(--color-accent-cyan),
-    30px -60px 2px var(--color-accent-pink),
-    -10px -50px 0 var(--color-accent-blue),
-    45px 30px 1px var(--color-accent-red);
-}
 #wrapped-card-stats {
   position: relative;
   overflow: hidden;
@@ -522,54 +455,60 @@ body:has(#wrapped-modal:not([hidden]))
   gap: var(--space-lg);
   margin: var(--space-lg) 0;
 }
-.wrapped-square-card .stat-card {
-  background: linear-gradient(
-    145deg,
-    rgba(var(--color-accent-blue-rgb), 0.1) 0%,
-    rgba(var(--color-accent-cyan-rgb), 0.06) 50%,
-    rgba(var(--color-accent-pink-rgb), 0.08) 100%
-  );
-  border-radius: var(--radius-sheet);
-  padding: var(--space-lg);
-  text-align: center;
-  transition:
-    transform var(--duration-base) ease,
-    background-color var(--duration-base) ease,
-    box-shadow var(--duration-base) ease,
-    border-color var(--duration-base) ease;
-  border: 1px solid rgba(var(--color-accent-blue-rgb), 0.2);
-  box-shadow:
-    0 2px 8px rgba(var(--color-accent-blue-rgb), 0.08),
-    inset 0 1px 0 rgba(var(--color-accent-cyan-rgb), 0.1);
+/* One typographic spread over the map colours, with flight and
+   airport counts leading. Detail cards have their own accents. */
+#wrapped-card-stats {
+  background:
+    radial-gradient(ellipse at top right, #164773, transparent 70%),
+    var(--color-bg-primary);
 }
-@media (hover: hover) {
-  .wrapped-square-card .stat-card:hover {
-    transform: translateY(-5px);
-    background: linear-gradient(
-      145deg,
-      rgba(var(--color-accent-blue-rgb), 0.15) 0%,
-      rgba(var(--color-accent-cyan-rgb), 0.1) 50%,
-      rgba(var(--color-accent-pink-rgb), 0.12) 100%
-    );
-    box-shadow:
-      0 10px 30px rgba(var(--color-accent-blue-rgb), 0.2),
-      0 0 15px rgba(var(--color-accent-cyan-rgb), 0.1);
-    border-color: rgba(var(--color-accent-cyan-rgb), 0.4);
-  }
+#wrapped-card-stats h1 {
+  font-size: var(--text-lg);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  -webkit-text-fill-color: var(--color-text);
+}
+#wrapped-card-stats .year {
+  letter-spacing: -0.055em;
+  font-weight: 650;
+  margin: var(--space-md) 0;
+  text-shadow: none;
+}
+#wrapped-card-stats .stat-grid {
+  gap: 0;
+}
+.wrapped-square-card .stat-card {
+  text-align: center;
+  padding: var(--space-lg) var(--space-xs);
+  border-top: 1px solid rgba(var(--color-text-rgb), 0.14);
 }
 .wrapped-square-card .stat-value {
   font-size: var(--wrapped-stat);
-  font-weight: bold;
+  font-weight: 550;
+  letter-spacing: -0.035em;
   margin-bottom: var(--space-xs);
   animation: countUp 0.8s ease-out;
-  background: linear-gradient(
-    135deg,
-    var(--color-accent-blue) 0%,
-    var(--color-accent-cyan) 100%
-  );
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+}
+.wrapped-square-card .stat-card:nth-child(-n + 2) .stat-value {
+  font-size: calc(var(--wrapped-stat) * 1.4);
+  color: var(--color-accent-blue);
+}
+#wrapped-card-facts {
+  background: linear-gradient(145deg, #102e41, var(--color-bg-primary));
+}
+#wrapped-card-fleet {
+  background: linear-gradient(145deg, #192945, var(--color-bg-primary));
+}
+#wrapped-card-airports {
+  background: linear-gradient(145deg, #3b2038, var(--color-bg-primary));
+}
+#wrapped-poster {
+  cursor: pointer;
+  margin-right: auto;
+}
+#wrapped-poster[hidden],
+#wrapped-modal.is-intro #wrapped-poster {
+  display: none;
 }
 .wrapped-square-card .stat-unit {
   font-size: var(--text-base);
@@ -1229,12 +1168,6 @@ body:has(#wrapped-modal:not([hidden]))
     animation: none;
     opacity: 1;
   }
-  .wrapped-square-card .year::before,
-  .wrapped-square-card .year::after,
-  #wrapped-card-stats::after {
-    animation: none;
-    opacity: 0;
-  }
   #wrapped-modal,
   #wrapped-header .close-btn,
   .wrapped-square-card .stat-card,
@@ -1252,63 +1185,6 @@ body:has(#wrapped-modal:not([hidden]))
    which every visit loads. `spin`, the loading indicator's, is the one that
    stays there.
    ========================================================================== */
-@keyframes firework-left {
-  0% {
-    opacity: 1;
-    transform: translate(0, 0) scale(0);
-  }
-  30% {
-    opacity: 1;
-    transform: translate(15px, -10px) scale(1);
-  }
-  55% {
-    opacity: 0;
-    transform: translate(15px, -10px) scale(1.4);
-  }
-  55.1%,
-  100% {
-    opacity: 0;
-    transform: translate(-20px, 15px) scale(0);
-  }
-}
-@keyframes firework-right {
-  0% {
-    opacity: 1;
-    transform: translate(0, 0) scale(0);
-  }
-  30% {
-    opacity: 1;
-    transform: translate(-10px, 12px) scale(1);
-  }
-  55% {
-    opacity: 0;
-    transform: translate(-10px, 12px) scale(1.4);
-  }
-  55.1%,
-  100% {
-    opacity: 0;
-    transform: translate(18px, -8px) scale(0);
-  }
-}
-@keyframes firework-center {
-  0% {
-    opacity: 1;
-    transform: translate(0, 0) scale(0);
-  }
-  30% {
-    opacity: 1;
-    transform: translate(-12px, -15px) scale(1);
-  }
-  55% {
-    opacity: 0;
-    transform: translate(-12px, -15px) scale(1.4);
-  }
-  55.1%,
-  100% {
-    opacity: 0;
-    transform: translate(10px, 10px) scale(0);
-  }
-}
 @keyframes wrapped-intro-leave {
   from {
     opacity: 1;
@@ -1842,4 +1718,58 @@ body:has(.mobile-bar) .flights-table thead button {
     height: 40px;
     margin-left: -9px;
   }
+}
+
+.distance-bands {
+  list-style: none;
+  padding: var(--space-sm) 0;
+  margin: 0;
+}
+.distance-bands li {
+  display: grid;
+  grid-template-columns: 90px 1fr 30px;
+  align-items: center;
+  font-size: var(--text-xs);
+  gap: var(--space-sm);
+  line-height: 2;
+  color: var(--color-text-secondary);
+}
+.distance-bands strong {
+  text-align: right;
+  font-family: var(--font-mono);
+}
+.stats-body progress {
+  appearance: none;
+  height: 5px;
+  border: none;
+  border-radius: var(--radius-bar);
+  background: var(--color-bg-raised);
+  width: 100%;
+  overflow: hidden;
+}
+.stats-body progress::-webkit-progress-bar {
+  background: var(--color-bg-raised);
+}
+.stats-body progress::-webkit-progress-value {
+  background: var(--color-accent-blue);
+}
+.stats-body progress::-moz-progress-bar {
+  background: var(--color-accent-blue);
+}
+.stats-metric.stats-aircraft {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-md) 0;
+}
+.stats-aircraft .icon {
+  color: var(--color-accent-blue);
+  fill: currentColor;
+}
+.stats-aircraft progress {
+  grid-column: 2/-1;
+}
+.stats-lead-value {
+  color: var(--color-accent-blue);
 }
