@@ -18,6 +18,11 @@ if (process.env["FLOWN_HYPOTHESIS_EXPLORE"] === "1") {
   fc.configureGlobal({ seed: 20261016 });
 }
 
+// No media queries. jsdom has them since 31.1, but answers for a screen of
+// its own that does not follow the window a test sizes, so utils/device.ts
+// would not see the phone layout. A test that asks one stubs matchMedia.
+Reflect.deleteProperty(window, "matchMedia");
+
 // A mouse. jsdom's window has `ontouchstart`, which makes the page take the
 // device for a touch screen (utils/device.ts): the tooltips would not open,
 // and a flight a test picks would bring on the tip of the 3D view, with its

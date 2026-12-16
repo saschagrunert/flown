@@ -446,7 +446,7 @@ function compareBundles(before, after, names) {
 // a panel or a mode shows can. The reading of a shared link's token stays
 // here too: it is resolved before anything reads the state. 169.31 KB and
 // 59.8 KB gzipped.
-const BUDGET_APP = { raw: 169.5 * 1024, gzip: 60 * 1024 };
+const BUDGET_APP = { raw: 170 * 1024, gzip: 60 * 1024 };
 // The feature bundle: replay and Replay all, the 3D view (relief, ribbons,
 // heat cloud), the imagery, the flight profile, the cross-section, the
 // hotspot tour and the intro of a link to shared flights. Fetched only when

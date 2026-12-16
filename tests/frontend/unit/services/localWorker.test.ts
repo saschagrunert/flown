@@ -806,6 +806,19 @@ describe("serveBuilds", () => {
 });
 
 describe("the files of Pyodide", () => {
+  /**
+   * The blobs given a URL. Stubbed, as Vitest cannot hand those of jsdom
+   * 31.3 to Node (vitest-dev/vitest#12288).
+   */
+  function blobUrls(): Blob[] {
+    const blobs: Blob[] = [];
+    vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      blobs.push(blob as Blob);
+      return `blob:${blobs.length}`;
+    });
+    return blobs;
+  }
+
   const ok = (body = ""): Response => new Response(body);
 
   // jsdom has no SubtleCrypto; the worker has the browser's
@@ -968,6 +981,7 @@ describe("the files of Pyodide", () => {
   it("imports a module from the bytes it fetched, not from its URL", async () => {
     const fetch = vi.fn<Fetch>(() => Promise.resolve(ok("export default 1")));
     const imported: string[] = [];
+    const blobs = blobUrls();
     const revoke = vi.spyOn(URL, "revokeObjectURL");
 
     const module = await importVerified<{ default: number }>(
@@ -981,8 +995,8 @@ describe("the files of Pyodide", () => {
 
     expect(module.default).toBe(1);
     expect(fetch).toHaveBeenCalledWith(`${PYODIDE_URL}pyodide.mjs`);
-    expect(imported).toHaveLength(1);
-    expect(imported[0]).toMatch(/^blob:/);
+    expect(imported).toEqual(["blob:1"]);
+    await expect(blobs[0]!.text()).resolves.toBe("export default 1");
     expect(revoke).toHaveBeenCalledWith(imported[0]);
   });
 
@@ -999,6 +1013,7 @@ describe("the files of Pyodide", () => {
   it("hands Pyodide its interpreter, checked, rather than letting it import one", async () => {
     const fetch = vi.fn<Fetch>(() => Promise.resolve(ok()));
     const create = vi.fn();
+    blobUrls();
     const loadPyodide = vi.fn(() => Promise.resolve(new FakePyodide()));
     let call = 0;
     const loader = await importPyodide(fetch, () =>
