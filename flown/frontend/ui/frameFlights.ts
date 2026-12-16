@@ -26,7 +26,7 @@ import {
 import { segmentsForPathIds } from "../calculations/statistics";
 import { AUTO_ZOOM_FOLLOW } from "../utils/constants";
 import { segmentBounds } from "../utils/geometry";
-import { toBounds, unwrapLng } from "../utils/mapHelpers";
+import { endGesture, toBounds, unwrapLng } from "../utils/mapHelpers";
 import { prefersReducedMotion } from "../utils/motion";
 import { mapChromePadding } from "./pathSelection";
 
@@ -162,6 +162,7 @@ export function frameFlights(
   }
   const camera = flightsCamera(map, segments);
   if (camera) {
+    endGesture(map);
     map.easeTo({
       ...camera,
       duration: FRAME_MS,

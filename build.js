@@ -418,7 +418,7 @@ function compareBundles(before, after, names) {
 // room, and say what it paid for in the commit message.
 //
 // The policy: an app bundle gets about 2 KB of raw and 1 KB of gzipped room
-// over its size when the budget is set, a vendored file about 1 %. The
+// over its size when the budget is set, MapLibre about 5 %. The
 // gzipped budget catches what the raw one rewards the wrong way: a change
 // that saves raw bytes by making the code harder to compress. Two pull
 // requests that each fit can still not fit together, since each is built
@@ -494,10 +494,13 @@ const BUDGET_WORKER = { raw: 16 * 1024, gzip: 7 * 1024 };
 // app never adds (VENDOR_CSS_STRIPS), so a budget cannot make them smaller:
 // it is there so a Dependabot bump that makes them noticeably larger fails
 // the build and gets looked at. Raise it in the pull request of the bump.
-// MapLibre, which every visit loads before the map can draw, leaves a minor
-// release about 1 % of room each way: maplibre-gl 6.20.0 comes to
-// 1,687,572 B raw and 465,058 B gzipped with the fixes and the strip.
-const BUDGET_MAPLIBRE = { raw: 1665 * 1024, gzip: 459 * 1024 };
+// MapLibre, which every visit loads before the map can draw, has about 5 %
+// of room: with 1 %, its minor releases went over three times from October
+// to December 2026, which failed the jobs that build the site and kept the
+// e2e tests from running against the release at all. maplibre-gl 6.21.0
+// comes to 1,659,402 B raw and 457,663 B gzipped with the fixes and the
+// strip.
+const BUDGET_MAPLIBRE = { raw: 1702 * 1024, gzip: 469 * 1024 };
 // html-to-image 1.11.13, bundled into one module and loaded on the first
 // export only: 13,667 B raw and 5,430 B gzipped.
 const BUDGET_HTML_TO_IMAGE = { raw: 14 * 1024, gzip: 5.5 * 1024 };

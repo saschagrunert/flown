@@ -64,9 +64,13 @@ updates:
     # fails to lock until its package gets an exclude-newer-package entry.
     cooldown:
       default-days: 8
+    # Weekly, as npm below: a daily run opened a pull request for nearly
+    # every release of hypothesis alone, 35 of them for uv from the end of
+    # October to mid-December 2026. Security updates do not wait for it.
     schedule:
-      interval: "daily"
-      time: "07:00"
+      interval: "weekly"
+      day: "tuesday"
+      time: "09:00"
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
@@ -75,29 +79,25 @@ updates:
       prefix: "uv"
       include: "scope"
     groups:
-      testing:
+      # What only tests, checks and packages: nothing of it reaches the site
+      tools:
         patterns:
           - "pytest*"
           - "coverage"
           - "hypothesis"
-      linter:
-        patterns:
           - "ruff"
           - "mypy"
           - "zizmor"
           - "pre-commit-hooks"
           - "typos"
+          - "pip-audit"
+          - "packaging"
+          - "setuptools"
       # The type stubs of lxml, bumped together with it
       core:
         patterns:
           - "lxml"
           - "lxml-stubs"
-      # The tools that build and audit the packages
-      packaging:
-        patterns:
-          - "pip-audit"
-          - "packaging"
-          - "setuptools"
       minifiers:
         patterns:
           - "rcssmin"

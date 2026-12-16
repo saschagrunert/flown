@@ -31,7 +31,7 @@ import {
 } from "../calculations/datasetIndex";
 import { segmentsForPathIds } from "../calculations/statistics";
 import { segmentBounds } from "../utils/geometry";
-import { toBounds } from "../utils/mapHelpers";
+import { endGesture, toBounds } from "../utils/mapHelpers";
 import { fitSelection } from "./filterManager";
 import { loadLazyBundle, SHARE_FRAME_UNAVAILABLE_MESSAGE } from "./lazyBundles";
 import { NO_SELECTION_MESSAGE } from "./actions";
@@ -346,6 +346,7 @@ export class PathSelection {
       const segments = data && segmentsForPathIds(data.path_segments, [pathId]);
       const bounds = segments && segmentBounds(segments);
       if (bounds) {
+        endGesture(map);
         map.fitBounds(toBounds(bounds), { padding: mapChromePadding(map) });
       }
     });

@@ -62,7 +62,7 @@ import { MAP_MAX_ZOOM } from "../utils/constants";
 import { escapeHtml } from "../utils/escape";
 import { countryDisplayName } from "../utils/formatters";
 import { icon } from "../utils/icons";
-import { isPageEscape } from "../utils/mapHelpers";
+import { endGesture, isPageEscape } from "../utils/mapHelpers";
 import { prefersReducedMotion } from "../utils/motion";
 import { announceStatus } from "../utils/toast";
 import { mapChromePadding } from "./pathSelection";
@@ -750,6 +750,7 @@ class LocationSearch {
     then: (() => void) | null,
   ): void {
     this.cancelArrival();
+    endGesture(map);
     // This move's own: the end of the one it interrupts (an earlier pick
     // still flying, a drag's inertia, the ease of a wheel) comes first
     const tag = {};

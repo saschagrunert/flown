@@ -130,7 +130,9 @@ __all__ = [
     "find_holiday_tokens",
     "find_partial_date_tokens",
     "find_possible_date_tokens",
+    "find_recorder_names",
     "find_time_tokens",
+    "find_times_after_jan_first",
     "find_weekday_tokens",
     "month_number",
     "near_jan_first",
@@ -1380,6 +1382,15 @@ def _with_time_after(text: str, spans: list[tuple[int, int]]) -> list[tuple[int,
     return extended
 
 
+def _time_spans(text: str) -> list[tuple[int, int]]:
+    """The times of day of a text, wherever they stand."""
+    return [
+        match.span()
+        for pattern in (_TIME_OF_DAY, _TIME_OF_DAY_WORDS, _COMPACT_TIME)
+        for match in pattern.finditer(text)
+    ]
+
+
 def _weekday_start_before(text: str, start: int) -> int:
     """Where the abbreviated weekdays right before ``start`` begin, if any.
 
@@ -1618,7 +1629,9 @@ def _partial_near_jan_first(kind: str, text: str) -> bool:
     return 1 in numbers
 
 
-def _partial_date_spans(text: str, skip_near_jan_first: bool) -> list[tuple[int, int]]:
+def _partial_date_spans(
+    text: str, skip_near_jan_first: bool, *, days_only: bool = False
+) -> list[tuple[int, int]]:
     """The parts of dates that ``strip_dates`` takes out besides the dates.
 
     A day and a month without the year, a calendar week without it, six
@@ -1626,7 +1639,8 @@ def _partial_date_spans(text: str, skip_near_jan_first: bool) -> list[tuple[int,
     dot or without a separator and a season, quarter or half of a year with
     it, and an abbreviated weekday with the day after it, found in ``text``
     (whose dashes are hyphens) once its dates are out. With
-    ``skip_near_jan_first`` those of January 1st are left out.
+    ``skip_near_jan_first`` those of January 1st are left out, with
+    ``days_only`` those that name no day: a week, a month, a season.
     """
     rest = _blank(text, _with_time_after(text, _date_spans(text)))
     spans = (
@@ -1640,10 +1654,11 @@ def _partial_date_spans(text: str, skip_near_jan_first: bool) -> list[tuple[int,
         + _text_month_spans(
             _ROMAN_DAY_MONTH, rest, skip_near_jan_first, _roman_month_number
         )
-        + _text_month_spans(
+    )
+    if not days_only:
+        spans += _text_month_spans(
             _ROMAN_MONTH_YEAR, rest, skip_near_jan_first, _roman_month_number
         )
-    )
     for kind, found in (
         ("dotted", _day_month_dotted_spans(rest)),
         ("slashed", _day_month_slashed_spans(rest)),
@@ -1656,6 +1671,8 @@ def _partial_date_spans(text: str, skip_near_jan_first: bool) -> list[tuple[int,
         ("ordinal", _ordinal_spans(rest)),
         ("season", _season_spans(rest)),
     ):
+        if days_only and kind in ("week", "month", "season"):
+            continue
         spans.extend(
             (start, end)
             for start, end in found
@@ -1667,6 +1684,39 @@ def _partial_date_spans(text: str, skip_near_jan_first: bool) -> list[tuple[int,
     # the date's, which goes with its weekday
     spans.extend(_weekday_day_spans(_blank(rest, spans)))
     return spans
+
+
+# A year, which the time of the pattern is not where the day before it has
+# none ("01/01 2026"); after six digits, which have one, it is a time
+_BARE_YEAR = re.compile(r"[-_,\s]*(?:19|20)\d{2}")
+
+
+def _around_jan_first_days(
+    text: str,
+) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """The weekdays around and the times after a January 1st without its year.
+
+    Or with two digits of it: "260101_1430", "Sat 01.01.". Nothing else
+    finds them, as a date of January 1st is no date to report or take out,
+    and four digits alone are no time. A number with a unit is none either
+    ("01.01. 1500 ft").
+    """
+    days = _partial_date_spans(text, False, days_only=True)
+    if not days:
+        return [], []
+    days = sorted(set(days).difference(_partial_date_spans(text, True, days_only=True)))
+    weekdays, times = [], []
+    for (start, end), (_, stop) in zip(days, _with_time_after(text, days), strict=True):
+        before = _weekday_start_before(text, start)
+        if before < start:
+            weekdays.append((before, start))
+        year = _BARE_YEAR.fullmatch(text, end, stop) and not text[start:end].isdigit()
+        if stop > end and not year and _NO_UNIT_AFTER.match(text, stop):
+            times.append((end, stop))
+            end = stop  # noqa: PLW2901 - the weekday may follow the time
+        if after := _WEEKDAY_AFTER_DATE.match(text, end):
+            weekdays.append(after.span())
+    return weekdays, times
 
 
 def find_partial_date_tokens(text: str) -> list[str]:
@@ -1692,7 +1742,27 @@ def find_partial_date_tokens(text: str) -> list[str]:
             for low, high in ((before, start), (end, after))
             if high > low
         )
+    # The times are find_times_after_jan_first's
+    weekdays, _ = _around_jan_first_days(plain)
+    found.extend(text[start:end].strip(" ,_.()[]") for start, end in weekdays)
     return found
+
+
+def find_times_after_jan_first(text: str, *, skip_midnight: bool = False) -> list[str]:
+    """The times right after a January 1st without its year ("260101_1430").
+
+    The obfuscator's check reports them in names, descriptions and file
+    names, next to the times of ``find_time_tokens``, which need a full
+    date before them or a mark of their own. Not in all of a document: the
+    id of a line style ("line-010101-1200") is no date and time.
+    ``skip_midnight`` is that of ``find_time_tokens``.
+    """
+    plain, positions = _plain(text)
+    if positions is not None:
+        text = plain
+    _, times = _around_jan_first_days(plain)
+    found = [text[start:end].strip("-_, \t") for start, end in times]
+    return [token for token in found if not (skip_midnight and _is_midnight(token))]
 
 
 def stray_date_spans(text: str) -> list[tuple[int, int]]:
@@ -1731,22 +1801,15 @@ def _stray_spans(plain: str) -> list[tuple[int, int]]:
             )
     partial = _partial_date_spans(plain, skip_near_jan_first=True)
     spans.extend(_with_weekday_around(plain, _with_time_after(plain, partial)))
+    for around in _around_jan_first_days(plain):
+        spans.extend(around)
     rest = _blank(
         plain,
         with_times + _partial_date_spans(plain, skip_near_jan_first=False),
     )
     # An abbreviated weekday goes with a time next to it as well: in "Sat
     # 14:30 16 Aug 2026" it is next to the date once the time is out
-    spans.extend(
-        _with_weekday_around(
-            plain,
-            [
-                match.span()
-                for pattern in (_TIME_OF_DAY, _TIME_OF_DAY_WORDS, _COMPACT_TIME)
-                for match in pattern.finditer(rest)
-            ],
-        )
-    )
+    spans.extend(_with_weekday_around(plain, _time_spans(rest)))
     spans.extend(
         match.span()
         for pattern in (_WEEKDAY, _HOLIDAY)
@@ -1782,14 +1845,19 @@ def find_weekday_tokens(text: str) -> list[str]:
 # Platzrunden 2026"), and neither is a month name of the patterns, which
 # report a date of their own, or a Roman numeral, or three or four capitals
 # (an airport code, "Fly-in 3 EDNY 2025"), or a number with a unit after it
-# ("Rwy 25 elevation 1950 ft").
+# ("Rwy 25 elevation 1950 ft"), or capitals before January 1st, a registration
+# in a name of the obfuscator's own ("1_DEHYL_2026-01-01").
 # An airport code: IATA has three letters, ICAO four
 _CODE_LETTERS = 4
 _UNIT_AFTER = r"(?![\s_]*(?i:ft|feet|m|hpa|mb|kg|lbs?|nm|km|kts?)(?![^\W\d_]))"
+_NO_UNIT_AFTER = re.compile(_UNIT_AFTER)
 _POSSIBLE_DATE = re.compile(
     r"(?<![^\W_])(?:0?[1-9]|[12]\d|3[01])[\s_.-]*(?P<word>[^\W\d_]{3,})"
     rf"[\s_.,-]*(?:19|20)\d{{2}}(?![^\W_]){_UNIT_AFTER}"
 )
+
+
+_JAN_FIRST_AFTER = re.compile(r"[-_.]01[-_.]01(?!\d)")
 
 
 def find_possible_date_tokens(text: str) -> list[str]:
@@ -1797,14 +1865,42 @@ def find_possible_date_tokens(text: str) -> list[str]:
 
     A day, a word and a year ("16 setyembre 2026"), see _POSSIBLE_DATE.
     """
+    plain = _plain(text)[0]
     return [
         match.group(0)
-        for match in _POSSIBLE_DATE.finditer(_plain(text)[0])
+        for match in _POSSIBLE_DATE.finditer(plain)
         if match["word"].lower() not in NO_MONTH_WORDS
-        and not (len(match["word"]) <= _CODE_LETTERS and match["word"].isupper())
+        and not (
+            match["word"].isupper()
+            and (
+                len(match["word"]) <= _CODE_LETTERS
+                or _JAN_FIRST_AFTER.match(plain, match.end())
+            )
+        )
         and any_month_number(match["word"]) is None
         and match["word"] not in _ROMAN_MONTH_NUMBERS
     ]
+
+
+# The short name a glider's flight recorder gives an IGC file, which a file
+# converted from one may keep: the last digit of the year, the month (1 to 9,
+# A to C), the day (1 to 9, A to V), the letter of the manufacturer, three
+# characters of the recorder's serial number and the number of the flight
+# on that day ("68GV0FS1" is the first flight of August 16th 2026).
+_RECORDER_NAME = re.compile(
+    r"(?<![^\W_])\d[1-9A-C][1-9A-V][A-Z][A-Z\d]{3}[1-9A-Z](?![^\W_])",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def find_recorder_names(text: str) -> list[str]:
+    """What may be the name of an IGC file, whose first characters are a date.
+
+    Eight characters of this shape are as well a name of someone's own, so
+    the obfuscator's check only warns of them, as of the dates of
+    ``find_possible_date_tokens``.
+    """
+    return _RECORDER_NAME.findall(text)
 
 
 def find_time_tokens(text: str, *, skip_midnight: bool = False) -> list[str]:
@@ -1829,11 +1925,7 @@ def find_time_tokens(text: str, *, skip_midnight: bool = False) -> list[str]:
             time = plain[end:stop]
             found.append(text[stop - len(time.lstrip("-_, \t")) : stop])
     rest = _blank(plain, with_times)
-    found.extend(
-        text[match.start() : match.end()].strip()
-        for pattern in (_TIME_OF_DAY, _TIME_OF_DAY_WORDS, _COMPACT_TIME)
-        for match in pattern.finditer(rest)
-    )
+    found.extend(text[start:end].strip() for start, end in _time_spans(rest))
     if skip_midnight:
         return [token for token in found if not _is_midnight(token)]
     return found
@@ -1896,77 +1988,20 @@ def _stripped_once(text: str | None) -> str | None:
     if not text:
         return None
     plain, _ = _plain(text)
-    spans = _date_spans(plain)
+    dates = _with_weekday_around(
+        plain, _with_time_after(plain, _date_spans(plain))
+    ) + epoch_spans(plain)
+    rest = _blank(plain, dates)
+    parts = _with_time_after(rest, _partial_date_spans(rest, skip_near_jan_first=False))
+    found = _with_weekday_around(rest, parts + _time_spans(rest)) + [
+        match.span()
+        for pattern in (_WEEKDAY, _HOLIDAY)
+        for match in pattern.finditer(rest)
+    ]
     # The common case, and the one that keeps a name exactly as it was
-    if (
-        not spans
-        and not _TEXT_MONTH_WITHOUT_YEAR.search(plain)
-        and not _TEXT_MONTH_DAY_FIRST_WITHOUT_YEAR.search(plain)
-        and not _day_month_dotted_spans(plain)
-        and not _day_month_slashed_spans(plain)
-        and not _SPACED_SHORT_YEAR.search(plain)
-        and not _EAST_DATE.search(plain)
-        and not _TYPE_DATE.search(plain)
-        and not _week_only_spans(plain)
-        and not _six_digit_spans(plain)
-        and not _month_year_spans(plain)
-        and not _ordinal_spans(plain)
-        and not _season_spans(plain)
-        and not _TIME_OF_DAY.search(plain)
-        and not _TIME_OF_DAY_WORDS.search(plain)
-        and not _COMPACT_TIME.search(plain)
-        and not _WEEKDAY.search(plain)
-        and not _HOLIDAY.search(plain)
-        and not _ROMAN_DAY_MONTH.search(plain)
-        and not _ROMAN_MONTH_YEAR.search(plain)
-        and not _WEEKDAY_DAY.search(plain)
-        and not EPOCH_PATTERN.search(plain)
-    ):
+    if not dates and not found:
         return text if any(c.isalpha() for c in text) else None
-
-    stripped = _blank(
-        plain,
-        _with_weekday_around(plain, _with_time_after(plain, spans))
-        + epoch_spans(plain),
-    )
-    stripped = _blank(
-        stripped,
-        _with_weekday_around(
-            stripped,
-            _with_time_after(
-                stripped,
-                _text_month_spans(_TEXT_MONTH_WITHOUT_YEAR, stripped, False)
-                + _text_month_spans(
-                    _TEXT_MONTH_DAY_FIRST_WITHOUT_YEAR,
-                    stripped,
-                    False,
-                    _day_first_month_number,
-                )
-                + _day_month_dotted_spans(stripped)
-                + _day_month_slashed_spans(stripped)
-                + _spaced_short_year_spans(stripped)
-                + _east_spans(stripped)
-                + _type_date_spans(stripped)
-                + _week_only_spans(stripped)
-                + _text_month_spans(
-                    _ROMAN_DAY_MONTH, stripped, False, _roman_month_number
-                )
-                + _text_month_spans(
-                    _ROMAN_MONTH_YEAR, stripped, False, _roman_month_number
-                )
-                + _six_digit_spans(stripped)
-                + _month_year_spans(stripped)
-                + _ordinal_spans(stripped)
-                + _season_spans(stripped)
-                + _weekday_day_spans(stripped),
-            )
-            + [match.span() for match in _TIME_OF_DAY.finditer(stripped)]
-            + [match.span() for match in _TIME_OF_DAY_WORDS.finditer(stripped)]
-            + [match.span() for match in _COMPACT_TIME.finditer(stripped)],
-        )
-        + [match.span() for match in _WEEKDAY.finditer(stripped)]
-        + [match.span() for match in _HOLIDAY.finditer(stripped)],
-    )
+    stripped = _blank(rest, found)
     stripped = _tidy(stripped)
     return stripped if any(c.isalpha() for c in stripped) else None
 

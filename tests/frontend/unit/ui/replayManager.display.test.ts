@@ -715,7 +715,13 @@ describe("ReplayManager display", () => {
         airplane().popup,
         undefined,
         true,
+        false,
       );
+
+      // Only a press on the airplane may end what the user does to the map
+      airplane().closePopup();
+      airplane().marker.getElement().click();
+      expect(pan.mock.lastCall?.at(-1)).toBe(true);
     });
 
     it("fills and opens the popup on a click, which Enter on the button is too", () => {

@@ -322,7 +322,7 @@ export class AirportManager {
     this.writePopupContent(name);
     if (!wasOpen) {
       this.popup.addTo(map);
-      this.listPopupFlights(name);
+      this.listPopupFlights(name, true);
     }
 
     if (marker.getControl().matches(":focus-visible")) {
@@ -392,7 +392,7 @@ export class AirportManager {
    * on the airport; without the bundle it shows without its list, and the
    * next one asks again.
    */
-  private listPopupFlights(name: string): void {
+  private listPopupFlights(name: string, pressed = false): void {
     const map = this.app.map;
     if (!map) return;
     const extras = loadedExtras();
@@ -411,6 +411,7 @@ export class AirportManager {
       this.popup,
       POPUP_PAN_PADDING_PX,
       !prefersReducedMotion(),
+      pressed,
     );
   }
 

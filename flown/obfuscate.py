@@ -59,7 +59,9 @@ from .date_tokens import (
     find_holiday_tokens,
     find_partial_date_tokens,
     find_possible_date_tokens,
+    find_recorder_names,
     find_time_tokens,
+    find_times_after_jan_first,
     find_weekday_tokens,
     month_number,
     stray_date_spans,
@@ -1237,6 +1239,12 @@ def _partial_date_violations(scanned: str) -> list[str]:
         else:
             label = f"Element {tag} contains part of a date: "
         violations.extend(label + token for token in find_partial_date_tokens(text))
+        # What the rewrite takes out: an id of a style may look like one
+        if _FREE_TEXT_TAG_PATTERN.fullmatch(tag):
+            violations.extend(
+                f"Time of day gives the flight away, remove it: {token}"
+                for token in find_times_after_jan_first(text)
+            )
     # The text between the elements of one, which no reader shows as its own
     # but the file holds as well
     for match in _TEXT_BETWEEN_ELEMENTS.finditer(
@@ -1264,8 +1272,10 @@ def check_kml(filepath: Path) -> tuple[list[str], list[str]]:
 
     A day, a word and a year in a language the patterns do not know
     (``find_possible_date_tokens``) is as often a count and a place ("Day 2
-    Stuttgart 2026"): the rewrite leaves it, so refusing it would leave the
-    file to be renamed by hand for nothing.
+    Stuttgart 2026"), and what looks like the name of a flight recorder's
+    file (``find_recorder_names``) may be a name of someone's own: the
+    rewrite leaves them, so refusing them would leave the file to be renamed
+    by hand for nothing.
     """
     violations: list[str] = []
     warnings: list[str] = []
@@ -1302,7 +1312,7 @@ def check_kml(filepath: Path) -> tuple[list[str], list[str]]:
         stem = charterware_name["rest"] if charterware_name else filepath.stem
         violations.extend(
             f"File name contains a time of day: {text}"
-            for text in find_time_tokens(stem)
+            for text in find_time_tokens(stem) + find_times_after_jan_first(stem)
         )
         violations.extend(
             f"File name contains part of a date: {text}"
@@ -1311,6 +1321,10 @@ def check_kml(filepath: Path) -> tuple[list[str], list[str]]:
         warnings.extend(
             f"File name may contain a date in another language: {text}"
             for text in find_possible_date_tokens(stem)
+        )
+        warnings.extend(
+            f"File name may be a flight recorder's, which starts with the date: {text}"
+            for text in find_recorder_names(stem)
         )
 
     content_violations, content_warnings = _check_content(content)
@@ -1392,6 +1406,12 @@ def _check_content(content: str) -> tuple[list[str], list[str]]:
     warnings.extend(
         f"May be a date in another language, remove it if it is: {text}"
         for text in find_possible_date_tokens(unescaped)
+    )
+    warnings.extend(
+        f"Name may be a flight recorder's, which starts with the date: {text}"
+        for match in _LEAF_ELEMENT_PATTERN.finditer(scanned)
+        if match["tag"].rpartition(":")[2] == "name"
+        for text in find_recorder_names(_element_text(match.group(2)))
     )
 
     # A track repeats its date in every timestamp; one line per date is enough

@@ -111,7 +111,7 @@ else reads together:
   both version fields of `package-lock.json`.
 - The Python version of `.python-version` is the one of the `python` base images
   in the `Dockerfile`, `requires-python`, mypy's `python_version` and ruff's
-  `target-version`. The Node.js release of `.nvmrc` is exact (`26.12.1`, since
+  `target-version`. The Node.js release of `.nvmrc` is exact (`26.15.0`, since
   the gzipped size budgets depend on the zlib it bundles), the tag of the `node`
   base image is the same, and `engines` in `package.json` asks for its major
   version or newer. Dependabot bumps none of them, so they move together by

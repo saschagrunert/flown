@@ -305,6 +305,7 @@ def dated_refs(lines: list[str]) -> list[str]:
         find_holiday_tokens,
         find_partial_date_tokens,
         find_time_tokens,
+        find_times_after_jan_first,
         find_weekday_tokens,
     )
 
@@ -321,6 +322,7 @@ def dated_refs(lines: list[str]) -> list[str]:
             + find_weekday_tokens(name)
             + find_holiday_tokens(name)
             + find_time_tokens(name)
+            + find_times_after_jan_first(name)
         )
     return list(dict.fromkeys(found))
 
@@ -359,6 +361,7 @@ def dated_messages(
         find_holiday_tokens,
         find_partial_date_tokens,
         find_time_tokens,
+        find_times_after_jan_first,
         find_weekday_tokens,
     )
 
@@ -386,6 +389,7 @@ def dated_messages(
             # Midnight is the time of every obfuscated flight, which a
             # message may say ("moved to 00:00:00 UTC")
             + find_time_tokens(message, skip_midnight=True)
+            + find_times_after_jan_first(message, skip_midnight=True)
         )
     return found
 

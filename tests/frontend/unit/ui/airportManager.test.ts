@@ -325,6 +325,8 @@ describe("AirportManager", () => {
         popup,
         50,
         true,
+        // The user has just opened it
+        true,
       );
     });
 
@@ -367,6 +369,8 @@ describe("AirportManager", () => {
 
       expect(listFlights).toHaveBeenCalledTimes(2);
       expect(panPopupIntoView).toHaveBeenCalledTimes(2);
+      // The second time under whatever the user is doing to the map
+      expect(vi.mocked(panPopupIntoView).mock.lastCall?.at(-1)).toBe(false);
     });
 
     it("pans without animation under reduced motion", () => {
@@ -382,6 +386,7 @@ describe("AirportManager", () => {
         popup,
         50,
         false,
+        true,
       );
     });
 

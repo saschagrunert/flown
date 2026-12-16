@@ -947,7 +947,13 @@ describe("ReplayRenderer", () => {
 
       mockReplayManager.state.playing = false;
       renderer.updateAirplanePopup(mockReplayManager.state);
-      expect(pan).toHaveBeenCalledWith(map, airplane.popup, undefined, true);
+      expect(pan).toHaveBeenCalledWith(
+        map,
+        airplane.popup,
+        undefined,
+        true,
+        false,
+      );
     });
   });
 

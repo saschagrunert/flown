@@ -230,14 +230,15 @@ without failing the check or a hook, as it is as often a count and a place
 by hand, and the build names the airport names it publishes that hold one. The
 words of a log that stand there as often (`1 flight 2026`,
 `2 Platzrunden 2026`), an airport code (`3 EDNY 2025`) and a height (`1950 ft`)
-are not even printed. The name of a file carries no time of day either (`1513h`,
-`1513H`, `15h13`, `15H13`, `9h30`, `14h30m`, `14h`, `14 h`, `0930Z`, `0930z`,
-`0930UTC`, `15:13`, `3pm`, `930am`, `0930a`, `10 AM`, `1430 GMT`, `1430 Zulu`,
-`14:30 EST`, `1430 local`, `0930 hours`, `14.30Z`, `0930Z-1045Z`,
-`14.30-15.45 Uhr`, `14.30 bis 15.45 Uhr`, `14:30 +02:00`, `1430+0200`), except
-for the sequence number in the time slot of an obfuscated Charterware name, and
-neither do its names and descriptions, nor a Unix time of a past day in the text
-of an element (see
+are not even printed. A name like those a glider's flight recorder gives its
+files (`68GV0FS1`, August 16th 2026) is printed as well. The name of a file
+carries no time of day either (`1513h`, `1513H`, `15h13`, `15H13`, `9h30`,
+`14h30m`, `14h`, `14 h`, `0930Z`, `0930z`, `0930UTC`, `15:13`, `3pm`, `930am`,
+`0930a`, `10 AM`, `1430 GMT`, `1430 Zulu`, `14:30 EST`, `1430 local`,
+`0930 hours`, `14.30Z`, `0930Z-1045Z`, `14.30-15.45 Uhr`, `14.30 bis 15.45 Uhr`,
+`14:30 +02:00`, `1430+0200`), except for the sequence number in the time slot of
+an obfuscated Charterware name, and neither do its names and descriptions, nor a
+Unix time of a past day in the text of an element (see
 [Troubleshooting](usage.md#make-check-obfuscation-or-the-commit-hook-fails)). An
 `AM` in capitals after a number is a time, even where it is German written in
 capitals (`2 AM RHEIN`), which cannot be told from one; `3 am` stays. A comment,

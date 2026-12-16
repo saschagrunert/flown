@@ -13,7 +13,9 @@ from flown.date_tokens import (
     find_holiday_tokens,
     find_partial_date_tokens,
     find_possible_date_tokens,
+    find_recorder_names,
     find_time_tokens,
+    find_times_after_jan_first,
     find_weekday_tokens,
     month_number,
     stray_date_spans,
@@ -1014,6 +1016,10 @@ class TestFindPartialDateTokens:
             ("Sat 16 Aug", ["Sat 16 Aug"]),
             # Next to a date of January 1st the weekday gives the day away
             ("Sat 01 Jan 2026", ["Sat"]),
+            ("9_C172_Sat_260101", ["Sat"]),
+            ("9_C172_260101_Sat", ["Sat"]),
+            ("01.01. Sat", ["Sat"]),
+            ("260101 1430 Sat", ["Sat"]),
         ],
     )
     def test_found(self, text, found):
@@ -1091,6 +1097,13 @@ class TestStrayDateSpans:
             # A date of January 1st stays, what gives the day away goes
             ("Takeoff: 2025-01-01", "Takeoff: 2025-01-01"),
             ("Sat 01 Jan 2026 14:30", "01 Jan 2026"),
+            # So with a part of one (regression)
+            ("1_DEHYL_260101_143012", "1_DEHYL_260101"),
+            ("1_DEHYL_260102_1430", "1_DEHYL_260102"),
+            ("Flight 01.01. 1430", "Flight 01.01."),
+            ("9_C172_Sat_260101", "9_C172_260101"),
+            ("9_C172_260101_Sat", "9_C172_260101"),
+            ("260101 1430 Sat", "260101"),
             ("Flight at 1430Z", "Flight at"),
             (
                 "EDAQ Halle-Oppin - EDAQ Halle-Oppin",
@@ -1805,6 +1818,7 @@ class TestPossibleDates:
             ("16 SETYEMBRE 2026", ["16 SETYEMBRE 2026"]),
             # With hyphens, dots or nothing between, as file names have them
             ("16-kolovoza-2026", ["16-kolovoza-2026"]),
+            ("16 kolovoza 2026-01-01", ["16 kolovoza 2026"]),
             ("16.kolovoza.2026", ["16.kolovoza.2026"]),
             ("16kolovoza2026", ["16kolovoza2026"]),
         ],
@@ -1837,10 +1851,80 @@ class TestPossibleDates:
             "16 augusti 2026",
             "16_kesäkuuta_2026",
             "16 августа 2026",
+            # A name of the obfuscator's own (regression)
+            "1_DEHYL_2026-01-01",
+            "16_DEHYL_2026-01-01_DA40",
         ],
     )
     def test_what_is_none(self, text):
         assert find_possible_date_tokens(text) == []
+
+
+class TestRecorderNames:
+    @pytest.mark.parametrize(
+        ("text", "found"),
+        [
+            ("68GV0FS1", ["68GV0FS1"]),
+            ("68gv0fs1", ["68gv0fs1"]),
+            ("3_68GV0FS1", ["68GV0FS1"]),
+            # October to December and the days from the tenth are letters
+            ("5CVXABC2.igc", ["5CVXABC2"]),
+        ],
+    )
+    def test_found(self, text, found):
+        assert find_recorder_names(text) == found
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "1_DEHYL_DA40",
+            "20260101",
+            "19980101",
+            # No month 0 or D, no day 0 or W, no manufacturer with a digit
+            "60GV0FS1",
+            "6DGV0FS1",
+            "680V0FS1",
+            "68WV0FS1",
+            "68G10FS1",
+            # Longer or shorter
+            "68GV0FS12",
+            "68GV0FS",
+        ],
+    )
+    def test_none(self, text):
+        assert find_recorder_names(text) == []
+
+
+class TestTimesAfterJanFirst:
+    @pytest.mark.parametrize(
+        ("text", "times"),
+        [
+            ("1_DEHYL_260101_143012", ["143012"]),
+            ("1_DEHYL_260102_1430", ["1430"]),
+            # Six digits have their year: 20:15 is a time after them
+            ("1_DEHYL_260101_2015", ["2015"]),
+            ("Flight 01.01. 1430", ["1430"]),
+            ("1_DEHYL_260101", []),
+            # Any other day is reported itself, with its time taken out
+            ("1_DEHYL_260816_1430", []),
+            # No times: a year, a height, a pressure, and what names no day
+            ("EDDS - EDDF 01/01 2026", []),
+            ("01/2026 2027", []),
+            ("Flight 01.01. 1500 ft", []),
+            ("KW01 1013 hPa", []),
+            ("Winter 2026 1500 ft", []),
+            ("Winter 2026 1500", []),
+            ("KW01 1430", []),
+            ("Q1 2026, 1200 m", []),
+        ],
+    )
+    def test_found(self, text, times):
+        assert find_times_after_jan_first(text) == times
+        # The rewrite takes out what the check reports, and nothing else
+        left = without_spans(text, stray_date_spans(text))
+        assert find_times_after_jan_first(left) == []
+        if not times and "0816" not in text:
+            assert left == text
 
 
 class TestHolidayGaps:
