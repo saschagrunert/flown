@@ -24,6 +24,7 @@ import {
   tightenShaders,
 } from "./scripts/build-helpers.js";
 import {
+  assertBuildPackages,
   buildBanner as makeBanner,
   computeSourceHash,
 } from "./scripts/source-hash.js";
@@ -473,8 +474,9 @@ const BUDGET_PHONE = { raw: 14.5 * 1024, gzip: 4.75 * 1024 };
 // Your flights: the panel that takes the KML files a visitor drops, the
 // store in the browser and the page's side of the build worker, fetched
 // the first time the panel opens or a file is dragged over the page, and at
-// start by a page that shows those flights. 26.52 KB and 9.46 KB gzipped.
-const BUDGET_LOCAL = { raw: 26.75 * 1024, gzip: 9.75 * 1024 };
+// start by a page that shows those flights. Includes the checks that keep
+// Remove all and browser writes consistent across tabs.
+const BUDGET_LOCAL = { raw: 30 * 1024, gzip: 11 * 1024 };
 // The worker of Your flights, which runs the site's Python in Pyodide and
 // fetches and decodes the elevation tiles for it (services/localTiles.ts);
 // the runtime itself comes from its CDN and is no part of this. 10.22 KB
@@ -607,6 +609,7 @@ function analyzeBundleSizes() {
 
 async function build() {
   try {
+    assertBuildPackages();
     const mode = isDevelopment ? "development" : "production";
     console.log(`📦 Build mode: ${mode} (minify: ${minify})`);
     console.log(`🔖 ${buildBanner}`);

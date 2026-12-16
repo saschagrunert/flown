@@ -123,6 +123,14 @@ The parser drops XML comments and processing instructions while it reads a file
 a `<gx:coord>`, a `<when>` or a `<name>` no longer ends its text there; the
 obfuscator reads a `<when>` past a comment the same way.
 
+## Flight time
+
+Each segment row carries its start time. The optional `end_time` in `path_info`
+gives the end of the last moving row on the same relative clock. The decoder
+attaches it to that row only, provided the whole path decoded. Older exports
+omit it, so statistics end at the last known start and replay estimates the
+final segment from its speed.
+
 ## Groundspeed
 
 The groundspeed of a row is the average over the segments that start within a

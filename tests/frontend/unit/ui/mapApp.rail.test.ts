@@ -811,6 +811,15 @@ describe("MapApp controls and map", () => {
       return document.getElementById("replay-btn") as HTMLButtonElement;
     }
 
+    it("offers a single segment with a logged end", async () => {
+      await initializeApp(app, m.defaultAirports, m.defaultMetadata, {
+        ...m.defaultData,
+        path_segments: [segmentOf({ path_id: 1, time: 10, end_time: 42.3 })],
+      });
+      app.selectedPathIds = new Set([1]);
+      expect(app.canReplay()).toBe(true);
+    });
+
     it("is not offered for a flight whose times are all 0", async () => {
       await initializeApp(app, m.defaultAirports, m.defaultMetadata, {
         ...m.defaultData,

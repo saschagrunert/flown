@@ -138,6 +138,7 @@ function isPathInfo(value: unknown): value is PathInfo {
   // build_path_info always writes the year; paths without one are dropped
   // before export
   if (!isInteger(value["year"])) return false;
+  if (!optional(value["end_time"], isFiniteNumber)) return false;
   // The start, the end and the segment count come from the segments
   if (REMOVED_PATH_INFO_KEYS.some((key) => key in value)) return false;
   // The altitude range and the climb are written together, whenever at

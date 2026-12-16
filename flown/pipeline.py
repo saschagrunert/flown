@@ -28,6 +28,7 @@ from .airport_lookup import (
     pin_runway_database,
 )
 from .airports import deduplicate_airports
+from .cache import CACHE_DIR
 from .data_exporter import (
     ExportResult,
     ExportSelection,
@@ -97,6 +98,7 @@ __all__ = [
     "parse_files",
     "parse_inline",
     "preflight",
+    "published_airports",
     "trim_paths",
     "trimmed_away_files",
 ]
@@ -790,6 +792,33 @@ class _ExportPlan:
     available_flags: list[str]
 
 
+def published_airports(
+    path_groups: FlightPathGroup,
+    path_metadata: list[PathMetadata],
+    exported_indices: list[int],
+) -> list[AirportData]:
+    """Resolve the markers of exported paths and record them on metadata copies.
+
+    The marker alone does not say which flights visited it. A flight
+    starting in the air may name the same field another took off from,
+    and two names near each other may have merged into one marker.
+    """
+    endpoints: dict[tuple[int, bool], str] = {}
+    airports = deduplicate_airports(
+        [path_metadata[index] for index in exported_indices],
+        [path_groups[index] for index in exported_indices],
+        endpoints=endpoints,
+    )
+    for position, index in enumerate(exported_indices):
+        meta = path_metadata[index].copy()
+        meta["airport_markers"] = (
+            endpoints.get((position, False)),
+            endpoints.get((position, True)),
+        )
+        path_metadata[index] = meta
+    return airports
+
+
 def _plan(
     all_path_groups: FlightPathGroup,
     all_path_metadata: list[PathMetadata],
@@ -842,10 +871,7 @@ def _plan(
         path_groups, [index in kept for index in range(len(path_groups))]
     )
     logger.info("\nProcessing %d start points...", len(exported_indices))
-    unique_airports = deduplicate_airports(
-        [path_metadata[index] for index in exported_indices],
-        [path_groups[index] for index in exported_indices],
-    )
+    unique_airports = published_airports(path_groups, path_metadata, exported_indices)
     logger.info("  Found %d unique airports", len(unique_airports))
     _warn_free_text_airports(unique_airports)
     _warn_possible_dates(unique_airports)
@@ -1072,8 +1098,8 @@ def preflight(
     """Refuse a run that could not make a site, before it writes anything.
 
     Raises ``OutputRefusedError`` for an output directory that overlaps the
-    ``inputs``, a data directory the page could not reach and files of a
-    site no earlier run wrote (unless ``force``, see
+    ``inputs`` or contains the private cache, a data directory the page
+    could not reach and files of a site no earlier run wrote (unless ``force``, see
     ``foreign_output_error``), and ``FlownError`` when the bundles are
     missing, which would make a page without its application.
     """
@@ -1086,6 +1112,11 @@ def preflight(
     is_safe, error_msg = validate_output_dir(output_dir, inputs)
     if not is_safe:
         raise OutputRefusedError(error_msg or "Unsafe output directory")
+    if CACHE_DIR.resolve().is_relative_to(output_dir):
+        raise OutputRefusedError(
+            f"The cache directory {CACHE_DIR} must be outside the output "
+            f"directory {output_dir}: it holds the original flight dates and positions"
+        )
     foreign = None if force else foreign_output_error(output_file, data_dir)
     if foreign:
         raise OutputRefusedError(foreign)

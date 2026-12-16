@@ -5,7 +5,7 @@ The packaging job of .github/workflows/test.yml generates small sites the
 way a user would, from the installed wheel and from the image, and each
 needs the same three directories:
 
-    <dir>/input  the first three flights of data/ and its subdirectories
+    <dir>/input  the flights and aircraft of the visual snapshots
     <dir>/cache  the airport and runway fixtures in place of the OurAirports
                  downloads, so nothing is downloaded
     <dir>/site   where the site goes
@@ -26,22 +26,18 @@ from pathlib import Path
 
 from check_site_files import site_problems
 
-REPO = Path(__file__).resolve().parent.parent
-FIXTURES = REPO / "tests" / "fixtures"
+FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 # What stands in for the OurAirports downloads
 CACHE_FIXTURES = ("airports.csv", "runways.csv")
-# Flights enough to fill a site, few enough to build in seconds
-FLIGHTS = 3
 
 
 def prepare(root: Path, *, world_writable: bool = False) -> None:
     """Make the input, cache and site directories of a smoke build."""
-    for name in ("input", "cache", "site"):
+    for name in ("cache", "site"):
         (root / name).mkdir(parents=True, exist_ok=True)
     for name in CACHE_FIXTURES:
         shutil.copy(FIXTURES / name, root / "cache" / name)
-    for flight in sorted((REPO / "data").rglob("*.kml"))[:FLIGHTS]:
-        shutil.copy(flight, root / "input" / flight.name)
+    shutil.copytree(FIXTURES / "visual", root / "input", dirs_exist_ok=True)
     if world_writable:
         for path in (root, *root.rglob("*")):
             path.chmod(0o777 if path.is_dir() else 0o666)

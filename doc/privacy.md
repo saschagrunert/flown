@@ -321,6 +321,8 @@ Kept in the site:
   and so is a type that names a day, a week, a part of the year or an hour
   (`SAT16`, `SAT-16`, `FRI13`, `LUN16`, `W33`, `W33-2`, `Q3`, `Q326`, `H2`,
   `AM10`; `DO27`, `MI8`, `W3`, `Q400` and `H125` stay)
+- Model names from `aircraft.json` for the registrations in the export. Flown
+  removes recognized dates and times, but other text in a model name is public
 - The order of the flights: each year lists them in input order, which is the
   order of their dates for numbered and Charterware file names. Together with
   the speeds, tracks and runways of each flight, that order narrows down when

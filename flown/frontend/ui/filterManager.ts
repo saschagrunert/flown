@@ -21,8 +21,6 @@ export const YEAR_PICK_DELAY_MS = 250;
 
 export class FilterManager {
   private app: MapApp;
-  /** Monotonic id of the latest filter change; stale completions are dropped */
-  private requestId = 0;
   /**
    * The year switch that is loading, aborted by the next one: this one has
    * been replaced. Null once it is over.
@@ -73,10 +71,7 @@ export class FilterManager {
    * and show the filter that is applied in the dropdowns again
    */
   cancelPending(): void {
-    ++this.requestId;
-    this.dropYearPick();
-    this.yearLoad?.abort();
-    this.yearLoad = null;
+    this.supersedeYear();
     this.pendingAircraft = null;
     const yearSelect = domCache.get("year-select", HTMLSelectElement);
     if (yearSelect) this.showLoadedYear(yearSelect);
@@ -85,9 +80,17 @@ export class FilterManager {
     this.onLoadChange?.();
   }
 
-  /** Whether a year switch is loading */
+  /** Stop the previous switch without undoing a newer dropdown pick. */
+  private supersedeYear(): void {
+    clearTimeout(this.yearPick);
+    this.yearPick = undefined;
+    this.yearLoad?.abort();
+    this.yearLoad = null;
+  }
+
+  /** Whether a year switch is queued or loading */
   get loading(): boolean {
-    return this.yearLoad !== null;
+    return this.yearPick !== undefined || this.yearLoad !== null;
   }
 
   /**
@@ -95,16 +98,14 @@ export class FilterManager {
    * (see YEAR_PICK_DELAY_MS). Any other switch replaces a pick that waits.
    */
   pickYear(): void {
-    this.dropYearPick();
+    // Supersede now. A failure during the delay would otherwise restore
+    // the loaded year over the new pick, and a success change the selection.
+    this.supersedeYear();
     this.yearPick = setTimeout(() => {
       this.yearPick = undefined;
       if (!this.app.signal.aborted) this.filterByYear().catch(logError);
     }, YEAR_PICK_DELAY_MS);
-  }
-
-  private dropYearPick(): void {
-    clearTimeout(this.yearPick);
-    this.yearPick = undefined;
+    this.onLoadChange?.();
   }
 
   /**
@@ -208,10 +209,7 @@ export class FilterManager {
     if (year) yearSelect.value = year;
 
     const requestedYear = yearSelect.value;
-    const requestId = ++this.requestId;
-    this.dropYearPick();
-
-    this.yearLoad?.abort();
+    this.supersedeYear();
     const yearLoad = new AbortController();
     this.yearLoad = yearLoad;
     this.onLoadChange?.();
@@ -251,12 +249,12 @@ export class FilterManager {
             },
           },
     );
-    if (this.yearLoad === yearLoad) this.yearLoad = null;
-    if (requestId !== this.requestId) {
+    if (this.yearLoad !== yearLoad) {
       // Superseded: by a newer year change, which owns the dropdown, or by
       // cancelPending, which has shown the year applied in it again
       return false;
     }
+    this.yearLoad = null;
     const aircraft = this.pendingAircraft;
     this.pendingAircraft = null;
     if (!data) {
@@ -299,7 +297,7 @@ export class FilterManager {
     // A year switch that is loading, or waiting to (pickYear), is not
     // thrown away: that silently lost the year someone had just picked.
     // The aircraft goes in with it.
-    if (this.yearLoad || this.yearPick !== undefined) {
+    if (this.loading) {
       this.pendingAircraft = aircraftSelect.value;
       return;
     }

@@ -178,6 +178,43 @@ class TestParseKmlCoordinates:
         assert len(paths) == 1
         assert metadata[0]["year"] == 2025
 
+    def test_mixed_track_and_line_namespaces_keep_each_flight(self, tmp_path):
+        header = KML_HEADER.replace("/kml/2.2", "/kml/2.3")
+        body = "".join(
+            f"<Placemark{namespace}><name>{name}</name>"
+            f"<TimeStamp><when>{year}</when></TimeStamp>"
+            f"<LineString><coordinates>{lon},50,100 {lon},51,200</coordinates>"
+            "</LineString></Placemark>"
+            for namespace, name, year, lon in [
+                (' xmlns=""', "Plain", 2021, 7),
+                ("", "Namespaced", 2022, 8),
+            ]
+        )
+        for prefix, year, lon in [("", 2023, 9), ("gx:", 2024, 10)]:
+            body += (
+                f"<Placemark><name>Flight {year}</name><{prefix}Track>"
+                f"<when>{year}-03-15T10:00:00Z</when>"
+                f"<when>{year}-03-15T10:10:00Z</when>"
+                f"<{prefix}coord>{lon} 50 300</{prefix}coord>"
+                f"<{prefix}coord>{lon} 50.1 400</{prefix}coord>"
+                f"</{prefix}Track></Placemark>"
+            )
+        _, paths, metadata = parse_kml_coordinates(
+            _write(tmp_path, "mixed.kml", f"{header}<Document>{body}</Document></kml>")
+        )
+        assert [path[0].lon for path in paths] == [7, 8, 9, 10]
+        assert [meta["year"] for meta in metadata] == [2021, 2022, 2023, 2024]
+
+    def test_nested_namespace_inherits_parent_time(self, tmp_path):
+        kml = f"""{KML_HEADER}
+        <Document><TimeSpan><begin>2024</begin><end>2025</end></TimeSpan>
+        <Placemark xmlns="http://earth.google.com/kml/2.1"><name>Legacy</name>
+        <LineString><coordinates>8,50,100 9,51,200</coordinates></LineString>
+        </Placemark></Document></kml>"""
+        _, _, metadata = parse_kml_coordinates(_write(tmp_path, "mixed.kml", kml))
+        assert metadata[0]["year"] == 2024
+        assert metadata[0]["airport_name"] == "Legacy"
+
     def test_namespace_less_kml(self, tmp_path):
         kml = """<?xml version="1.0"?><kml><Document><Placemark><name>Plain</name>
         <Track><when>2025-03-15T10:00:00Z</when><coord>8.5 50.0 300</coord>
@@ -191,10 +228,7 @@ class TestParseKmlCoordinates:
         assert metadata[0]["year"] == 2025
 
     def test_elements_in_a_namespace_of_their_own(self, tmp_path):
-        """An unknown namespace below the root is stripped, as if there were none.
-
-        One on the root itself takes the place of the KML namespace instead.
-        """
+        """Read a nested document in a namespace of its own."""
         kml = """<?xml version="1.0"?>
         <kml><Document xmlns="http://example.com/kml"><Placemark><name>Odd</name>
         <LineString><coordinates>8.5,50.0,300 9.0,51.0,400</coordinates></LineString>
@@ -626,6 +660,39 @@ class TestTimeSpanPlacemark:
   </Document>
 </kml>"""
 
+    @pytest.mark.parametrize("view", ["LookAt", "Camera"])
+    @pytest.mark.parametrize("kind", ["TimeSpan", "TimeStamp"])
+    def test_saved_view_does_not_supply_flight_times(self, tmp_path, view, kind):
+        from flown.export_pipeline import path_duration
+
+        view_time = (
+            "<begin>2019-02-01T10:00:00Z</begin><end>2019-02-05T10:00:00Z</end>"
+            if kind == "TimeSpan"
+            else "<when>2019-02-01T10:00:00Z</when>"
+        )
+        kml = self.KML.replace(
+            "<TimeSpan>",
+            f"<{view}><gx:{kind}>{view_time}</gx:{kind}></{view}><TimeSpan>",
+            1,
+        )
+        _, _, metadata = parse_kml_coordinates(_write(tmp_path, "view.kml", kml))
+        assert metadata[0]["year"] == 2025
+        assert path_duration(metadata[0]) == 5400.0
+
+    def test_repeated_timespan_outside_january_first_is_shared(self, tmp_path):
+        from flown.export_pipeline import path_duration
+
+        span = (
+            "<TimeSpan><begin>2025-02-01T10:00:00Z</begin>"
+            "<end>2025-02-01T11:00:00Z</end></TimeSpan>"
+        )
+        lines = [_line_string(f"{lon},50,300 {lon},50.1,300") for lon in (8, 9)]
+        body = "".join(f"<Placemark>{span}{line}</Placemark>" for line in lines)
+        kml = f"{KML_HEADER}<Document>{body}</Document></kml>"
+        _, _, metadata = parse_kml_coordinates(_write(tmp_path, "repeat.kml", kml))
+
+        assert [path_duration(meta) for meta in metadata] == pytest.approx([1800, 1800])
+
     def test_timespan_gives_year_and_duration(self, tmp_path):
         """The obfuscator shifts TimeSpan dates; the parser must read them too."""
         from flown.export_pipeline import path_duration
@@ -667,6 +734,29 @@ class TestTimeSpanPlacemark:
         durations = [path_duration(meta) for meta in metadata]
         assert sum(durations) == pytest.approx(5400.0)
         assert durations[1] == pytest.approx(3 * durations[0])
+
+    def test_distinct_timespans_stay_independent_after_obfuscation(self, tmp_path):
+        from flown.export_pipeline import path_duration, process_path_segments
+        from flown.obfuscate import obfuscate_kml_content
+
+        places = "".join(
+            f"<Placemark><name>Flight {day}</name><TimeSpan>"
+            f"<begin>2025-02-0{day}T12:00:00Z</begin>"
+            f"<end>2025-02-0{day}T13:00:00Z</end></TimeSpan>"
+            f"{_line_string(f'{day},49,250 {day},50,250')}</Placemark>"
+            for day in (1, 2)
+        )
+        original = f"{KML_HEADER}<Document>{places}</Document></kml>"
+        rewritten = obfuscate_kml_content(original)
+        assert rewritten is not None
+        for text in (original, rewritten):
+            _, paths, metadata = parse_kml_coordinates(_write(tmp_path, "s.kml", text))
+            durations = [path_duration(meta) for meta in metadata]
+            assert durations == [3600, 3600]
+            assert [
+                process_path_segments(path, duration)[1][0][3]
+                for path, duration in zip(paths, durations, strict=True)
+            ] == [60, 60]
 
     def test_lines_that_never_move_share_a_timespan_evenly(self, tmp_path):
         from flown.export_pipeline import path_duration

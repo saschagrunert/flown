@@ -389,9 +389,10 @@ class TestSmokeSite:
     def test_prepares_the_flights_the_fixtures_and_the_site(self, tmp_path):
         assert smoke_site.main(["prepare", str(tmp_path)]) == 0
 
-        flights = sorted((smoke_site.REPO / "data").rglob("*.kml"))[:3]
-        assert sorted(p.name for p in (tmp_path / "input").iterdir()) == sorted(
-            p.name for p in flights
+        inputs = tmp_path / "input"
+        assert (inputs / "aircraft.json").is_file()
+        assert sorted(p.name for p in inputs.glob("*.kml")) == sorted(
+            p.name for p in (smoke_site.FIXTURES / "visual").glob("*.kml")
         )
         for name in smoke_site.CACHE_FIXTURES:
             assert (tmp_path / "cache" / name).read_bytes() == (

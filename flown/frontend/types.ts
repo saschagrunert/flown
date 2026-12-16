@@ -24,6 +24,8 @@ export interface PathInfo {
   aircraft_registration?: string;
   aircraft_type?: string;
   year?: number;
+  /** End of the last moving segment, in seconds from the first timed fix */
+  end_time?: number;
   start_airport?: string;
   end_airport?: string;
   /** Exact altitude range; segment altitudes are rounded to 20 ft */
@@ -65,6 +67,8 @@ export interface PathSegment {
    */
   groundspeed_knots: number;
   time?: number | undefined;
+  /** Only the last segment has no next start to supply its end */
+  end_time?: number;
   /**
    * Feet of ground under the segment's end, from the elevation model of the
    * build (flown/terrain.py); only on a path that has it for every

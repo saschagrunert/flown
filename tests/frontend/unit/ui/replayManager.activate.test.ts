@@ -152,6 +152,15 @@ describe("ReplayManager activation", () => {
       expect(mockApp.statsPanelVisible).toBe(false);
     });
 
+    it("plays a single segment through its logged end", () => {
+      const segment = { ...createSegments()[0]!, time: 10, end_time: 42.3 };
+      mockApp.currentData = createDataset([{ id: 1 }], [segment]);
+      mockApp.selectedPathIds = new Set([1]);
+
+      expect(replayManager.initializeReplay()).toBe(true);
+      expect(replayManager.state.maxTime).toBe(32.3);
+    });
+
     it("shows an explanatory toast for a flight that takes no time", () => {
       // A single timed segment: replay would finish the moment it started
       mockApp.currentData = createDataset(

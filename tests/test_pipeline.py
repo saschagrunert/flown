@@ -984,6 +984,35 @@ class TestExportSite:
         assert (out / "index.html").exists()
         assert _stages(out) == []
 
+    def test_endpoint_markers_belong_to_individual_paths(self, tmp_path, parse_data):
+        # The first flight names the same route as the second, but only
+        # records the cruise. The third uses plain names for the same fields.
+        cruise = [TrackPoint(50.0, 8.0 + i * 0.01, 3000.0) for i in range(100)]
+        route = [TrackPoint(50.0379, 8.5622, 100.0), TrackPoint(50.8659, 7.1427, 100.0)]
+        alias = [point._replace(alt=101.0) for point in route]
+        paths = [cruise, route, alias]
+        metadata: list[PathMetadata] = [
+            {
+                "year": 2025,
+                "start_point": [path[0].lat, path[0].lon, path[0].alt or 0],
+                "airport_name": name,
+            }
+            for path, name in zip(
+                paths,
+                ["EDDF - EDDK", "EDDF - EDDK", "Home strip - Away field"],
+                strict=True,
+            )
+        ]
+        out = tmp_path / "out"
+        _export_site(paths, metadata, out / "index.html", out / "data")
+        info = parse_data(out / "data" / "2025" / "data.json")["path_info"]
+        assert "start_airport" not in info[0]
+        assert "end_airport" not in info[0]
+        for flight in info[1:]:
+            assert flight["start_airport"] == "EDDF"
+            assert flight["end_airport"] == "EDDK"
+        assert all("airport_markers" not in meta for meta in metadata)
+
     def test_airports_leave_out_excluded_paths(self, tmp_path, parse_data):
         """A path without an export must not publish its location either."""
         paths = [

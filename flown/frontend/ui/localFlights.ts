@@ -24,6 +24,7 @@ import { LocalBuilder, type InputFile } from "../services/localBuild";
 import {
   CACHE_BUSY_MESSAGE,
   CACHE_GONE_MESSAGE,
+  FILES_CHANGED_MESSAGE,
   clearAll,
   deleteCache,
   fileStamp,
@@ -35,6 +36,7 @@ import {
   readInfo,
   removeFile,
   requestPersistence,
+  unreadFileMessage,
   type LocalInfo,
   type StoredFile,
   type StoredFileWithBytes,
@@ -100,6 +102,8 @@ export const LOCAL_PANEL_ID = "local-flights";
 export const LOCAL_DATA_DIR = "local";
 /** Pixels between the button and the panel beside it */
 const PANEL_GAP_PX = 8;
+/** Flags are optional. A stalled metadata request must not hold up a build. */
+const FLAGS_TIMEOUT_MS = 10_000;
 
 /** How a file is named for its aircraft, which the hint links to */
 const NAMING_DOCS_URL =
@@ -482,7 +486,9 @@ async function siteFlags(
     const response = await fetch(
       `${config.dataDir}/metadata.json` +
         (build ? `?v=${encodeURIComponent(build)}` : ""),
+      { signal: AbortSignal.timeout(FLAGS_TIMEOUT_MS) },
     );
+    if (!response.ok) return undefined;
     const metadata = (await response.json()) as { available_flags?: unknown };
     const flags = metadata.available_flags;
     return Array.isArray(flags)
@@ -599,12 +605,16 @@ export class LocalFlights {
    * meanwhile would go with it, or come back as the flights it removed
    */
   private clearing: Promise<unknown> = Promise.resolve();
+  private dropEpoch = 0;
+  private pendingDrops = 0;
   /**
    * The drops being kept, one after the other: each checks what is kept
    * already against the cap (MAX_KEPT_BYTES), which two at once would
    * each pass alone
    */
   private adding: Promise<unknown> = Promise.resolve();
+  /** A write already started, including any retry as ArrayBuffers. */
+  private writing: Promise<void> | undefined;
   /** The last removal of a file, with the build of the rest it asks for */
   private removing: Promise<void> | undefined;
   private opener: HTMLElement | null = null;
@@ -627,13 +637,15 @@ export class LocalFlights {
     panel.hidden = true;
     panel.innerHTML = trustedHtml(PANEL_HTML);
     this.panel = panel;
-    this.shown = panel.querySelector(".local-flights-shown")!;
-    this.list = panel.querySelector(".local-flights-files")!;
-    this.warnings = panel.querySelector(".local-flights-warnings")!;
-    this.status = panel.querySelector('.local-flights-status[role="status"]')!;
-    this.alert = panel.querySelector('.local-flights-status[role="alert"]')!;
-    this.input = panel.querySelector(".local-flights-drop input")!;
-    this.terrainOff = panel.querySelector(".local-flights-terrain input")!;
+    const part = <T extends HTMLElement>(name: string): T =>
+      panel.querySelector<T>(`.${LOCAL_PANEL_ID}-${name}`)!;
+    this.shown = part("shown");
+    this.list = part("files");
+    this.warnings = part("warnings");
+    this.status = part('status[role="status"]');
+    this.alert = part('status[role="alert"]');
+    this.input = part("drop input");
+    this.terrainOff = part("terrain input");
     this.terrainOff.checked = noTerrain();
     this.actions = Object.fromEntries(
       Object.keys(ACTIONS).map((action) => [
@@ -651,9 +663,7 @@ export class LocalFlights {
 
     const signal = this.lifetime.signal;
     const listen = { signal };
-    panel
-      .querySelector(".local-flights-close")!
-      .addEventListener("click", () => this.close(), listen);
+    part("close").addEventListener("click", () => this.close(), listen);
     this.input.addEventListener(
       "change",
       () => {
@@ -677,10 +687,13 @@ export class LocalFlights {
       "storage",
       (event) => {
         if (event.key === NO_TERRAIN_KEY) this.groundAsked(false);
+        if (event.key === REMOVED_KEY && event.newValue) {
+          void this.clear("remote");
+        }
       },
       listen,
     );
-    const drop = panel.querySelector<HTMLElement>(".local-flights-drop")!;
+    const drop = part("drop");
     drop.addEventListener(
       "dragover",
       (event) => {
@@ -718,34 +731,28 @@ export class LocalFlights {
       },
       listen,
     );
-    this.actions.show.addEventListener("click", () => void this.show(), listen);
-    this.actions.again.addEventListener(
-      "click",
-      () => void this.buildAgainNow(),
-      listen,
-    );
-    this.actions.cancel.addEventListener("click", () => this.cancel(), listen);
-    this.actions.site.addEventListener("click", () => this.showSite(), listen);
+    const click = (action: Action, run: (event: MouseEvent) => void): void =>
+      this.actions[action].addEventListener("click", run, listen);
+    click("show", () => void this.show());
+    click("again", () => void this.buildAgainNow());
+    click("cancel", () => this.cancel());
+    click("site", () => this.switchTo(false));
     // Twice: once, and again while it asks (CONFIRM_CLEAR_LABEL), since
     // it lets go of everything, a long build among it, with no way back
-    this.actions.clear.addEventListener(
-      "click",
-      (event) => {
-        // Not the second click of a double-click, however slow, which is
-        // one press, nor the clicks of a triple-click right after; a press
-        // of its own after a pause, however quick the clicks, confirms
-        if (
-          this.confirming !== undefined &&
-          (event.detail === 2 ||
-            (event.detail > 2 && Date.now() - this.askedAt < DOUBLE_CLICK_MS))
-        ) {
-          return;
-        }
-        if (this.confirming === undefined) this.askToClear();
-        else void this.clear();
-      },
-      listen,
-    );
+    click("clear", (event) => {
+      // Not the second click of a double-click, however slow, which is
+      // one press, nor the clicks of a triple-click right after; a press
+      // of its own after a pause, however quick the clicks, confirms
+      if (
+        this.confirming !== undefined &&
+        (event.detail === 2 ||
+          (event.detail > 2 && Date.now() - this.askedAt < DOUBLE_CLICK_MS))
+      ) {
+        return;
+      }
+      if (this.confirming === undefined) this.askToClear();
+      else void this.clear();
+    });
     // The page's Escape, after whatever is open inside it took its own
     // (doc/features.md, "Keyboard"): wherever the focus is, but not in a
     // text field of the page, whose Escape is its own
@@ -834,12 +841,10 @@ export class LocalFlights {
     this.stopAsking();
     // A build on its way is let go of, as a stop lets go of one: nothing it
     // ends with is said, kept or shown, and none queued after it starts
-    this.run++;
-    this.building = false;
+    this.letGo();
     this.buildAgain = false;
     this.reveal = false;
     this.panel.hidden = true;
-    this.builder.destroy();
     this.panel.remove();
     this.setButtonExpanded(false);
     if (current === this) current = null;
@@ -874,16 +879,20 @@ export class LocalFlights {
    * The files kept, read again, and whether the ground is asked for: another
    * tab may have changed them
    */
-  private async refresh(): Promise<void> {
+  private async refresh(): Promise<boolean> {
     this.terrainOff.checked = noTerrain();
+    const clearing = this.clearing;
     try {
-      [this.files, this.info] = await Promise.all([listFiles(), readInfo()]);
+      const kept = await Promise.all([listFiles(), readInfo()]);
+      if (clearing !== this.clearing) return false;
+      [this.files, this.info] = kept;
     } catch (error) {
       logError("Could not read the files kept in this browser:", error);
       this.say(STORAGE_FAILED_MESSAGE, true);
-      return;
+      return false;
     }
     this.render();
+    return true;
   }
 
   private render(): void {
@@ -913,8 +922,8 @@ export class LocalFlights {
   }
 
   private draw(): void {
-    const local = !!this.app.config.localFlights;
-    this.shown.textContent = shownMessage(this.app.config.localFlights);
+    const local = this.app.config.localFlights;
+    this.shown.textContent = shownMessage(local);
     // The files the last build left out, marked with the reason
     const skipped = new Map(
       (this.info?.skipped ?? []).map((entry) => [entry.file, entry.reason]),
@@ -923,12 +932,13 @@ export class LocalFlights {
       this.files
         .map((file) => {
           const reason = skipped.get(file.name);
+          const name = escapeHtml(file.name);
           return (
             `<li${reason ? ' class="is-skipped"' : ""}>` +
-            `<span class="local-flights-name">${escapeHtml(file.name)}</span>` +
+            `<span class="local-flights-name">${name}</span>` +
             `<span class="local-flights-size">${formatFileSize(file.size)}</span>` +
-            `<button type="button" class="local-flights-remove" data-remove="${escapeHtml(file.name)}" ` +
-            `title="Remove ${escapeHtml(file.name)}" aria-label="Remove ${escapeHtml(file.name)}">` +
+            `<button type="button" class="local-flights-remove" data-remove="${name}" ` +
+            `title="Remove ${name}" aria-label="Remove ${name}">` +
             icon("close", 16) +
             "</button>" +
             (reason
@@ -945,27 +955,26 @@ export class LocalFlights {
     );
     this.warnings.hidden = !warnings.length;
     const any = this.files.length > 0;
+    const { show, again, cancel, site, clear } = this.actions;
     // Show my flights: the dataset is there and the page shows the site's,
     // or the visitor's are shown but not of the files kept (a build of a
     // drop was stopped) or not the latest (one built while the panel was
     // closed, said only by a toast); a changed set of files is built again
     // as it is shown
-    this.actions.show.hidden = !any || this.showsKept() || this.building;
+    show.hidden = !any || this.showsKept() || this.building;
     // A dataset built without what could not be fetched (offline), which
     // a build tries again: offered, rather than built again at every
     // start, which offline would do over and over
     const degraded =
       upToDate(this.info, this.files) && !!this.info?.degraded?.length;
-    this.actions.again.hidden = !any || !degraded || this.building;
-    this.actions.again.title = degraded
-      ? degradedMessage(this.info?.degraded ?? [])
-      : "";
+    again.hidden = !any || !degraded || this.building;
+    again.title = degraded ? degradedMessage(this.info?.degraded ?? []) : "";
     // Not once the build is done and its dataset is being kept, which a
     // stop would no longer keep from showing
-    this.actions.cancel.hidden = !this.building || this.keeping;
-    this.actions.site.hidden = !local;
-    this.actions.clear.hidden = !any && !local;
-    if (this.actions.clear.hidden) this.stopAsking();
+    cancel.hidden = !this.building || this.keeping;
+    site.hidden = !local;
+    clear.hidden = !any && !local;
+    if (clear.hidden) this.stopAsking();
     if (!this.building) this.say("");
   }
 
@@ -1080,10 +1089,21 @@ export class LocalFlights {
    * are only shown
    */
   async add(dropped: Dropped): Promise<void> {
-    const kept = this.adding.then(() => this.keep(dropped));
+    // Capture this before joining the queue. Remove all cancels older
+    // drops, even one still reading a folder or waiting behind another.
+    const epoch = this.dropEpoch;
+    const cancelled = (): boolean =>
+      epoch !== this.dropEpoch || this.lifetime.signal.aborted;
+    this.pendingDrops++;
+    const kept = this.adding
+      .then(() => this.keep(dropped, cancelled))
+      .finally(() => {
+        if (epoch === this.dropEpoch) this.pendingDrops--;
+      });
     this.adding = kept.catch(() => undefined);
     // Outside the queue: a drop while a build runs is kept, and built next
     const outcome = await kept;
+    if (cancelled()) return;
     if (outcome === "changed") await this.build();
     else if (outcome === "unchanged" && !this.showsKept()) {
       // A build on its way has them already, and shows them once done
@@ -1100,7 +1120,9 @@ export class LocalFlights {
    */
   private async keep(
     dropped: Dropped,
+    cancelled: () => boolean,
   ): Promise<"changed" | "unchanged" | false> {
+    if (cancelled()) return false;
     this.clearAlert();
     const files: StoredFileWithBytes[] = [];
     let refused = 0;
@@ -1117,23 +1139,24 @@ export class LocalFlights {
     );
     if (folders && !this.building) this.say(READING_MESSAGE);
     const found = await filesOf(dropped, unreadable);
+    if (cancelled()) return false;
     if (folders && !this.building) this.say("");
     // Every build takes all the files kept, these among them
-    let sizes: Map<string, number>;
     let known: Map<string, StoredFile>;
     try {
       await this.clearing;
       const listed = await listFiles();
-      sizes = new Map(listed.map((kept) => [kept.name, kept.size]));
+      if (cancelled()) return false;
       known = new Map(listed.map((kept) => [kept.name, kept]));
     } catch (error) {
+      if (cancelled()) return false;
       logError("Could not read the files kept:", error);
       this.say(STORAGE_FAILED_MESSAGE, true);
       return false;
     }
     // By the name each is kept under: an aircraft.json numbered on from
     // those kept, unless it is one of them dropped again (keptAs)
-    let aircraft = Math.max(0, ...[...sizes.keys()].map(aircraftNumber));
+    let aircraft = Math.max(0, ...[...known.keys()].map(aircraftNumber));
     for (const file of found) {
       // The AppleDouble files of macOS, which the site build leaves out too
       if (APPLE_DOUBLE.test(file.name)) continue;
@@ -1141,7 +1164,7 @@ export class LocalFlights {
       else if (file.size > MAX_FILE_BYTES) oversized.push(file.name);
       else if (file.name === AIRCRAFT_FILE) {
         // One of those kept, of the same bytes, stays as it is
-        if (await keptAs(file, sizes.keys())) unchanged++;
+        if (await keptAs(file, known.keys())) unchanged++;
         else taken.set(aircraftName(++aircraft), file);
       } else if (seen.has(file.name)) duplicates.add(file.name);
       else {
@@ -1152,36 +1175,25 @@ export class LocalFlights {
         } else taken.set(file.name, file);
       }
     }
+    if (cancelled()) return false;
     const problems = [
       ...(refused ? [UNSUPPORTED_FILES_MESSAGE] : []),
       ...(oversized.length ? [oversizedMessage(oversized)] : []),
       ...(duplicates.size ? [duplicateMessage([...duplicates])] : []),
     ];
-    if (!taken.size) {
-      const all = [
-        ...problems,
-        ...(unreadable.length ? [unreadableMessage(unreadable)] : []),
-      ];
-      if (unchanged) {
-        if (all.length) this.say(all.join(". "), true);
-        return "unchanged";
-      }
-      this.say((all.length ? all : [NO_FILES_MESSAGE]).join(". "), true);
-      return false;
-    }
-    // Kept by name: one of another size under it is said to be replaced
-    const replaced: string[] = [];
-    for (const [name, { size }] of taken) {
-      if ((sizes.get(name) ?? size) !== size) replaced.push(name);
-      sizes.set(name, size);
-    }
+    // Count each name once, at the new size for a replacement.
     let total = 0;
-    for (const size of sizes.values()) total += size;
-    if (total > MAX_KEPT_BYTES) {
+    for (const { name, size } of known.values()) {
+      if (!taken.has(name)) total += size;
+    }
+    for (const file of taken.values()) total += file.size;
+    if (taken.size && total > MAX_KEPT_BYTES) {
       this.say(TOO_LARGE_MESSAGE, true);
       return false;
     }
+    const replaced: string[] = [];
     for (const [name, file] of taken) {
+      if (cancelled()) return false;
       let bytes: Blob;
       try {
         // A copy is kept, not the File (StoredFileWithBytes), read one
@@ -1194,6 +1206,8 @@ export class LocalFlights {
         unreadable.push(file.name);
         continue;
       }
+      const old = known.get(name);
+      if (old && old.size !== file.size) replaced.push(name);
       files.push({
         name,
         size: file.size,
@@ -1202,22 +1216,27 @@ export class LocalFlights {
         modified: file.lastModified,
       });
     }
+    if (cancelled()) return false;
     if (unreadable.length) problems.push(unreadableMessage(unreadable));
-    if (!files.length) {
-      if (problems.length) this.say(problems.join(". "), true);
-      return unchanged ? "unchanged" : false;
-    }
-    const kept = new Set(files.map((file) => file.name));
-    const replacedKept = replaced.filter((name) => kept.has(name));
-    if (replacedKept.length) problems.push(replacedMessage(replacedKept));
+    if (replaced.length) problems.push(replacedMessage(replaced));
+    if (!files.length && !unchanged && !problems.length)
+      problems.push(NO_FILES_MESSAGE);
     if (problems.length) this.say(problems.join(". "), true);
+    if (!files.length) return unchanged ? "unchanged" : false;
+    await this.clearing;
+    if (cancelled()) return false;
     try {
-      await putFiles(files);
+      this.writing = putFiles(files);
+      await this.writing;
+      if (cancelled()) return false;
       void requestPersistence();
     } catch (error) {
+      if (cancelled()) return false;
       logError("Could not keep the files:", error);
       this.say(storageMessage(error), true);
       return false;
+    } finally {
+      this.writing = undefined;
     }
     await this.refresh();
     return "changed";
@@ -1245,7 +1264,7 @@ export class LocalFlights {
     }
     await this.refresh();
     if (this.files.length) await this.build(BUILDING_MESSAGE, false);
-    else await this.clear();
+    else await this.clear("last");
   }
 
   /**
@@ -1296,53 +1315,80 @@ export class LocalFlights {
     if (!upToDate(this.info, this.files)) storeFlag(LOCAL_FLIGHTS_KEY, false);
   }
 
-  private showSite(): void {
-    this.switchTo(false);
-  }
-
-  private async clear(): Promise<void> {
+  private async clear(kind: "all" | "last" | "remote" = "all"): Promise<void> {
     this.stopAsking();
     this.clearAlert();
     this.generation++;
     this.buildAgain = false;
     this.reveal = false;
-    // The worker goes with its connection to the cache, which can then go
-    // as well: the parsed tracks of the flights are in it. The cache goes
-    // first, so a failure to clear the files leaves no parse of them
-    // behind either.
     this.letGo();
-    // Stop the build goes with the build it stopped
-    this.render();
+    const cancelled = kind !== "last" && this.pendingDrops > 0;
+    if (kind !== "last") {
+      this.dropEpoch++;
+      this.pendingDrops = 0;
+      this.adding = Promise.resolve();
+    }
+    const writing = this.writing;
+    const previous = this.clearing;
     const clearing = (async () => {
+      await previous;
+      await writing?.catch(() => undefined);
+      if (kind === "remote") return true;
+      // Delete the parsed tracks before removing the source files.
       await deleteCache();
-      await clearAll();
+      return clearAll(kind === "last");
     })();
-    this.clearing = clearing.catch(() => undefined);
+    const settled = clearing.catch(() => undefined);
+    this.clearing = settled;
+    this.render();
     try {
-      await clearing;
+      const cleared = await clearing;
+      if (settled !== this.clearing) return;
+      if (!cleared) {
+        await this.build(BUILDING_MESSAGE, false);
+        return;
+      }
     } catch (error) {
       logError("Could not remove the files:", error);
-      // Another tab of the page holds them: nothing is said to be gone
+      await this.refresh();
+      if (settled !== this.clearing) return;
       const busy =
         error instanceof Error && error.message === CACHE_BUSY_MESSAGE;
-      this.render();
-      this.say(busy ? CACHE_BUSY_MESSAGE : STORAGE_FAILED_MESSAGE, true);
+      const message = busy ? CACHE_BUSY_MESSAGE : STORAGE_FAILED_MESSAGE;
+      this.say(
+        cancelled ? message + ". Pending drops were cancelled." : message,
+        true,
+      );
       return;
     }
-    this.forgetLocalState();
-    try {
-      localStorage.setItem(REMOVED_KEY, String(Date.now()));
-    } catch {
-      // The other tabs let their saved view go as they start again
+    if (kind !== "all") {
+      // Let pending drops keep their files after deleting the last one.
+      do {
+        if (kind === "last") await this.adding;
+        if (!(await this.refresh()) || settled !== this.clearing) return;
+      } while (kind === "last" && this.pendingDrops);
+      if (this.files.length) {
+        if (kind === "remote")
+          this.say(
+            "Files remain in this browser. Use Remove all to delete them.",
+            true,
+          );
+        return;
+      }
+    } else {
+      this.files = [];
+      this.info = null;
+      this.forgetLocalState();
+      try {
+        localStorage.setItem(REMOVED_KEY, String(Date.now()));
+      } catch {
+        // Other tabs let their saved view go as they start again.
+      }
     }
-    this.files = [];
-    this.info = null;
-    if (this.app.config.localFlights) {
-      this.switchTo(false);
-      return;
-    }
+    if (kind === "last") this.forgetLocalState();
     this.render();
     this.say(REMOVED_MESSAGE);
+    if (kind !== "remote" && this.app.config.localFlights) this.switchTo(false);
   }
 
   /**
@@ -1385,7 +1431,7 @@ export class LocalFlights {
     // After a Remove all on its way, which may leave nothing to build; and
     // none after the panel is torn down (destroy), by a drop it was keeping
     await this.clearing;
-    if (this.lifetime.signal.aborted || !this.files.length) return;
+    if (this.lifetime.signal.aborted) return;
     if (reveal) this.reveal = true;
     if (this.building) {
       this.buildAgain = true;
@@ -1402,7 +1448,14 @@ export class LocalFlights {
       // What is built, whatever is kept by the time it is done; and with
       // the ground as asked for last, in this tab or another, which the
       // box may not show yet: without it, no tile is asked of AWS
+      const refreshed = await this.refresh();
+      if (run !== this.run) return;
       const built = this.files;
+      if (!refreshed || !built.length) {
+        this.settle();
+        if (refreshed) this.say("");
+        return;
+      }
       const terrain = !noTerrain();
       this.terrainOff.checked = !terrain;
       this.buildsGround = terrain;
@@ -1413,7 +1466,15 @@ export class LocalFlights {
       for (const file of built) {
         // As Blobs, which the worker reads one at a time
         const bytes = await readFileBytes(file.name);
-        if (bytes) inputs.push({ name: file.name, bytes });
+        if (!bytes) {
+          const listed = await listFiles();
+          throw new Error(
+            listed.some(({ name }) => name === file.name)
+              ? unreadFileMessage(file.name)
+              : FILES_CHANGED_MESSAGE,
+          );
+        }
+        inputs.push({ name: file.name, bytes });
       }
       const options = {
         flags: await flags,
@@ -1501,15 +1562,20 @@ export class LocalFlights {
       // Another tab let go of the cache for its Remove all: the files went
       // with it, which the list then shows too, unless that tab could not
       // remove them (a third held them), and those kept are built again
-      const gone = (error as Error | null)?.message === CACHE_GONE_MESSAGE;
-      if (gone) {
+      const reason = (error as Error | null)?.message;
+      const gone = reason === CACHE_GONE_MESSAGE;
+      const changed = reason === FILES_CHANGED_MESSAGE;
+      if (gone || changed) {
         await this.refresh();
         if (run !== this.run) return;
-        if (this.files.length) this.buildAgain = true;
+        if (gone && this.files.length) this.buildAgain = true;
       }
       this.settle(generation !== this.generation);
       // Of files since removed: what it failed with is not of those kept
-      if (generation === this.generation && !(gone && this.files.length)) {
+      if (
+        generation === this.generation &&
+        !((gone || changed) && this.buildAgain)
+      ) {
         logError("The build of the flights failed:", error);
         const message =
           error instanceof DOMException

@@ -3,8 +3,8 @@
 A path is exported when it moves at the exported precision
 (``is_exportable_path``). Its content is its coordinates, rounded the way
 they are exported, and its altitudes (``exported_contents``): two paths of
-the same content are the same recording under two file names, of which
-``drop_duplicate_paths`` keeps the one that says the most, and a hash of it
+the same content are copies unless they name different aircraft.
+``drop_duplicate_paths`` keeps the copy that says the most, and a hash of it
 is the id the path keeps from one export to the next (``assign_path_ids``).
 The ids end up in shared links and in the saved state of the frontend.
 """
@@ -124,8 +124,9 @@ def drop_duplicate_paths(
     The same recording under two file names (a copy, a renamed export)
     would otherwise count twice in every statistic. Paths are compared by
     their exported content itself, not by its hash, so two different
-    flights that share a hash both stay. Of the copies the one that names
-    the aircraft stays (``aircraft_known``), then the one with more
+    flights that share a hash both stay. Different registrations also
+    distinguish two flights with identical points. Of the copies the one
+    that names the aircraft stays (``aircraft_known``), then the one with more
     timestamps (a LineString holds the points of a track without them),
     then the first in input order, as ``duplicates.drop_overlapping_paths``
     chooses; a warning names both files. A year left without an exported
@@ -136,7 +137,9 @@ def drop_duplicate_paths(
         copies_by_content.setdefault(contents[index], []).append(index)
     kept_for: dict[int, int] = {}
     for copies in copies_by_content.values():
-        keep = min(
+        if len(copies) < 2:
+            continue
+        ranked = sorted(
             copies,
             key=lambda index: (
                 aircraft_known(all_path_metadata[index]),
@@ -144,7 +147,20 @@ def drop_duplicate_paths(
                 index,
             ),
         )
-        kept_for.update((index, keep) for index in copies if index != keep)
+        # A registration distinguishes even identical tracks. A copy
+        # without one follows the best recording, which sorts first.
+        by_registration: dict[str, int] = {}
+        for index in ranked:
+            registration = (
+                all_path_metadata[index].get("aircraft_registration") or ""
+            ).upper()
+            keep = (
+                by_registration.setdefault(registration, index)
+                if registration
+                else ranked[0]
+            )
+            if index != keep:
+                kept_for[index] = keep
     for index, keep in sorted(kept_for.items()):
         logger.warning(
             "Skipping a flight in %s: the same flight as in %s",
@@ -183,8 +199,8 @@ def assign_path_ids(
 
     ``contents`` are those of the exported paths (see ``exported_contents``).
     A path whose content id an earlier path (in input order) already holds,
-    a real collision (``drop_duplicate_paths`` removes exact duplicates
-    before), takes the next free id. The ids therefore only depend on the
+    whether a hash collision or the same geometry for two different
+    registrations, takes the next free id. The ids therefore only depend on the
     paths and their order, never on the chunking or the number of workers.
     """
     exported = sorted(

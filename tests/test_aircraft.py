@@ -518,5 +518,18 @@ class TestResolveAircraftModels:
         assert models == {"D-EAGJ": "Katana", "D-EHYL": "Diamond Star"}
         assert list(models) == ["D-EAGJ", "D-EHYL"]
 
+    def test_public_models_omit_dates_and_times(self, caplog):
+        data = {
+            "D-EAGJ": "Katana - rental 16 Aug 2025",
+            "D-EHYL": "14:30Z",
+            "D-EXYZ": "172",
+        }
+        assert resolve_aircraft_models(data, data) == {
+            "D-EAGJ": "Katana - rental",
+            "D-EXYZ": "172",
+        }
+        assert "16 Aug" not in caplog.text
+        assert "14:30" not in caplog.text
+
     def test_without_aircraft_data(self):
         assert resolve_aircraft_models(["D-EAGJ"]) == {}

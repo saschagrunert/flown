@@ -7,7 +7,7 @@
  *
  * A logged flight keeps its logged seconds. A break in the log (the logger
  * paused, the aircraft stood with it switched off), a track without times
- * (a planned route, an old export) and the last segment of a flight take
+ * (a planned route, an old export) and a missing end time take
  * their length at their groundspeed instead, as the heat lines count them
  * (segmentSeconds), and a segment with neither takes no time at all. The
  * heat stops counting at two minutes a segment, so a long stand does not
@@ -60,14 +60,7 @@ export function flightClock(segments: readonly PathSegment[]): FlightClock {
   for (let i = 0; i < count; i++) {
     const segment = segments[i]!;
     const after = segments[next[i]!];
-    let seconds = -1;
-    if (after && segment.time !== undefined && after.time !== undefined) {
-      seconds = after.time - segment.time;
-    }
-    if (seconds < 0 || seconds > MAX_CLOCK_STEP_S) {
-      // Its length at its groundspeed: segmentSeconds without a next one
-      seconds = segmentSeconds(segment, undefined, MAX_CLOCK_STEP_S);
-    }
+    const seconds = segmentSeconds(segment, after, MAX_CLOCK_STEP_S);
     const pathId = segment.path_id;
     const at = duration.get(pathId) ?? 0;
     start[i] = at;

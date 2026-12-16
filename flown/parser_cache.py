@@ -17,9 +17,10 @@ back from columns takes half the time JSON did, which a build whose files
 are all in the cache spent a sixth of its time on.
 
 Stale entries are not removed on the fly. ``prune_stale_cache_entries`` does
-that in one pass over the cache directory before a run: entries that another
-parser, format version or airport database wrote can never be read again,
-and any other entry goes once it has not been used for ``CACHE_MAX_AGE_DAYS``.
+that in one pass before a run. Entries of another format or airport
+database go at once. All others, including entries of another parser that
+a different checkout may still use, expire after ``CACHE_MAX_AGE_DAYS``
+without a read.
 """
 
 import contextlib

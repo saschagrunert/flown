@@ -389,7 +389,7 @@ describe("createYearDecoder", () => {
         heatLines: { keep: null, exposure: 2 },
       });
       // Handed over: the page draws from the segments if it has to
-      expect(transfer).toHaveLength(4);
+      expect(transfer).toHaveLength(5);
       // The worker keeps them for the next lines
       expect("flights" in postMessage.mock.calls[1]![0]).toBe(false);
       expect(postMessage.mock.calls[1]![0]).toMatchObject({

@@ -6,7 +6,11 @@ from typing import TYPE_CHECKING
 
 from .airport_lookup import airport_icao_code
 from .airports import extract_airport_name, route_airports
-from .constants import ALTITUDE_GAIN_HYSTERESIS_FT, METERS_TO_FEET
+from .constants import (
+    ALTITUDE_GAIN_HYSTERESIS_FT,
+    MAX_FINAL_SEGMENT_SECONDS,
+    METERS_TO_FEET,
+)
 from .date_tokens import strip_dates
 from .helpers import calculate_duration_seconds
 from .logger import logger
@@ -153,33 +157,32 @@ def build_path_info(
     ``landings.detect_landings`` found for the path, None for a path it
     could not read (no timestamps, no airport database).
 
-    ``airport_names`` are the names of the exported airport markers. An end
-    of a path counts as an airport if and only if it has a marker: the
-    frontend counts the airports of the path info in its statistics and
-    shows the markers of the names it finds there, so a name without a
-    marker ("Home", "Aunt Martha" when the path never landed there) would
-    count as an airport nobody can see. The marker rules are those of
-    ``airports.deduplicate_airports`` and ``airports.extract_airport_name``:
-    a name holding an ICAO code, or an airport of a route of more than one
-    word, at a real start or landing; a name with the ICAO code of a marker
-    is that marker. A name that is no route ("EDDS" for a local flight) is
-    the start of the path when it is one of the markers,
-    since ``airports.deduplicate_airports`` puts the start of every path on
-    the map under its name. None keeps every route name (for callers
-    without airports) and no other.
+    The build plan records each end's accepted marker in
+    ``metadata["airport_markers"]``. An airport the flight never reached
+    must not enter the statistics just because another flight used it.
+    Markers merged by code or location share the name in airports.json.
+
+    Callers without a build plan may pass ``airport_names`` to match
+    names and codes against published markers. With neither source of
+    markers, only the route names are kept.
     """
-    # The names match the airport markers of airports.json exactly, which
-    # have their dates taken out the same way
-    start_airport, end_airport = (
-        strip_dates(name) for name in route_airports(metadata)
-    )
-    if airport_names is not None:
-        if start_airport is None and end_airport is None:
-            # The marker of a single airport, named as export_writers names
-            # it (route_airports found no route in the name)
-            start_airport = extract_airport_name(metadata.get("airport_name", ""))
-        start_airport = _marker_name(start_airport, airport_names)
-        end_airport = _marker_name(end_airport, airport_names)
+    # The build and the previews use the same markers, resolved per end.
+    # Callers without a build plan can still supply names alone.
+    if "airport_markers" in metadata:
+        start_airport, end_airport = metadata["airport_markers"]
+    else:
+        # The names match the airport markers of airports.json exactly, which
+        # have their dates taken out the same way
+        start_airport, end_airport = (
+            strip_dates(name) for name in route_airports(metadata)
+        )
+        if airport_names is not None:
+            if start_airport is None and end_airport is None:
+                # The marker of a single airport, named as export_writers names
+                # it (route_airports found no route in the name)
+                start_airport = extract_airport_name(metadata.get("airport_name", ""))
+            start_airport = _marker_name(start_airport, airport_names)
+            end_airport = _marker_name(end_airport, airport_names)
 
     info: PathInfo = {"id": path_id, "year": year}
 
@@ -259,7 +262,7 @@ def exported_knots(groundspeed_knots: float | None) -> float:
 def process_path_segments(
     path: FlightPath,
     path_duration_seconds: float,
-) -> tuple[list[float], list[SegmentRow]]:
+) -> tuple[list[float], list[SegmentRow], float | None]:
     """Build the exported segment rows of a path.
 
     Coordinates are rounded to ``COORDINATE_DECIMALS`` (~1 m), and only the
@@ -281,8 +284,8 @@ def process_path_segments(
     clock reads them so (see ``types.SegmentRow``).
 
     Returns:
-        Tuple of (start point, segment rows). The start point is empty when
-        the path has no exported rows.
+        The start point (empty without rows), rows and relative time at the
+        end of the last moving segment, when known.
     """
     path_start_time = next((point.ts for point in path if point.ts is not None), None)
 
@@ -292,6 +295,7 @@ def process_path_segments(
 
     start: list[float] = []
     rows: list[SegmentRow] = []
+    last_end = None
     altitude_ft: float = 0.0
     # The rounded start of the current segment, which is also the end of the
     # last exported row: a skipped segment starts and ends on it
@@ -339,5 +343,16 @@ def process_path_segments(
 
         rows.append(row)
         previous = end
+        last_end = (
+            p2.ts
+            if segment.relative_time is not None
+            and 0 <= segment.time_delta <= MAX_FINAL_SEGMENT_SECONDS
+            else None
+        )
 
-    return start, rows
+    end_time = (
+        round(last_end - path_start_time, 1)
+        if last_end is not None and path_start_time is not None
+        else None
+    )
+    return start, rows, end_time

@@ -1152,12 +1152,15 @@ export class MapApp {
     const shown = shownSelection(this);
     if (shown.size === 0 || !this.hasTimingData || !segments) return false;
     const firstTimes = new Map<number, number>();
-    return segmentsForPathIds(segments, shown).some(({ path_id, time }) => {
-      if (time === undefined) return false;
-      const first = firstTimes.get(path_id);
-      if (first === undefined) firstTimes.set(path_id, time);
-      return first !== undefined && time !== first;
-    });
+    return segmentsForPathIds(segments, shown).some(
+      ({ path_id, time, end_time }) => {
+        if (time === undefined) return false;
+        if (end_time !== undefined && end_time > time) return true;
+        const first = firstTimes.get(path_id);
+        if (first === undefined) firstTimes.set(path_id, time);
+        return first !== undefined && time !== first;
+      },
+    );
   }
 
   /**

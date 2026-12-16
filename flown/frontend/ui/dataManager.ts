@@ -698,6 +698,9 @@ export class DataManager {
     this.retry = retry;
     this.retryYear = year;
     const data = await this.dataLoader.loadData(year, signal);
+    // A superseded year may still have downloaded into the cache. It
+    // cannot dismiss the current switch's failure or take its Retry.
+    if (signal?.aborted || this.destroyed) return null;
     const noted = this.noted.splice(0);
     if (data) {
       for (const [message, action] of noted) this.toastFailure(message, action);
@@ -705,12 +708,7 @@ export class DataManager {
     if (data && !data.incomplete) {
       // The page has a whole dataset again: what failed before is over
       this.dismissFailures();
-    } else if (
-      !data &&
-      !this.loadErrorReported &&
-      !signal?.aborted &&
-      !this.destroyed
-    ) {
+    } else if (!data && !this.loadErrorReported) {
       this.fail(
         "Could not load the flights" + (year === "all" ? "" : " of " + year),
         retry,
