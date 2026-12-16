@@ -46,6 +46,7 @@ import { segmentBounds } from "../utils/geometry";
 import { segmentsForPathIds } from "../calculations/statistics";
 import { flightOrder } from "../calculations/flightProfile";
 
+import { flightRoute } from "../features/airports";
 import { AirplaneMarker, ReplayRenderer } from "./replayRenderer";
 import { appendTrailSegment, speedColouredTrail } from "./replayTrail";
 import { userView, type ReplayState } from "./replayState";
@@ -262,6 +263,15 @@ export class ReplayManager {
     this.app = app;
     this.renderer = new ReplayRenderer(app);
     this.state = app.replayState;
+    const view = document.getElementById("replay-view-btn");
+    view?.addEventListener(
+      "click",
+      () => {
+        const shown = document.body.classList.toggle("replay-tools");
+        view.setAttribute("aria-pressed", String(shown));
+      },
+      { signal: app.signal },
+    );
 
     document.addEventListener("visibilitychange", this.onVisibilityChange);
 
@@ -393,7 +403,7 @@ export class ReplayManager {
     // strip showing placeholder dashes for the whole first activation
     const exit = this.ensureReplayChrome(panel);
 
-    if (!this.initializeReplay(moveCamera)) return;
+    if (!this.initializeReplay(moveCamera && this.state.autoZoom)) return;
 
     // A popup left open on the map, such as the one a tap on a path opens on
     // a phone, would otherwise stay over the replay and its controls. The
@@ -431,6 +441,26 @@ export class ReplayManager {
     this.updateChaseButton();
 
     document.body.classList.add("replay-active");
+    const route = document.getElementById("replay-route-name");
+    if (route) {
+      const paths = this.state.smoothed?.legs ?? [];
+      const flight = app.currentData?.path_info.find(
+        (p) => p.id === this.state.segments[0]?.path_id,
+      );
+      route.textContent =
+        paths.length > 1
+          ? paths.length + " flights"
+          : [flight && flightRoute(flight), flight?.aircraft_registration]
+              .filter(Boolean)
+              .join("  ·  ");
+    }
+    if (moveCamera && !this.state.autoZoom && app.map) {
+      // Read the intended pitch before stopping an interrupted camera move.
+      const pitch = userView(app)?.pitch;
+      endGesture(app.map);
+      app.map.resize();
+      this.fitReplayBounds(pitch);
+    }
     this.release?.();
     this.release = holdControls(
       ONE_REPLAY_HELD_CONTROL_IDS,
@@ -571,7 +601,10 @@ export class ReplayManager {
       applyToggleButtonState(replayBtn, false);
     }
 
-    document.body.classList.remove("replay-active");
+    document.body.classList.remove("replay-active", "replay-tools");
+    document
+      .getElementById("replay-view-btn")
+      ?.setAttribute("aria-pressed", "false");
 
     // The view from before the chase comes back with the map it chased on
     this.renderer.camera.endChase("all");
@@ -1040,21 +1073,26 @@ export class ReplayManager {
     this.state.animationFrameId = requestAnimationFrame(animateReplay);
   }
 
-  private fitReplayBounds(): void {
+  private fitReplayBounds(pitch?: number): void {
     if (this.state.segments.length === 0 || !this.app.map) return;
 
     const bounds = segmentBounds(this.state.segments);
-    // The flight is over, and with it the chase: the overview is seen the
-    // way the map was before it
+    // The overview after a chase restores the original camera orientation.
     const saved = this.renderer.camera.endChase();
     if (!bounds) return;
     if (saved) this.renderer.camera.keepSaved(saved, FIT_BOUNDS_MS);
+    const targetPitch = saved?.pitch ?? pitch;
+    const panelHeight = domCache.get("replay-controls")?.offsetHeight ?? 0;
     this.app.map.fitBounds(toBounds(bounds), {
       // A fit turns the map north up unless it is told the bearing, and
       // the replay leaves the orientation to the user
       bearing: saved?.bearing ?? this.app.map.getBearing(),
-      ...(saved && { pitch: saved.pitch }),
-      padding: FIT_BOUNDS_PADDING,
+      ...(targetPitch !== undefined && { pitch: targetPitch }),
+      padding:
+        panelHeight && window.innerHeight > panelHeight + 180
+          ? { top: 80, right: 48, bottom: panelHeight + 55, left: 48 }
+          : FIT_BOUNDS_PADDING,
+      maxZoom: AUTO_ZOOM_FOLLOW,
       duration: FIT_BOUNDS_MS,
       animate: !prefersReducedMotion(),
     });

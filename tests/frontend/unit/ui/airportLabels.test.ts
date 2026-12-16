@@ -685,6 +685,18 @@ describe("airport labels", () => {
       expect(arm(markers[0]!).classList.contains("is-hidden")).toBe(false);
     });
 
+    it("takes an offscreen dot out of the tab order until it comes back", () => {
+      const airport = marker("EDMV Vilshofen", 300, 606);
+      markers = [airport];
+      const placer = codes();
+      placer.update();
+      expect(dotButton(airport).hasAttribute("inert")).toBe(true);
+      map.jumpTo({ center: [8, 50.9] });
+      map.emit("move");
+      vi.advanceTimersToNextFrame();
+      expect(dotButton(airport).hasAttribute("inert")).toBe(false);
+    });
+
     it("leaves out the code of a hidden marker, one off the map, and one with the airports off", () => {
       markers.push(marker("EDDM Munich", 900, 300));
       markers.push(marker("EDDK Cologne", 100, 100));

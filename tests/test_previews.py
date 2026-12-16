@@ -205,7 +205,7 @@ class TestRenderPreview:
     def test_the_background_is_the_page_and_the_last_entry_white(self):
         palette, rows = _pixels(render_preview([track_of(_circuit())]))
 
-        assert palette[:3] == b"\x14\x14\x14"
+        assert palette[:3] == b"\x0c\x13\x1d"
         assert all(value >= 245 for value in palette[-3:])
         # The corners are far from any track
         assert rows[0][0] == rows[-1][-1] == 0
@@ -817,5 +817,5 @@ class TestParityWithThePage:
         styles = (
             Path(__file__).parents[1] / "flown" / "static" / "styles.css"
         ).read_text(encoding="utf-8")
-        grey = f"{previews.BACKGROUND:02x}"
-        assert f"--color-bg-primary: #{grey * 3};" in styles
+        colour = bytes(previews.BACKGROUND).hex()
+        assert f"--color-bg-primary: #{colour};" in styles

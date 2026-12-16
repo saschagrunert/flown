@@ -135,6 +135,8 @@ BUILD_HASH_PACKAGES = (
     "maplibre-gl",
     "html-to-image",
     "flag-icons",
+    "@fontsource-variable/inter",
+    "@fontsource/ibm-plex-mono",
 )
 FAVICON_FILES = (
     "favicon.svg",
@@ -150,6 +152,10 @@ FAVICON_FILES = (
 # that list against node_modules and tests/test_site_assets.py that a
 # missing file is caught before a run does any work.
 VENDOR_FILES = (
+    "inter.woff2",
+    "plex-mono.woff2",
+    "inter-license.txt",
+    "plex-mono-license.txt",
     "maplibre-gl.mjs",
     "maplibre-gl-worker.mjs",
     "maplibre-gl.css",

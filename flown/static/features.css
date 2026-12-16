@@ -1143,3 +1143,87 @@ body.hotspot-tour-active .toast-stack {
     border-width: 2px;
   }
 }
+
+/* A replay starts with its map unobstructed. The controls switch brings
+   back the rail, colour choices and camera tools without ending playback. */
+.replay-heading {
+  display: none;
+}
+#replay-play-btn {
+  background: var(--color-accent-blue);
+  color: var(--color-bg-primary);
+}
+.replay-airplane-icon {
+  filter: drop-shadow(0 1px 3px var(--shadow-color-strong))
+    drop-shadow(0 0 8px var(--color-accent-blue));
+}
+@media (min-width: 768px) and (min-height: 480.02px) {
+  .replay-heading {
+    padding-right: 36px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: var(--space-sm);
+    gap: var(--space-lg);
+  }
+  #replay-route-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 500 var(--text-base) var(--font-mono);
+    color: var(--color-accent-blue);
+  }
+  #replay-view-btn {
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  #replay-view-btn[aria-pressed="true"] {
+    color: var(--color-accent-blue);
+  }
+  body.replay-active:not(.replay-tools) {
+    & #map {
+      left: 0;
+      transform: none;
+    }
+    & #replay-controls {
+      left: 50%;
+      max-width: calc(100% - 2 * var(--edge-gap));
+      width: min(650px, 90%);
+      padding: var(--space-base) var(--space-lg);
+    }
+    & #replay-time-display {
+      flex: 1;
+    }
+    & #stats-rail:not([hidden]),
+    & #selection-chip,
+    & #github-footer,
+    & #right-buttons,
+    & #left-buttons .control-group:not(#quick-tools),
+    & #quick-tools > :not(.control-row:has(#replay-btn)) {
+      display: none;
+    }
+    & #left-buttons {
+      left: var(--edge-gap);
+      width: auto;
+      max-height: none;
+      mask-image: none;
+    }
+    & #quick-tools .control-row:has(#replay-btn) {
+      flex-direction: row;
+      padding: var(--space-xs) var(--space-md);
+    }
+    & #quick-tools #replay-btn .control-label {
+      display: inline;
+    }
+    & .color-legend:not([hidden]) {
+      top: var(--edge-gap);
+      bottom: auto;
+      right: var(--edge-gap);
+      left: auto;
+    }
+  }
+  body.replay-active:not(.replay-tools)
+    .airport-marker-root:not(.is-home, :focus-within) {
+    visibility: hidden;
+  }
+}

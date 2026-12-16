@@ -214,6 +214,32 @@ describe("ReplayManager activation", () => {
       expect(document.body.classList.contains("replay-active")).toBe(true);
     });
 
+    it("names the flight and resets Map controls on exit", () => {
+      mockApp.currentData = createDataset(
+        [
+          {
+            id: 1,
+            start_airport: "EDDF",
+            end_airport: "EDDM",
+            aircraft_registration: "D-TEST",
+          },
+        ],
+        createSegments(),
+      );
+      mockApp.selectedPathIds = new Set([1]);
+      replayManager.toggleReplay();
+      expect(el("replay-route-name").textContent).toMatch(
+        /EDDF → EDDM\s+·\s+D-TEST/,
+      );
+      const view = el("replay-view-btn");
+      view.click();
+      expect(view.getAttribute("aria-pressed")).toBe("true");
+      expect(document.body.classList.contains("replay-tools")).toBe(true);
+      replayManager.toggleReplay();
+      expect(view.getAttribute("aria-pressed")).toBe("false");
+      expect(document.body.classList.contains("replay-tools")).toBe(false);
+    });
+
     it("stays shut while the hotspot tour holds the map", () => {
       // A click whose bundle came after the tour's
       mockApp.selectedPathIds = new Set([1]);
@@ -244,33 +270,38 @@ describe("ReplayManager activation", () => {
       expect(el("replay-controls").style.display).not.toBe("block");
     });
 
-    it("goes to the start of the flight, unless asked to stay", () => {
+    it("fits the entire flight, unless asked to stay", () => {
       mockApp.selectedPathIds = new Set([1]);
-      const easeTo = vi.mocked(mockApp.map!.easeTo);
-      easeTo.mockClear();
+      const fitBounds = vi.mocked(mockApp.map!.fitBounds);
+      fitBounds.mockClear();
 
       replayManager.toggleReplay();
-      expect(easeTo).toHaveBeenCalledWith(
-        expect.objectContaining({ center: [16.0, 48.0] }),
+      expect(fitBounds).toHaveBeenCalledWith(
+        [
+          [16, 48],
+          [16.3, 48.3],
+        ],
+        expect.objectContaining({ padding: 50 }),
       );
-      expectGestureEndedBefore(mockApp.map!.stop, mockApp.map!.easeTo);
+      expectGestureEndedBefore(mockApp.map!.stop, mockApp.map!.fitBounds);
       replayManager.toggleReplay();
-      easeTo.mockClear();
+      fitBounds.mockClear();
 
       // The flight profile opens it where the map is, and seeks from there
       replayManager.toggleReplay(false);
       expect(mockApp.replayActive).toBe(true);
-      expect(easeTo).not.toHaveBeenCalled();
+      expect(fitBounds).not.toHaveBeenCalled();
     });
 
     it("keeps the tilt of the map, or the one a lay-back it cuts short goes to", () => {
       mockApp.selectedPathIds = new Set([1]);
-      const easeTo = vi.mocked(mockApp.map!.easeTo);
+      const fitBounds = vi.mocked(mockApp.map!.fitBounds);
       mockApp.map!.jumpTo({ pitch: 25 });
-      easeTo.mockClear();
+      fitBounds.mockClear();
 
       replayManager.toggleReplay();
-      expect(easeTo).toHaveBeenCalledWith(
+      expect(fitBounds).toHaveBeenCalledWith(
+        expect.any(Array),
         expect.objectContaining({ pitch: 25 }),
       );
       replayManager.toggleReplay();
@@ -286,9 +317,10 @@ describe("ReplayManager activation", () => {
       // The replay of all flights lays the map back flat
       mockApp.map!.jumpTo({ pitch: 40 });
       mockApp.replayState.layingBack = 0;
-      easeTo.mockClear();
+      fitBounds.mockClear();
       replayManager.toggleReplay();
-      expect(easeTo).toHaveBeenCalledWith(
+      expect(fitBounds).toHaveBeenCalledWith(
+        expect.any(Array),
         expect.objectContaining({ pitch: 0 }),
       );
       replayManager.toggleReplay();
@@ -302,9 +334,10 @@ describe("ReplayManager activation", () => {
         bearing: 0,
         pitch: 0,
       };
-      easeTo.mockClear();
+      fitBounds.mockClear();
       replayManager.toggleReplay();
-      expect(easeTo).toHaveBeenCalledWith(
+      expect(fitBounds).toHaveBeenCalledWith(
+        expect.any(Array),
         expect.objectContaining({ pitch: 0 }),
       );
     });

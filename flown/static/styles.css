@@ -25,31 +25,39 @@
 /* ==========================================================================
    Design tokens
    ========================================================================== */
+@font-face {
+  font-family: Inter;
+  src: url("./vendor/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("./vendor/plex-mono.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
 :root {
   color-scheme: dark;
 
   /* Colors */
   /* Neutral roles. Nothing outside this list may be used for chrome. */
-  --color-bg-primary: #141414;
-  --color-bg-secondary: #1c1c1c;
-  --color-bg-raised: #262626;
-  --color-bg-hover: #262626;
-  --color-bg-active: #2e2e2e;
-  /* Not chrome: the background layer of CARTO's dark-matter style, which
-     FALLBACK_STYLE in baseStyle.ts repeats, so the map is one colour from the
-     first paint to the base style's arrival */
-  --color-map-bg: #0e0e0e;
-  --color-border: #2e2e2e;
-  --color-divider: #232323;
+  --color-bg-primary: #0c131d;
+  --color-bg-secondary: #131b26;
+  --color-bg-raised: #202c3a;
+  --color-bg-hover: #202c3a;
+  --color-bg-active: #334256;
+  /* Match the backgrounds in baseStyle.ts and mapLayers.ts while the
+     base map loads. */
+  --color-map-bg: #0b111a;
+  --color-border: #334256;
+  --color-divider: #263341;
   --color-text: #f2f2f2;
   --color-text-secondary: #c8c8c8;
-  /* 6.1:1 on the primary surface, 5.0:1 on raised */
-  --color-text-muted: #949494;
-  /* 5.5:1 on the primary surface, 4.5:1 on raised. It was #6f6f6f, which
-     clears the 3:1 an icon needs and not the 4.5:1 of the text it sits
-     beside; then #808080, which passed on the primary but not on raised. */
-  --color-text-dim: #8c8c8c;
-  --color-accent-blue: #4facfe;
+  /* Secondary labels stay readable on raised surfaces as well. */
+  --color-text-muted: #a3b4ca;
+  --color-text-dim: #9baec3;
+  --color-accent-blue: #77cdff;
   /* The ring of whatever has the keyboard's focus */
   --focus-ring: 2px solid var(--color-accent-blue);
   --color-accent-green: #28a745;
@@ -68,7 +76,7 @@
   --color-error: #ff4444;
 
   /* RGB triplets for translucent variants: rgba(var(--x-rgb), alpha) */
-  --color-bg-secondary-rgb: 28, 28, 28;
+  --color-bg-secondary-rgb: 19, 27, 38;
   /* The secondary surface a hair short of opaque, for every surface that
      spans the whole width of the map at its top or bottom edge on a phone:
      the tab bar, its sheet and the statistics sheet. Chrome leaves out the
@@ -81,7 +89,7 @@
      Opaque again, the band comes back. */
   --color-bg-edge: rgba(var(--color-bg-secondary-rgb), 0.99);
   --color-text-rgb: 242, 242, 242;
-  --color-accent-blue-rgb: 79, 172, 254;
+  --color-accent-blue-rgb: 119, 205, 255;
   --color-home-blue-rgb: 0, 123, 255;
   --color-accent-cyan-rgb: 0, 242, 254;
   --color-accent-pink-rgb: 240, 147, 251;
@@ -114,14 +122,15 @@
   --shadow-color: rgba(0, 0, 0, 0.4);
   --shadow-color-strong: rgba(0, 0, 0, 0.6);
   /* One soft elevation per surface class */
-  --shadow-panel: 0 4px 16px var(--shadow-color);
+  --shadow-panel: 0 6px 24px var(--shadow-color);
   --shadow-control: 0 1px 2px var(--shadow-color);
 
   /* Typography */
   --font-ui:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Helvetica Neue",
-    Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto",
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono:
+    "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --text-xs: 11px;
   --text-sm: 12px;
   --text-md: 13px;
@@ -138,8 +147,8 @@
 
   /* Radius. Six named steps; nothing else is allowed. */
   --radius-bar: 3px;
-  --radius-control: 4px;
-  --radius-panel: 8px;
+  --radius-control: 7px;
+  --radius-panel: 14px;
   --radius-sheet: 14px;
   --radius-card: 20px;
   --radius-pill: 999px;
@@ -1473,7 +1482,7 @@ main > #map .maplibregl-ctrl-bottom-right {
 .airport-marker {
   width: var(--marker-size);
   height: var(--marker-size);
-  background-color: var(--color-accent-green);
+  background-color: var(--color-text);
   border: none;
   border-radius: var(--radius-pill);
   box-shadow:
@@ -1488,7 +1497,10 @@ main > #map .maplibregl-ctrl-bottom-right {
 
 /* Home base marker (airport with most flights) */
 .airport-marker.airport-marker-home {
-  background-color: var(--color-home-blue);
+  background-color: var(--color-bg-primary);
+  box-shadow:
+    0 0 0 2px var(--color-text),
+    0 0 0 4px var(--color-home-blue);
 }
 
 /* The element MapLibre positions holds the button round the dot and the
@@ -1582,7 +1594,7 @@ main > #map .maplibregl-ctrl-bottom-right {
 }
 .airport-code-face {
   padding: 1px 5px;
-  font: 500 max(var(--text-xs), var(--code-size)) / 1.2 var(--font-ui);
+  font: 500 max(var(--text-xs), var(--code-size)) / 1.2 var(--font-mono);
   letter-spacing: 0.05em;
   color: var(--color-text);
   white-space: nowrap;
@@ -1597,6 +1609,10 @@ main > #map .maplibregl-ctrl-bottom-right {
 .airport-marker-root {
   --code-rim: rgba(var(--color-text-rgb), 0.35);
 }
+.is-home .airport-code-face {
+  background: var(--color-accent-blue);
+  color: var(--color-bg-primary);
+}
 .airport-marker-root.is-home {
   --code-rim: rgba(var(--color-accent-blue-rgb), 0.9);
 }
@@ -1609,7 +1625,7 @@ main > #map .maplibregl-ctrl-bottom-right {
   .airport-marker-root:hover {
     --code-rim: var(--color-accent-blue);
   }
-  .airport-marker-root:hover .airport-code-face {
+  .airport-marker-root:not(.is-home):hover .airport-code-face {
     background-color: var(--color-bg-hover);
     color: #fff;
   }
@@ -2390,6 +2406,7 @@ main > #map .maplibregl-ctrl-bottom-right {
     --code-rim: rgba(var(--color-text-rgb), 0.6);
   }
   .airport-code-face {
+    color: var(--color-text);
     background-color: var(--color-bg-secondary);
   }
 }
@@ -2443,5 +2460,374 @@ main > #map .maplibregl-ctrl-bottom-right {
     background-color: Canvas;
     color: GrayText;
     box-shadow: inset 2px 0 0 0 GrayText;
+  }
+}
+
+/* The map overview. Keep the compact columns beside the rail and in
+   short windows, where each column has to scroll independently. */
+.flown-brand,
+.search-hint,
+#search-btn kbd,
+.overview-data,
+.phone-shortcuts {
+  display: none;
+}
+.flown-brand {
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--text-lg);
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+.flown-brand .icon {
+  color: var(--color-accent-blue);
+  fill: currentColor;
+  stroke-width: 1;
+}
+#tools-menu summary,
+#layers-disclosure {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  cursor: pointer;
+  font: 500 var(--text-md) var(--font-ui);
+  color: var(--color-text);
+  border: none;
+  background: none;
+  min-height: var(--btn-min-height);
+  padding: 0 var(--space-md);
+}
+#tools-menu summary::-webkit-details-marker {
+  display: none;
+}
+#tools-menu summary:focus-visible,
+#layers-disclosure:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -3px;
+}
+#tools-menu summary:hover,
+#layers-disclosure:hover {
+  background: var(--color-bg-hover);
+}
+#layers-group-title {
+  padding: 0;
+}
+#layers-disclosure {
+  width: 100%;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  font-weight: 650;
+}
+#layers-disclosure[aria-expanded="true"] .icon {
+  transform: rotate(180deg);
+}
+.control-group:has(#layers-disclosure[aria-expanded="false"]) > :not(h2) {
+  display: none;
+}
+#tools-menu summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+}
+#tools-menu[open] summary::after {
+  transform: rotate(225deg);
+}
+@media (min-width: 768px) and (max-width: 1279.98px) and (min-height: 480.02px) {
+  .stats-open #left-buttons #tools-menu summary {
+    justify-content: center;
+    padding: 0;
+  }
+  .stats-open #tools-menu summary::after {
+    display: none;
+  }
+  .stats-open #right-buttons #layers-group-title {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+  .stats-open #layers-disclosure {
+    font-size: 0;
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+    width: 32px;
+  }
+}
+@media (min-width: 1050px) and (min-height: 650px) {
+  :root {
+    --edge-gap: 20px;
+  }
+  body:not(
+      .stats-open,
+      .replay-active,
+      .replay-all-active,
+      .cross-section-open,
+      .hotspot-tour-active
+    ):has(#selection-chip[hidden]) {
+    & #left-buttons {
+      width: 325px;
+      overflow: visible;
+      mask-image: none;
+    }
+    & #search-btn {
+      min-height: 50px;
+      color: var(--color-text-secondary);
+    }
+    & #search-btn .control-label,
+    & #view-group-title,
+    & #share-group-title,
+    & #filter-group-title,
+    & #map-group-title {
+      display: none;
+    }
+    & #left-buttons .flown-brand {
+      display: flex;
+      padding-right: var(--space-base);
+      border-right: 1px solid var(--color-border);
+      color: var(--color-text);
+    }
+    & .search-hint {
+      display: inline;
+    }
+    & #search-btn kbd {
+      display: block;
+      margin-left: auto;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-control);
+      padding: 2px 6px;
+    }
+    & #right-buttons {
+      width: 278px;
+      align-items: flex-end;
+      gap: var(--space-md);
+    }
+    & .control-group[aria-labelledby="filter-group-title"] {
+      flex-direction: row;
+      width: 100%;
+    }
+    & .control-row:has(#year-filter) {
+      width: 40%;
+      flex-shrink: 0;
+      border-right: 1px solid var(--color-border);
+    }
+    & .filter-dropdown select {
+      min-height: 50px;
+    }
+    & .control-group[aria-labelledby="layers-group-title"] {
+      width: 204px;
+      padding: var(--space-xs) 0;
+    }
+    & .control-group[aria-labelledby="layers-group-title"] .control-row::after {
+      content: "";
+      width: 24px;
+      height: 14px;
+      border-radius: var(--radius-pill);
+      background: radial-gradient(
+          circle at 7px,
+          var(--color-text-secondary) 4px,
+          transparent 5px
+        )
+        var(--color-border);
+    }
+    &
+      .control-group[aria-labelledby="layers-group-title"]
+      .control-row:has(.active)::after {
+      background: radial-gradient(
+          circle at 17px,
+          var(--color-bg-primary) 4px,
+          transparent 5px
+        )
+        var(--color-accent-blue);
+    }
+    & .control-group[aria-labelledby="map-group-title"] {
+      flex-flow: row wrap;
+      width: 204px;
+    }
+    & .control-group[aria-labelledby="map-group-title"] .control-row {
+      width: 20%;
+      padding: 0;
+    }
+    & .control-group[aria-labelledby="map-group-title"] button {
+      justify-content: center;
+    }
+    & .control-group[aria-labelledby="map-group-title"] .control-label {
+      display: none;
+    }
+    & .flight-overview,
+    & #quick-tools {
+      position: fixed;
+      bottom: calc(
+        var(--attribution-h) + var(--space-md) + var(--safe-bottom) +
+          var(--legend-lift, 0px)
+      );
+    }
+    & .flight-overview {
+      width: 276px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: var(--space-base);
+      gap: var(--space-sm);
+    }
+    & .flight-overview .control-row {
+      padding: 0;
+      border-radius: var(--radius-control);
+      background: var(--color-bg-raised);
+    }
+    & .flight-overview .control-row:has(#stats-btn) {
+      grid-area: 1/2;
+      align-self: start;
+      min-height: 0;
+      background: transparent;
+    }
+    & .flight-overview button {
+      justify-content: center;
+    }
+    & .flight-overview .control-label {
+      flex: none;
+    }
+    & #stats-btn {
+      justify-content: end;
+      min-height: 24px;
+    }
+    & #stats-btn .icon {
+      display: none;
+    }
+    & #stats-btn .control-label {
+      color: var(--color-accent-blue);
+      font-size: var(--text-sm);
+    }
+    & #stats-btn .control-label::after {
+      content: " ↗";
+    }
+    & .overview-data:not([hidden]) {
+      display: grid;
+      grid-area: 1/1/2/3;
+      align-self: start;
+      gap: var(--space-xs);
+      padding-bottom: var(--space-sm);
+    }
+    & .overview-label {
+      line-height: 24px;
+      font-size: var(--text-xs);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--color-accent-blue);
+    }
+    & .overview-time {
+      font-size: 36px;
+      font-weight: 550;
+      letter-spacing: -0.04em;
+      font-variant-numeric: tabular-nums;
+    }
+    & .overview-counts {
+      font-size: var(--text-sm);
+      color: var(--color-text-secondary);
+    }
+    &
+      .flight-overview
+      .control-row:has(#replay-all-btn:not([aria-disabled="true"])) {
+      background: var(--color-accent-blue);
+      color: var(--color-bg-primary);
+    }
+    & .flight-overview .control-row:hover {
+      filter: brightness(1.15);
+    }
+    & #quick-tools {
+      right: calc(var(--edge-gap) + var(--safe-right) + 48px);
+      flex-direction: row;
+      align-items: center;
+      overflow: visible;
+      padding: var(--space-xs);
+    }
+    & #quick-tools > .control-row {
+      width: auto;
+      padding: 0 var(--space-sm);
+      border-radius: var(--radius-control);
+    }
+    & #quick-tools > .control-row .control-btn {
+      flex: auto;
+    }
+    &
+      #quick-tools
+      > .control-row:has(#isolate-btn, #export-btn, #replay-btn)
+      .control-label {
+      display: none;
+    }
+    & #tools-menu[open] {
+      position: relative;
+    }
+    & #tools-menu .control-row {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + var(--space-md));
+      background: var(--color-bg-secondary);
+      width: 170px;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-control);
+    }
+    & #tools-menu .control-row:first-of-type {
+      bottom: calc(100% + var(--space-md) + var(--btn-min-height) + 2px);
+    }
+    & .color-legend {
+      bottom: calc(
+        var(--attribution-h) + 202px + var(--safe-bottom) +
+          var(--legend-lift, 0px)
+      );
+    }
+    & #heat-legend:not(:has(details:not([hidden]))) {
+      left: auto;
+      right: var(--edge-gap);
+      bottom: auto;
+      top: calc(var(--safe-top) + 128px + 7 * var(--btn-min-height));
+    }
+    &
+      #right-buttons:has(#layers-disclosure[aria-expanded="false"])
+      ~ #heat-legend:not(:has(details:not([hidden]))) {
+      top: calc(var(--safe-top) + 128px + 2 * var(--btn-min-height));
+    }
+    &
+      #right-buttons
+      .control-group[aria-labelledby="layers-group-title"]
+      .control-row {
+      position: relative;
+    }
+    &
+      #right-buttons
+      .control-group[aria-labelledby="layers-group-title"]
+      button::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+    & .control-row:has(#aircraft-filter) {
+      min-width: 0;
+    }
+    & #quick-tools .control-row > button {
+      min-width: 24px;
+    }
+    & #quick-tools .control-row > button .icon {
+      margin: auto;
+    }
+    & .flight-overview .overview-data[hidden] + .control-row {
+      grid-column: span 2;
+    }
+    &
+      #right-buttons
+      .control-group[aria-labelledby="map-group-title"]
+      button:after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+    &
+      #right-buttons
+      .control-group[aria-labelledby="map-group-title"]
+      .control-row {
+      position: relative;
+    }
   }
 }

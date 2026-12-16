@@ -1622,7 +1622,7 @@ describe("DataManager", () => {
     beforeEach(() => mockApp.heatmapLayer.setVisible(true));
 
     it("are not worked out while the heatmap is zoomed out", async () => {
-      mockApp.map!.jumpTo({ zoom: HEAT_LINES.fromZoom - 1.5 });
+      mockApp.map!.jumpTo({ zoom: HEAT_LINES.overviewZoom - 1.5 });
 
       mockApp.currentData = baseData();
       await answered();
@@ -1632,12 +1632,12 @@ describe("DataManager", () => {
     });
 
     it("are worked out once a zoom ends near the hand-over, once per set of points", async () => {
-      mockApp.map!.jumpTo({ zoom: HEAT_LINES.fromZoom - 1.5 });
+      mockApp.map!.jumpTo({ zoom: HEAT_LINES.overviewZoom - 1.5 });
       mockApp.currentData = baseData();
       await answered();
 
       // Not in a frame of the zoom, which they would hold up
-      mockApp.map!.jumpTo({ zoom: HEAT_LINES.fromZoom - 0.5 });
+      mockApp.map!.jumpTo({ zoom: HEAT_LINES.overviewZoom - 0.5 });
       mockApp.map!.emit("zoom");
       await answered();
       expect(heatLinesSource().setData).not.toHaveBeenCalled();
@@ -1738,7 +1738,7 @@ describe("DataManager", () => {
       mockApp.currentData = baseData();
       await answered();
       expect(heatLinePoints()).toEqual(ALL_FIXES);
-      mockApp.map!.jumpTo({ zoom: HEAT_LINES.fromZoom - 1.5 });
+      mockApp.map!.jumpTo({ zoom: HEAT_LINES.overviewZoom - 1.5 });
       mockApp.map!.emit("zoomend");
 
       // Other points, with the map zoomed out: the lines of the old ones

@@ -145,6 +145,8 @@ const REPLAY_PANEL: FixtureNode = {
           id: "replay-buttons",
           tag: "div",
           children: [
+            { id: "replay-route-name", tag: "span" },
+            { id: "replay-view-btn", tag: "button" },
             { id: "replay-play-btn", tag: "button" },
             { id: "replay-pause-btn", tag: "button" },
             { id: "replay-time-display", tag: "div" },
@@ -239,7 +241,7 @@ export function unmountReplayDom(): void {
   document
     .querySelectorAll(".mobile-bar, .mobile-sheet, .sheet-scrim")
     .forEach((element) => element.remove());
-  document.body.classList.remove("replay-active");
+  document.body.classList.remove("replay-active", "replay-tools");
 }
 
 export function createReplayManager(app: MockApp): ReplayManager {

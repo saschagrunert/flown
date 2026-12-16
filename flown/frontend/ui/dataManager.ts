@@ -74,7 +74,7 @@ const HEATMAP_DIMMED_OPACITY_FALLBACK = 0.35;
 const HEATS_HELD = 3;
 
 /**
- * How many levels short of the hand-over to the heat lines a zoom may end
+ * How many levels short of the first visible traces a zoom may end
  * for them to be worked out (see writeHeatLines)
  */
 const HEAT_LINES_LEAD = 1;
@@ -195,7 +195,7 @@ export class DataManager {
    * e2e tests (waitForMapIdle in tests/e2e/map.ts) wait for
    */
   heatRequests = 0;
-  /** Come to rest near the hand-over, the heat lines are worked out */
+  /** Prepare the heat lines as the first traces come into view */
   private readonly handleZoomEnd = (): void => this.writeHeatLines();
   /** The indicator is up; asked on every chunk, so not asked of the DOM */
   private loadingShown = false;
@@ -617,7 +617,7 @@ export class DataManager {
   /**
    * The heat lines of the points the heatmap shows, worked out once they
    * can show soon: with the heatmap shown and a zoom that ended a level
-   * short of where it hands over to them (see HEAT_LINES) or further in,
+   * short of the first visible traces (see HEAT_LINES) or further in,
    * once per set of points. They are the same flights as the points, and
    * 150000 segments take the year worker 80 to 95 ms, which a hidden or
    * zoomed out heatmap has no use for. Worked out in a frame of the zoom,
@@ -633,7 +633,7 @@ export class DataManager {
     if (!map || !source || !heat || held === heat) return;
     const shown =
       this.app.heatmapLayer.isVisible() &&
-      map.getZoom() >= HEAT_LINES.fromZoom - HEAT_LINES_LEAD;
+      map.getZoom() >= HEAT_LINES.overviewZoom - HEAT_LINES_LEAD;
     if (!shown && !held) return;
     // As bright as the heatmap draws the same heat (see exposedHeat), so
     // not before the year worker has worked that out (see drawHeat), which

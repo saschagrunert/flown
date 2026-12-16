@@ -99,6 +99,8 @@ flown = [
     # patterns below do not reach
     "static/vendor/*.mjs",
     "static/vendor/*.css",
+    "static/vendor/*.woff2",
+    "static/vendor/*.txt",
     "static/*.js",
     "static/*.css",
     "static/*.png",

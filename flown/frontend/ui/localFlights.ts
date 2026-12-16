@@ -855,7 +855,13 @@ export class LocalFlights {
     if (!this.isOpen()) return;
     const button = document.getElementById(LOCAL_BUTTON_ID);
     const box = button?.getBoundingClientRect();
-    const anchored = !!box && box.width > 0 && !button!.closest("[hidden]");
+    // Beside the left column there is room for the whole panel. The
+    // bottom toolbar has no space below it, so open at the top instead.
+    const anchored =
+      !!box &&
+      box.width > 0 &&
+      box.top < window.innerHeight / 2 &&
+      !button!.closest("[hidden]");
     this.panel.classList.toggle("is-anchored", anchored);
     if (anchored) {
       this.panel.style.setProperty(

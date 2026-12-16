@@ -55,9 +55,13 @@ export const ISOLATE_HINT =
 /** The control columns, which the phone's bar replaces */
 export const CONTROL_COLUMNS = "#left-buttons, #right-buttons";
 
+// In the wide layout two groups leave the columns and float independently.
+const CORNER_GROUPS = ".flight-overview, #quick-tools";
+export const MAP_CONTROLS = CONTROL_COLUMNS + ", " + CORNER_GROUPS;
+
 /** What floats over the map along its edges and would cover a framed flight */
 const MAP_CHROME_SELECTOR = [
-  CONTROL_COLUMNS,
+  MAP_CONTROLS,
   "#selection-chip",
   "#flight-profile",
   "#cross-section",
@@ -115,11 +119,27 @@ export function mapChromePadding(
   // is measured ahead of (the bar mounts after the map)
   const phone = isPhoneLayout();
   for (const element of document.querySelectorAll<HTMLElement>(chrome)) {
-    if (element.hidden || (phone && element.matches(CONTROL_COLUMNS))) {
+    if (element.hidden || (phone && element.matches(MAP_CONTROLS))) {
       continue;
     }
+    // In a column the enclosing panel already accounts for this group.
+    if (
+      element.matches(CORNER_GROUPS) &&
+      getComputedStyle(element).position !== "fixed"
+    )
+      continue;
     const r = element.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) continue;
+    // These controls frame the view from the sides even when they are
+    // short, for example after collapsing Layers.
+    if (element.matches(".flight-overview")) {
+      padding.left = Math.max(padding.left, r.right - box.left);
+      continue;
+    }
+    if (element.id === "right-buttons") {
+      padding.right = Math.max(padding.right, box.right - r.left);
+      continue;
+    }
     // [how far it is from the edge, how far it reaches in from it]
     const edges: [Edge, number, number][] = [
       ["top", r.top - box.top, r.bottom - box.top],

@@ -310,7 +310,7 @@ describe("trail runs", () => {
     expect(data.features).toHaveLength(2);
     expect(data.features[0]).toEqual({
       type: "Feature",
-      properties: { color: getColorForAltitude(0, 0, 10000) },
+      properties: { color: getColorForAltitude(0, 0, 10000), freshness: 0.5 },
       geometry: {
         type: "LineString",
         coordinates: [

@@ -3,8 +3,8 @@
    and the sheet over the map while files are dragged across it
    (ui/fileDrop.ts). Fetched with local.bundle.js the first time the panel
    opens or a file is dragged over the page, as search.css is with its
-   bundle (see the header of styles.css). The Your flights button is a
-   control of the left column like the others, so it needs nothing here.
+   bundle (see the header of styles.css). The Your flights button belongs
+   to the map controls in styles.css.
 
    The dependency runs one way, as for the other lazily fetched sheets: this
    file may use the tokens styles.css defines, and nothing in styles.css may
@@ -12,7 +12,7 @@
    them style the same elements. */
 
 /* At the top of the map, as wide as a phone allows; beside the Your
-   flights button where the columns are shown (.is-anchored), as the
+   flights button when it is in the left column (.is-anchored), as the
    search panel is */
 .local-flights {
   position: fixed;

@@ -4,11 +4,13 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
+  focusModeControl,
   heldReason,
   holdControls,
   REPLAY_HELD_CONTROL_IDS,
   SELECTION_CONTROL_IDS,
 } from "../../../../flown/frontend/ui/heldControls";
+import { asMapApp, createMockApp } from "../../testHelpers";
 import { setUnavailable } from "../../../../flown/frontend/utils/buttonState";
 
 const toastMock = vi.hoisted(() => ({ showToast: vi.fn() }));
@@ -37,6 +39,19 @@ describe("holdControls", () => {
 
   afterEach(() => {
     root.remove();
+  });
+
+  it("returns focus to Tools when the tool button is inside its closed menu", () => {
+    const app = asMapApp(createMockApp());
+    const menu = document.createElement("details");
+    menu.innerHTML =
+      '<summary>Tools</summary><button id="cross-section-btn">Cross-section</button>';
+    root.append(menu);
+    focusModeControl(app, "cross-section-btn");
+    expect(document.activeElement).toBe(menu.querySelector("summary"));
+    menu.open = true;
+    focusModeControl(app, "cross-section-btn");
+    expect(document.activeElement).toBe(control("cross-section-btn"));
   });
 
   it("holds the buttons with aria-disabled, and disables the selects", () => {

@@ -7,6 +7,7 @@ import {
   PathSelection,
   type PickList,
 } from "../../../../flown/frontend/ui/pathSelection";
+import { startViewPadding } from "../../../../flown/frontend/mapApp";
 import { resetSafeArea } from "../../../../flown/frontend/utils/safeArea";
 import {
   createMockApp,
@@ -459,6 +460,42 @@ describe("PathSelection", () => {
         right: x + w,
         bottom: y + h,
       }) as DOMRect;
+
+    it("reserves the fixed overview, quick tools and collapsed filters", () => {
+      const map = mockApp.map!;
+      vi.spyOn(map.getContainer(), "getBoundingClientRect").mockReturnValue(
+        rect(0, 0, 1280, 800),
+      );
+      const root = document.createElement("div");
+      root.innerHTML =
+        '<div class="flight-overview"></div><div id="quick-tools"></div><div id="right-buttons"></div>';
+      document.body.append(root);
+      const boxes = [
+        rect(20, 592, 276, 176),
+        rect(761, 722, 450, 46),
+        rect(982, 20, 278, 166),
+      ];
+      try {
+        for (const [index, element] of Array.from(root.children).entries()) {
+          (element as HTMLElement).style.position = "fixed";
+          element.getBoundingClientRect = () => boxes[index]!;
+        }
+        expect(mapChromePadding(map)).toEqual({
+          left: 320,
+          right: 322,
+          bottom: 102,
+          top: 24,
+        });
+        expect(startViewPadding(map.getContainer())).toEqual({
+          left: 346,
+          right: 346,
+          top: 48,
+          bottom: 48,
+        });
+      } finally {
+        root.remove();
+      }
+    });
 
     it("keeps a fit clear of the panels at each edge, and no more than a third", () => {
       const map = mockApp.map!;
