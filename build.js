@@ -444,8 +444,8 @@ function compareBundles(before, after, names) {
 // the chunk, so the sum is what counts). What the map draws cannot move to a
 // lazy bundle, since a link may open turned, as a globe or in 3D; what only
 // a panel or a mode shows can. The reading of a shared link's token stays
-// here too: it is resolved before anything reads the state. 169.31 KB and
-// 59.8 KB gzipped.
+// here too: it is resolved before anything reads the state. 169.67 KB and
+// 59.92 KB gzipped.
 const BUDGET_APP = { raw: 170 * 1024, gzip: 60 * 1024 };
 // The feature bundle: replay and Replay all, the 3D view (relief, ribbons,
 // heat cloud), the imagery, the flight profile, the cross-section, the
@@ -497,8 +497,8 @@ const BUDGET_WORKER = { raw: 16 * 1024, gzip: 7 * 1024 };
 // MapLibre, which every visit loads before the map can draw, has about 5 %
 // of room: with 1 %, its minor releases went over three times from October
 // to December 2026, which failed the jobs that build the site and kept the
-// e2e tests from running against the release at all. maplibre-gl 6.21.0
-// comes to 1,659,402 B raw and 457,663 B gzipped with the fixes and the
+// e2e tests from running against the release at all. maplibre-gl 6.22.0
+// comes to 1,665,308 B raw and 459,603 B gzipped with the fixes and the
 // strip.
 const BUDGET_MAPLIBRE = { raw: 1702 * 1024, gzip: 469 * 1024 };
 // html-to-image 1.11.13, bundled into one module and loaded on the first
