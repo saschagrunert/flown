@@ -2831,6 +2831,7 @@ main > #map .maplibregl-ctrl-bottom-right {
     &
       #right-buttons
       .control-group[aria-labelledby="layers-group-title"]
+      .control-row
       button::before {
       content: "";
       position: absolute;
