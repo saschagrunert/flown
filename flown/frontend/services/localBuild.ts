@@ -41,6 +41,7 @@ export interface LocalWorkerLike {
   onmessage: ((event: MessageEvent<WorkerMessage>) => void) | null;
   // A plain Event in fact for a load that failed, which has no message
   onerror: ((event: ErrorEvent) => void) | null;
+  onmessageerror: ((event: MessageEvent) => void) | null;
   terminate(): void;
 }
 
@@ -127,6 +128,8 @@ export class LocalBuilder {
     const worker = this.start();
     worker.onmessage = (event) => this.answer(event.data);
     worker.onerror = (event) => this.fail(new Error(workerFailure(event)));
+    // An answer that cannot be read, which would leave the build waiting
+    worker.onmessageerror = () => this.fail();
     this.worker = worker;
     return worker;
   }

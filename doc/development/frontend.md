@@ -9,16 +9,17 @@ the flights is in [Rendering](rendering.md) and [Heat](heat.md), the tests in
 ## Architecture
 
 - **TypeScript modules** in `flown/frontend/`
-  - `mapApp.ts` - The entry point of the first visit and the app itself: it owns
-    the map and its life, runs the first load, dispatches clicks on the map and
-    fetches the lazy bundles. What it sets up once and then leaves to the store
-    lives beside it: the base style and its fallback (`baseStyle.ts`), the saved
-    state put back at start (`ui/stateRestore.ts`), the controls that follow the
-    store (`ui/appChrome.ts`) and what the app says when a lazy bundle cannot be
-    fetched (`ui/lazyBundles.ts`), with the parts of the lazy features each app
-    keeps once made (`featurePart`). `features.ts`, `wrapped.ts`, `search.ts`,
-    `phone.ts`, `extras.ts` and `local.ts` are the entry points of the lazy
-    bundles
+  - `mapApp.ts` - The app of the first visit, built as `mapApp.bundle.js` from
+    `appEntry.ts`, which only imports it (so the bundle re-exports nothing): it
+    owns the map and its life, runs the first load, dispatches clicks on the map
+    and fetches the lazy bundles. What it sets up once and then leaves to the
+    store lives beside it: the base style and its fallback (`baseStyle.ts`), the
+    saved state put back at start (`ui/stateRestore.ts`), the controls that
+    follow the store (`ui/appChrome.ts`) and what the app says when a lazy
+    bundle cannot be fetched (`ui/lazyBundles.ts`), with the parts of the lazy
+    features each app keeps once made (`featurePart`). `features.ts`,
+    `wrapped.ts`, `search.ts`, `phone.ts`, `extras.ts` and `local.ts` are the
+    entry points of the lazy bundles
   - `calculations/` - Statistics and data processing
   - `features/` - Airports, layers, replay, wrapped
   - `services/` - Data loading and caching
@@ -192,7 +193,9 @@ anyway.
 
 The build copies the Latin WOFF2 files for Inter and IBM Plex Mono and their
 licenses from Fontsource into `flown/static/vendor/`. The page loads both fonts
-from its own origin.
+from its own origin. Lucide's license goes there as well (`lucide-license.txt`):
+the bundles carry its icons, and the build leaves out the license comments
+esbuild would otherwise append (`legalComments`).
 
 The same command takes MapLibre GL JS and html-to-image out of `node_modules`
 into `flown/static/vendor/`, which is what the published page loads them from

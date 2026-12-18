@@ -1,8 +1,10 @@
 """Helper functions for common operations."""
 
+import math
 import re
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 __all__ = [
     "CODE_SEPARATOR",
@@ -10,6 +12,8 @@ __all__ = [
     "PLAIN_ROUTE_SEPARATOR",
     "ROUTE_SEPARATOR",
     "calculate_duration_seconds",
+    "has_nan",
+    "nan_to_none",
     "normalize_timestamp_text",
     "numeric_filename_key",
     "parse_iso_timestamp",
@@ -102,3 +106,18 @@ def numeric_filename_key(path: str) -> tuple[int, int, str]:
     if match:
         return (0, int(match.group(1)), name)
     return (1, 0, name)
+
+
+def has_nan(values: list[float]) -> bool:
+    """Whether a column of floats holds a NaN."""
+    # The sum is NaN when a value is (or two infinities cancel, which only
+    # costs the slower way): one pass in C rather than one call per value
+    return math.isnan(sum(values)) and any(map(math.isnan, values))
+
+
+def nan_to_none(values: list[float]) -> list[float | None]:
+    """A column of altitudes or times, None for NaN."""
+    if has_nan(values):
+        return [None if math.isnan(value) else value for value in values]
+    # No None in it: the list itself, as list is invariant to mypy
+    return cast("list[float | None]", values)

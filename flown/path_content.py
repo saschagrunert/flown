@@ -126,10 +126,13 @@ def drop_duplicate_paths(
     their exported content itself, not by its hash, so two different
     flights that share a hash both stay. Different registrations also
     distinguish two flights with identical points. Of the copies the one
-    that names the aircraft stays (``aircraft_known``), then the one with more
-    timestamps (a LineString holds the points of a track without them),
-    then the first in input order, as ``duplicates.drop_overlapping_paths``
-    chooses; a warning names both files. A year left without an exported
+    that names the aircraft stays (``aircraft_known``), then the one with
+    more timestamps (a LineString holds the points of a track without them),
+    then one with a placemark name or airports of its own (a copy without a
+    name may have no route; of two named copies neither is preferred, one
+    named "EDDP Leipzig" has no route either), then the first in input order, much as
+    ``duplicates.drop_overlapping_paths`` chooses; a warning names both
+    files. A year left without an exported
     path is left out.
     """
     copies_by_content: dict[bytes, list[int]] = {}
@@ -144,6 +147,11 @@ def drop_duplicate_paths(
             key=lambda index: (
                 aircraft_known(all_path_metadata[index]),
                 -sum(point.ts is not None for point in all_path_groups[index]),
+                not (
+                    all_path_metadata[index].get("airport_name")
+                    or all_path_metadata[index].get("start_airport")
+                    or all_path_metadata[index].get("end_airport")
+                ),
                 index,
             ),
         )

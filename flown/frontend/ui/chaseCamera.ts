@@ -11,7 +11,8 @@
  * as the damped spring of the follow pan (see dampStep): a frame asks for
  * one jump, never an animation, which started from rest on every frame.
  */
-import { LngLat, type Map as MapLibreMap } from "maplibre-gl";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { LngLat } from "../utils/maplibre";
 import { MAX_FRAME_S } from "../utils/constants";
 import {
   DEGREES_TO_RADIANS as RAD,

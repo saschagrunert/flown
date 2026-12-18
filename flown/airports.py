@@ -10,10 +10,12 @@ same code: EDTX and EDTY are 0.7 km apart and two airports all the same. Only
 entries without a code merge by proximity, and with the entry of the same
 name (see ``AirportDeduplicator``).
 
-A name only becomes a marker when it holds an ICAO code or is an airport of
-a route ("Home strip - Aunt farm"): the name of any other placemark is free
-text ("Flight with Anna", "Untitled Path"), and its start gets no marker
-(see ``_add_departures``).
+A name only becomes a marker when it holds a code the airport database
+knows, is nothing but a code ("EDXX"), or is an airport of a route ("Home
+strip - Aunt farm"): the name of any other placemark is free text ("Flight
+with Anna", "SOLO flight", "Untitled Path"). Such a flight gets its markers
+from the fields its landings found, where they found one (see
+``_add_departures``).
 """
 
 import math
@@ -24,6 +26,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from .airport_lookup import (
     airport_icao_code,
     extract_icao_codes_from_name,
+    known_icao_codes,
     lookup_airport_coordinates,
     lookup_airport_elevation,
     split_route_name,
@@ -448,19 +451,25 @@ def _add_departures(
     stationary recording gets no entry in the export either, and its airport
     would tell where it was.
 
-    A name that is no route and holds no ICAO code registers nothing: it is
+    A name that is no route and names no airport registers nothing: it is
     free text ("Flight with Anna"), which a marker would publish, and the
     page names its airports, so a neutral name of many places would make
-    them one airport to it.
+    them one airport to it. Only a code the airport database knows names
+    one, or a name that is nothing but a code ("EDXX"; see
+    ``known_icao_codes``): "SOLO flight" is free text, and so is "EDXX
+    Home strip".
     """
     for idx, metadata in enumerate(all_path_metadata):
         start_point = metadata["start_point"]
         start_lat, start_lon = start_point[0], start_point[1]
         start_alt = start_point[2] if len(start_point) > 2 else 0.0
         airport_name = metadata.get("airport_name", "")
+        start_airport, _ = route_airports(metadata)
 
-        # Skip point markers - they don't contain airport info
-        if is_point_marker(airport_name):
+        # Skip point markers - they don't contain airport info. A path
+        # without a name of its own still has the airports its landings
+        # gave it (see name_airports)
+        if start_airport is None and is_point_marker(airport_name):
             logger.debug("Skipping point marker '%s'", airport_name)
             continue
 
@@ -469,10 +478,7 @@ def _add_departures(
             logger.debug("Skipping the start of '%s': no flight path", airport_name)
             continue
 
-        start_airport, _ = route_airports(metadata)
-        if start_airport is None and not extract_icao_codes_from_name(
-            strip_dates(airport_name)
-        ):
+        if start_airport is None and not known_icao_codes(strip_dates(airport_name)):
             logger.debug("Skipping the start of '%s': no airport name", airport_name)
             continue
 
@@ -510,11 +516,13 @@ def _add_arrivals(
     all_path_metadata: list[PathMetadata],
     all_path_groups: FlightPathGroup,
 ) -> None:
-    """Register the end point of every path whose name is a route.
+    """Register the end point of every path with an arrival airport.
 
-    Only routes ("DEPARTURE - ARRIVAL") reach this pass, because only they say
-    which airport the end belongs to. The arrival is only registered when the
-    path actually ends in a landing, under the arrival airport's own name.
+    That is the arrival of a route ("DEPARTURE - ARRIVAL") or, for any other
+    name, the field of the last full-stop landing (see ``route_airports``):
+    only they say which airport the end belongs to. The arrival is only
+    registered when the path actually ends in a landing, under the arrival
+    airport's own name.
     """
     for idx, path in enumerate(all_path_groups):
         if len(path) <= 1 or idx >= len(all_path_metadata):
@@ -525,8 +533,8 @@ def _add_arrivals(
         route_name = metadata.get("airport_name", "")
         _, end_airport = route_airports(metadata)
 
-        # Skip if not a proper route name
-        if is_point_marker(route_name) or not end_airport:
+        # Skip if not a proper route, from the name or the landings
+        if not end_airport:
             continue
 
         elevation = airport_elevation(end_airport, True)
@@ -551,7 +559,7 @@ def deduplicate_airports(
     """Deduplicate airports by location using spatial grid indexing.
 
     Two passes collect the entries: the start point of every path, then the
-    end point of the paths whose name is a route. Entries of the same ICAO
+    end point of the paths with an arrival airport. Entries of the same ICAO
     code merge, and an entry without a code merges with any airport within
     ``AIRPORT_DISTANCE_THRESHOLD_KM``. The entries with a code are added
     first, so an entry without one joins the coded airport next to it

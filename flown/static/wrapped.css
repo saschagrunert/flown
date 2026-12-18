@@ -1615,8 +1615,9 @@ body:has(.mobile-bar) .flights-scroll {
   padding-bottom: 0;
 }
 /* Seven columns, one of them with its sort arrow, fit the 316 px rail in
-   the small size with 3 px on either side of a cell; the phone's sheet is
-   wider and keeps the panel's size */
+   the small size with 3 px on either side of a cell. The phone's sheet
+   takes 12 px, its smallest size, at which they are 392 px wide (see
+   below); in the panel's size they cut off the last two on most phones. */
 .flights-table {
   width: 100%;
   border-collapse: collapse;
@@ -1625,7 +1626,7 @@ body:has(.mobile-bar) .flights-scroll {
   white-space: nowrap;
 }
 body:has(.mobile-bar) .flights-table {
-  font-size: var(--text-base);
+  font-size: var(--text-sm);
 }
 /* A finger's sort buttons: the height of the text alone was 14 px */
 body:has(.mobile-bar) .flights-table thead button {
@@ -1652,6 +1653,25 @@ body:has(.mobile-bar) .flights-table thead button {
 }
 .flights-table .num {
   text-align: right;
+}
+/* Narrower phones leave out the landings, 1 on most flights, and a pixel
+   of the cells' padding, and below 360 px the year too */
+@media (max-width: 399.98px) {
+  .flights-table :is(th, td) {
+    padding-inline: 2px;
+  }
+  /* Not the cell that says no flight matches, the only one of its row */
+  .flights-table :is(th, td):not(.flights-empty):last-child {
+    display: none;
+  }
+  .flights-table tr > :nth-last-child(2) {
+    padding-right: var(--space-md);
+  }
+}
+@media (max-width: 359.98px) {
+  .flights-table :is(th, td):nth-child(3) {
+    display: none;
+  }
 }
 .flights-table thead th {
   position: sticky;

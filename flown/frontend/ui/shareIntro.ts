@@ -152,7 +152,10 @@ export function playShareIntro(app: MapApp): void {
     map.jumpTo(camera);
     return;
   }
-  const player = new ReplayAllPlayer(app, SHARE_INTRO_LAYER);
+  // Ends the listening for input, and the player's for the map, with the
+  // intro (see stop below)
+  const input = new AbortController();
+  const player = new ReplayAllPlayer(app, SHARE_INTRO_LAYER, input.signal);
   void player.start({
     pathIds: flightOrder(data.path_info, shown),
     sequence: true,
@@ -162,7 +165,10 @@ export function playShareIntro(app: MapApp): void {
   map.easeTo({ ...camera, duration: CAMERA_MS });
   // None of them has a clock to be drawn along
   const legs = player.legs;
-  if (!legs) return;
+  if (!legs) {
+    input.abort();
+    return;
+  }
   player.aim(camera.zoom, true);
   player.pause();
   growHeatCloud(app, player, camera.zoom);
@@ -171,7 +177,6 @@ export function playShareIntro(app: MapApp): void {
   let begun: number | null = null;
   let frame = 0;
   let over = false;
-  const input = new AbortController();
 
   /**
    * To the end: every flight drawn and their lines back, and when it is

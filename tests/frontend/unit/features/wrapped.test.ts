@@ -214,7 +214,7 @@ describe("wrapped feature", () => {
       expect(stats.total_flights).toBe(0);
       expect(stats.total_distance_nm).toBe(0);
       expect(stats.num_airports).toBe(0);
-      expect(stats.flight_time).toBe("0h 0m");
+      expect(stats.flight_time).toBe("0h 00m");
       expect(stats.aircraft_list).toHaveLength(0);
       expect(stats.airport_names).toHaveLength(0);
     });
@@ -347,7 +347,7 @@ describe("wrapped feature", () => {
 
       const stats = calculateYearStats(mockPathInfo, segmentsNoTime, 2025);
 
-      expect(stats.flight_time).toBe("0h 0m");
+      expect(stats.flight_time).toBe("0h 00m");
     });
 
     it("handles paths without airports", () => {

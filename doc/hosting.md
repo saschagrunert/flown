@@ -157,12 +157,12 @@ are compressed already.
 The MIME types are the usual ones. The one a server may lack is `.mjs`, which
 the vendored MapLibre and html-to-image modules use: it has to be served as
 `text/javascript`, since a browser refuses an ES module with any other type.
-`.json` is `application/json`. Nothing else is special: the page ships no fonts,
-asks for no byte ranges and needs no CORS headers from its own server, since
-everything it fetches across origins comes from the tile hosts. `serve.py`,
-which `make serve` runs, sends `Cache-Control: no-store` on every file. That is
-for development, where every reload must show the newest build, not a policy for
-a published site.
+`.json` is `application/json`, and `.woff2`, the two vendored fonts,
+`font/woff2`. Nothing else is special: the page asks for no byte ranges and
+needs no CORS headers from its own server, since everything it fetches across
+origins comes from the tile hosts. `serve.py`, which `make serve` runs, sends
+`Cache-Control: no-store` on every file. That is for development, where every
+reload must show the newest build, not a policy for a published site.
 
 The page brings its own Content-Security-Policy and referrer policy as meta tags
 (see [SECURITY.md](../SECURITY.md)); GitHub Pages lets you set no headers. A

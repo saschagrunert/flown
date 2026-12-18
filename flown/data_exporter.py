@@ -40,7 +40,7 @@ from concurrent.futures.process import BrokenProcessPool
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, cast
+from typing import IO, TYPE_CHECKING, Any
 
 from .aircraft import resolve_aircraft_models
 from .cache import atomic_write
@@ -57,6 +57,7 @@ from .export_writers import (
     export_metadata,
     exported_airport_names,
 )
+from .helpers import nan_to_none
 from .landings import detect_landings, log_landings
 from .logger import logger
 from .path_content import (
@@ -262,7 +263,7 @@ class _PackedPaths:
         """The paths ``of`` packed."""
         lat, lon, alt, ts = (column.tolist() for column in self.columns)
         points = list(
-            map(TrackPoint, lat, lon, _optional(alt), _optional(ts), strict=True)
+            map(TrackPoint, lat, lon, nan_to_none(alt), nan_to_none(ts), strict=True)
         )
         paths: FlightPathGroup = []
         position = 0
@@ -270,16 +271,6 @@ class _PackedPaths:
             paths.append(points[position : position + length])
             position += length
         return paths
-
-
-def _optional(values: list[float]) -> list[float | None]:
-    """A column of ``_PackedPaths``, None for NaN."""
-    # The sum is NaN when a value is (or two infinities cancel, which only
-    # costs the slower way): one pass in C rather than one call per value
-    if math.isnan(sum(values)) and any(map(math.isnan, values)):
-        return [None if math.isnan(value) else value for value in values]
-    # No None in it: the list itself, as list is invariant to mypy
-    return cast("list[float | None]", values)
 
 
 # The fragments a chunk writes: its path_info entries, then one per array of

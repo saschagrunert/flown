@@ -449,11 +449,15 @@ describe("playShareIntro", () => {
     expect(frames.pending()).toBe(0);
     await settle();
     expect(onMap()).toBe(true);
+    const restored = map().listenerCount("webglcontextrestored");
 
     map().areTilesLoaded.mockReturnValue(true);
     map().emit("render");
     await settle();
     expect(onMap()).toBe(false);
+    // Nor does the player of the intro follow the map any longer: every
+    // intro left a listener for the life of the page
+    expect(map().listenerCount("webglcontextrestored")).toBe(restored - 1);
   });
 
   it("gives the lines back what the store had them at", () => {
@@ -609,8 +613,12 @@ describe("playShareIntro", () => {
   it("only frames flights with no clock, their lines left as they are", () => {
     share(4, 5);
     map().easeTo.mockClear();
+    const restored = map().listenerCount("webglcontextrestored");
 
     playShareIntro(asMapApp(app));
+
+    // The player that had nothing to play follows the map no longer
+    expect(map().listenerCount("webglcontextrestored")).toBe(restored);
 
     expect(map().easeTo).toHaveBeenCalledTimes(1);
     expect(onMap()).toBe(false);

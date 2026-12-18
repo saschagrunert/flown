@@ -9,7 +9,10 @@ import {
   formatTime,
   formatSpeed,
 } from "../../../../flown/frontend/utils/replayFormatters";
-import { formatBuildDate } from "../../../../flown/frontend/utils/statsFormat";
+import {
+  formatBuildDate,
+  formatFlightTime,
+} from "../../../../flown/frontend/utils/statsFormat";
 
 describe("formatter utilities", () => {
   describe("formatFileSize", () => {
@@ -141,6 +144,16 @@ describe("formatter utilities", () => {
       expect(formatBuildDate("2026-13-01")).toBeNull();
       expect(formatBuildDate("2026-09-21T14:03Z")).toBeNull();
       expect(formatBuildDate("<b>")).toBeNull();
+    });
+  });
+
+  describe("formatFlightTime", () => {
+    it("gives the minutes two digits, so a column of times lines up", () => {
+      expect(formatFlightTime(0)).toBe("0h 00m");
+      expect(formatFlightTime(3 * 60 + 59)).toBe("0h 03m");
+      expect(formatFlightTime(3600 + 3 * 60)).toBe("1h 03m");
+      expect(formatFlightTime(3600 + 33 * 60)).toBe("1h 33m");
+      expect(formatFlightTime(123 * 3600 + 45 * 60)).toBe("123h 45m");
     });
   });
 });

@@ -252,7 +252,8 @@ const markupPlugin = {
 /** @type {import("esbuild").BuildOptions} */
 const buildOptions = {
   entryPoints: [
-    join(FRONTEND_DIR, "mapApp.ts"),
+    // The app, mapApp.ts, under the name the page loads (see appEntry.ts)
+    { in: join(FRONTEND_DIR, "appEntry.ts"), out: "mapApp" },
     join(FRONTEND_DIR, "features.ts"),
     join(FRONTEND_DIR, "wrapped.ts"),
     join(FRONTEND_DIR, "search.ts"),
@@ -277,6 +278,11 @@ const buildOptions = {
   minify,
   metafile: true,
   banner: { js: buildBanner },
+  // esbuild would close a bundle with the license comments of what it
+  // bundles, which is Lucide's alone, in shared.bundle.js and so on every
+  // first visit; the site publishes the license beside the fonts' instead
+  // (vendor/lucide-license.txt, VENDOR_FILES in scripts/vendor.js).
+  legalComments: "none",
   // The build the bundles belong to. The app fetches the lazy bundles and
   // their stylesheets with it as a query (versioned in
   // services/lazyImport.ts), so a page of a new build never runs a lazy
@@ -475,7 +481,8 @@ const BUDGET_PHONE = { raw: 14.5 * 1024, gzip: 4.75 * 1024 };
 // store in the browser and the page's side of the build worker, fetched
 // the first time the panel opens or a file is dragged over the page, and at
 // start by a page that shows those flights. Includes the checks that keep
-// Remove all and browser writes consistent across tabs.
+// Remove all and browser writes consistent across tabs. 28.23 KB and
+// 10.21 KB gzipped.
 const BUDGET_LOCAL = { raw: 30 * 1024, gzip: 11 * 1024 };
 // The worker of Your flights, which runs the site's Python in Pyodide and
 // fetches and decodes the elevation tiles for it (services/localTiles.ts);
@@ -506,6 +513,12 @@ const BUDGET_MAPLIBRE = { raw: 1702 * 1024, gzip: 469 * 1024 };
 // html-to-image 1.11.13, bundled into one module and loaded on the first
 // export only: 13,667 B raw and 5,430 B gzipped.
 const BUDGET_HTML_TO_IMAGE = { raw: 14 * 1024, gzip: 5.5 * 1024 };
+// The fonts, Inter and IBM Plex Mono, which the page's stylesheet loads on
+// every visit: the Latin subsets of @fontsource-variable/inter 5.3.2
+// (48,368 B) and @fontsource/ibm-plex-mono 5.3.2 (14,904 B), 63,272 B raw
+// and 63,325 B gzipped together. WOFF2 is compressed already, so gzip
+// takes nothing off.
+const BUDGET_FONTS = { raw: 65 * 1024, gzip: 65 * 1024 };
 
 const APP_BUNDLE = "mapApp.bundle.js";
 const FEATURES_BUNDLE = "features.bundle.js";
@@ -552,6 +565,13 @@ function analyzeBundleSizes() {
       "🖼️  html-to-image",
       Object.keys(VENDOR_MODULES).map(vendor),
       BUDGET_HTML_TO_IMAGE,
+    ],
+    [
+      "🔤 Fonts",
+      Object.keys(VENDOR_FILES)
+        .filter((name) => name.endsWith(".woff2"))
+        .map(vendor),
+      BUDGET_FONTS,
     ],
   ];
 

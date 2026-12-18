@@ -36,7 +36,7 @@ import time
 from array import array
 from compression import zstd
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .airport_lookup import database_fingerprint
 from .cache import (
@@ -47,6 +47,7 @@ from .cache import (
     source_fingerprint,
     touch_entry,
 )
+from .helpers import has_nan, nan_to_none
 from .landings import FlightLandings
 from .logger import logger
 from .types import FlightPath, FlightPathGroup, PathMetadata, TrackPoint
@@ -325,27 +326,12 @@ def _doubles(data: bytes) -> list[float]:
     return _little_endian(array("d", data)).tolist()
 
 
-def _has_nan(values: list[float]) -> bool:
-    # The sum is NaN when a value is (or two infinities cancel, which only
-    # costs the slower way): one pass in C rather than one call per value
-    return math.isnan(sum(values)) and any(map(math.isnan, values))
-
-
 def _positions(data: bytes) -> list[float]:
     """A column of latitudes or longitudes, which every point has."""
     values = _doubles(data)
-    if _has_nan(values):
+    if has_nan(values):
         raise ValueError("a point without a position")
     return values
-
-
-def _optional(data: bytes) -> list[float | None]:
-    """A column of altitudes or times, None for NaN."""
-    values = _doubles(data)
-    if _has_nan(values):
-        return [None if math.isnan(value) else value for value in values]
-    # No None in it: the list itself, as list is invariant to mypy
-    return cast("list[float | None]", values)
 
 
 def _split_entry(data: bytes) -> tuple[dict[str, Any], bytes]:
@@ -396,8 +382,8 @@ def _points(header: dict[str, Any], rest: bytes) -> tuple[FlightPath, FlightPath
             TrackPoint,
             _positions(lat),
             _positions(lon),
-            _optional(alt),
-            _optional(ts),
+            nan_to_none(_doubles(alt)),
+            nan_to_none(_doubles(ts)),
             strict=True,
         )
     )

@@ -44,6 +44,64 @@ export function setupButtonSync(app: MapApp): void {
     },
     { signal: app.signal },
   );
+  // The Tools popover is a <details>, which closes only on its summary:
+  // it closes too as one of its tools is picked, on a press outside and on
+  // Escape, which hands the focus back to the summary
+  const tools = document.getElementById(
+    "tools-menu",
+  ) as HTMLDetailsElement | null;
+  if (tools) {
+    const summary = tools.querySelector("summary");
+    tools.addEventListener(
+      "click",
+      (event) => {
+        if (!(event.target as Element).closest("button")) return;
+        tools.open = false;
+        // A tool switched off leaves the focus on its button, which the
+        // closed menu hides, and the next Tab would start from the page;
+        // one that opened moved it into its panel already
+        queueMicrotask(() => {
+          if (tools.contains(document.activeElement)) summary?.focus();
+        });
+      },
+      { signal: app.signal },
+    );
+    // Closed as the focus leaves it (Tab, the search key), or an Escape
+    // meant for what has it then would close a menu out of sight first
+    tools.addEventListener(
+      "focusout",
+      (event) => {
+        const to = event.relatedTarget;
+        if (to instanceof Node && !tools.contains(to)) tools.open = false;
+      },
+      { signal: app.signal },
+    );
+    // On the document, as it is captured: WebKit does not focus a summary
+    // that is clicked, and the page's own Escape handlers come after. Only
+    // from the menu, or from nowhere; one from a field elsewhere is that
+    // field's
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key !== "Escape" || !tools.open) return;
+        const focused = document.activeElement;
+        if (!tools.contains(focused) && focused !== document.body) return;
+        // Taken: the menu is what it closes, not a tool that runs (see
+        // isPageEscape)
+        event.preventDefault();
+        tools.open = false;
+        summary?.focus();
+      },
+      { capture: true, signal: app.signal },
+    );
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (!tools.contains(event.target as Node)) tools.open = false;
+      },
+      { signal: app.signal },
+    );
+  }
   for (const [shortcut, target] of [
     ["phone-brand", "search-btn"],
     ["phone-share", "share-btn"],

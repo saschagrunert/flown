@@ -1,7 +1,8 @@
 /**
  * Airport Manager - Handles airport markers and popups
  */
-import { Popup, type PositionAnchor, type Subscription } from "maplibre-gl";
+import type { PositionAnchor, Subscription } from "maplibre-gl";
+import { Popup } from "../utils/maplibre";
 import type { MapApp } from "../mapApp";
 import {
   calculateVisibleAirports,

@@ -284,8 +284,10 @@ function addDataLayersTo(map: MapLibreMap): void {
   // What the heatmap hands over to when zoomed in (see HEAT_LINES): the
   // flights as lines with the time spent around them as `heat`, drawn as a
   // glow and a core. Their look is in ui/heatmapPaint.ts, like the
-  // heatmap's. Below `fromZoom` they are fully transparent, and the minimum
-  // zoom spares the map their tiles there. The hotter lines are drawn last,
+  // heatmap's. The cores are drawn from `overviewZoom`, as a fine trace of
+  // every flight in one colour over the heatmap, and take on the colours of
+  // their heat from `fromZoom`, where the glow starts; the minimum zooms
+  // spare the map their tiles further out. The hotter lines are drawn last,
   // so a busy taxiway is not painted over by a flight that crossed it once.
   // A flight is a line per step of heat, end to end: round caps overlapped
   // where one ends and the next begins, and the lines being translucent,

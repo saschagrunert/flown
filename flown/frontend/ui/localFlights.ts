@@ -135,10 +135,18 @@ function keepNoTerrain(on: boolean): void {
  */
 export const REMOVED_KEY = keyedToPage("flown-local-removed");
 /**
+ * Written as the last file is removed, for the same tabs. Not REMOVED_KEY:
+ * a panel that hears it lets go of the drops it is keeping, which that
+ * removal leaves to keep their files.
+ */
+export const EMPTIED_KEY = keyedToPage("flown-local-emptied");
+/**
  * Set by Stop the build, until the next build starts: the next visit opens
  * on the flights built before, rather than building the files kept again
  * on its own (localStartConfig)
  */
+/** How often a tab told its files are gone checks whether its drop is done */
+const IDLE_CHECK_MS = 1000;
 export const STOPPED_KEY = keyedToPage("flown-local-stopped");
 /**
  * The address a tab left while it showed the site's flights to build the
@@ -607,6 +615,11 @@ export class LocalFlights {
   private clearing: Promise<unknown> = Promise.resolve();
   private dropEpoch = 0;
   private pendingDrops = 0;
+
+  /** Whether files dropped here are being kept or built */
+  get busy(): boolean {
+    return this.pendingDrops > 0 || this.building;
+  }
   /**
    * The drops being kept, one after the other: each checks what is kept
    * already against the cap (MAX_KEPT_BYTES), which two at once would
@@ -883,18 +896,22 @@ export class LocalFlights {
 
   /**
    * The files kept, read again, and whether the ground is asked for: another
-   * tab may have changed them
+   * tab may have changed them. A build passes its `run`: one stopped while
+   * the files are read draws and says nothing, which would take away what
+   * the stop said
    */
-  private async refresh(): Promise<boolean> {
+  private async refresh(run?: number): Promise<boolean> {
     this.terrainOff.checked = noTerrain();
     const clearing = this.clearing;
+    const overtaken = (): boolean =>
+      clearing !== this.clearing || (run !== undefined && run !== this.run);
     try {
       const kept = await Promise.all([listFiles(), readInfo()]);
-      if (clearing !== this.clearing) return false;
+      if (overtaken()) return false;
       [this.files, this.info] = kept;
     } catch (error) {
       logError("Could not read the files kept in this browser:", error);
-      this.say(STORAGE_FAILED_MESSAGE, true);
+      if (!overtaken()) this.say(STORAGE_FAILED_MESSAGE, true);
       return false;
     }
     this.render();
@@ -1328,7 +1345,13 @@ export class LocalFlights {
     this.buildAgain = false;
     this.reveal = false;
     this.letGo();
-    const cancelled = kind !== "last" && this.pendingDrops > 0;
+    // The end of what the removal says when it lets go of drops being
+    // kept: their files do not show up, and another tab's Remove all gave
+    // no reason why
+    const cancelled =
+      kind !== "last" && this.pendingDrops > 0
+        ? ". Pending drops were cancelled."
+        : "";
     if (kind !== "last") {
       this.dropEpoch++;
       this.pendingDrops = 0;
@@ -1361,10 +1384,7 @@ export class LocalFlights {
       const busy =
         error instanceof Error && error.message === CACHE_BUSY_MESSAGE;
       const message = busy ? CACHE_BUSY_MESSAGE : STORAGE_FAILED_MESSAGE;
-      this.say(
-        cancelled ? message + ". Pending drops were cancelled." : message,
-        true,
-      );
+      this.say(message + cancelled, true);
       return;
     }
     if (kind !== "all") {
@@ -1376,7 +1396,8 @@ export class LocalFlights {
       if (this.files.length) {
         if (kind === "remote")
           this.say(
-            "Files remain in this browser. Use Remove all to delete them.",
+            "Files remain in this browser. Use Remove all to delete them" +
+              (cancelled || "."),
             true,
           );
         return;
@@ -1384,16 +1405,23 @@ export class LocalFlights {
     } else {
       this.files = [];
       this.info = null;
+    }
+    if (kind !== "remote") {
       this.forgetLocalState();
       try {
-        localStorage.setItem(REMOVED_KEY, String(Date.now()));
+        localStorage.setItem(
+          kind === "all" ? REMOVED_KEY : EMPTIED_KEY,
+          String(Date.now()),
+        );
       } catch {
         // Other tabs let their saved view go as they start again.
       }
     }
-    if (kind === "last") this.forgetLocalState();
     this.render();
-    this.say(REMOVED_MESSAGE);
+    // As a drop that failed is: the files dropped are not kept
+    if (kind === "remote" && cancelled) {
+      this.say(REMOVED_MESSAGE + cancelled, true);
+    } else this.say(REMOVED_MESSAGE);
     if (kind !== "remote" && this.app.config.localFlights) this.switchTo(false);
   }
 
@@ -1454,7 +1482,7 @@ export class LocalFlights {
       // What is built, whatever is kept by the time it is done; and with
       // the ground as asked for last, in this tab or another, which the
       // box may not show yet: without it, no tile is asked of AWS
-      const refreshed = await this.refresh();
+      const refreshed = await this.refresh(run);
       if (run !== this.run) return;
       const built = this.files;
       if (!refreshed || !built.length) {
@@ -1673,20 +1701,49 @@ export function reopenAfterSwitch(
   if (framed()) return;
   if (app.config.localFlights) {
     holdShareControls();
-    // Another tab's Remove all: this one would save its view of the flights
-    // gone at every pan, under a key nothing removes once the page starts
-    // on the site's again
+    // Another tab's Remove all, or its removal of the last file: this one
+    // would save its view of the flights gone at every pan, under a key
+    // nothing removes once the page starts on the site's again
+    const leave = (): void => {
+      app.stateManager?.cancelSave();
+      try {
+        localStorage.removeItem(LOCAL_STATE_KEY);
+      } catch {
+        // Nothing was kept
+      }
+      showSite();
+    };
+    // The last file removed there while a drop here is kept or built: that
+    // build shows the files dropped, rather than a reload losing them (a
+    // Remove all cancels the drop, see clear). Once it is done, without
+    // files kept (the drop kept none, or it was a build of no drop), the
+    // flights shown are gone all the same
+    const leaveOnceIdle = async (): Promise<void> => {
+      while (current?.busy) {
+        await new Promise((resolve) => setTimeout(resolve, IDLE_CHECK_MS));
+        if (app.signal.aborted) return;
+      }
+      try {
+        if ((await listFiles()).length) return;
+      } catch {
+        return;
+      }
+      if (!app.signal.aborted) leave();
+    };
     window.addEventListener(
       "storage",
       (event) => {
-        if (event.key !== REMOVED_KEY || !event.newValue) return;
-        app.stateManager?.cancelSave();
-        try {
-          localStorage.removeItem(LOCAL_STATE_KEY);
-        } catch {
-          // Nothing was kept
+        if (
+          (event.key !== REMOVED_KEY && event.key !== EMPTIED_KEY) ||
+          !event.newValue
+        ) {
+          return;
         }
-        showSite();
+        if (event.key === EMPTIED_KEY && current?.busy) {
+          void leaveOnceIdle();
+          return;
+        }
+        leave();
       },
       { signal: app.signal },
     );

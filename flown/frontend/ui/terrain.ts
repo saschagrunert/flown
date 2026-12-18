@@ -167,6 +167,9 @@ export function followTerrain(app: MapApp): void {
       if (map.getTerrain()) map.fire("terrain");
       labels.thin();
     });
+    // A zoom out (a pinch, the wheel, a flight of the tour) takes the
+    // labels' start down with it; it goes up again only at rest
+    const zoomed = map.on("zoom", labels.lower);
     // A new base style drops the shading, which is none of the app's layers
     // for `withDataLayers` to carry; it goes back where it belongs in it.
     // Its labels come with the zoom ranges of the style, which the far
@@ -179,6 +182,7 @@ export function followTerrain(app: MapApp): void {
     // For as long as the app lives, like its other map events
     signal.addEventListener("abort", () => {
       moved.unsubscribe();
+      zoomed.unsubscribe();
       styled.unsubscribe();
     });
     // The layer manager may have switched it on already, as it loaded this
@@ -462,12 +466,14 @@ const APP_LAYERS: ReadonlySet<string> = new Set(Object.values(MAP_LAYERS));
  * tiles out once; the ranges of the style come back as the map lies flat
  * or leaves the relief. `thin` walks every label layer; `follow`, for the
  * frames of the replay's camera, only when the start it asks for is not the
- * one the last walk gave them.
+ * one the last walk gave them; `lower`, for every frame of a zoom, only
+ * when that start is below the one they have, which a zoom out of more
+ * than a level would otherwise leave every label under until it ends.
  */
 function thinFarLabels(
   app: MapApp,
   map: MapLibreMap,
-): { thin: () => void; follow: () => void } {
+): { thin: () => void; follow: () => void; lower: () => void } {
   /**
    * The start of every label layer as the style has it, and the one the
    * last walk gave it, by its id: a layer that starts elsewhere comes from a
@@ -507,6 +513,10 @@ function thinFarLabels(
     thin,
     follow: () => {
       if (wanted() !== given) thin();
+    },
+    lower: () => {
+      const start = wanted();
+      if (given != null && (start === null || start < given)) thin();
     },
   };
 }

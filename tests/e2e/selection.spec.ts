@@ -165,14 +165,22 @@ test.describe("Path Selection", () => {
     }
   }
 
-  for (const width of [1280, 1024, 960, 768]) {
-    test(`beside the statistics the selection chip stands clear of the columns at ${width} px`, async ({
+  for (const [width, rail] of [
+    [1280, true],
+    [1024, true],
+    [960, true],
+    [768, true],
+    // The wide layout, which a selection keeps: the chip stands between
+    // the search box and the filters
+    [1050, false],
+  ] as const) {
+    test(`${rail ? "beside the statistics " : ""}the selection chip stands clear of the columns at ${width} px`, async ({
       page,
     }) => {
       // The rail pushes the left column to the right, and the chip,
       // centred on the window, ran over its top group up to 1280 px
       await page.setViewportSize({ width, height: 768 });
-      await toggleStatsPanel(page);
+      if (rail) await toggleStatsPanel(page);
       await selectPathForReplay(page);
       await expectChipClear(page, "a flight selected");
 

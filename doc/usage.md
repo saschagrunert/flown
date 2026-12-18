@@ -247,9 +247,9 @@ removes the image when one of them is installed. The rest (`test`, `lint`,
 `format`, `lock`, `obfuscate`, `check-obfuscation`, `hooks`, `help`) run
 locally, from the virtual environment and `node_modules` (see
 [CONTRIBUTING.md](../CONTRIBUTING.md)). With docker the containers run as your
-user id so that generated files are not owned by root; with rootless podman the
-Makefile adds `--userns=keep-id` so that the same user id works inside the
-container. Every container runs with `--cap-drop=ALL` and
+user id so that generated files are not owned by root; with podman the Makefile
+adds `--userns=keep-id` so that the same user id works inside the container.
+Every container runs with `--cap-drop=ALL` and
 `--security-opt=no-new-privileges`, `make serve` with `--read-only` as well, and
 on a host with SELinux under its confinement: the directories mounted carry `:z`
 (`:Z` for the cache), so podman and docker relabel them for the container rather
@@ -468,11 +468,15 @@ to 00:00 UTC of the build day (`SOURCE_DATE_EPOCH`, see
 bundle, stylesheet or icon a build did not change keeps its time, every file the
 flights decide (the data, the page, the flags and previews) gets the build day,
 and one that changed again on the same day gets a second more each time. A time
-that is no such day, left by an older build or another tool, is replaced by the
-build day. The directories a build writes in (the output and data directories,
-the years, `vendor/`, `flags/` and the previews) get the build day as well, or
-one fixed time in 2001 with `FLOWN_STABLE_MTIMES=1`. The headers a host should
-send are in [Hosting](hosting.md#headers-and-compression).
+that is no such day, left by an older build or another tool, or a later day than
+the build day (a build dated back with `SOURCE_DATE_EPOCH`), is replaced by the
+build day; a file dated back that way may be answered with 304 by a server that
+compares the times by age, so serve such a site with `FLOWN_STABLE_MTIMES=1` or
+a server that compares for equality. The directories a build writes in (the
+output and data directories, the years, `vendor/`, `flags/` and the previews)
+get the build day as well, or one fixed time in 2001 with
+`FLOWN_STABLE_MTIMES=1`. The headers a host should send are in
+[Hosting](hosting.md#headers-and-compression).
 
 ### Exit status
 
@@ -637,8 +641,11 @@ looked up in the [OurAirports](https://ourairports.com/) database:
   `EDAQ … - EDDC …`; the stops in between get no marker). Any other name with
   more than one is no route: it is shown as written, and the flight gets no
   arrival from the name.
-- A code OurAirports does not know keeps the name from the file. A name without
-  an ICAO code is shown as an airport only as an end of a route
+- A code OurAirports does not know keeps the name from the file. Outside a route
+  such a code names an airport only as the whole name (`EDXX`): a word in the
+  shape of a code among others (`SOLO flight`, `EDXX Home strip`) is free text.
+  Without OurAirports every such word counts as a code. A name without an ICAO
+  code is shown as an airport only as an end of a route
   (`Home strip - Aunt farm`), and not as a single word (`Home`). Any other
   placemark name without a code (`Flight with Anna`) is free text: the flight's
   airports are then the field of its first takeoff and that of its last
@@ -650,18 +657,21 @@ looked up in the [OurAirports](https://ourairports.com/) database:
   the database knows (`edaq - eddp`, `edaq - eddp 16 aug`), not as a single
   word: `farm` is an airport in South Africa.
 - A recording that starts in the air (more than 400 m above the airport and
-  level) gets no departure marker, and the arrival only gets one when the name
-  is a route and the track ends in a landing. A level cruise high above the
-  field does not count as a landing. When the database has no elevation for the
-  field, a level finish at taxi speed can also count. The check applies to each
-  flight, even if another flight used the same field. A name that is a single
-  airport (`EDDS` for a local flight) gets its marker at the start, and the
-  flight counts for it.
-- Markers with the same ICAO code are merged into one. A name without a code is
-  merged with the marker of the same name, wherever that is, or else with a
-  marker closer than 1.5 km. Two different ICAO codes are never merged, however
-  close the airports are. Flights that share a marker use its name in the list
-  and on the map.
+  level) gets no departure marker, and the arrival only gets one when the flight
+  has an arrival airport (the name is a route, or its landings found the field)
+  and the track ends in a landing. A level cruise high above the field does not
+  count as a landing. When the database has no elevation for the field, a level
+  finish at taxi speed can also count. The check applies to each flight, even if
+  another flight used the same field. A name that is a single airport (`EDDS`
+  for a local flight) gets its marker at the start, and the flight counts for
+  it.
+- Markers with the same ICAO code are merged into one; of a name with a code
+  OurAirports knows that code counts, not a word in the shape of one
+  (`SOLO flight EDDC` is merged with `EDDC`). A name without a code is merged
+  with the marker of the same name, wherever that is, or else with a marker
+  closer than 1.5 km. Two different ICAO codes are never merged, however close
+  the airports are. Flights that share a marker use its name in the list and on
+  the map.
 
 ### A flight appears twice
 

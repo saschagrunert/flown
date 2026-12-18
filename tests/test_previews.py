@@ -1,6 +1,7 @@
 """Tests for the link previews: the images and the pages that carry them."""
 
 import os
+import stat
 import struct
 import time
 import zlib
@@ -563,6 +564,41 @@ class TestRenderImages:
             assert (tmp_path / "site" / name).read_bytes().startswith(b"\x89PNG")
         warnings = [r.getMessage() for r in caplog.records]
         assert sum("going on in this process" in w for w in warnings) == 1
+
+    @pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX modes")
+    def test_the_cache_is_this_users_alone(self, tmp_path, preview_cache):
+        """The images draw the tracks exactly, removed flights among them."""
+        preview_cache.mkdir(mode=0o755)
+        preview_cache.chmod(0o755)
+        job = PreviewJob("a.png", (DrawnPath(_circuit()),))
+
+        render_images([job], tmp_path / "site")
+
+        assert stat.S_IMODE(preview_cache.stat().st_mode) == 0o700
+        (entry,) = preview_cache.iterdir()
+        assert stat.S_IMODE(entry.stat().st_mode) == 0o600
+
+    @pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX modes")
+    def test_a_cache_behind_a_symlink_is_not_read(
+        self, tmp_path, preview_cache, monkeypatch
+    ):
+        """Whoever owns it could put an image of their own into the site."""
+        job = PreviewJob("a.png", (DrawnPath(_circuit()),))
+        render_images([job], tmp_path / "first")
+        link = tmp_path / "link"
+        link.symlink_to(preview_cache)
+        monkeypatch.setattr(previews, "PREVIEW_CACHE_DIR", link)
+        drawn = []
+
+        def draw(tracks):
+            drawn.append(tracks)
+            return render_preview(tracks)
+
+        monkeypatch.setattr(previews, "render_preview", draw)
+
+        render_images([job], tmp_path / "second")
+
+        assert drawn == [job.tracks]
 
     def test_an_unwritable_cache_still_draws(self, tmp_path, preview_cache):
         preview_cache.write_text("a file where the directory should be")

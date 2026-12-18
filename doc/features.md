@@ -9,13 +9,15 @@ out on its own.
 On a wide screen the search field sits at the top left. The year and aircraft
 filters, collapsible **Layers** group and camera controls sit at the top right.
 The lower left shows flight time, flights, nautical miles and airports for the
-current filters. Distance takes the lead when the flights have no timing.
-**Statistics**, **Replay all** and **Wrapped** open from the same panel. At the
-lower right, **Tools** holds **Cross-section** and **Hotspot tour**.
+current filters, or for the selected flights. Distance takes the lead when the
+flights have no timing. **Statistics**, **Replay all** and **Wrapped** open from
+the same panel. At the lower right, **Tools** holds **Cross-section** and
+**Hotspot tour**.
 
-The controls stack into columns when there is less room or a selection is open.
-On a phone, tap the totals above the tab bar for statistics. The shortcuts at
-the top open search and share the current view.
+The controls stack into columns when there is less room or the statistics, a
+replay or a tool is open. On a phone, tap the totals above the tab bar for
+statistics. The shortcuts at the top open search and share the current view;
+they make way for the selection while flights are selected.
 
 ## Heat and layers
 
@@ -307,15 +309,16 @@ ground still is.
 
 The panel's Flights tab lists every flight of the year and aircraft filter with
 its route, aircraft, year, flight time, distance, highest altitude and full-stop
-landings (a year, never a date; the year column only while all years are shown);
-each row's checkbox is named after the flight with its distance, so flights of
-one route tell apart; the landings cell names the touch-and-goes as well when
-the pointer rests on it, and flights without timestamps have no landings. The
-rows start in the order of the flight files; a column header sorts by it, up,
-down and back. The search keeps the flights whose airports (code or name),
-registration or type match every word typed. A click on a row selects that
-flight alone; its checkbox, or a click with Ctrl or Cmd held, adds it to the
-selection or takes it out, which is also how a phone puts several flights
+landings (a year, never a date; the year column only while all years are shown;
+phones narrower than 400 px leave out the landings, and narrower than 360 px the
+year too); each row's checkbox is named after the flight with its distance, so
+flights of one route tell apart; the landings cell names the touch-and-goes as
+well when the pointer rests on it, and flights without timestamps have no
+landings. The rows start in the order of the flight files; a column header sorts
+by it, up, down and back. The search keeps the flights whose airports (code or
+name), registration or type match every word typed. A click on a row selects
+that flight alone; its checkbox, or a click with Ctrl or Cmd held, adds it to
+the selection or takes it out, which is also how a phone puts several flights
 together. Shift sets every flight from the row clicked last in that list to this
 one, in the order the list shows, to what this row's checkbox goes to: in, or
 out where it was ticked. A sort, a search or a closed list starts the range

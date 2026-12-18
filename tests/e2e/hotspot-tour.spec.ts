@@ -39,7 +39,8 @@ function tourState(page: Page) {
     return {
       panel: shown("hotspot-tour"),
       pressed: byId("hotspot-tour-btn")?.getAttribute("aria-pressed"),
-      focused: document.activeElement?.id ?? "",
+      // The summary of the Tools menu has no id of its own
+      focused: document.activeElement?.id || document.activeElement?.localName,
       threeD: app.threeDVisible,
       // Rounded as getOrientation rounds it, and never -0
       pitch: Math.round(app.map!.getPitch() * 1e6) / 1e6 || 0,
@@ -122,12 +123,14 @@ test.describe("Hotspot tour", HEAVY, () => {
 
     await page.locator("#hotspot-tour-stop-btn").click();
 
+    // The Tools menu closed as the tour was picked, so its summary takes
+    // the focus back
     await tourExpect
       .poll(() => tourState(page))
       .toMatchObject({
         panel: false,
         pressed: "false",
-        focused: "hotspot-tour-btn",
+        focused: "summary",
         yearHeld: false,
         threeD: false,
         pitch: 0,
@@ -140,8 +143,10 @@ test.describe("Hotspot tour", HEAVY, () => {
     await page.locator("#hotspot-tour-btn").click();
     await tourExpect(page.locator("#hotspot-tour")).toBeVisible();
 
+    // Picking the tour closed the menu, so the focus is handed to its
+    // summary as the tour stops
     const menu = page.locator("#tools-menu summary");
-    await menu.click();
+    await expect(page.locator("#tools-menu")).not.toHaveAttribute("open");
     await page.locator("#hotspot-tour-stop-btn").focus();
     await page.keyboard.press("Escape");
 

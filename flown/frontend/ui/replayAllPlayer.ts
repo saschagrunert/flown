@@ -189,8 +189,13 @@ export class ReplayAllPlayer {
   /** Zoom levels further out than the map's the curves are cut for */
   private levelsOut = 0;
 
-  /** `id` is the id of its layer on the map (see ReplayAllLayer) */
-  constructor(app: MapApp, id?: string) {
+  /**
+   * `id` is the id of its layer on the map (see ReplayAllLayer). The
+   * player follows the map until `signal` aborts, the app's by default: a
+   * player for a while, as each intro of a link to shared flights makes,
+   * left a listener on the map for every one of them.
+   */
+  constructor(app: MapApp, id?: string, signal = app.signal) {
     this.app = app;
     // The heat that builds up behind the flights is the heat cloud's, on
     // the flat map as well, and the flights are lifted as it is (see
@@ -210,13 +215,17 @@ export class ReplayAllPlayer {
     // The style that comes back after a lost context has no custom layers,
     // and the shaders are tried again in the new context
     if (app.map) {
-      whenContextRestored(app.map, () => {
-        this.broken = false;
-        this.place();
-      });
+      whenContextRestored(
+        app.map,
+        () => {
+          this.broken = false;
+          this.place();
+        },
+        signal,
+      );
     }
     // A destroyed app leaves the map as it is, but no frame runs on for it
-    app.signal.addEventListener("abort", () => {
+    signal.addEventListener("abort", () => {
       this.pause();
       this.following?.abort();
     });

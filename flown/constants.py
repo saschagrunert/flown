@@ -66,6 +66,8 @@ MID_FLIGHT_MIN_ALTITUDE_M = 400  # Minimum height to consider mid-flight start
 MID_FLIGHT_MAX_VARIATION_M = 100  # Maximum altitude variation for stable flight
 
 # === Landing Detection ===
+# Groundspeed below which a touchdown ends in a full stop, and an arrival
+# without a field elevation is on the ground (airports._slow_arrival)
 LANDING_STOP_KNOTS = 25.0
 LANDING_MAX_ALTITUDE_M = 600  # Maximum height for valid landing endpoint
 LANDING_FALLBACK_ALTITUDE_M = 1000  # Fallback height threshold for short paths

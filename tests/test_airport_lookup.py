@@ -4,6 +4,7 @@ import csv
 import fcntl
 import hashlib
 import http.client
+import io
 import logging
 import os
 import time
@@ -29,6 +30,7 @@ from flown.airport_lookup import (
     airport_icao_code,
     database_fingerprint,
     extract_icao_codes_from_name,
+    known_icao_codes,
     load_airport_database,
     lookup_airport_coordinates,
     lookup_airport_country,
@@ -72,6 +74,49 @@ def _read_airports(path):
     loaded = _read_database(path, _airport_rows, REQUIRED_COLUMNS)
     assert loaded is not None
     return loaded[0]
+
+
+class TestAirportRows:
+    def test_heliports_and_closed_airports_are_no_fields(self):
+        rows = _airport_rows(
+            io.StringIO(
+                '"ident","type","name","latitude_deg","longitude_deg"\n'
+                '"EDAQ","small_airport","Halle-Oppin",51.55,12.05\n'
+                '"KZ19","heliport","Heliport",38.7,-77.2\n'
+                '"EDUS","closed","Closed",51.6,13.7\n'
+            )
+        )
+        assert {ident: record.field for ident, record in rows.items()} == {
+            "EDAQ": True,
+            "KZ19": False,
+            "EDUS": False,
+        }
+
+    def test_a_kept_database_keeps_them(self):
+        record = AirportRecord(38.7, -77.2, "Heliport", "US", 30.0, False)
+        stored = lookup_module._STORED_AIRPORTS
+        assert stored.from_json(stored.to_json({"KZ19": record})) == {"KZ19": record}
+
+
+class TestKnownIcaoCodes:
+    @pytest.mark.parametrize(
+        ("name", "codes"),
+        [
+            ("EDDP Leipzig", ["EDDP"]),
+            # Free text in the shape of a code is no airport
+            ("SOLO flight", []),
+            ("GOLF course near EDDP", ["EDDP"]),
+            # Nothing but a code is one, listed or not
+            ("EDXX", ["EDXX"]),
+            ("", []),
+        ],
+    )
+    def test_with_a_database(self, name, codes):
+        assert known_icao_codes(name) == codes
+
+    def test_without_a_database_the_shape_decides(self):
+        with patch.object(lookup_module, "load_airport_database", return_value={}):
+            assert known_icao_codes("SOLO flight") == ["SOLO"]
 
 
 class TestLookupAirportCoordinates:
@@ -960,6 +1005,9 @@ class TestAirportIcaoCode:
             ("EGDY RNAS Yeovilton", "EGDY"),
             ("Flugplatz EDAQ", "EDAQ"),
             ("Near EDDS and EDDP", None),
+            # A word shaped like a code gives way to the airport it names
+            ("SOLO flight EDDP", "EDDP"),
+            ("GOLF course near EDDP/EDDS", None),
             ("Some Field", None),
             ("", None),
             (None, None),

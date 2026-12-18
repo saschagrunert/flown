@@ -5,7 +5,8 @@
 # weekly run only repeats the security and secrets jobs, so a new advisory
 # for a pinned dependency or a leaked secret shows up without a push, runs
 # the real build of Your flights, which needs Pyodide from its CDN (the
-# pyodide job, which pushes to main and some pull requests run too), and
+# pyodide job, which a push to main or a pull request runs too when it
+# changes the job's inputs), and
 # draws new examples for the property tests (the properties job); a manual
 # run does the last two as well. The checks job at the end is the one status
 # a ruleset on main requires (see there).
@@ -988,12 +989,13 @@ jobs:
   # flown-src.zip, fetched by the page's worker from their hosts
   # (tests/e2e/local-flights-pyodide.spec.ts). The e2e jobs leave it out,
   # since the hermetic suite blocks every host but the site's and a build
-  # takes a minute or two. It runs on every push to main, weekly and in a
-  # manual run, so a Pyodide release the pinned version stops resolving to
-  # shows within a week, and in a pull request that changes any of its
-  # inputs (the Python of the site, the worker that runs it, this spec and
-  # what builds and runs them; see the first step), so Python that does not
-  # run there shows before it merges. It gates nothing (checks leaves it
+  # takes a minute or two. It runs weekly and in a manual run, so a Pyodide
+  # release the pinned version stops resolving to shows within a week, and
+  # in a pull request or a push to main that changes any of its inputs (the
+  # Python of the site, the worker that runs it, this spec and what builds
+  # and runs them; see the first step), so Python that does not run there
+  # shows before it merges, and a push of new flights alone does not wait
+  # on the CDN. It gates nothing (checks leaves it
   # out): it depends on the CDN, whose outage must not hold back the
   # flights, and a failure on main shows in the run. The site is built as
   # in the e2e-sites job, with the dummy key, and the test runs in the
@@ -1008,7 +1010,8 @@ jobs:
     timeout-minutes: 20
     steps:
       # The merge commit of a pull request and its first parent, the head of
-      # the base branch, so the step below sees what the pull request changes
+      # the base branch, so the step below sees what the pull request changes;
+      # on a push, the commit pushed and its first parent
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
@@ -1026,14 +1029,24 @@ jobs:
       # what builds the bundles and the site, installs them and runs the
       # spec, this workflow, its actions and the image it runs in among it,
       # and the spec with the modules of tests/e2e it imports and the
-      # flights it drops. A diff that cannot be made (no parent) builds as
-      # well: the step fails closed. Every step after it skips when it sets
-      # PYODIDE_BUILD to false, the ones of the image pull among them (see
-      # the e2e job).
+      # flights it drops. A push to main is a merge or a single commit, so
+      # its first parent is what main was before it; a push whose first
+      # parent is not (several commits at once, a force push) builds, and so
+      # does a diff that cannot be made (no parent): the step fails closed.
+      # A push whose run was replaced by a later one before it started (see
+      # concurrency) is not compared on its own: the next weekly run builds
+      # what it changed. The weekly and the manual run always build. Every step after it
+      # skips when it sets PYODIDE_BUILD to false, the ones of the image
+      # pull among them (see the e2e job).
       - name: Check whether the build in the page changed
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          BEFORE_SHA: ${{ github.event_name == 'push' && github.event.before || '' }}
         run: |
-          if git diff --quiet HEAD^1 HEAD -- 'flown/*.py' flown/templates \
+          if [ "$GITHUB_EVENT_NAME" = push ] &&
+            [ "$(git rev-parse --verify --quiet HEAD^1)" != "$BEFORE_SHA" ]; then
+            echo "::notice::the push is not one commit on top of main; building"
+          elif git diff --quiet HEAD^1 HEAD -- 'flown/*.py' flown/templates \
             flown/frontend/local.ts 'flown/frontend/*/local*.ts' 'flown/frontend/ui/fileDrop*.ts' \
             flown/frontend/services/lazyImport.ts \
             flown/frontend/utils/withTimeout.ts \

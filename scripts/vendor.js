@@ -67,6 +67,9 @@ export const VENDOR_FILES = {
     "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2",
   "inter-license.txt": "@fontsource-variable/inter/LICENSE",
   "plex-mono-license.txt": "@fontsource/ibm-plex-mono/LICENSE",
+  // Lucide's icons are bundled into the app, whose build leaves out the
+  // comment that would carry their licence (legalComments in build.js)
+  "lucide-license.txt": "lucide/LICENSE",
   "maplibre-gl.mjs": "maplibre-gl/dist/maplibre-gl.mjs",
   "maplibre-gl-worker.mjs": "maplibre-gl/dist/maplibre-gl-worker.mjs",
   "maplibre-gl.css": "maplibre-gl/dist/maplibre-gl.css",

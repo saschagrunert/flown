@@ -93,7 +93,7 @@ describe("WrappedManager content", () => {
     const cards = statCards();
     expect(cards["Flights"]).toBe("3");
     expect(cards["Airports"]).toBe("3");
-    expect(cards["Flight time"]).toBe("3h 0m");
+    expect(cards["Flight time"]).toBe("3h 00m");
     expect(cards["Max groundspeed"]).toBe("120kt");
     expect(cards["Distance"]).toMatch(/^\d[\d,]*\.\dnm$/);
   });

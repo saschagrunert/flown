@@ -137,7 +137,11 @@ describe("followAttributionHeight", () => {
     const { map, credit } = mapWithCredit(18);
     followAttributionHeight(map, new AbortController().signal);
 
-    credit!.querySelector("a")!.click();
+    const link = credit!.querySelector("a")!;
+    // Where the link would take the page is not this test's: jsdom says
+    // it cannot go there
+    link.addEventListener("click", (event) => event.preventDefault());
+    link.click();
     expect(credit!.classList.contains("is-expanded")).toBe(false);
 
     credit!.querySelector("span")!.click();
