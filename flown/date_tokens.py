@@ -221,10 +221,44 @@ _DAYS_BEFORE_DOTTED = (
 # of the ASCII characters (the digits and slashes of a date typed in East
 # Asian text) as those; each is a single
 # character, so the positions of what they find stay those of the text. The
-# characters that show nothing (a zero-width space or joiner, a soft hyphen)
-# are left out, where they would split a date ("16.\u200b08.2026"); see
-# _plain.
-_INVISIBLE = "\u00ad\u200b\u200c\u200d\u2060\ufeff"
+# characters that show nothing are left out, where they would split a date
+# ("16.\u200b08.2026"): the format characters of Unicode 16 (a zero-width
+# space or joiner, a soft hyphen, the direction marks that Windows writes
+# into the dates it formats, the tags) and the other default ignorable code
+# points of Unicode 16 (DerivedCoreProperties.txt: the combining grapheme
+# joiner, the variation selectors, the Hangul fillers); see _plain. A test
+# checks the format characters against unicodedata, which does not know the
+# property.
+_INVISIBLE_RANGES = (
+    (0x00AD, 0x00AD),
+    (0x034F, 0x034F),
+    (0x0600, 0x0605),
+    (0x061C, 0x061C),
+    (0x06DD, 0x06DD),
+    (0x070F, 0x070F),
+    (0x0890, 0x0891),
+    (0x08E2, 0x08E2),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x206F),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFFB),
+    (0x110BD, 0x110BD),
+    (0x110CD, 0x110CD),
+    (0x13430, 0x1343F),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+)
+_INVISIBLE = frozenset(
+    chr(code) for first, last in _INVISIBLE_RANGES for code in range(first, last + 1)
+)
 _FOLDED: dict[int, int | str | None] = {
     **{ord(dash): "-" for dash in "\u2010\u2011\u2012\u2013\u2212\ufe63"},
     **{ord(slash): "/" for slash in "\u2044\u2215"},

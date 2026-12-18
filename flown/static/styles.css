@@ -1090,7 +1090,7 @@ body.stats-open #left-buttons {
   body.stats-open #right-buttons {
     align-items: flex-end;
   }
-  body.stats-open .control-column .control-btn .control-label,
+  body.stats-open .control-column :is(.control-btn, summary) .control-label,
   body.stats-open .control-column .control-group-title {
     /* Hidden from sight only: the group titles label their groups for a
        screen reader through aria-labelledby */
@@ -2562,16 +2562,28 @@ main > #map .maplibregl-ctrl-bottom-right {
     --edge-gap: 20px;
   }
   body:not(
-      .stats-open,
-      .replay-active,
-      .replay-all-active,
-      .cross-section-open,
-      .hotspot-tour-active
-    ):has(#selection-chip[hidden]) {
+    .stats-open,
+    .replay-active,
+    .replay-all-active,
+    .cross-section-open,
+    .hotspot-tour-active
+  ) {
+    /* Clear of the toolbar, which reaches under the middle of the map: the
+       toasts and the profile of the selected flights stand above it */
+    --above-tools: calc(
+      var(--attribution-h) + var(--space-md) * 3 + var(--btn-min-height) +
+        var(--safe-bottom)
+    );
     & #left-buttons {
       width: 325px;
       overflow: visible;
       mask-image: none;
+    }
+    /* Centred between the search box and the filters, which reach as far
+       in on the right: its count is cut short rather than run over them */
+    & #selection-chip {
+      box-sizing: border-box;
+      max-width: calc(100vw - 2 * (325px + var(--edge-gap) + var(--space-sm)));
     }
     & #search-btn {
       min-height: 50px;
@@ -2689,9 +2701,12 @@ main > #map .maplibregl-ctrl-bottom-right {
     & .flight-overview .control-label {
       flex: none;
     }
+    /* A text link on one line with the label, whose target reaches past
+       it to a full control's height (44px for a finger) */
     & #stats-btn {
       justify-content: end;
-      min-height: 24px;
+      min-height: var(--btn-min-height);
+      margin-block: calc(12px - var(--btn-min-height) / 2);
     }
     & #stats-btn .icon {
       display: none;
@@ -2699,9 +2714,6 @@ main > #map .maplibregl-ctrl-bottom-right {
     & #stats-btn .control-label {
       color: var(--color-accent-blue);
       font-size: var(--text-sm);
-    }
-    & #stats-btn .control-label::after {
-      content: " ↗";
     }
     & .overview-data:not([hidden]) {
       display: grid;
@@ -2732,9 +2744,26 @@ main > #map .maplibregl-ctrl-bottom-right {
       .control-row:has(#replay-all-btn:not([aria-disabled="true"])) {
       background: var(--color-accent-blue);
       color: var(--color-bg-primary);
+      /* Its keyboard ring, drawn inside, would be the fill's own colour */
+      outline-color: var(--color-text);
     }
-    & .flight-overview .control-row:hover {
-      filter: brightness(1.15);
+    @media (hover: hover) {
+      & .flight-overview .control-row:hover {
+        filter: brightness(1.15);
+      }
+    }
+    & .toast-stack,
+    & #flight-profile {
+      bottom: var(--above-tools);
+    }
+    /* 30 px or more from the flight overview in the corner below 1220 px */
+    & #flight-profile {
+      width: clamp(240px, calc(100vw - 660px), 560px);
+    }
+    &.profile-open .toast-stack {
+      bottom: calc(
+        var(--above-tools) + var(--flight-profile-h, 0px) + var(--space-sm)
+      );
     }
     & #quick-tools {
       right: calc(var(--edge-gap) + var(--safe-right) + 48px);
@@ -2743,13 +2772,17 @@ main > #map .maplibregl-ctrl-bottom-right {
       overflow: visible;
       padding: var(--space-xs);
     }
+    /* The padding is the button's, so a tap on it is one on the button */
     & #quick-tools > .control-row {
       width: auto;
-      padding: 0 var(--space-sm);
+      padding: 0;
       border-radius: var(--radius-control);
     }
     & #quick-tools > .control-row .control-btn {
       flex: auto;
+      /* A finger's width too where the pointer is one (see --btn-min-height) */
+      min-width: max(40px, var(--btn-min-height));
+      padding: 0 var(--space-sm);
     }
     &
       #quick-tools
@@ -2805,9 +2838,6 @@ main > #map .maplibregl-ctrl-bottom-right {
     }
     & .control-row:has(#aircraft-filter) {
       min-width: 0;
-    }
-    & #quick-tools .control-row > button {
-      min-width: 24px;
     }
     & #quick-tools .control-row > button .icon {
       margin: auto;

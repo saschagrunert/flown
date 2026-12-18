@@ -1,5 +1,7 @@
 """Tests for date_tokens module."""
 
+import sys
+import unicodedata
 from datetime import date
 
 import pytest
@@ -7,6 +9,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from flown.date_tokens import (
+    _INVISIBLE,
     MOST_PASSES,
     any_month_number,
     find_date_tokens,
@@ -1973,6 +1976,49 @@ class TestUnicodeForms:
         assert strip_dates(text) == "Flight EDDS"
         assert find_partial_date_tokens("Flight 16.\u00ad08.") == ["16.08."]
         assert find_time_tokens("Flight 14:\u200b30") == ["14:30"]
+
+    @pytest.mark.parametrize(
+        "mark",
+        [
+            "\u200e",
+            "\u200f",
+            "\u061c",
+            "\u202a",
+            "\u2066",
+            "\u180e",
+            "\u034f",
+            # Default ignorable, though no format characters
+            "\ufe0f",
+            "\u180b",
+            "\u17b4",
+            "\u3164",
+            "\u115f",
+            "\U000e0100",
+        ],
+    )
+    def test_a_direction_mark_splits_no_date(self, mark):
+        """Windows writes left-to-right marks into the dates it formats."""
+        text = f"Home strip {mark}16{mark}/{mark}08{mark}/{mark}2026 - Farm"
+
+        assert find_date_tokens(text, skip_near_jan_first=True) != []
+        assert strip_dates(text) == "Home strip - Farm"
+        assert find_time_tokens(f"Flight 14{mark}:30") == ["14:30"]
+
+    def test_the_invisible_characters_are_those_of_unicode(self):
+        """The format characters of the unicodedata of the running Python,
+        and besides them only marks, fillers and code points not assigned
+        (the rest of the tags' block): no digit, punctuation or space."""
+        format_characters = {
+            c
+            for c in map(chr, range(sys.maxunicode + 1))
+            if unicodedata.category(c) == "Cf"
+        }
+        assert format_characters <= _INVISIBLE
+        assert {unicodedata.category(c) for c in _INVISIBLE - format_characters} <= {
+            "Mn",
+            "Lo",
+            "Cn",
+        }
 
     def test_a_roman_month_with_a_hyphen_or_a_slash(self):
         assert find_partial_date_tokens("Flug 16-VIII") == ["16-VIII"]

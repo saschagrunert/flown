@@ -200,14 +200,15 @@ python scripts/build_visual_site.py
 
 Checks that a generated site has every file the page loads (the page, its
 configuration, the bundles and stylesheets `flown/site_assets.py` lists
-(`BUNDLE_FILES`, `CSS_FILES`), the vendored MapLibre and html-to-image files and
-`data/metadata.json`), each of them not empty, or with `--package`, that the
-installed `flown` package ships the template and the same assets and none of
-their source maps. CI runs it on the wheel it installed, on the site that wheel
-generates and on the sites the container image generates (all in the `packaging`
-job), from the one list in the script. Run `--package` with the Python of the
-environment the package is installed in, outside the checkout, so the installed
-package is imported and not the sources.
+(`BUNDLE_FILES`, `CSS_FILES`), the vendored fonts, MapLibre and html-to-image
+files with the license files beside them and `data/metadata.json`), each of them
+not empty, or with `--package`, that the installed `flown` package ships the
+template and the same assets and none of their source maps. CI runs it on the
+wheel it installed, on the site that wheel generates and on the sites the
+container image generates (all in the `packaging` job), from the one list in the
+script. Run `--package` with the Python of the environment the package is
+installed in, outside the checkout, so the installed package is imported and not
+the sources.
 
 ```bash
 python scripts/check_site_files.py docs
@@ -274,47 +275,50 @@ The content hash of everything that shapes a built site: the TypeScript sources
 in `flown/frontend/`, the files in `BUILD_FILES` (`build.js`,
 `scripts/build-helpers.js`, `scripts/vendor.js`, `tsconfig.json` and the
 stylesheets) and the versions `package-lock.json` pins for `BUILD_PACKAGES`
-(esbuild, Babel's parser and types, Lucide, MapLibre, html-to-image and
-flag-icons). Before replacing any assets, `build.js` checks the installed
-versions against the lock. Run `npm ci` if they differ. The first line of every
-bundle carries the hash. A Playwright fixture (`tests/e2e/site-check.ts`)
-compares that line in the `mapApp.bundle.js` of the site under test (`docs/`, or
-`visual-site/` for the snapshots) with the checkout, so the e2e tests refuse to
-run against a stale site, and the generator warns when the bundle it is about to
-publish is stale. `flown/site_assets.py` mirrors the hash in Python;
-`TestSourceHashParity` in `tests/test_site_assets.py` checks that both
-implementations agree. Two more hashes live there: `computeGeneratorHash`, of
-the Python package, its templates and the static files besides the bundles,
-which `generator_hash` in `site_assets.py` writes into `map_config.js`
-(`TestGeneratorHashParity`), and `computeFixtureHash`, of what the fixture site
-is made of, which `build_visual_site.py` writes into `visual-site/fixture.sha1`.
-The site check compares both with the checkout.
+(esbuild, Babel's parser and types, Lucide, MapLibre, html-to-image, flag-icons
+and the fonts' Fontsource packages, `@fontsource-variable/inter` and
+`@fontsource/ibm-plex-mono`). Before replacing any assets, `build.js` checks the
+installed versions against the lock. Run `npm ci` if they differ. The first line
+of every bundle carries the hash. A Playwright fixture
+(`tests/e2e/site-check.ts`) compares that line in the `mapApp.bundle.js` of the
+site under test (`docs/`, or `visual-site/` for the snapshots) with the
+checkout, so the e2e tests refuse to run against a stale site, and the generator
+warns when the bundle it is about to publish is stale. `flown/site_assets.py`
+mirrors the hash in Python; `TestSourceHashParity` in
+`tests/test_site_assets.py` checks that both implementations agree. Two more
+hashes live there: `computeGeneratorHash`, of the Python package, its templates
+and the static files besides the bundles, which `generator_hash` in
+`site_assets.py` writes into `map_config.js` (`TestGeneratorHashParity`), and
+`computeFixtureHash`, of what the fixture site is made of, which
+`build_visual_site.py` writes into `visual-site/fixture.sha1`. The site check
+compares both with the checkout.
 
 ## vendor.js
 
-Copies the third-party files the published page loads (the two modules of
-MapLibre GL JS with its stylesheet) out of `node_modules` into
-`flown/static/vendor/`, bundles the module of html-to-image into one file next
-to them (the package ships it as a dozen, and the page imports it with
-`import()` on the first export), and copies every country flag of `flag-icons`
-into `flown/static/flags/`. Both directories are generated and gitignored, and
-each build replaces them, so a file dropped from the list does not linger. A
-copy differs from its original in the closing `sourceMappingURL` comment, left
-off because the maps (five megabytes for MapLibre) are not shipped and every
-DevTools session would ask for them and get a 404, and the MapLibre modules in
-six fixes of a few characters each for what the app cannot do from the outside
-(`VENDOR_PATCHES` in `vendor.js`). Three are in `maplibre-gl.mjs`, for bugs:
-tiles of the chase view's trail culled below the camera on the relief, the raw
-data of before kept by a GeoJSON tile that loads empty, and, in WebKit on Linux
-alone (WebKitGTK as in Epiphany, and WPE, Playwright's WebKit), elevation tiles
-read into pixels on the main thread rather than sent to MapLibre's worker as
-bitmaps, which crashed or hung the page's process there (`LINUX_WEBKIT` in
-`vendor.js` tells that browser by `navigator.platform` and the user agent). The
-texts of their upstream issues are with the owner and not filed yet. A fourth
-there starts the worker from the URL the page preloads, without the `?v=`
-version MapLibre adds. The other two, in `maplibre-gl-worker.mjs`, let
-MapLibre's worker read a GeoJSON source from a `blob:` URL without the main
-thread, as the heat sources are given (see
+Copies the third-party files the published page loads (the Latin WOFF2 files of
+Inter and IBM Plex Mono, the two modules of MapLibre GL JS with its stylesheet)
+and the licenses of the fonts and of Lucide, whose icons the bundles carry, out
+of `node_modules` into `flown/static/vendor/`, bundles the module of
+html-to-image into one file next to them (the package ships it as a dozen, and
+the page imports it with `import()` on the first export), and copies every
+country flag of `flag-icons` into `flown/static/flags/`. Both directories are
+generated and gitignored, and each build replaces them, so a file dropped from
+the list does not linger. A copy differs from its original in the closing
+`sourceMappingURL` comment, left off because the maps (five megabytes for
+MapLibre) are not shipped and every DevTools session would ask for them and get
+a 404, and the MapLibre modules in six fixes of a few characters each for what
+the app cannot do from the outside (`VENDOR_PATCHES` in `vendor.js`). Three are
+in `maplibre-gl.mjs`, for bugs: tiles of the chase view's trail culled below the
+camera on the relief, the raw data of before kept by a GeoJSON tile that loads
+empty, and, in WebKit on Linux alone (WebKitGTK as in Epiphany, and WPE,
+Playwright's WebKit), elevation tiles read into pixels on the main thread rather
+than sent to MapLibre's worker as bitmaps, which crashed or hung the page's
+process there (`LINUX_WEBKIT` in `vendor.js` tells that browser by
+`navigator.platform` and the user agent). The texts of their upstream issues are
+with the owner and not filed yet. A fourth there starts the worker from the URL
+the page preloads, without the `?v=` version MapLibre adds. The other two, in
+`maplibre-gl-worker.mjs`, let MapLibre's worker read a GeoJSON source from a
+`blob:` URL without the main thread, as the heat sources are given (see
 [The heat sources and the year worker](../doc/development/heat.md#the-heat-sources-and-the-year-worker)).
 A fix that no longer matches exactly once fails the build, so a MapLibre bump
 shows whether it is still needed. The stylesheet is copied without the styles of

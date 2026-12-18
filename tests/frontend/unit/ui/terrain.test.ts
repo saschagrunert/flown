@@ -392,6 +392,27 @@ describe("the relief", () => {
       expect(start("place_town")).toBe(0);
     });
 
+    it("stay in sight through a zoom out of more than a level, and come up only at rest", async () => {
+      swapBaseStyle(CARTO_LIKE);
+      await follow();
+      app.terrainActive = true;
+      map().jumpTo({ zoom: 9.2, pitch: 70 });
+      map().emit("moveend");
+      expect(start("place_town")).toBe(8);
+
+      // A pinch out: below its start a layer leaves every tile
+      map().jumpTo({ zoom: 7.6 });
+      map().emit("zoom");
+      expect(start("place_town")).toBeLessThanOrEqual(7.6);
+
+      // And back in, which raises nothing until the map rests
+      map().jumpTo({ zoom: 9.5 });
+      map().emit("zoom");
+      expect(start("place_town")).toBe(6);
+      map().emit("moveend");
+      expect(start("place_town")).toBe(8);
+    });
+
     it("follow the replay's camera, walked only for another zoom level or tilt", async () => {
       swapBaseStyle(CARTO_LIKE);
       await follow();
@@ -495,6 +516,7 @@ describe("the relief", () => {
     expect(map().getLayer(HILLSHADE_LAYER)).toBeUndefined();
     expect(map().setTerrain).not.toHaveBeenCalled();
     expect(map().listenerCount("render")).toBe(0);
+    expect(map().listenerCount("zoom")).toBe(0);
     // Nothing shows the ribbons for a map the app has let go of
     expect(app.relief.ribbonsShown).toBe(0);
   });

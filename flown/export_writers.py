@@ -13,6 +13,7 @@ from .airport_lookup import (
 from .airports import extract_airport_name
 from .cache import atomic_data_write
 from .logger import logger
+from .types import COORDINATE_DECIMALS
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -112,9 +113,11 @@ def export_airports_data(
         # No flight count here: the frontend derives it per airport from the
         # path info of the active year/aircraft filter, so an exported count
         # would only ever be shown for the instant before the first refresh
+        # To the precision of the tracks (see process_path_segments): a marker of a
+        # field without a database entry stands at the first fix of a flight
         airport_data: AirportMarker = {
-            "lat": apt.lat,
-            "lon": apt.lon,
+            "lat": round(apt.lat, COORDINATE_DECIMALS),
+            "lon": round(apt.lon, COORDINATE_DECIMALS),
             "name": airport_name,
         }
 

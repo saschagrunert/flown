@@ -561,6 +561,26 @@ class TestFieldIndex:
         assert len(index) == 1
         assert _nearest(index, 51.0, 12.0).elevation_ft is None
 
+    @pytest.mark.parametrize("runways", [{}, None])
+    def test_a_heliport_or_a_closed_airport_is_no_field(self, runways):
+        """Though it has a numbered runway.
+
+        A touchdown next to it is not credited to it: KDAA and the KZ19
+        heliport are 270 m apart.
+        """
+        ends = (RunwayEnd("16", 160.0), RunwayEnd("34", 340.0))
+        airports = {
+            "KDAA": AirportRecord(38.715, -77.181, "Davison", "US"),
+            "KZ19": AirportRecord(38.716, -77.179, "Heliport", "US", field=False),
+            "EDUS": AirportRecord(51.6, 13.73, "Closed", "DE", field=False),
+        }
+        given = dict.fromkeys(airports, ends) if runways is None else runways
+
+        index = field_index(airports, given)
+
+        assert len(index) == 1
+        assert _nearest(index, 38.716, -77.179).ident == "KDAA"
+
 
 @pytest.mark.repo_data
 class TestSampleFlights:
@@ -664,6 +684,11 @@ class TestNameAirports:
             "EDAQ Halle-Oppin",
             "EDDP Leipzig/Halle",
         )
+
+    @pytest.mark.parametrize("name", ["SOLO flight", "TEST flight", "GOLF course"])
+    def test_a_word_shaped_like_a_code_is_no_airport(self, name):
+        """Only a code the database knows tells the flight's airports."""
+        assert self._named(name) == ("EDAQ Halle-Oppin", "EDDP Leipzig/Halle")
 
     def test_a_field_the_database_does_not_name_keeps_its_code(self):
         found = FlightLandings(takeoffs=1, departure="EXMP")

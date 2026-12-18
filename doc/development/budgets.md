@@ -1,10 +1,11 @@
 # Size budgets
 
 What a visit downloads is held to budgets: the JavaScript bundles and the
-vendored libraries in `build.js`, which every production build checks, and the
-stylesheets in `tests/test_asset_budget.py`, which the Python tests check. This
-page says what each budget covers, how a budget is raised and where its history
-is kept. The numbers themselves live next to the budgets, in those two files.
+vendored libraries and fonts in `build.js`, which every production build checks,
+and the stylesheets in `tests/test_asset_budget.py`, which the Python tests
+check. This page says what each budget covers, how a budget is raised and where
+its history is kept. The numbers themselves live next to the budgets, in those
+two files.
 
 ## Bundles
 
@@ -29,6 +30,7 @@ gzipped sizes CI prints when a budget is close.
 | `BUDGET_LOCAL_WORKER`  | `localWorker.bundle.js`: the worker that builds the visitor's flights with Pyodide               |
 | `BUDGET_MAPLIBRE`      | The vendored MapLibre GL JS modules and stylesheet, less the styles of controls the app lacks    |
 | `BUDGET_HTML_TO_IMAGE` | The vendored html-to-image module, loaded on the first export                                    |
+| `BUDGET_FONTS`         | The vendored Inter and IBM Plex Mono WOFF2 files, which the page's stylesheet loads              |
 
 ## Stylesheets
 
@@ -58,8 +60,9 @@ The policy is written above the budgets in `build.js`:
 - Two pull requests that each fit can still not fit together, since each is
   built against the main branch of its day; the budget is checked again on
   `main`
-- A Dependabot bump of MapLibre that makes it noticeably larger fails the build;
-  raise its budget in the pull request of the bump, with the new sizes
+- A Dependabot bump of MapLibre or of a font that makes it noticeably larger
+  fails the build; raise its budget in the pull request of the bump, with the
+  new sizes
 - The same goes for the stylesheets: raise a budget when a change needs the
   room, not to make the suite pass
 

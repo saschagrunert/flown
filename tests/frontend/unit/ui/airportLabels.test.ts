@@ -685,6 +685,93 @@ describe("airport labels", () => {
       expect(arm(markers[0]!).classList.contains("is-hidden")).toBe(false);
     });
 
+    describe("the number of codes zoomed out", () => {
+      /** Twenty airports far enough apart for every code to have room */
+      const spread = (): CodeMarker[] =>
+        Array.from({ length: 20 }, (_, i) =>
+          marker(
+            `EA${String(i).padStart(2, "0")} Field`,
+            60 + (i % 5) * 170,
+            60 + Math.floor(i / 5) * 160,
+          ),
+        );
+      const shownCodes = (): number =>
+        markers.filter((at) => !arm(at).classList.contains("is-hidden")).length;
+      const width = window.innerWidth;
+
+      afterEach(() => {
+        Object.defineProperty(window, "innerWidth", {
+          value: width,
+          configurable: true,
+          writable: true,
+        });
+      });
+
+      it("shows the busiest fourteen at zoom 6, twice as many a level closer", () => {
+        markers = spread();
+
+        codes().update();
+        expect(shownCodes()).toBe(14);
+        // The first ranked, the busiest
+        expect(arm(markers[13]!).classList.contains("is-hidden")).toBe(false);
+        expect(arm(markers[14]!).classList.contains("is-hidden")).toBe(true);
+
+        map.jumpTo({ zoom: 7 });
+        codes().update();
+        expect(shownCodes()).toBe(20);
+      });
+
+      it("shows eight on a phone", () => {
+        Object.defineProperty(window, "innerWidth", {
+          value: 390,
+          configurable: true,
+          writable: true,
+        });
+        markers = spread();
+
+        codes().update();
+
+        expect(shownCodes()).toBe(8);
+      });
+
+      it("shows them all in an overview", () => {
+        markers = spread();
+        overview = true;
+
+        codes().update();
+
+        expect(shownCodes()).toBe(20);
+      });
+    });
+
+    it("measures the codes again once the page's fonts have loaded", () => {
+      const fonts = new EventTarget();
+      Object.defineProperty(document, "fonts", {
+        value: fonts,
+        configurable: true,
+      });
+      try {
+        const face = markers[0]!.element.querySelector(".airport-code-face")!;
+        const measure = vi.fn(() => 40);
+        Object.defineProperty(face, "offsetWidth", { get: measure });
+        codes().update();
+        const measured = measure.mock.calls.length;
+        expect(measured).toBeGreaterThan(0);
+        // Known from then on
+        map.emit("move");
+        vi.advanceTimersToNextFrame();
+        expect(measure).toHaveBeenCalledTimes(measured);
+
+        // The fallback face was measured, the local one may be wider
+        fonts.dispatchEvent(new Event("loadingdone"));
+        vi.advanceTimersToNextFrame();
+
+        expect(measure.mock.calls.length).toBeGreaterThan(measured);
+      } finally {
+        Reflect.deleteProperty(document, "fonts");
+      }
+    });
+
     it("takes an offscreen dot out of the tab order until it comes back", () => {
       const airport = marker("EDMV Vilshofen", 300, 606);
       markers = [airport];

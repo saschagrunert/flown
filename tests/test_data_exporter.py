@@ -514,6 +514,31 @@ class TestDropDuplicatePaths:
         metadata = [{}, {"aircraft_registration": "D-EFGH"}]
         assert _drop({2025: [0, 1]}, paths, metadata) == {2025: [1]}
 
+    def test_the_copy_that_names_its_airports_is_kept(self):
+        """Not one whose placemark has no name, and so no route."""
+        paths = [_two_point_path(0), _two_point_path(0)]
+        metadata = [{}, {"start_airport": "EDAQ Halle-Oppin", "end_airport": None}]
+        assert _drop({2025: [0, 1]}, paths, metadata) == {2025: [1]}
+
+    def test_a_named_copy_without_a_route_is_not_put_behind(self):
+        """A name of one airport, a known code, gives no route."""
+        paths = [_two_point_path(0), _two_point_path(0)]
+        metadata = [
+            {"airport_name": "EDDP Leipzig"},
+            {"airport_name": "Flight with Anna", "start_airport": "EDDP Leipzig"},
+        ]
+        assert _drop({2025: [0, 1]}, paths, metadata) == {2025: [0]}
+
+    def test_the_copy_with_timestamps_is_kept_before_the_named_one(self):
+        """The times give the replay, the speeds and the landings."""
+        timed = _path(
+            (50.0, 8.0, 100.0, "2025-03-15T10:00:00Z"),
+            (50.1, 8.1, 200.0, "2025-03-15T10:01:00Z"),
+        )
+        paths = [_two_point_path(0), timed]
+        metadata = [{"start_airport": "EDDS Stuttgart", "end_airport": None}, {}]
+        assert _drop({2025: [0, 1]}, paths, metadata) == {2025: [1]}
+
     def test_the_copy_with_timestamps_is_kept(self):
         """A LineString holds the points of a track, but not their times."""
         timed = _path(
@@ -1369,6 +1394,31 @@ class TestSiteOutput:
         assert later.pop("app.js") == 1735689600
         assert set(later.values()) == {1735776000}
 
+    def test_a_build_dated_back_drops_a_later_day(self, tmp_path):
+        """SOURCE_DATE_EPOCH before the last build: its day goes, code too.
+
+        Kept, a file would carry the real day of the build before, which may
+        be the day after a flight.
+        """
+        out = tmp_path / "out"
+
+        def publish(day, page):
+            with SiteOutput(
+                out, out / "data", ("app.js",), build_day=day, code_files=("app.js",)
+            ) as site:
+                _stage_site(site, version="same")
+                (site.site_stage / "app.js").write_text("code")
+                (site.site_stage / "index.html").write_text(page)
+                site.publish([2025])
+            return {
+                path.relative_to(out).as_posix(): path.stat().st_mtime
+                for path in out.rglob("*")
+                if path.is_file()
+            }
+
+        publish(1735776000, "one")
+        assert set(publish(1735689600, "two").values()) == {1735689600}
+
     def test_a_time_of_day_left_by_an_older_build_goes(self, tmp_path):
         """Even for a file the build did not change: it may date a flight."""
         out = tmp_path / "out"
@@ -1745,13 +1795,29 @@ class TestSiteOutput:
         assert (out / "data").is_dir()
         assert _stages(out) == []
 
-    @pytest.mark.parametrize("dangerous", ["/", str(os.path.expanduser("~"))])
-    def test_dangerous_data_dir_rejected(self, tmp_path, dangerous):
-        with pytest.raises(OutputRefusedError, match="dangerous"):
-            SiteOutput(tmp_path, dangerous)
+    @staticmethod
+    def _dangerous(which, tmp_path, monkeypatch):
+        """The root, or a home of the test's own.
 
-    @pytest.mark.parametrize("dangerous", ["/", str(os.path.expanduser("~"))])
-    def test_dangerous_output_dir_rejected(self, dangerous):
+        Not the developer's: a guard that regressed would write a site
+        into it.
+        """
+        if which == "/":
+            return "/"
+        home = tmp_path / "home"
+        home.mkdir()
+        monkeypatch.setenv("HOME", str(home))
+        return str(home)
+
+    @pytest.mark.parametrize("which", ["/", "home"])
+    def test_dangerous_data_dir_rejected(self, tmp_path, monkeypatch, which):
+        dangerous = self._dangerous(which, tmp_path, monkeypatch)
+        with pytest.raises(OutputRefusedError, match="dangerous"):
+            SiteOutput(tmp_path / "out", dangerous)
+
+    @pytest.mark.parametrize("which", ["/", "home"])
+    def test_dangerous_output_dir_rejected(self, tmp_path, monkeypatch, which):
+        dangerous = self._dangerous(which, tmp_path, monkeypatch)
         with pytest.raises(OutputRefusedError, match="dangerous"):
             SiteOutput(dangerous, os.path.join(dangerous, "data"))
 

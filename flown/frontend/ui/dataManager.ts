@@ -617,10 +617,12 @@ export class DataManager {
   /**
    * The heat lines of the points the heatmap shows, worked out once they
    * can show soon: with the heatmap shown and a zoom that ended a level
-   * short of the first visible traces (see HEAT_LINES) or further in,
-   * once per set of points. They are the same flights as the points, and
-   * 150000 segments take the year worker 80 to 95 ms, which a hidden or
-   * zoomed out heatmap has no use for. Worked out in a frame of the zoom,
+   * short of the first visible traces (HEAT_LINES.overviewZoom, from which
+   * their cores draw each flight as a fine trace over the heatmap) or
+   * further in, once per set of points, so on almost every view of the
+   * map. They are the same flights as the points, and 150000 segments take
+   * the year worker 80 to 95 ms, which only a hidden heatmap or a view of
+   * the whole globe has no use for. Worked out in a frame of the zoom,
    * they held up the pinch that crossed into them; a zoom in from a level
    * short of them finds them ready. The lines of other points are taken
    * off meanwhile: a zoom from further out would show them until it ends.

@@ -559,6 +559,55 @@ class TestDeduplicateAirports:
 
         assert deduplicate_airports(metadata, [path]) == []
 
+    @pytest.mark.parametrize("name", ["", "Log Start: 04 Feb 2025"])
+    def test_a_path_without_a_name_keeps_the_airports_of_its_landings(self, name):
+        """A placemark without a name of its own still landed somewhere."""
+        path = _path((51.552, 12.058, 100), (51.553, 12.06, 100))
+        metadata: list[PathMetadata] = [
+            {
+                "start_point": [51.552, 12.058, 100],
+                "airport_name": name,
+                "start_airport": "EDAQ Halle-Oppin",
+                "end_airport": "EDAQ Halle-Oppin",
+            }
+        ]
+        endpoints: dict[tuple[int, bool], str] = {}
+
+        result = deduplicate_airports(metadata, [path], endpoints=endpoints)
+
+        assert [a.name for a in result] == ["EDAQ Halle-Oppin"]
+        assert endpoints == {
+            (0, False): "EDAQ Halle-Oppin",
+            (0, True): "EDAQ Halle-Oppin",
+        }
+
+    @pytest.mark.parametrize("name", ["SOLO flight", "EDXX Home strip"])
+    def test_a_word_shaped_like_a_code_is_no_marker(self, name):
+        """Two such flights are no airport SOLO at the first one's place.
+
+        A code the database does not know among other words cannot be told
+        from it; the whole name as a code can (see the next test).
+        """
+        paths = [
+            _path((50.0, 8.5, 100), (50.1, 8.6, 200)),
+            _path((51.0, 9.5, 100), (51.1, 9.6, 200)),
+        ]
+        metadata: list[PathMetadata] = [
+            {"start_point": [p[0].lat, p[0].lon, 100], "airport_name": name}
+            for p in paths
+        ]
+
+        assert deduplicate_airports(metadata, paths) == []
+
+    def test_a_name_that_is_a_code_alone_is_a_marker(self):
+        """Though the database does not list it."""
+        path = _path((50.0, 8.5, 100), (50.1, 8.6, 200))
+        metadata: list[PathMetadata] = [
+            {"start_point": [50.0, 8.5, 100], "airport_name": "EDXX"}
+        ]
+
+        assert [a.name for a in deduplicate_airports(metadata, [path])] == ["EDXX"]
+
     def test_invalid_route_names_do_not_borrow_or_hide_nearby_markers(self):
         path = _path((50.0, 8.5, 100), (50.1, 8.6, 200))
         metadata: list[PathMetadata] = [
@@ -797,10 +846,14 @@ class TestIcaoCodesNeverMerge:
 
     @pytest.mark.parametrize("coded_first", [True, False])
     def test_code_wins_whatever_the_order(self, coded_first):
-        """The coded entry must not lose its marker to a nearby plain name."""
+        """The coded entry must not lose its marker to a nearby plain name.
+
+        A code the airport database knows: one it does not is no airport
+        ("SOLO flight").
+        """
         coded: PathMetadata = {
             "start_point": [49.2, 9.5, 200.0],
-            "airport_name": "ZZTX Field",
+            "airport_name": "EDDC Dresden",
             "start_airport": None,
             "end_airport": None,
         }
@@ -809,7 +862,7 @@ class TestIcaoCodesNeverMerge:
         path = _path((49.2, 9.5, 200.0), (49.3, 9.6, 200.0))
         metadata = [coded, plain] if coded_first else [plain, coded]
         result = deduplicate_airports(metadata, [path, path])
-        assert [a.name for a in result] == ["ZZTX Field"]
+        assert [a.name for a in result] == ["EDDC Dresden"]
 
 
 class TestAntimeridian:

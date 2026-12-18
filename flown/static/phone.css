@@ -459,8 +459,9 @@
   }
 }
 
-/* The bar stays in thumb reach. Keep the shortcuts off sheets, popups,
-   the compass and the selection's own controls. */
+/* The bar stays in thumb reach. Keep the shortcuts off sheets, popups
+   and the compass; the selection's chip takes the top edge, and the
+   summary of the selected flights stands above their profile. */
 @media (max-width: 767.98px) and (min-height: 600px) {
   body:has(.mobile-bar):not(
       .stats-open,
@@ -468,7 +469,7 @@
       .replay-all-active,
       .hotspot-tour-active,
       .cross-section-open
-    ):has(#selection-chip[hidden]):not(
+    ):not(
       :has(
         .mobile-sheet.is-open,
         .maplibregl-popup,
@@ -497,7 +498,8 @@
     padding-right: var(--space-sm);
     border-right: 1px solid var(--color-border);
   }
-  body:has(#share-btn[aria-disabled="true"]) #phone-share {
+  body:has(#share-btn[aria-disabled="true"]) #phone-share,
+  body:has(#selection-chip:not([hidden])) :is(#phone-brand, #phone-share) {
     display: none;
   }
   #phone-share {
@@ -514,6 +516,12 @@
     white-space: nowrap;
     max-width: 95%;
     font-size: var(--text-sm);
+  }
+  .profile-open #phone-summary {
+    bottom: calc(
+      var(--mobile-bar-h) + var(--safe-bottom) + var(--attribution-h) +
+        var(--space-sm) * 2 + var(--flight-profile-h, 0px)
+    );
   }
   #phone-summary .overview-data:not([hidden]) {
     display: flex;

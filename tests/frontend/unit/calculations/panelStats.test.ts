@@ -302,7 +302,7 @@ describe("panel statistics", () => {
       expect(stats.max_groundspeed_knots).toBe(140);
       expect(stats.avg_groundspeed_knots).toBe(130);
       expect(stats.total_flight_time_seconds).toBe(100);
-      expect(stats.total_flight_time_str).toBe("0h 1m");
+      expect(stats.total_flight_time_str).toBe("0h 01m");
       // 5 segments plus the end point of each of the 4 paths they belong to
       expect(stats.total_points).toBe(9);
     });

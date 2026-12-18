@@ -10,15 +10,14 @@
  * (DrawnRuns); this module finds the segment nearest to the pointer among
  * them.
  */
-import {
-  Point as PointClass,
-  Popup,
-  type LngLat,
-  type Map as MapLibreMap,
-  type MapGeoJSONFeature,
-  type MapMouseEvent,
-  type Point,
+import type {
+  LngLat,
+  Map as MapLibreMap,
+  MapGeoJSONFeature,
+  MapMouseEvent,
+  Point,
 } from "maplibre-gl";
+import { Point as PointClass, Popup } from "../utils/maplibre";
 import type { MapApp } from "../mapApp";
 import type {
   PathHit,

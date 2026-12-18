@@ -299,16 +299,16 @@ Kept in the site:
 - Per flight, the number of full-stop landings, touch-and-goes and go-arounds,
   and the field and runway of each touchdown, without a time
 - Flight time per year and per aircraft
-- Airport names: a placemark name that holds an ICAO code (`EDDS`,
-  `EDAQ Halle-Oppin`), and both sides of a route name as written, with or
-  without a code (`Home strip - Aunt farm`). A route name between two people
-  (`Anna Mueller - Bob Smith`) therefore publishes their names as airports,
-  unless a field with a code is next to them. The build warns with every name it
-  publishes that is not the name the airport database gives its code
-  (`EDDS Stuttgart`), so a name that only looks like one (`ANNA Mueller`) is
-  named too, and so is one with codes the parser could not name it by
-  (`Anna EDDS EDDF`); `--list` names them below its table. Without an airport
-  database the build cannot tell them apart and says so once
+- Airport names: a placemark name that holds an ICAO code OurAirports knows
+  (`EDDS`, `EDAQ Halle-Oppin`) or is nothing but a code, and both sides of a
+  route name as written, with or without a code (`Home strip - Aunt farm`). A
+  route name between two people (`Anna Mueller - Bob Smith`) therefore publishes
+  their names as airports, unless a field with a code is next to them. The build
+  warns with every name it publishes that is not the name the airport database
+  gives its code (`EDDS Stuttgart`), so a name that only looks like one
+  (`ANNA Mueller`) is named too, and so is one with codes the parser could not
+  name it by (`Anna EDDS EDDF`); `--list` names them below its table. Without an
+  airport database the build cannot tell them apart and says so once
 - The aircraft registration and type of a file name (`1_DEHYL_DA40.kml`); the
   registration only when it starts with an ICAO nationality mark (`D-EHYL`,
   `DEHYL`, `OE-AKI`, `N12345`; a mark of one letter with as many characters
@@ -446,7 +446,7 @@ Removed from the site:
   before uncovered: all of it goes, not only its dates
 
 The CARTO key is a public client-side tile key. It is embedded in the generated
-`map_config.js` and in the two base map URLs `index.html` preloads, and
+`map_config.js` and in the base map style URL `index.html` preloads, and
 published with the site by design, because the browser needs it to load the base
 map. The generated site is not committed; the key lives in the repository
 secrets and in the deployed site only.

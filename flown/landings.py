@@ -11,8 +11,9 @@ precision, so both count as one) and the ``touchdowns`` as a list of
 
 The rules, per timed fix of a flight:
 
-- A field is the nearest airport of the database (one with a runway, so
-  no heliport) within ``FIELD_RADIUS_KM``. Its ground is the elevation the
+- A field is the nearest airport of the database within
+  ``FIELD_RADIUS_KM``, neither a heliport nor a closed one (see
+  ``field_index``). Its ground is the elevation the
   database gives plus the logger's offset: how far the altitudes the
   logger recorded while taxiing at known fields are above their published
   elevations, the median over the whole flight. A GPS altitude is off by
@@ -73,7 +74,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from .airport_lookup import (
     database_airport_name,
-    extract_icao_codes_from_name,
+    known_icao_codes,
     load_airport_database,
     load_runway_database,
 )
@@ -126,7 +127,6 @@ ARMED_CLIMB_FT = 400.0
 # groundspeed
 CONTACT_FT = 60.0
 CONTACT_KNOTS = 35.0
-# Groundspeed below which a touchdown ends in a full stop
 # Climb after a touchdown or the lowest point of an approach that is a
 # touch-and-go or a go-around
 CLIMB_AWAY_FT = 300.0
@@ -241,10 +241,12 @@ def field_index(
 ) -> FieldIndex:
     """The fields of the airport and runway databases.
 
-    An airport counts as a field when the runway list has a runway for it,
-    which leaves out heliports (their "runways" are pads, H1) and anything
-    else without one. Without a runway list every airport of the database
-    counts, and no touchdown gets a runway.
+    An airport counts as a field when the runway list has a runway for it
+    and it is no heliport and not closed (see ``AirportRecord.field``):
+    nearly a thousand heliports have numbered "runways", and a closed
+    airport keeps its own, some of them a few hundred metres from an open
+    one. Without a runway list every open airport of the database counts
+    that is no heliport, and no touchdown gets a runway.
     """
     if airports is None:
         airports = load_airport_database()
@@ -254,11 +256,12 @@ def field_index(
         return FieldIndex(
             Field(ident, record.lat, record.lon, _feet(record.elevation_m))
             for ident, record in airports.items()
+            if record.field
         )
     return FieldIndex(
         Field(ident, record.lat, record.lon, _feet(record.elevation_m), ends)
         for ident, record in airports.items()
-        if (ends := runways.get(ident))
+        if record.field and (ends := runways.get(ident))
     )
 
 
@@ -709,7 +712,7 @@ def name_airports(metadata: PathMetadata, landings: FlightLandings | None) -> No
         return
     if metadata.get("start_airport") is not None or metadata.get("end_airport"):
         return
-    if extract_icao_codes_from_name(strip_dates(metadata.get("airport_name"))):
+    if known_icao_codes(strip_dates(metadata.get("airport_name"))):
         return
     if landings.departure is not None:
         metadata["start_airport"] = (

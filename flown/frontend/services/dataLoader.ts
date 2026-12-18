@@ -851,8 +851,16 @@ export class DataLoader {
         // Callers that shared the request are told once
         if (!siteData.metadata) {
           siteData.metadata = metadata;
-          this.onMetadata?.(metadata);
           this.sizeDownloads();
+          // The metadata has loaded whatever its listener makes of it. Had
+          // a listener that throws failed the load, the page would say the
+          // flights could not be loaded, and the later calls, which return
+          // what is cached, would never tell the listener again.
+          try {
+            this.onMetadata?.(metadata);
+          } catch (error) {
+            logError("Error taking in metadata:", error);
+          }
         }
       }
       return siteData.metadata;

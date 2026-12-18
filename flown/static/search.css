@@ -41,6 +41,11 @@
 .location-search[hidden] {
   display: none;
 }
+/* Beside the search box the panel stands where the selection chip is at the
+   top of a wide window: the chip steps aside while it is open */
+body:has(.location-search.is-anchored:not([hidden])) #selection-chip {
+  visibility: hidden;
+}
 /* The button's place, which the script measures as the panel opens, as
    the window changes size, as the column scrolls and as it moves beside
    the statistics */

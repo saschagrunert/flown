@@ -266,7 +266,9 @@ export const HEATMAP_CLUSTER = { radius: 6, maxZoom: 8 } as const;
  * handed over a level earlier, from 10 to 11.5, and a map of a few towns
  * showed thin lines where a heatmap was still wanted; fading out from
  * 11.75, its widened glow lies round the lines as a halo on the way out.
- * Map units.
+ * Further out, from `overviewZoom`, the cores of the lines are drawn as a
+ * fine trace of every flight in one light blue over the heatmap (see
+ * heatLinesPaint in ui/heatmapPaint.ts). Map units.
  */
 export const HEAT_LINES = {
   overviewZoom: 3,

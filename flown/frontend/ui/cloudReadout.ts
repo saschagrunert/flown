@@ -563,7 +563,9 @@ export function followCloudReadout(app: MapApp): void {
    * with it
    */
   const onKey = (e: KeyboardEvent): void => {
-    if (e.key !== "Escape" || !box || box.hidden) return;
+    // Not one the Tools menu took, which listens as the event comes down
+    // too and was there first
+    if (e.key !== "Escape" || e.defaultPrevented || !box || box.hidden) return;
     e.preventDefault();
     hide();
     dismissedAt = pointer;

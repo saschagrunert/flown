@@ -10,14 +10,17 @@
   // alone (`--include files`), and this pass, which counts the tests as
   // users, for the exports: one that neither the app nor a test imports
   // still fails. The entry points' own exports are checked too
-  // (`includeEntryExports`): each is what a lazy bundle hands the app.
+  // (`includeEntryExports`): those of a lazy bundle are what it hands the
+  // app.
   "entry": [
-    "flown/frontend/mapApp.ts!",
+    "flown/frontend/appEntry.ts!",
     "flown/frontend/features.ts!",
     "flown/frontend/wrapped.ts!",
     "flown/frontend/search.ts!",
+    "flown/frontend/phone.ts!",
     "flown/frontend/extras.ts!",
     "flown/frontend/local.ts!",
+    "flown/frontend/services/yearWorker.ts!",
     "flown/frontend/services/localWorker.ts!",
     "scripts/*.js",
     "tests/**/*.test.ts",

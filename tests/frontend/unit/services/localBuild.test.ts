@@ -23,6 +23,7 @@ import type {
 class FakeWorker implements LocalWorkerLike {
   onmessage: ((event: MessageEvent<WorkerMessage>) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
+  onmessageerror: ((event: MessageEvent) => void) | null = null;
   readonly posted: [BuildRequest, Transferable[]][] = [];
   terminated = 0;
 
@@ -229,6 +230,18 @@ describe("LocalBuilder", () => {
     workers[0]!.failToLoad();
 
     await expect(one).rejects.toThrow(WORKER_LOAD_FAILED_MESSAGE);
+  });
+
+  it("fails the builds and lets the worker go on an answer that cannot be read", async () => {
+    const { builder, workers } = setup();
+    const one = builder.build([], false, vi.fn());
+
+    // A messageerror: the build would have waited for good
+    workers[0]!.onmessageerror!(new MessageEvent("messageerror"));
+
+    await expect(one).rejects.toThrow(WORKER_FAILED_MESSAGE);
+    expect(workers[0]!.terminated).toBe(1);
+    expect(builder.busy).toBe(false);
   });
 
   it("says to check the connection when offline, whatever the error", async () => {

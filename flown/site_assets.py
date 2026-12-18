@@ -27,6 +27,7 @@ from .cache import atomic_bytes_write, atomic_text_write
 from .exceptions import FlownError
 from .logger import logger
 from .previews import PREVIEW_FILE_PATTERNS, PREVIEW_FILES, page_preview_tags
+from .types import COORDINATE_DECIMALS
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -156,6 +157,7 @@ VENDOR_FILES = (
     "plex-mono.woff2",
     "inter-license.txt",
     "plex-mono-license.txt",
+    "lucide-license.txt",
     "maplibre-gl.mjs",
     "maplibre-gl-worker.mjs",
     "maplibre-gl.css",
@@ -400,12 +402,9 @@ def warn_about_a_stale_bundle() -> None:
         )
 
 
-#: The base style the app fetches (CARTO_STYLE_URL in baseStyle.ts), and the
-#: index of the vector tiles it names, which MapLibre asks for next
+#: The base style the app fetches (CARTO_STYLE_URL in baseStyle.ts). It names
+#: the URLs of its vector tiles itself, so MapLibre asks for no tile index
 CARTO_STYLE_URL = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
-CARTO_TILEJSON_URL = (
-    "https://tiles.basemaps.cartocdn.com/vector/carto.streets/v1/tiles.json"
-)
 
 
 def _carto_api_key() -> str:
@@ -414,20 +413,19 @@ def _carto_api_key() -> str:
 
 
 def _carto_preloads(api_key: str) -> str:
-    """Preloads of CARTO's style and tile index, as the page asks for them.
+    """A preload of CARTO's style, as the page asks for it.
 
-    Without them each is a round trip that only starts once the one before
-    has answered: the page's scripts, the map's start, the style and then
-    the index. A preload is only used for the very same URL, so the key goes
-    on as the page puts it on (encodeURIComponent, see cartoStyleUrl and
-    cartoTransformRequest in baseStyle.ts), and none goes on without one.
+    Without it the style is a round trip that only starts once the page's
+    scripts have run and the map has started. A preload is only used for the
+    very same URL, so the key goes on as the page puts it on
+    (encodeURIComponent, see cartoStyleUrl in baseStyle.ts), and none goes
+    on without one.
     """
     # encodeURIComponent leaves these as they are, and quote() does not
     query = "?key=" + quote(api_key, safe="!*'()") if api_key else ""
-    return "".join(
+    return (
         '<link rel="preload" as="fetch" crossorigin '
-        f'href="{html.escape(url + query)}" />'
-        for url in (CARTO_STYLE_URL, CARTO_TILEJSON_URL)
+        f'href="{html.escape(CARTO_STYLE_URL + query)}" />'
     )
 
 
@@ -443,8 +441,8 @@ def render_html(
     ``latest_year`` is the year the page opens on, whose data file is
     preloaded and which the year filter shows from the first paint (the
     page adds the other years once it has read the metadata); None
-    preloads nothing and leaves the filter on all years. CARTO's style and
-    tile index are preloaded after the site's own files. ``site_url`` is
+    preloads nothing and leaves the filter on all years. CARTO's style is
+    preloaded after the site's own files. ``site_url`` is
     where the site is published (see ``previews.normalize_site_url``),
     which the link preview of the page is named by; None leaves the image
     out. ``private`` asks search engines not to index the page.
@@ -628,10 +626,7 @@ def _generate_map_config(
     commit = build_commit()
     # The fields MapConfig in the frontend's mapApp.ts reads
     config = {
-        "bounds": [
-            [extent.min_lat, extent.min_lon],
-            [extent.max_lat, extent.max_lon],
-        ],
+        "bounds": extent.bounds(COORDINATE_DECIMALS),
         "cartoApiKey": carto_api_key,
         "dataDir": data_dir_name,
         "builtOn": build_date(built_at),

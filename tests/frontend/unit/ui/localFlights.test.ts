@@ -11,6 +11,7 @@ import {
   LOCAL_DATA_DIR,
   LOCAL_PANEL_ID,
   CONFIRM_CLEAR_MS,
+  EMPTIED_KEY,
   LocalFlights,
   NO_TERRAIN_KEY,
   REBUILT_ADDRESS_KEY,
@@ -983,15 +984,36 @@ describe("adding files", () => {
         );
       await settle();
       expect(names()).toEqual([]);
-      expect(status().textContent).toBe(REMOVED_MESSAGE);
+      // Another tab's Remove all says why the files dropped here are gone
+      const said = (): string | null =>
+        tab === "this tab" ? status().textContent : alert().textContent;
+      const message =
+        tab === "this tab"
+          ? REMOVED_MESSAGE
+          : REMOVED_MESSAGE + ". Pending drops were cancelled.";
+      expect(said()).toBe(message);
       read(new ArrayBuffer(6));
       await Promise.all([first, second]);
 
       expect(store.putFiles).not.toHaveBeenCalled();
       expect(fake.build).not.toHaveBeenCalled();
-      expect(status().textContent).toBe(REMOVED_MESSAGE);
+      expect(said()).toBe(message);
     },
   );
+
+  it("says nothing of drops after another tab's Remove all when none was pending", async () => {
+    store.listFiles.mockResolvedValue([stored("old.kml")]);
+    await openPanel();
+
+    store.listFiles.mockResolvedValue([]);
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: REMOVED_KEY, newValue: "1" }),
+    );
+    await settle();
+
+    expect(status().textContent).toBe(REMOVED_MESSAGE);
+    expect(alert().textContent).toBe("");
+  });
 
   it("waits for a write after another tab cleared storage and shows any remaining files", async () => {
     store.listFiles.mockResolvedValue([stored("old.kml")]);
@@ -2115,6 +2137,23 @@ describe("removing a file", () => {
     expect(fake.build).not.toHaveBeenCalled();
     expect(status().textContent).toBe(REMOVED_MESSAGE);
     expect(reload).not.toHaveBeenCalled();
+    // Said to the other tabs, which may show the flights of it
+    // (reopenAfterSwitch); not as a Remove all, which would let go of the
+    // drops their panels are keeping
+    expect(localStorage.getItem(EMPTIED_KEY)).not.toBeNull();
+    expect(localStorage.getItem(REMOVED_KEY)).toBeNull();
+  });
+
+  it("tells the other tabs nothing while a removal leaves files kept", async () => {
+    store.listFiles.mockResolvedValue([stored("a.kml"), stored("b.kml")]);
+    await openPanel();
+    store.listFiles.mockResolvedValue([stored("a.kml")]);
+
+    panel().querySelector<HTMLElement>('[data-remove="b.kml"]')!.click();
+    await settle();
+
+    expect(localStorage.getItem(EMPTIED_KEY)).toBeNull();
+    expect(localStorage.getItem(REMOVED_KEY)).toBeNull();
   });
 
   it("says so when the store refuses", async () => {
@@ -3507,6 +3546,176 @@ describe("localStartConfig", () => {
   });
 });
 
+describe("a drop or a build overtaken by what happens meanwhile", () => {
+  /** A listing of the files kept that waits for the test to answer it */
+  function holdListing(): {
+    answer: (files: StoredFile[]) => void;
+    fail: (error: Error) => void;
+  } {
+    let answer!: (files: StoredFile[]) => void;
+    let fail!: (error: Error) => void;
+    store.listFiles.mockReturnValueOnce(
+      new Promise<StoredFile[]>((resolve, reject) => {
+        answer = resolve;
+        fail = reject;
+      }),
+    );
+    return { answer, fail };
+  }
+
+  it("keeps nothing of a folder a Remove all took while it was read", async () => {
+    store.listFiles.mockResolvedValue([stored("old.kml")]);
+    const local = await openPanel();
+    let read!: () => void;
+    const folder = {
+      name: "flights",
+      isDirectory: true,
+      isFile: false,
+      createReader: () => ({
+        readEntries: (resolve: (entries: unknown[]) => void) => {
+          read = () => resolve([]);
+        },
+      }),
+    };
+    const adding = local.add([folder] as unknown as FileSystemEntry[]);
+    await settle();
+    const listed = store.listFiles.mock.calls.length;
+
+    removeAll();
+    await settle();
+    read();
+    await adding;
+
+    // Not even what is kept was read again for it
+    expect(store.listFiles).toHaveBeenCalledTimes(listed);
+    expect(store.putFiles).not.toHaveBeenCalled();
+    expect(status().textContent).toBe(REMOVED_MESSAGE);
+    expect(alert().textContent).toBe("");
+  });
+
+  it("keeps nothing of a drop a Remove all took while the files kept were read", async () => {
+    store.listFiles.mockResolvedValue([stored("old.kml")]);
+    const local = await openPanel();
+    const listing = holdListing();
+    const adding = local.add([file("a.kml")]);
+    await settle();
+
+    removeAll();
+    await settle();
+    listing.answer([stored("old.kml")]);
+    await adding;
+
+    expect(store.putFiles).not.toHaveBeenCalled();
+    expect(fake.build).not.toHaveBeenCalled();
+    expect(status().textContent).toBe(REMOVED_MESSAGE);
+  });
+
+  it("says nothing of a listing that failed for a drop a Remove all took", async () => {
+    store.listFiles.mockResolvedValue([stored("old.kml")]);
+    const local = await openPanel();
+    const listing = holdListing();
+    const adding = local.add([file("a.kml")]);
+    await settle();
+
+    removeAll();
+    await settle();
+    listing.fail(new Error("closed"));
+    await adding;
+
+    expect(alert().textContent).toBe("");
+    expect(status().textContent).toBe(REMOVED_MESSAGE);
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("says the storage failed when the files kept cannot be read for a drop", async () => {
+    const local = await openPanel();
+    store.listFiles.mockRejectedValueOnce(new Error("locked"));
+
+    await local.add([file("a.kml")]);
+
+    expect(alert().textContent).toBe(STORAGE_FAILED_MESSAGE);
+    expect(logError).toHaveBeenCalledWith(
+      "Could not read the files kept:",
+      new Error("locked"),
+    );
+    expect(store.putFiles).not.toHaveBeenCalled();
+    expect(fake.build).not.toHaveBeenCalled();
+  });
+
+  it("starts no worker for a build stopped while the files kept were read", async () => {
+    const local = await openPanel();
+    // The drop's look at what is kept, the panel's after keeping it, and
+    // the build's, which waits
+    store.listFiles
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([stored("a.kml")]);
+    const listing = holdListing();
+    const adding = local.add([file("a.kml")]);
+    await settle();
+    expect(action("cancel").hidden).toBe(false);
+
+    action("cancel").click();
+    expect(status().textContent).toBe(CANCELLED_MESSAGE);
+    listing.answer([stored("a.kml")]);
+    await adding;
+
+    expect(fake.build).not.toHaveBeenCalled();
+    expect(action("cancel").hidden).toBe(true);
+    expect(action("show").hidden).toBe(false);
+    // The read that came back after it takes nothing of what it said
+    expect(status().textContent).toBe(CANCELLED_MESSAGE);
+  });
+
+  it("says nothing of a read that fails after the build was stopped", async () => {
+    const local = await openPanel();
+    store.listFiles
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([stored("a.kml")]);
+    const listing = holdListing();
+    const adding = local.add([file("a.kml")]);
+    await settle();
+
+    action("cancel").click();
+    listing.fail(new Error("gone"));
+    await adding;
+
+    expect(status().textContent).toBe(CANCELLED_MESSAGE);
+    expect(alert().textContent).toBe("");
+  });
+
+  it("settles without a worker when the files kept cannot be read for the build", async () => {
+    const local = await openPanel();
+    store.listFiles
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([stored("a.kml")])
+      .mockRejectedValueOnce(new Error("locked"));
+
+    await local.add([file("a.kml")]);
+
+    expect(fake.build).not.toHaveBeenCalled();
+    expect(alert().textContent).toBe(STORAGE_FAILED_MESSAGE);
+    expect(action("cancel").hidden).toBe(true);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("settles without a worker when nothing is kept by the time the build starts", async () => {
+    const local = await openPanel();
+    // Another tab removed them all meanwhile
+    store.listFiles
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([stored("a.kml")])
+      .mockResolvedValueOnce([]);
+
+    await local.add([file("a.kml")]);
+
+    expect(fake.build).not.toHaveBeenCalled();
+    expect(status().textContent).toBe("");
+    expect(alert().textContent).toBe("");
+    expect(action("cancel").hidden).toBe(true);
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
 describe("reopenAfterSwitch", () => {
   it("opens the panel when it asked to be reopened, once", () => {
     sessionStorage.setItem(REOPEN_KEY, "1");
@@ -3545,6 +3754,78 @@ describe("reopenAfterSwitch", () => {
     window.dispatchEvent(
       new StorageEvent("storage", { key: REMOVED_KEY, newValue: "1" }),
     );
+    expect(mock.stateManager.cancelSave).toHaveBeenCalled();
+    expect(localStorage.getItem(LOCAL_STATE_KEY)).toBeNull();
+    expect(showSite).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a drop here when another tab removed the last file", async () => {
+    const lifetime = new AbortController();
+    const mock = createMockApp({
+      config: { localFlights: INFO },
+      signal: lifetime.signal,
+    });
+    const showSite = vi.fn<() => void>();
+    reopenAfterSwitch(asMapApp(mock), undefined, showSite);
+    // The panel's and the drop's look at what is kept, which wait
+    store.listFiles.mockReturnValue(new Promise(() => {}));
+    toggleLocalFlights(asMapApp(mock), [file("a.kml")]);
+    await settle();
+
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: EMPTIED_KEY, newValue: "1" }),
+    );
+
+    expect(showSite).not.toHaveBeenCalled();
+    // A Remove all cancels the drop, and goes
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: REMOVED_KEY, newValue: "1" }),
+    );
+    expect(showSite).toHaveBeenCalledTimes(1);
+    lifetime.abort();
+  });
+
+  it("goes once a drop here kept nothing after the last file went there", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const lifetime = new AbortController();
+    const mock = createMockApp({
+      config: { localFlights: INFO },
+      signal: lifetime.signal,
+    });
+    const showSite = vi.fn<() => void>();
+    reopenAfterSwitch(asMapApp(mock), undefined, showSite);
+    let answer!: (files: StoredFile[]) => void;
+    store.listFiles.mockReturnValue(
+      new Promise<StoredFile[]>((resolve) => (answer = resolve)),
+    );
+    // Nothing of the drop can be kept
+    store.putFiles.mockRejectedValue(new Error("full"));
+    toggleLocalFlights(asMapApp(mock), [file("a.kml")]);
+    await vi.advanceTimersByTimeAsync(0);
+
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: EMPTIED_KEY, newValue: "1" }),
+    );
+    expect(showSite).not.toHaveBeenCalled();
+    answer([]);
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(showSite).toHaveBeenCalledTimes(1);
+    expect(mock.stateManager.cancelSave).toHaveBeenCalled();
+    lifetime.abort();
+    vi.useRealTimers();
+  });
+
+  it("does the same when another tab removed the last file", () => {
+    const mock = createMockApp({ config: { localFlights: INFO } });
+    const showSite = vi.fn<() => void>();
+    reopenAfterSwitch(asMapApp(mock), undefined, showSite);
+    localStorage.setItem(LOCAL_STATE_KEY, "{}");
+
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: EMPTIED_KEY, newValue: "1" }),
+    );
+
     expect(mock.stateManager.cancelSave).toHaveBeenCalled();
     expect(localStorage.getItem(LOCAL_STATE_KEY)).toBeNull();
     expect(showSite).toHaveBeenCalledTimes(1);

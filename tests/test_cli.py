@@ -435,7 +435,14 @@ class TestOutputHandling:
         assert not (input_dir / "index.html").exists()
 
     @pytest.mark.parametrize("dangerous", ["/", "~"])
-    def test_dangerous_output_dir_refused(self, workspace, capsys, dangerous):
+    def test_dangerous_output_dir_refused(
+        self, workspace, capsys, monkeypatch, tmp_path, dangerous
+    ):
+        # A home of the test's own: a guard that regressed would otherwise
+        # write a site into the developer's home
+        home = tmp_path / "home"
+        home.mkdir()
+        monkeypatch.setenv("HOME", str(home))
         _, kml, _ = workspace
         with pytest.raises(SystemExit) as exc_info:
             _run([str(kml), "--output-dir", os.path.expanduser(dangerous)])

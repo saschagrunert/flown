@@ -50,6 +50,14 @@ class TestExportAirportsData:
             ]
         }
 
+    def test_to_the_precision_of_the_tracks(self, tmp_path, parse_data):
+        """A field without a database entry stands at a flight's first fix."""
+        export_airports_data(
+            [_airport("Home strip", 51.2468793, 11.9581255)], str(tmp_path)
+        )
+        (marker,) = parse_data(tmp_path / "airports.json")["airports"]
+        assert (marker["lat"], marker["lon"]) == (51.24688, 11.95813)
+
     def test_only_the_marker_fields_are_exported(self, tmp_path, parse_data):
         export_airports_data([_airport("EDDS Stuttgart")], str(tmp_path))
         data = parse_data(tmp_path / "airports.json")

@@ -3,7 +3,7 @@
  * Extracted from MapApp to reduce file size and improve modularity
  */
 
-import { Marker } from "maplibre-gl";
+import { Marker } from "./utils/maplibre";
 import {
   airportControl,
   codeOwnerAt,

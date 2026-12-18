@@ -9,7 +9,20 @@ from bisect import bisect_left, bisect_right
 from collections import deque
 from dataclasses import dataclass
 from itertools import pairwise
-from math import atan2, cos, degrees, hypot, log, pi, radians, sin, sqrt, tan
+from math import (
+    atan2,
+    ceil,
+    cos,
+    degrees,
+    floor,
+    hypot,
+    log,
+    pi,
+    radians,
+    sin,
+    sqrt,
+    tan,
+)
 from typing import TYPE_CHECKING, Protocol
 
 from .constants import FEET_TO_METERS, KM_TO_NAUTICAL_MILES, SECONDS_PER_HOUR
@@ -417,3 +430,25 @@ class CoordinateExtent:
             min(point.lon for point in points),
             max(point.lon for point in points),
         )
+
+    def bounds(self, decimals: int) -> list[list[float]]:
+        """The extent as the map's bounds, ``[[south, west], [north, east]]``.
+
+        Rounded outward to ``decimals``, the precision the site publishes
+        the tracks at: no corner is more exact than a fix of the site,
+        and none cuts a track off.
+        """
+        scale = 10.0**decimals
+
+        # Scaled and rounded to a thousandth first: 8.014 is 801399.99...
+        # scaled, which is not west of 8.014
+        def down(value: float) -> float:
+            return round(floor(round(value * scale, 3)) / scale, decimals)
+
+        def up(value: float) -> float:
+            return round(ceil(round(value * scale, 3)) / scale, decimals)
+
+        return [
+            [down(self.min_lat), down(self.min_lon)],
+            [up(self.max_lat), up(self.max_lon)],
+        ]

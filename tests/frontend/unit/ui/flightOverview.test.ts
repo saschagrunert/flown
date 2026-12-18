@@ -32,7 +32,7 @@ describe("flight overview", () => {
     expect(desktop.textContent).toContain("4 flights");
     app.selectedAircraft = "D-EAGJ";
     expect(desktop.textContent).toMatch(
-      /Flight time0h 1m2 flights · [\d,]+ nm · 2 airports/,
+      /Flight time0h 01m2 flights · [\d,]+ nm · 2 airports/,
     );
     expect(phone.textContent).toContain("2 flights · 2 airports");
     app.selectedPathIds = new Set([2, 4]);

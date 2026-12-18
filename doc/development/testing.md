@@ -151,16 +151,17 @@ they are in `3d-relief.spec.ts`, which sorts first and starts them at once, and
 in the `desktop` project the last two of them (`HEAVY_SECOND`, tagged
 `@heavy-2`) run in a second heavy job. The real build of Your flights with
 Pyodide (`local-flights-pyodide.spec.ts`, `FLOWN_E2E_PYODIDE=1`) runs in the
-`pyodide` job: on every push to main, weekly, and in a pull request that changes
-any of its inputs: the Python of the package, the template, the worker and what
-it imports, the panel of Your flights, the build of the bundles, the
-dependencies, the workflow and its actions, `playwright.config.ts` or the spec,
-the modules of `tests/e2e` it imports and the flights it drops. It needs
-Pyodide's CDN, so it gates nothing. In CI a failed test of the `desktop` project
-is retried once, which only tells a flaky failure from a steady one:
-`failOnFlakyTests` fails the run either way. The `mobile`, `visual`,
-`visual-phone`, `webkit` and `webkit-desktop` projects do not retry, and neither
-do the heavy tests, where one attempt takes minutes.
+`pyodide` job: weekly, in a manual run, and in a pull request or a push to main
+that changes any of its inputs (a push of more than one commit at once runs it
+regardless): the Python of the package, the template, the worker and what it
+imports, the panel of Your flights, the build of the bundles, the dependencies,
+the workflow and its actions, `playwright.config.ts` or the spec, the modules of
+`tests/e2e` it imports and the flights it drops. It needs Pyodide's CDN, so it
+gates nothing. In CI a failed test of the `desktop` project is retried once,
+which only tells a flaky failure from a steady one: `failOnFlakyTests` fails the
+run either way. The `mobile`, `visual`, `visual-phone`, `webkit` and
+`webkit-desktop` projects do not retry, and neither do the heavy tests, where
+one attempt takes minutes.
 
 ### The site under test
 
@@ -169,7 +170,8 @@ the same checks), which must be built from the current sources first. A fixture
 every spec gets (`tests/e2e/site-check.ts`) compares the build hash in
 `docs/mapApp.bundle.js` with the checkout (the frontend sources, the
 stylesheets, the build configuration and the pinned versions of esbuild, Lucide
-and the vendored maplibre-gl, html-to-image and flag-icons, see
+and the vendored maplibre-gl, html-to-image, flag-icons and the fonts
+(`@fontsource-variable/inter` and `@fontsource/ibm-plex-mono`), see
 [`scripts/README.md`](../../scripts/README.md#source-hashjs)) and fails the
 tests with a hint when they differ. It also fails them when the hash of the
 generator in `docs/map_config.js` (`generator`: the Python package, its

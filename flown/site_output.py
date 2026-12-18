@@ -151,12 +151,23 @@ def day_mtime(staged: Path, target: Path, day_start: int, keep: bool = True) -> 
     even when it did not change, or it would keep the day of the build that
     first published it, the day after its flight, for as long as the site
     exists.
+
+    A time on a later day than ``day_start`` is replaced as well: a build
+    dated back with SOURCE_DATE_EPOCH would otherwise keep the real day of
+    the build before it, which may be the day after a flight. Such a file
+    moves back in time, so a server comparing times by age may hand out
+    its old copy to a browser that has it; serve a site dated back with
+    ``FLOWN_STABLE_MTIMES=1`` or a server that compares for equality.
     """
     try:
         previous = int(target.stat().st_mtime)
     except OSError:
         return day_start
-    if not _is_day_mtime(previous) or (not keep and previous < day_start):
+    if (
+        not _is_day_mtime(previous)
+        or previous >= day_start + 86400
+        or (not keep and previous < day_start)
+    ):
         return day_start
     if target.stat().st_size == staged.stat().st_size and filecmp.cmp(
         staged, target, shallow=False

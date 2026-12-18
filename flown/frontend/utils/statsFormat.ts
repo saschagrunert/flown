@@ -101,12 +101,13 @@ export function markFlightTimeUnits(
 }
 
 /**
- * Format seconds into flight time string (e.g., "2h 30m")
+ * Format seconds into flight time string (e.g., "2h 30m", "1h 03m"). The
+ * minutes always take two digits, so the times of a column line up.
  * @param seconds - Total seconds
  * @returns Formatted flight time
  */
 export function formatFlightTime(seconds: number): string {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
-  return `${hours}h ${minutes}m`;
+  return `${hours}h ${String(minutes).padStart(2, "0")}m`;
 }

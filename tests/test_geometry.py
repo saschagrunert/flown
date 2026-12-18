@@ -15,6 +15,7 @@ from flown.geometry import (
     MAX_LATITUDE,
     METRES_PER_DEGREE,
     TERRAIN_MAX_LATITUDE,
+    CoordinateExtent,
     haversine_distance,
     heading_difference,
     longitude_difference,
@@ -563,3 +564,14 @@ class TestTrimPathEndsOnTheFlight:
         assert [point[:2] for point in trim_path_ends(fixes, 300)] == [
             point[:2] for point in trim_path_ends(untimed, 300)
         ]
+
+
+class TestCoordinateExtentBounds:
+    def test_rounded_outward_to_the_published_precision(self):
+        extent = CoordinateExtent(45.467821, 54.471367, 6.829486, 17.300634)
+        assert extent.bounds(5) == [[45.46782, 6.82948], [54.47137, 17.30064]]
+
+    def test_a_value_at_the_precision_stays(self):
+        """8.014 scaled is 801399.99..., which floor alone would move west."""
+        extent = CoordinateExtent(50.0, 50.0, 8.014, 10.506)
+        assert extent.bounds(5) == [[50.0, 8.014], [50.0, 10.506]]

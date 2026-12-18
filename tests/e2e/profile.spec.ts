@@ -61,6 +61,29 @@ test.describe("Flight profile", () => {
     await expect(profile).toBeVisible();
   });
 
+  test("in the wide layout the strip stands above the toolbar, and the overview totals the selection", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await selectPathForReplay(page);
+    const profile = page.locator("#flight-profile");
+    await expect(profile).toBeVisible();
+    // The layout stays the wide one with a selection: search in its field,
+    // the toolbar at the bottom right
+    await expect(page.locator("#search-btn .search-hint")).toBeVisible();
+    await expect(
+      page.locator(".flight-overview .overview-counts"),
+    ).toContainText(/^1 flight · /);
+    const toolbar = page.locator("#quick-tools");
+    await expect
+      .poll(async () => {
+        const strip = (await profile.boundingBox())!;
+        const below = (await toolbar.boundingBox())!;
+        return strip.y + strip.height <= below.y;
+      })
+      .toBe(true);
+  });
+
   test("beside the statistics the left column stops above the legend the profile lifts", async ({
     page,
   }) => {

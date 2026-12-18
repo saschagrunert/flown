@@ -26,7 +26,7 @@ from flown.segment_codec import (
     FORMAT_VERSION,
     GROUND_STEP,
 )
-from flown.site_assets import CARTO_STYLE_URL, CARTO_TILEJSON_URL
+from flown.site_assets import CARTO_STYLE_URL
 from flown.terrain_pixels import TILE_SIZE
 from tests.codec import decode_ground, decode_rows
 from tests.conftest import parse_data as _load_js
@@ -288,11 +288,9 @@ def test_index_html_preloads_the_latest_year(golden_output):
         ("fetch", f"data/{latest}/data.json"),
     ]
     assert (out / "data" / str(latest) / "data.json").exists()
-    # Then CARTO's style and tile index, with the key of the build if any
-    assert [str(href).split("?")[0] for _, href in preloads[3:]] == [
-        CARTO_STYLE_URL,
-        CARTO_TILEJSON_URL,
-    ]
+    # Then CARTO's style, with the key of the build if any. Not its tile
+    # index: the style names the tiles itself
+    assert [str(href).split("?")[0] for _, href in preloads[3:]] == [CARTO_STYLE_URL]
 
 
 def test_top_level_data_files(golden_output):

@@ -544,6 +544,24 @@ describe("deleteCache", () => {
 
     await expect(deleteCache()).resolves.toBeUndefined();
   });
+
+  it.each([
+    ["its error", new DOMException("disk", "UnknownError"), "disk"],
+    ["an error of its own when the request has none", null, "IndexedDB"],
+  ])("rejects with %s when the deletion fails", async (_, error, message) => {
+    const request = { error } as {
+      error: DOMException | null;
+      onerror?: () => void;
+    };
+    vi.spyOn(indexedDB, "deleteDatabase").mockReturnValue(
+      request as unknown as IDBOpenDBRequest,
+    );
+
+    const deleting = deleteCache();
+    request.onerror!();
+
+    await expect(deleting).rejects.toThrow(message);
+  });
 });
 
 describe("without IndexedDB", () => {

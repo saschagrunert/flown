@@ -316,6 +316,32 @@ class TestTripWarning:
         assert "flights of one trip (data/2.kml, data/3.kml, data/4.kml)" in warning
         assert "data/5.kml" not in warning
 
+    def test_warns_for_a_trip_pushed_on_two_branches(self, repo, capsys):
+        """Each branch's tip lacks the other's flights.
+
+        They are read from the commit that has them.
+        """
+        git(repo, "switch", "-q", "-c", "side")
+        side = commit(
+            repo,
+            {
+                "data/3.kml": leg(AWAY, FURTHER),
+                "data/4.kml": leg(FURTHER, AWAY),
+                "data/5.kml": leg(AWAY, HOME),
+            },
+        )
+        git(repo, "switch", "-q", "main")
+        main = commit(repo, {"data/2.kml": leg(HOME, AWAY)})
+        lines = [
+            f"refs/heads/main {main} refs/heads/main {pre_push.ZERO_SHA}",
+            f"refs/heads/side {side} refs/heads/side {pre_push.ZERO_SHA}",
+        ]
+        assert run_check(repo, lines) == 0
+        assert (
+            "flights of one trip (data/2.kml, data/3.kml, data/4.kml, data/5.kml)"
+            in (capsys.readouterr().err)
+        )
+
     def test_no_trip_warning_when_every_added_flight_is_removed(self, repo, capsys):
         commit(repo, {"data/2.kml": CLEAN_KML})
         sha = commit(repo, {"data/2.kml": None})
@@ -477,6 +503,13 @@ class TestCommitMessages:
 
 class TestRefNames:
     """The name of a branch pushed to is published with its flights."""
+
+    def test_a_deleted_dated_ref_dates_nothing(self):
+        """Its name goes from the remote; nothing is published under it."""
+        lines = [
+            f"(delete) {pre_push.ZERO_SHA} refs/heads/flights-2026-08-16 {'a' * 40}"
+        ]
+        assert pre_push.dated_refs(lines) == []
 
     def test_refuses_a_dated_branch_with_flights(self, repo, capsys):
         sha = commit(repo, {"data/2.kml": CLEAN_KML, "data/3.kml": CLEAN_KML})

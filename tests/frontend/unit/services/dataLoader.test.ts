@@ -1711,6 +1711,26 @@ describe("DataLoader", () => {
       expect(onMetadata).toHaveBeenCalledExactlyOnceWith(siteData.metadata);
     });
 
+    it("loads the metadata even when its listener throws", async () => {
+      const failure = new Error("listener failed");
+      const told = new DataLoader({
+        dataDir: "test-data",
+        fetchJson: mockFetchJson,
+        onMetadata: () => {
+          throw failure;
+        },
+      });
+      const metadata = { available_years: [2025] };
+      files["test-data/metadata.json"] = metadata;
+
+      expect(await told.loadMetadata()).toEqual(metadata);
+      expect(siteData.metadata).toEqual(metadata);
+      expect(logError).toHaveBeenCalledExactlyOnceWith(
+        "Error taking in metadata:",
+        failure,
+      );
+    });
+
     it.each([null, [], { available_years: "2025" }])(
       "refuses metadata.json without the list of years: %j",
       async (json) => {

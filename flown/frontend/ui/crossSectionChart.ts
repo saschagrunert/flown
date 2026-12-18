@@ -17,7 +17,8 @@
  * the tool, it is a closure rather than a class, as the bundle carries a
  * class's member names as they are written.
  */
-import { Marker, type Map as MapLibreMap } from "maplibre-gl";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { Marker } from "../utils/maplibre";
 import type { MapApp } from "../mapApp";
 import {
   fromFrame,

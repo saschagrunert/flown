@@ -33,15 +33,25 @@ below).
 Further in the fixes of a track draw apart on the screen, 20 px at 12, and the
 reach widens again, to 16 px at 11 and 24 at 12, so a track stays a line (under
 half the reach of 10 on the ground). The heat lines take over from there
-(`HEAT_LINES`: they fade in from map zoom 11 to 11.75, `z` 12 to 12.75, and the
-heatmap fades out from there to map zoom 12.75, `z` 13.75), and the wide glow of
-its last level lies round them as a halo. They took over a level earlier before,
-from map zoom 10 to 11.5, which left a map of the towns around a field in thin
-lines where its heat was still wanted. The glow of the lines is widest and
-strongest where they take over (10 px at 0.3 at 12, settling to 0.18 by 16), so
-the map does not drop from the heatmap's halo to hairlines. Their heat is scaled
-by the heatmap's exposure and rolled off as its heat is (`heatLineTone`), so the
-hand-over keeps the colours.
+(`HEAT_LINES`: they take on the colours of their heat from map zoom 11 to 11.75,
+`z` 12 to 12.75, and the heatmap fades out from there to map zoom 12.75, `z`
+13.75), and the wide glow of its last level lies round them as a halo. They took
+over a level earlier before, from map zoom 10 to 11.5, which left a map of the
+towns around a field in thin lines where its heat was still wanted. The glow of
+the lines is widest and strongest where they take over (10 px at 0.3 at 12,
+settling to 0.18 by 16), so the map does not drop from the heatmap's halo to
+hairlines. Their heat is scaled by the heatmap's exposure and rolled off as its
+heat is (`heatLineTone`), so the hand-over keeps the colours.
+
+Further out only the cores of the lines are drawn, as the overview's traces:
+from map zoom 3 (`overviewZoom`, `z` 4) every flight is a fine line over the
+heatmap in one light blue (`#85d9ff`), 1.2 to 1.35 px wide, fading in to 0.68 of
+the heatmap's opacity by map zoom 4 and down to 0.52 by 11, where the glow
+starts and the colour turns into that of the line's heat by 11.75. The density
+stays the heatmap's to show out there; the traces only say where each flight
+went. Since they show from map zoom 3, the year worker works the lines out once
+a zoom ends at map zoom 2 or further in (`writeHeatLines` in
+`ui/dataManager.ts`), which is almost every view of the map.
 
 Kept on that long, the heatmap made the hand-over the dearest stretch of the
 map, and zooming in through it stuttered. Nothing is worked out anew on a zoom;

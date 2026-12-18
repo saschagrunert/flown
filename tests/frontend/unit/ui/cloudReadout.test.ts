@@ -391,6 +391,24 @@ describe("the readout of the heat cloud", () => {
     expect(shown()).not.toBeNull();
   });
 
+  it("stays for an Escape the Tools menu took", async () => {
+    enter3D();
+    move(0, 0);
+    await nextFrame();
+    // The menu captures the event on the document before the readout
+    const menu = (event: KeyboardEvent): void => event.preventDefault();
+    window.addEventListener("keydown", menu, { capture: true });
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    window.removeEventListener("keydown", menu, { capture: true });
+    expect(shown()).not.toBeNull();
+  });
+
   it("shows a tap's readout above the finger and reads it out once", async () => {
     enter3D();
     touch();

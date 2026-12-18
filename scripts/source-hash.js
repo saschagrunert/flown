@@ -40,10 +40,10 @@ const BUILD_FILES = [
 /**
  * Packages whose pinned version changes a built site: the bundler, what it
  * bundles from node_modules, and what scripts/vendor.js copies into the site
- * as it is (the map library, the export library and the country flags). The
- * vendored ones are no part of any bundle, but a site that still carries the
- * MapLibre of before a bump is as stale as one with an old bundle, and
- * nothing else would say so. Hashed in this order, after the files.
+ * as it is (the fonts, the map library, the export library and the country
+ * flags). The vendored ones are no part of any bundle, but a site that still
+ * carries the MapLibre of before a bump is as stale as one with an old
+ * bundle, and nothing else would say so. Hashed in this order, after the files.
  */
 const BUILD_PACKAGES = [
   "esbuild",

@@ -43,7 +43,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlsplit
 
-from .cache import CACHE_DIR, atomic_bytes_write, source_fingerprint
+from .cache import (
+    CACHE_DIR,
+    PRIVATE_FILE_MODE,
+    atomic_bytes_write,
+    private_directory,
+    source_fingerprint,
+)
 from .export_pipeline import build_path_info
 from .geometry import web_mercator
 from .logger import logger
@@ -545,7 +551,14 @@ def _write_file(path: Path, data: bytes) -> None:
 
 
 def _cached(entry: Path) -> bytes | None:
-    """An image from the cache, renewed for ``prune_preview_cache``."""
+    """An image from the cache, renewed for ``prune_preview_cache``.
+
+    Only from a directory of this user's alone (see ``private_directory``):
+    whoever else could write to it could put an image of their own into the
+    site.
+    """
+    if not private_directory(entry.parent):
+        return None
     try:
         data = entry.read_bytes()
     except OSError:
@@ -556,8 +569,15 @@ def _cached(entry: Path) -> bytes | None:
 
 
 def _store(entry: Path, data: bytes) -> None:
+    """Cache an image for this user alone (see ``private_directory``).
+
+    It draws the tracks exactly, those of flights trimmed or removed since
+    among them, so nobody else may read it.
+    """
+    if not private_directory(entry.parent):
+        return
     try:
-        _write_file(entry, data)
+        atomic_bytes_write(entry, data, mode=PRIVATE_FILE_MODE)
     except OSError as e:
         logger.debug("Could not cache the preview %s: %s", entry, e)
 

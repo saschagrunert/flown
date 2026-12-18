@@ -120,6 +120,26 @@ test.describe("Mobile bar", () => {
     await expect(summary).toBeHidden();
   });
 
+  test("the summary totals a selection above its profile, and the chip takes the top", async ({
+    page,
+  }) => {
+    await selectPathForReplay(page);
+    const summary = page.locator("#phone-summary");
+    const profile = page.locator("#flight-profile");
+    await expect(profile).toBeVisible();
+    await expect(summary).toContainText("1 flight ·");
+    await expect(page.locator("#phone-brand")).toBeHidden();
+    // A toast hides the summary, which would have no box to compare
+    await expect(summary).toBeVisible();
+    await expect
+      .poll(async () => {
+        const above = (await summary.boundingBox())!;
+        const below = (await profile.boundingBox())!;
+        return above.y + above.height <= below.y;
+      })
+      .toBe(true);
+  });
+
   test("the bar replaces the control columns with five tabs", async ({
     page,
   }) => {

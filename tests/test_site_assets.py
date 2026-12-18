@@ -219,8 +219,8 @@ class TestRenderHtml:
             if link.get("rel") == "preload"
         ]
         # The same URL and the same mode the loader's fetch requests, so the
-        # preload is what it gets. CARTO's files come after the site's own.
-        assert preloads[-3] == ("fetch", "", 'da"ta/2026/data.json')
+        # preload is what it gets. CARTO's style comes after the site's own.
+        assert preloads[-2] == ("fetch", "", 'da"ta/2026/data.json')
         # After the page's own scripts and styles, which start the map
         year_file = next(
             link
@@ -241,7 +241,7 @@ class TestRenderHtml:
     def test_preloads_the_base_style_as_the_page_asks_for_it(
         self, tmp_path, key, query
     ):
-        """CARTO's style and tile index, with the site's key or without."""
+        """CARTO's style, with the site's key or without."""
         from lxml import html as lxml_html
 
         output_file = tmp_path / "index.html"
@@ -252,9 +252,8 @@ class TestRenderHtml:
             for link in lxml_html.fromstring(output_file.read_text()).iter("link")
             if link.get("rel") == "preload"
         ]
-        assert preloads[-2:] == [
+        assert preloads[-1:] == [
             ("fetch", "", assets_module.CARTO_STYLE_URL + query),
-            ("fetch", "", assets_module.CARTO_TILEJSON_URL + query),
         ]
         # The style is the one the page fetches
         app = (
