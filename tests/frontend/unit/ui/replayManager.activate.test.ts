@@ -293,6 +293,45 @@ describe("ReplayManager activation", () => {
       expect(fitBounds).not.toHaveBeenCalled();
     });
 
+    it("fits the flight above the panel, but for a window it would leave too little of", () => {
+      mockApp.selectedPathIds = new Set([1]);
+      const fitBounds = vi.mocked(mockApp.map!.fitBounds);
+      Object.defineProperty(el("replay-controls"), "offsetHeight", {
+        value: 167,
+        configurable: true,
+      });
+      fitBounds.mockClear();
+
+      replayManager.toggleReplay();
+      expect(fitBounds).toHaveBeenCalledWith(
+        expect.any(Array),
+        expect.objectContaining({
+          padding: { top: 80, right: 48, bottom: 167 + 55, left: 48 },
+        }),
+      );
+      replayManager.toggleReplay();
+
+      // A phone on its side: the panel takes most of the height
+      const height = window.innerHeight;
+      Object.defineProperty(window, "innerHeight", {
+        value: 167 + 180,
+        configurable: true,
+      });
+      try {
+        fitBounds.mockClear();
+        replayManager.toggleReplay();
+        expect(fitBounds).toHaveBeenCalledWith(
+          expect.any(Array),
+          expect.objectContaining({ padding: 50 }),
+        );
+      } finally {
+        Object.defineProperty(window, "innerHeight", {
+          value: height,
+          configurable: true,
+        });
+      }
+    });
+
     it("keeps the tilt of the map, or the one a lay-back it cuts short goes to", () => {
       mockApp.selectedPathIds = new Set([1]);
       const fitBounds = vi.mocked(mockApp.map!.fitBounds);

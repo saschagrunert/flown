@@ -48,7 +48,12 @@ output-dir/
 ├── favicon-192.png
 ├── favicon-512.png
 ├── apple-touch-icon.png
-├── vendor/                # MapLibre GL JS, html-to-image
+├── vendor/                # The fonts, MapLibre GL JS, html-to-image and the licenses of the fonts and the icons
+│   ├── inter.woff2              # Inter, Latin subset
+│   ├── plex-mono.woff2          # IBM Plex Mono, Latin subset
+│   ├── inter-license.txt
+│   ├── plex-mono-license.txt
+│   ├── lucide-license.txt       # The icons, bundled into the app
 │   ├── maplibre-gl.mjs
 │   ├── maplibre-gl-worker.mjs   # Started by maplibre-gl.mjs as a module worker
 │   ├── maplibre-gl.css
@@ -135,9 +140,9 @@ frontend derives one per airport from the active year and aircraft filter.
 The data is plain JSON, organized by year and fetched on demand. The page
 preloads the two index files and the latest year's file, which it opens with, so
 the downloads start together with the bundles rather than after them. It
-preloads CARTO's style and the index of its tiles as well (with the API key when
-the site has one), which the map would otherwise only ask for one after the
-other once it has started.
+preloads CARTO's style as well (with the API key when the site has one), which
+the map would otherwise only ask for once it has started; the style names its
+tiles, glyphs and sprite itself.
 
 ## Link previews
 
@@ -225,7 +230,11 @@ left out, as no track tells the two apart: a landing there keeps the runway's
 name. The heading of an end is the true one the list gives, unless that is far
 off the line between the thresholds or the heading the designator names (the
 list has the other end's for some), else the line between the thresholds, else
-the designator's.
+the designator's. Heliports and airports the database lists as closed are no
+fields: many have numbered runways, some a few hundred metres from an open
+field, and a touchdown there would be credited to them. A landing at a field
+closed since is therefore not counted, and the field does not name the flight's
+airports.
 
 Without the database the site is still generated, with the airport names as the
 KML files spell them, without countries and without landings. Set
@@ -307,10 +316,11 @@ symlink, another user's, or one others may write to) is not used: the run warns
 and caches in a fresh directory of its own, for that run only, which it removes
 as it exits. One that others may only read is made the user's alone (mode 0700):
 the parse cache holds the raw flights. Wherever the cache directory is, its
-`kml/`, `databases/`, `overlaps/` and `terrain/ground/` are made the user's
-alone the same way (and the cache directory too, when the run creates it), and
-their entries are readable by the user alone (mode 0600); one that is a symlink
-or another user's is not used, and the run parses (or reads the databases, or
+`kml/`, `databases/`, `overlaps/`, `previews/` (the link preview images, which
+draw the tracks exactly) and `terrain/ground/` are made the user's alone the
+same way (and the cache directory too, when the run creates it), and their
+entries are readable by the user alone (mode 0600); one that is a symlink or
+another user's is not used, and the run parses (or reads the databases, or
 compares the recordings) without it. Anything in it can be deleted at any time;
 the next run fetches or computes it again.
 

@@ -426,6 +426,31 @@ describe("MapApp.initialize", () => {
       }
     });
 
+    it("sets nothing up once the app is destroyed during the first load", async () => {
+      let release!: (airports: typeof defaultAirports) => void;
+      mockDataManagerInstance.loadAirports.mockReturnValueOnce(
+        new Promise((resolve) => (release = resolve)),
+      );
+      const started = initializeApp(app);
+      await vi.waitFor(() =>
+        expect(mockDataManagerInstance.loadAirports).toHaveBeenCalled(),
+      );
+      const map = mockMap(app);
+      app.destroy();
+      const counts = ["moveend", "zoomend", "click"].map((type) =>
+        map.listenerCount(type),
+      );
+
+      release(defaultAirports);
+      await started;
+
+      // No handler came back that a later move would save the view through
+      expect(
+        ["moveend", "zoomend", "click"].map((type) => map.listenerCount(type)),
+      ).toEqual(counts);
+      expect(app.isInitializing).toBe(true);
+    });
+
     it("handles null metadata gracefully", async () => {
       await initializeApp(app, defaultAirports, null);
 

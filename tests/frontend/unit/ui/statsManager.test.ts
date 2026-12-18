@@ -6,6 +6,7 @@ import {
 } from "../../../../flown/frontend/ui/statsManager";
 import * as panelStats from "../../../../flown/frontend/calculations/panelStats";
 import type { FilteredStatistics } from "../../../../flown/frontend/types";
+import { NAUTICAL_MILES_TO_KM } from "../../../../flown/frontend/utils/constants";
 import {
   createMockApp,
   createDataset,
@@ -318,6 +319,80 @@ describe("StatsManager", () => {
       statsManager.updateStatsForSelection();
 
       expect(leadValue(statsPanel, "Flights")).toBe("0");
+    });
+  });
+
+  describe("flights by distance", () => {
+    /** The nautical miles of flights 1 to 5 of 2025; flight 6 is of 2024 */
+    const MILES = [49.9, 50, 99.9, 100, 250];
+
+    beforeEach(() => {
+      const flights = [...MILES, 300].map((nm, i) => ({
+        info: { id: i + 1, year: i < 5 ? 2025 : 2024 },
+        // The length the statistics take from the segment (segmentDistance)
+        segment: createSegment({
+          path_id: i + 1,
+          distance_km: nm * NAUTICAL_MILES_TO_KM,
+        }),
+      }));
+      mockApp.currentData = createDataset(
+        flights.map(({ info }) => info),
+        flights.map(({ segment }) => segment),
+      );
+      mockApp.selectedYear = "2025";
+    });
+
+    /** Each bar as [label, count, the count it is a share of] */
+    function bars(): [string, string, string][] {
+      return Array.from(
+        statsPanel.querySelectorAll(".distance-bands li"),
+        (bar) => [
+          bar.querySelector("span")!.textContent,
+          bar.querySelector("strong")!.textContent,
+          bar.querySelector("progress")!.getAttribute("max")!,
+        ],
+      );
+    }
+
+    it("puts each flight the filter shows in the band of its length, a bound in the band above", () => {
+      statsManager.updateStatsForSelection();
+
+      expect(bars()).toEqual([
+        ["Under 50 nm", "1", "5"],
+        ["50 to <100 nm", "2", "5"],
+        ["100 to <250 nm", "1", "5"],
+        ["250+ nm", "1", "5"],
+      ]);
+      expect(
+        Array.from(
+          statsPanel.querySelectorAll(".distance-bands progress"),
+          (bar) => bar.getAttribute("value"),
+        ),
+      ).toEqual(["1", "2", "1", "1"]);
+    });
+
+    it("counts the selected flights rather than those of the filter", () => {
+      mockApp.selectedPathIds = new Set([1, 5]);
+
+      statsManager.updateStatsForSelection();
+
+      expect(bars()).toEqual([
+        ["Under 50 nm", "1", "2"],
+        ["50 to <100 nm", "0", "2"],
+        ["100 to <250 nm", "0", "2"],
+        ["250+ nm", "1", "2"],
+      ]);
+    });
+
+    it("leaves the bars out for fewer than two flights", () => {
+      mockApp.selectedYear = "2024";
+      statsManager.updateStatsForSelection();
+      expect(statsPanel.querySelector(".distance-bands")).toBeNull();
+
+      mockApp.selectedYear = "2025";
+      mockApp.selectedPathIds = new Set([3]);
+      statsManager.updateStatsForSelection();
+      expect(statsPanel.querySelector(".distance-bands")).toBeNull();
     });
   });
 

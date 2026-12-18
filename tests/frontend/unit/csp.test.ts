@@ -40,11 +40,12 @@ const LINKS = [
 ];
 
 /**
- * What the CARTO style points to, which MapLibre then fetches: its tile
- * description, the vector tiles on the hosts that description lists, the
- * glyphs and the sprite. None of them is in the sources.
+ * What the CARTO style points to, which MapLibre then fetches: the vector
+ * tiles it lists (and the tile description and hosts an older style named),
+ * the glyphs and the sprite. None of them is in the sources.
  */
 const CARTO_STYLE_URLS = [
+  "https://tiles.basemaps.cartocdn.com/v/20261118-01/vectortiles/carto.streets/v2/1/2/3.mvt",
   "https://tiles.basemaps.cartocdn.com/vector/carto.streets/v1/tiles.json",
   "https://tiles-a.basemaps.cartocdn.com/vectortiles/carto.streets/v1/1/2/3.mvt",
   "https://tiles-d.basemaps.cartocdn.com/vectortiles/carto.streets/v1/1/2/3.mvt",

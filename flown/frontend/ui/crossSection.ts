@@ -33,12 +33,8 @@
  * words (ui/crossSectionText.ts) and the elements the panel is built of
  * (ui/crossSectionElements.ts) live next to it, all in the feature bundle.
  */
-import {
-  Marker,
-  type GeoJSONSource,
-  type LngLat,
-  type Map as MapLibreMap,
-} from "maplibre-gl";
+import type { GeoJSONSource, LngLat, Map as MapLibreMap } from "maplibre-gl";
+import { Marker } from "../utils/maplibre";
 import type { MapApp } from "../mapApp";
 import {
   CORRIDOR_HALF_WIDTHS_M,

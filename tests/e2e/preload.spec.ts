@@ -39,7 +39,7 @@ test("the first data files are preloaded and fetched once", async ({
   );
 });
 
-test("CARTO's style and tile index are preloaded as the page asks for them @keys", async ({
+test("CARTO's style is preloaded as the page asks for it @keys", async ({
   page,
 }) => {
   const styles: string[] = [];
@@ -68,10 +68,6 @@ test("CARTO's style and tile index are preloaded as the page asks for them @keys
   expect(preloaded).toEqual([
     [
       `https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json${query}`,
-      "",
-    ],
-    [
-      `https://tiles.basemaps.cartocdn.com/vector/carto.streets/v1/tiles.json${query}`,
       "",
     ],
   ]);

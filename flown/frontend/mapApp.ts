@@ -15,16 +15,15 @@
  * the app's private state.
  */
 
-import {
-  AttributionControl,
-  Map as MapLibreMap,
-  type LngLat,
-  type LngLatBoundsLike,
-  type MapMouseEvent,
-  type MapTouchEvent,
-  type PaddingOptions,
-  type StyleSpecification,
+import type {
+  LngLat,
+  LngLatBoundsLike,
+  MapMouseEvent,
+  MapTouchEvent,
+  PaddingOptions,
+  StyleSpecification,
 } from "maplibre-gl";
+import { AttributionControl, Map as MapLibreMap } from "./utils/maplibre";
 import { DataManager } from "./ui/dataManager";
 import type { StateManager } from "./ui/stateManager";
 import { LayerManager } from "./ui/layerManager";
@@ -617,6 +616,9 @@ export class MapApp {
 
     // Load airports and metadata
     await loadInitialData(this);
+    // Destroyed while the data came: what follows would put the map's
+    // handlers back, start the timers and save a view nobody shows
+    if (this.destroyed) return;
     if (this.map) this.watchMapStall(this.map);
 
     // Setup map event handlers

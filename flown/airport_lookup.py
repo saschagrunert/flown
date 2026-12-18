@@ -75,6 +75,7 @@ __all__ = [
     "database_airport_name",
     "database_fingerprint",
     "extract_icao_codes_from_name",
+    "known_icao_codes",
     "load_airport_database",
     "load_runway_database",
     "lookup_airport_coordinates",
@@ -179,13 +180,19 @@ _READER_MODULES = ("airport_lookup", "constants", "geometry", "helpers", "types"
 
 
 class AirportRecord(NamedTuple):
-    """One airport of the database; the elevation is missing for some."""
+    """One airport of the database; the elevation is missing for some.
+
+    ``field`` is False for a heliport and a closed airport: one to land a
+    flight at for neither the landings nor anything else that looks for a
+    field (see ``landings.field_index``).
+    """
 
     lat: float
     lon: float
     name: str
     country: str
     elevation_m: float | None = None
+    field: bool = True
 
 
 class RunwayEnd(NamedTuple):
@@ -439,6 +446,11 @@ def _download_airport_database(database: _CsvDatabase | None = None) -> bool:
     return False
 
 
+# The types of OurAirports that are no field to land a flight at: a
+# heliport's "runways" are pads, and a closed airport still has its own
+_NO_FIELD_TYPES = frozenset({"heliport", "closed"})
+
+
 def _airport_rows(text: IO[str]) -> dict[str, AirportRecord]:
     """Parse the airports CSV into a mapping of ICAO code to record."""
     airports: dict[str, AirportRecord] = {}
@@ -460,8 +472,9 @@ def _airport_rows(text: IO[str]) -> dict[str, AirportRecord]:
             )
         except ValueError:
             elevation_m = None
+        field = (row.get("type") or "").strip() not in _NO_FIELD_TYPES
         if name:
-            airports[icao] = AirportRecord(lat, lon, name, country, elevation_m)
+            airports[icao] = AirportRecord(lat, lon, name, country, elevation_m, field)
     return airports
 
 
@@ -474,13 +487,14 @@ class _StoredRows[T](NamedTuple):
 
 
 def _kept_airport(record: list[Any]) -> AirportRecord:
-    lat, lon, name, country, elevation_m = record
+    lat, lon, name, country, elevation_m, field = record
     return AirportRecord(
         float(lat),
         float(lon),
         str(name),
         str(country),
         None if elevation_m is None else float(elevation_m),
+        bool(field),
     )
 
 
@@ -1200,6 +1214,23 @@ def extract_icao_codes_from_name(airport_name: str | None) -> list[str]:
     return [code for code in matches if code[0] in ICAO_REGION_PREFIXES]
 
 
+def known_icao_codes(airport_name: str | None) -> list[str]:
+    """The ICAO codes of a name that name an airport.
+
+    Those the airport database knows: "SOLO flight", "TEST flight" or "GOLF
+    course" have the shape of a code, which would keep the landings from
+    naming the flight's airports and publish the free text as a marker. A
+    name that is nothing but a code ("EDXX") is one, though the database
+    does not list it. Without a database the shape is all there is to go
+    by.
+    """
+    codes = extract_icao_codes_from_name(airport_name)
+    airports = load_airport_database() if codes else None
+    if not airports or (airport_name or "").strip() in codes:
+        return codes
+    return [code for code in codes if code in airports]
+
+
 def _starts_with_icao_code(text: str) -> bool:
     match = _ICAO_PATTERN.match(text)
     return match is not None and match.group(1)[0] in ICAO_REGION_PREFIXES
@@ -1210,12 +1241,20 @@ def airport_icao_code(airport_name: str | None) -> str | None:
 
     Flight logs and standardized names lead with the code, so "EGDY RNAS
     Yeovilton" is EGDY. A name that does not start with a code has to hold
-    exactly one.
+    exactly one. When some of its codes name an airport of the database,
+    only those count, so a word shaped like a code does not: "SOLO flight
+    EDDC" is EDDC. Without one the name's own codes do, the database may not
+    know a strip.
     """
     codes = extract_icao_codes_from_name(airport_name)
     if not codes:
         return None
-    if len(codes) == 1 or (airport_name and _starts_with_icao_code(airport_name)):
+    airports = load_airport_database()
+    known = [code for code in codes if code in airports] if airports else []
+    if known:
+        codes = known
+    leading = _ICAO_PATTERN.match(airport_name or "")
+    if len(codes) == 1 or (leading is not None and leading.group(1) == codes[0]):
         return codes[0]
     return None
 

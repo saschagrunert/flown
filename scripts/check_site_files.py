@@ -45,6 +45,7 @@ ASSETS = (
     "vendor/plex-mono.woff2",
     "vendor/inter-license.txt",
     "vendor/plex-mono-license.txt",
+    "vendor/lucide-license.txt",
     "vendor/maplibre-gl.mjs",
     "vendor/maplibre-gl-worker.mjs",
     "vendor/maplibre-gl.css",

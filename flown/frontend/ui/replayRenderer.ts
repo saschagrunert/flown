@@ -1,13 +1,12 @@
 /**
  * Replay Renderer - Handles rendering concerns for flight replay
  */
-import {
-  Marker,
-  Popup,
-  type GeoJSONSource,
-  type Map as MapLibreMap,
-  type PositionAnchor,
+import type {
+  GeoJSONSource,
+  Map as MapLibreMap,
+  PositionAnchor,
 } from "maplibre-gl";
+import { Marker, Popup } from "../utils/maplibre";
 import type { MapApp } from "../mapApp";
 import type { ReplayAirplane, ReplayState, TrailTip } from "./replayState";
 import type { PathSegment } from "../types";

@@ -103,7 +103,7 @@ make lock            # regenerates uv.lock, every package at its newest release;
 
 The type checks run TypeScript 7 through `npm run typecheck`. A bare `tsc`
 (`node_modules/.bin/tsc`), an editor's workspace TypeScript and the type-aware
-ESLint rules still run TypeScript 6.0.3 until typescript-eslint supports 7 (see
+ESLint rules still run TypeScript 6 until typescript-eslint supports 7 (see
 [Frontend](doc/development/frontend.md)).
 
 Because the project targets Python 3.14, `ruff format` writes multi-exception
@@ -169,12 +169,13 @@ here, not an oversight: adding the parentheses back is undone on the next
   in the setup-toolchain action and in the Dockerfile, and Dependabot moves
   neither to another release: move both by hand. The security job audits that
   release, so the weekly run reports an advisory for it.
-- The published page carries MapLibre GL JS and html-to-image itself:
-  `scripts/vendor.js` takes them out of `node_modules` at build time, so
-  `package-lock.json` is the only place their versions are pinned and Dependabot
-  can bump them like anything else. The page itself loads no code from a CDN;
-  only the worker of Your flights does ([SECURITY.md](SECURITY.md)). The e2e
-  fixture fails any test whose page reaches a third-party origin.
+- The published page carries its fonts (Inter and IBM Plex Mono, from
+  Fontsource), MapLibre GL JS and html-to-image itself: `scripts/vendor.js`
+  takes them out of `node_modules` at build time, so `package-lock.json` is the
+  only place their versions are pinned and Dependabot can bump them like
+  anything else. The page itself loads no code from a CDN; only the worker of
+  Your flights does ([SECURITY.md](SECURITY.md)). The e2e fixture fails any test
+  whose page reaches a third-party origin.
 - AI assistant files (`AGENTS.md`, `.claude/`) are ignored by git and the
   container build context; keep them local.
 

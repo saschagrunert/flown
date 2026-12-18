@@ -39,6 +39,7 @@ from .terrain_pixels import (
     is_tile_png,
     keep_decoded_planes,
 )
+from .types import COORDINATE_DECIMALS
 from .validation import find_kml_files
 
 if TYPE_CHECKING:
@@ -586,10 +587,7 @@ def build(
         "years": list(result.years),
         "flights": result.flights,
         "airports": result.airports,
-        "bounds": [
-            [extent.min_lat, extent.min_lon],
-            [extent.max_lat, extent.max_lon],
-        ],
+        "bounds": extent.bounds(COORDINATE_DECIMALS),
         "skipped": [
             {
                 "file": Path(entry.kml_file).name,

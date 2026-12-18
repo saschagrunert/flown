@@ -42,7 +42,8 @@
  * starts goes away, with a popup that was still to open at the end of
  * the flight there.
  */
-import { Marker, type Map as MapLibreMap } from "maplibre-gl";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { Marker } from "../utils/maplibre";
 import type { MapApp } from "../mapApp";
 import type { Airport } from "../types";
 import {

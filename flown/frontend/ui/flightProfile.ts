@@ -34,7 +34,7 @@
  * A closure rather than a class: the bundle carries a class's member names
  * as they are written.
  */
-import { Marker } from "maplibre-gl";
+import { Marker } from "../utils/maplibre";
 import type { MapApp } from "../mapApp";
 import type { KMLDataset, PathSegment } from "../types";
 import type { ReplayManager } from "./replayManager";

@@ -102,12 +102,15 @@
   justify-content: center;
   cursor: pointer;
 }
-/* Icon-only buttons (play/pause/stop): square, sized off the icon scale */
+/* Icon-only buttons (play/pause/stop), those of the replay of all flights
+   and of the hotspot tour too: square, sized off the icon scale */
 #replay-play-btn,
 #replay-pause-btn,
 #replay-stop-btn,
 #replay-autozoom-btn,
-#replay-chase-btn {
+#replay-chase-btn,
+#replay-all-controls > button,
+#hotspot-tour-buttons > button {
   font-size: var(--icon-sm);
   padding: 0;
   min-width: 44px;
@@ -345,12 +348,6 @@ body.replay-all-active .toast-stack {
 }
 #replay-all-controls[hidden] {
   display: none;
-}
-#replay-all-controls > button {
-  font-size: var(--icon-sm);
-  padding: 0;
-  min-width: 44px;
-  line-height: 1;
 }
 #replay-all-clock {
   color: var(--color-text);
@@ -1087,12 +1084,6 @@ body.cross-section-open .toast-stack {
 #hotspot-tour-buttons {
   display: flex;
   gap: var(--space-sm);
-}
-#hotspot-tour-buttons > button {
-  font-size: var(--icon-sm);
-  padding: 0;
-  min-width: 44px;
-  line-height: 1;
 }
 #hotspot-tour-buttons > [aria-disabled="true"] {
   opacity: 0.5;

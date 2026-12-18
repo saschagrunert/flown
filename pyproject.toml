@@ -82,6 +82,13 @@ package = false
 # takes the lock for out of date. A security fix younger than that needs an
 # entry in exclude-newer-package for its package.
 exclude-newer = "7 days"
+# urllib3 2.8.1 fixes GHSA-rhw4-jf8v-p749, GHSA-8qhf-47q9-4g2j,
+# GHSA-3964-798m-7ccq and GHSA-c576-wqhc-7pm8. Drop the entry once that
+# release is a week old, from 2026-12-22 07:00 UTC (it was uploaded at 06:58
+# on the 15th), then run `uv lock`. Dropped sooner, uv locks 2.8.0 again.
+# scripts/check_pins.py fails the lint job on the entry from 2026-12-23,
+# 00:00 UTC.
+exclude-newer-package = { urllib3 = "2026-12-16T00:00:00Z" }
 
 [tool.setuptools.dynamic]
 version = {attr = "flown.__version__"}
@@ -141,6 +148,9 @@ branch = true
 # that stops checking fails open. `pytest --cov` without a value measures
 # these.
 source = ["flown", "scripts"]
+# The tests that run the CLI as a process (`python -m flown`) are measured
+# too: the refusals they check run nowhere else
+patch = ["subprocess"]
 
 [tool.coverage.report]
 # One to three points below what the suite reaches, so a real regression fails

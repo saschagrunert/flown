@@ -135,7 +135,7 @@ export const playShareIntro = vi.fn();
 /** The phone's bottom bar, which none of these tests mounts by default */
 export const mobileBar = { mountFor: vi.fn() };
 
-export const mockUITogglesInstance = {
+const mockUITogglesInstance = {
   toggleHeatmap: vi.fn(),
   toggleAltitude: vi.fn(),
   toggleAirspeed: vi.fn(),
