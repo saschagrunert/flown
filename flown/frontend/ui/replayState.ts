@@ -73,8 +73,9 @@ export class ReplayState {
   pitchBefore: number | null = null;
   /**
    * The tilt the replay of every flight lays the map back to as it closes,
-   * until the map gets there or another move ends the one there; null
-   * otherwise (see restingPitch)
+   * or the 3D switch as it turns off (MapOrientation.layBack), until the map
+   * gets there or another move ends the one there; null otherwise (see
+   * restingPitch)
    */
   layingBack: number | null = null;
   /**
@@ -200,7 +201,7 @@ export class ReplayState {
 
 /**
  * The tilt of the map of `app` as the user left it: the one the replay of
- * every flight is laying it back to, while it does. What opens right after
+ * every flight or the 3D switch is laying it back to, while it does. What opens right after
  * that replay closes and keeps the user's view (Wrapped, the hotspot tour,
  * that replay once more) would keep a tilt from half way there.
  */

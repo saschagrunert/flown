@@ -320,13 +320,168 @@ describe("MapOrientation", () => {
       expect(app.uiToggles.toggleAltitude).not.toHaveBeenCalled();
     });
 
-    it("puts the flights back on the ground and leaves the map be", () => {
+    it("puts the flights back on the ground and lays flat the map it tilted", () => {
+      app.map!.jumpTo({ zoom: 12, pitch: 0 });
       orientation.toggleThreeD();
+      vi.mocked(app.map!.easeTo).mockClear();
+      vi.mocked(app.map!.stop).mockClear();
+
+      orientation.toggleThreeD();
+
+      expect(app.threeDVisible).toBe(false);
+      expect(app.map!.easeTo).toHaveBeenCalledExactlyOnceWith({ pitch: 0 });
+      expectGestureEndedBefore(app.map!.stop, app.map!.easeTo);
+    });
+
+    it("lays the map back to the pitch it found, also after a tilt by hand in 3D", () => {
+      app.map!.jumpTo({ zoom: 12, pitch: 10 });
+      orientation.toggleThreeD();
+      app.map!.jumpTo({ pitch: 70 });
+      vi.mocked(app.map!.easeTo).mockClear();
+
+      orientation.toggleThreeD();
+
+      expect(app.map!.easeTo).toHaveBeenCalledExactlyOnceWith({ pitch: 10 });
+    });
+
+    it("leaves a map that was tilted before the press as it is", () => {
+      app.map!.jumpTo({ zoom: 12, pitch: 40 });
+      orientation.toggleThreeD();
+
+      orientation.toggleThreeD();
+
+      expect(app.threeDVisible).toBe(false);
+      expect(app.map!.easeTo).not.toHaveBeenCalled();
+    });
+
+    it("leaves the map be where the switch did not turn 3D on", () => {
+      app.threeDVisible = true;
+      app.map!.jumpTo({ zoom: 12, pitch: 50 });
+
+      orientation.toggleThreeD();
+
+      expect(app.threeDVisible).toBe(false);
+      expect(app.map!.easeTo).not.toHaveBeenCalled();
+    });
+
+    it("forgets the tilt of a press once 3D comes on another way", () => {
+      app.map!.jumpTo({ zoom: 12, pitch: 0 });
+      orientation.toggleThreeD();
+      // Reset view turns it off, the hotspot tour on again at its own tilt
+      app.threeDVisible = false;
+      app.threeDVisible = true;
       vi.mocked(app.map!.easeTo).mockClear();
 
       orientation.toggleThreeD();
 
       expect(app.threeDVisible).toBe(false);
+      expect(app.map!.easeTo).not.toHaveBeenCalled();
+    });
+
+    it("forgets the altitude colours of a press once 3D comes on in a batch, as the tour turns it on", () => {
+      app.map!.jumpTo({ zoom: 12, pitch: 0 });
+      app.heatmapVisible = false;
+      app.altitudeVisible = false;
+      app.airspeedVisible = false;
+      vi.mocked(app.uiToggles.toggleAltitude).mockImplementation(() => {
+        app.altitudeVisible = !app.altitudeVisible;
+      });
+      orientation.toggleThreeD();
+      app.threeDVisible = false;
+      app.store.batch(() => {
+        app.threeDVisible = true;
+      });
+      vi.mocked(app.map!.easeTo).mockClear();
+
+      orientation.undoThreeD();
+
+      expect(app.altitudeVisible).toBe(true);
+      expect(app.uiToggles.toggleAltitude).toHaveBeenCalledOnce();
+      expect(app.map!.easeTo).not.toHaveBeenCalled();
+    });
+
+    it("leaves the camera to the flight back to the user's view after a replay", () => {
+      app.map!.jumpTo({ zoom: 12, pitch: 0 });
+      orientation.toggleThreeD();
+      vi.mocked(app.map!.easeTo).mockClear();
+      app.replayState.returningTo = {
+        center: { lat: 50, lng: 10 },
+        zoom: 9,
+        bearing: 0,
+        pitch: 50,
+      };
+
+      orientation.toggleThreeD();
+      app.replayState.returningTo = null;
+      orientation.undoThreeD();
+
+      expect(app.map!.easeTo).not.toHaveBeenCalled();
+    });
+
+    it("tilts again from where the map lies back to, pressed again on its way there", () => {
+      app.map!.jumpTo({ zoom: 12, pitch: 0 });
+      orientation.toggleThreeD();
+      orientation.toggleThreeD();
+      expect(app.replayState.layingBack).toBe(0);
+      // Half way back, before the ease ends
+      app.map!.jumpTo({ pitch: 30 });
+      vi.mocked(app.map!.easeTo).mockClear();
+      vi.mocked(app.map!.stop).mockClear();
+
+      orientation.toggleThreeD();
+      expect(app.map!.easeTo).toHaveBeenCalledExactlyOnceWith({ pitch: 50 });
+      expectGestureEndedBefore(app.map!.stop, app.map!.easeTo);
+      orientation.toggleThreeD();
+
+      expect(app.map!.easeTo).toHaveBeenLastCalledWith({ pitch: 0 });
+    });
+
+    it("rests at the pitch it lies back to until the map gets there", () => {
+      app.map!.jumpTo({ zoom: 12, pitch: 0 });
+      orientation.toggleThreeD();
+      orientation.toggleThreeD();
+      expect(app.replayState.layingBack).toBe(0);
+
+      app.map!.emit("moveend");
+
+      expect(app.replayState.layingBack).toBeNull();
+    });
+
+    it("leaves the camera to the hotspot tour", () => {
+      app.map!.jumpTo({ zoom: 12, pitch: 0 });
+      orientation.toggleThreeD();
+      vi.mocked(app.map!.easeTo).mockClear();
+      app.tourView = {} as NonNullable<typeof app.tourView>;
+
+      orientation.toggleThreeD();
+
+      expect(app.map!.easeTo).not.toHaveBeenCalled();
+      expect(app.replayState.layingBack).toBeNull();
+    });
+
+    it("leaves the camera to a replay, and forgets the tilt", () => {
+      app.map!.jumpTo({ zoom: 12, pitch: 0 });
+      orientation.toggleThreeD();
+      app.map!.jumpTo({ pitch: 50 });
+      vi.mocked(app.map!.easeTo).mockClear();
+      app.replayActive = true;
+
+      orientation.toggleThreeD();
+      app.replayActive = false;
+      orientation.undoThreeD();
+
+      expect(app.threeDVisible).toBe(false);
+      expect(app.map!.easeTo).not.toHaveBeenCalled();
+    });
+
+    it("takes back no tilt the switch already laid back", () => {
+      app.map!.jumpTo({ zoom: 12, pitch: 0 });
+      orientation.toggleThreeD();
+      orientation.toggleThreeD();
+      vi.mocked(app.map!.easeTo).mockClear();
+
+      orientation.undoThreeD();
+
       expect(app.map!.easeTo).not.toHaveBeenCalled();
     });
   });
