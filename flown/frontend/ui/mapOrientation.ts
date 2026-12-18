@@ -25,6 +25,7 @@ import {
 } from "../utils/mapHelpers";
 import { storedFlag, storeFlag } from "../utils/storedFlag";
 import { dismissToast, showToast, TOAST_DURATION_MS } from "../utils/toast";
+import { restingPitch } from "./replayState";
 
 /**
  * The tilt the 3D view turns a flatter map to, and what counts as flat
@@ -97,11 +98,12 @@ export class MapOrientation {
    */
   private threeDHinted: boolean;
   /**
-   * Take back what the last switch into the 3D view changed on its way
-   * (toggleThreeD), whose code could not come (LayerManager.syncTerrain):
-   * the altitude colours it turned on and the tilt it gave the map
+   * What the last switch into the 3D view changed on its way (toggleThreeD):
+   * the tilt it gave a flat map, as the pitch it found, and whether it
+   * turned the altitude colours on
    */
-  undoThreeD = (): void => {};
+  private threeDTiltedFrom: number | null = null;
+  private threeDLit = false;
   private readonly unsubscribe: () => void;
   /**
    * Ends the listening for the moments of the tip (listenForTip), as it is
@@ -158,6 +160,11 @@ export class MapOrientation {
     // for its flight, and puts it back after.
     this.unsubscribe = app.store.subscribe("threeDVisible", (on) => {
       if (!on) return;
+      // What a press changed on its way is the press's alone: turned on
+      // another way (the tour, a link), the 3D view has nothing of it to
+      // take back. The switch notes its own after.
+      this.threeDTiltedFrom = null;
+      this.threeDLit = false;
       this.tipToast.abort();
       dismissToast(THREE_D_HINT_MESSAGE);
     });
@@ -384,10 +391,11 @@ export class MapOrientation {
 
   /**
    * Lift the flights to their altitude, or put them back on the ground.
-   * Lifted, they only show on a tilted map, so a flat one is tilted. The
-   * layers are left as they are: the heatmap lifts as the cloud, the colour
-   * layers as ribbons. Only with all three off, where nothing would be
-   * lifted, the altitude colours come on.
+   * Lifted, they only show on a tilted map, so a flatter one is tilted, and
+   * laid back as they are put back (not one a link, the tour or the user
+   * tilted before). The layers are left as they are: the heatmap lifts as the
+   * cloud, the colour layers as ribbons. Only with all three off, where
+   * nothing would be lifted, the altitude colours come on.
    */
   toggleThreeD(): void {
     const entering = !this.app.threeDVisible;
@@ -396,24 +404,68 @@ export class MapOrientation {
     // tour turned on, and needs no offer any more
     this.threeDHinted = true;
     this.usedTip();
-    this.undoThreeD = () => {};
-    if (!entering) return;
+    this.threeDLit = false;
     const map = this.app.map;
-    const lit =
+    if (!entering) {
+      // Back on the ground, a map the switch tilted lies back at the pitch
+      // it found. The altitude colours stay, which colour the flat flights
+      // as well.
+      this.layBack(true);
+      return;
+    }
+    this.threeDLit =
       !this.app.heatmapVisible &&
       !this.app.altitudeVisible &&
       !this.app.airspeedVisible;
-    if (lit) this.app.uiToggles.toggleAltitude();
-    const pitch = map?.getPitch() ?? THREE_D_MIN_PITCH;
+    if (this.threeDLit) this.app.uiToggles.toggleAltitude();
+    // Where the map is headed: pressed again while it lies back, it is
+    // tilted again from where that ends, not from half way there
+    const pitch = map ? restingPitch(this.app) : THREE_D_MIN_PITCH;
     if (pitch < THREE_D_MIN_PITCH) {
       endGesture(map!);
       map!.easeTo({ pitch: THREE_D_PITCH });
+      this.threeDTiltedFrom = pitch;
     }
-    this.undoThreeD = () => {
-      this.undoThreeD = () => {};
-      if (lit && this.app.altitudeVisible) this.app.uiToggles.toggleAltitude();
-      if (pitch < THREE_D_MIN_PITCH) map!.easeTo({ pitch });
-    };
+  }
+
+  /**
+   * Take back what the last switch into the 3D view changed on its way
+   * (toggleThreeD), whose code could not come (LayerManager.syncTerrain):
+   * the altitude colours it turned on and the tilt it gave the map. Once.
+   */
+  undoThreeD(): void {
+    if (this.threeDLit && this.app.altitudeVisible) {
+      this.app.uiToggles.toggleAltitude();
+    }
+    this.threeDLit = false;
+    this.layBack(false);
+  }
+
+  /**
+   * Lay the map back to the pitch the last switch into the 3D view found it
+   * at, if it tilted it, ending a gesture first if `stop`. Once: the tilt is
+   * forgotten either way. A replay or the hotspot tour holds the camera, as
+   * does the flight back to the user's view after either, and gives it
+   * back as it found it.
+   */
+  private layBack(stop: boolean): void {
+    const pitch = this.threeDTiltedFrom;
+    this.threeDTiltedFrom = null;
+    const { map, replayState: state } = this.app;
+    const held =
+      this.app.replayActive ||
+      this.app.tourView !== null ||
+      state.returningTo !== null;
+    if (pitch === null || !map || held) return;
+    if (stop) endGesture(map);
+    map.easeTo({ pitch });
+    // Until the map gets there it rests at this pitch (restingPitch), for
+    // the saved state and a press straight back into 3D. Registered after
+    // the ease, whose start ends the move before it.
+    state.layingBack = pitch;
+    map.once("moveend", () => {
+      state.layingBack = null;
+    });
   }
 
   private applyProjection(): void {
