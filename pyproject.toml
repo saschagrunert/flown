@@ -30,14 +30,14 @@ dependencies = [
 test = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
-    "pytest-xdist>=3.8.0",
+    "pytest-xdist>=3.9.0",
     "pytest-randomly>=5.1.0",
     "coverage>=7.18.0",
-    "hypothesis>=6.170.33",
+    "hypothesis>=6.173.3",
     "lxml-stubs>=0.5.1",
 ]
 dev = [
-    "ruff>=0.17.6",
+    "ruff>=0.17.7",
     "mypy>=2.4.1",
     "pip-audit>=2.10.1",
     # The audit of .github/workflows (make lint and the CI lint job)
