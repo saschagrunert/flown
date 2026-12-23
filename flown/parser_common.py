@@ -8,8 +8,14 @@ from typing import TYPE_CHECKING
 
 from .airport_lookup import standardize_airport_names, standardize_route
 from .constants import ALT_MAX_M, ALT_MIN_M, LAT_MAX, LAT_MIN, LON_MAX, LON_MIN
-from .date_tokens import CHARTERWARE_DATE_PATTERN, charterware_datetime, dated_name
-from .helpers import DATE_PATTERN, parse_iso_timestamp, parse_timestamp_epoch
+from .date_tokens import (
+    CHARTERWARE_DATE_PATTERN,
+    charterware_datetime,
+    dated_name,
+    flight_log_date,
+    glider_year,
+)
+from .helpers import parse_iso_timestamp, parse_timestamp_epoch
 from .logger import logger
 
 if TYPE_CHECKING:
@@ -395,7 +401,7 @@ def extract_placemark_metadata(
     if timestamp is None and kml_name:
         # Try to extract date from original KML name (before standardization)
         # (e.g., "Log Start: 03 Mar 2025 08:58 Z" or "EDDS to EDDP - 16 Aug 2026")
-        match = DATE_PATTERN.search(kml_name)
+        match = flight_log_date(kml_name)
         if match:
             timestamp = match.group(1)
 
@@ -422,11 +428,22 @@ def extract_placemark_metadata(
     }
     # A date in another form ("16.08.2026") may be some other number, so it
     # must not take the place of a time (see parser._date_paths_by_name)
-    if metadata["year"] is None and kml_name and (dated := dated_name(kml_name)):
+    if (
+        metadata["year"] is None
+        and kml_name
+        and (dated := dated_name(kml_name) or glider_year(kml_name))
+    ):
         metadata["name_year"] = dated[2]
     if span is not None and end_timestamp is not None:
         metadata["time_span"] = span
     return metadata
+
+
+def start_point(point: TrackPoint) -> list[float]:
+    """The ``start_point`` of the metadata of a path that starts at ``point``."""
+    if point.alt is None:
+        return [point.lat, point.lon]
+    return [point.lat, point.lon, point.alt]
 
 
 def build_path_metadata_dict(
@@ -461,12 +478,8 @@ def build_path_metadata_dict(
             departure_airport, arrival_airport
         )
 
-    start_point = [path_start.lat, path_start.lon]
-    if path_start.alt is not None:
-        start_point.append(path_start.alt)
-
     meta: PathMetadata = {
-        "start_point": start_point,
+        "start_point": start_point(path_start),
         "airport_name": airport_name or "",
         "start_airport": start_airport,
         "end_airport": end_airport,

@@ -263,7 +263,8 @@ export function rangeMiddle(range: Range): number {
  * Calculate segment rendering properties (weight, opacity, colour) from the
  * selection state.
  *
- * - no selection: normal weight, 0.85 opacity
+ * - no selection: normal weight, full opacity: a flight is drawn in runs
+ *   whose round ends overlap, which shows on a translucent line
  * - selected path: heavier line, full opacity
  * - unselected path while a selection exists: dimmed
  * - share mode: only selected paths are drawn, at normal weight
@@ -293,7 +294,7 @@ export function calculateSegmentProperties(options: {
 
   return {
     weight: isSelected && !inSolo ? 6 : 4,
-    opacity: inSolo ? 0.85 : isSelected ? 1.0 : hasSelection ? 0.1 : 0.85,
+    opacity: hasSelection && !isSelected ? 0.1 : 1,
     color: colorFunction ? colorFunction(value, colorMin, colorMax) : "#3388ff",
     isSelected,
   };

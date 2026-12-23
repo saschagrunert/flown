@@ -2,8 +2,8 @@
  * Entry point of the lazily loaded extras bundle.
  *
  * What no first visit needs: the export of the map as an image
- * (ui/mapExport.ts), which Export fetches; the packing of the tokens of
- * shared links (state/shareTokenPack.ts) for Copy link, which every page
+ * (ui/mapExport.ts), which Export fetches; the short links with their tokens
+ * (ui/shareLink.ts, state/shareTokenPack.ts) for Copy link, which every page
  * fetches once it has a moment (initMapApp) and pointing at a share
  * control fetches ahead of the press (prepareOnIntent); the reading of a
  * token is the first visit's; the flight list of an airport's popup
@@ -24,7 +24,7 @@
  */
 import "./mapApp";
 export { exportImage, exportPoster } from "./ui/mapExport";
-export { packShareToken } from "./state/shareTokenPack";
+export { packedLink } from "./ui/shareLink";
 export { listFlights } from "./ui/airportFlights";
 export { hintAtPicking } from "./ui/pickingHint";
 

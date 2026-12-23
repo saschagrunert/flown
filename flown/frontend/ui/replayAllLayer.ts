@@ -28,6 +28,7 @@ import {
 } from "../calculations/replayAll";
 import {
   drawing,
+  drawnPixelRatio,
   LayerGl,
   setDepth,
   setProjection,
@@ -297,7 +298,7 @@ export class ReplayAllLayer implements CustomLayerInterface {
 
     const u = ready.program.uniforms;
     const height = gl.drawingBufferHeight;
-    const ratio = map.getPixelRatio();
+    const ratio = drawnPixelRatio(map, gl);
     gl.uniform2f(u.u_heights, style.groundM, style.liftM);
     gl.uniform2f(u.u_viewport, gl.drawingBufferWidth, height);
     setDepth(gl, u.u_depth, options, height);

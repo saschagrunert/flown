@@ -3,11 +3,13 @@ import {
   activateReplay,
   attachErrorCollectors,
   expectNoA11yViolations,
+  expectNoA11yViolationsCrowded,
   gotoApp,
   openWrapped,
   relevantConsoleErrors,
   toggleStatsPanel,
   usesMobileBar,
+  waitForPathData,
 } from "./helpers";
 import {
   airportMarkerCenter,
@@ -112,6 +114,30 @@ test("the panel of a first load without flights has no WCAG A/AA violations", as
     page.getByRole("button", { name: "Retry loading the flights" }),
   ).toBeVisible();
   await expectNoA11yViolations(page, "map without flights");
+});
+
+// Outside the describe below as well: the request has to be held on the first
+// load. Here for the webkit project too: WebKit asked for the file a second
+// time when it was still arriving as the app wanted it.
+test("downloads the year once though the app runs before it is in", async ({
+  page,
+}) => {
+  let requests = 0;
+  let release = (): void => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/data/*/data.json", async (route) => {
+    requests++;
+    await released;
+    await route.fallback();
+  });
+
+  await page.goto("/index.html");
+  // The app has started and waits for the year
+  await expect(page.locator("#loading")).toContainText(/Loading \d{4} flights/);
+  release();
+  await waitForPathData(page);
+
+  expect(requests).toBe(1);
 });
 
 test.describe("Core", () => {
@@ -591,7 +617,7 @@ test.describe("Core", () => {
     test("replay controls have no WCAG A/AA violations", async ({ page }) => {
       await activateReplay(page);
 
-      await expectNoA11yViolations(page, "replay controls");
+      await expectNoA11yViolationsCrowded(page, "replay controls");
     });
 
     test("wrapped dialog has no WCAG A/AA violations", async ({ page }) => {

@@ -441,6 +441,30 @@ class TestWorkerPool:
             assert module in imported
 
 
+class TestAKilledRun:
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+    def test_leaves_no_process_behind(self):
+        """The workers and their server waited for good, and whatever read
+        the output of the run waited for its end with them."""
+        code = (
+            "import time; from flown.workers import WorkerPool\n"
+            "if __name__ == '__main__':\n"
+            "    with WorkerPool(2, 'testing', (20,)) as pool:\n"
+            "        list(pool.map(abs, [1, 2]))\n"
+            "        pool.submit(time.sleep, 120)\n"
+            "        print('ready', flush=True)\n"
+            "        time.sleep(120)\n"
+        )
+        run = subprocess.Popen(  # noqa: S603
+            [sys.executable, "-c", code], stdout=subprocess.PIPE, text=True
+        )
+        assert run.stdout is not None
+        assert run.stdout.readline() == "ready\n"
+        run.kill()
+        # The end of the pipe, which every process of the run holds open
+        assert run.communicate(timeout=20)[0] == ""
+
+
 class TestStartWorkerServer:
     @staticmethod
     def _context(method):

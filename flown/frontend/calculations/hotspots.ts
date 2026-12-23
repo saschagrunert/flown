@@ -232,7 +232,7 @@ function positionName([lat, lng]: Readonly<Coordinate>): string {
 }
 
 /**
- * The name of the place at `center`: the airport there ("Home field EDAQ
+ * The name of the place at `center`: the airport there ("Home base EDAQ
  * Halle-Oppin" for the one `home` names), where it is from the nearest
  * airport ("12 km south of EDAQ Halle-Oppin"), or its position when no
  * airport of the site is near
@@ -253,7 +253,7 @@ export function hotspotName(
   }
   if (!nearest || nearestKm > NEAR_AIRPORT_KM) return positionName(center);
   if (nearestKm <= AT_AIRPORT_KM) {
-    return nearest.name === home ? `Home field ${nearest.name}` : nearest.name;
+    return nearest.name === home ? `Home base ${nearest.name}` : nearest.name;
   }
   const direction = compassPoint(
     calculateBearing(nearest.lat, nearest.lon, center[0], center[1]),

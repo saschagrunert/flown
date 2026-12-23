@@ -175,6 +175,8 @@ class TestRenderHtml:
             base_style_preload="",
             link_preview="",
             robots="",
+            site_title="Flown",
+            site_description="",
         )
         assert len(content) < len(substituted)
         # Indexable unless asked otherwise (--private)
@@ -193,6 +195,24 @@ class TestRenderHtml:
         ]
         assert robots == ["noindex, nofollow"]
 
+    def test_the_owner_names_the_site_and_the_build_describes_it(self, tmp_path):
+        from lxml import html as lxml_html
+
+        output_file = tmp_path / "index.html"
+        render_html(
+            output_file, "data", site_title='A & "B"', description="A map of 3 flights"
+        )
+
+        page = lxml_html.fromstring(output_file.read_text())
+        metas = {
+            meta.get("name") or meta.get("property"): meta.get("content")
+            for meta in page.iter("meta")
+        }
+        assert page.findtext(".//title") == 'A & "B"'
+        assert metas["og:title"] == 'A & "B"'
+        assert metas["apple-mobile-web-app-title"] == 'A & "B"'
+        assert metas["description"] == metas["og:description"] == "A map of 3 flights"
+
     def test_data_dir_name_is_html_escaped(self, tmp_path):
         """A quote in the name must not end the href attribute early."""
         from lxml import html as lxml_html
@@ -209,7 +229,7 @@ class TestRenderHtml:
         ]
         assert preloads == ['da"ta<x>/metadata.json', 'da"ta<x>/airports.json']
 
-    def test_leaves_the_preload_of_the_year_to_a_script(self, tmp_path):
+    def test_leaves_the_request_for_the_year_to_a_script(self, tmp_path):
         """A link or the last visit may open the page on another year than
         the latest, whose file was downloaded for nothing then."""
         from lxml import html as lxml_html
@@ -218,16 +238,34 @@ class TestRenderHtml:
         render_html(output_file, "data", 2026)
         content = output_file.read_text()
         assert "/data.json" not in content
+        page = lxml_html.fromstring(content)
         # After the configuration it reads, and before the app
         scripts = [
-            (script.get("src"), script.get("type") or "defer" in script.attrib)
-            for script in lxml_html.fromstring(content).iter("script")
+            (
+                script.get("src"),
+                script.get("type") or "defer" in script.attrib,
+                script.get("fetchpriority"),
+            )
+            for script in page.iter("script")
         ]
         assert scripts == [
-            ("./map_config.js", True),
-            ("./yearPreload.bundle.js", True),
-            ("./start.js", True),
-            ("./mapApp.bundle.js", "module"),
+            ("./map_config.js", True, "high"),
+            ("./yearPreload.bundle.js", True, "high"),
+            ("./start.js", True, "high"),
+            ("./mapApp.bundle.js", "module", None),
+        ]
+        # Ahead of the modules, which a browser asks for in this order
+        head = [
+            element.get("src") or element.get("href")
+            for element in page.iterfind("head/*")
+            if element.tag == "script"
+            or element.get("rel") in ("preload", "modulepreload")
+        ]
+        assert head[:4] == [
+            "./map_config.js",
+            "./yearPreload.bundle.js",
+            "data/metadata.json",
+            "data/airports.json",
         ]
 
     @pytest.mark.parametrize(
@@ -288,7 +326,8 @@ class TestRenderHtml:
 
     def test_loads_the_bundle_as_a_module(self, tmp_path):
         """The bundles are ES modules, and the shared chunk is on its way
-        before the app bundle asks for it."""
+        before the app bundle asks for it. MapLibre's worker is not: the app
+        waited for it on a slow line."""
         from lxml import html as lxml_html
 
         output_file = tmp_path / "index.html"
@@ -303,10 +342,10 @@ class TestRenderHtml:
             for link in page.iter("link")
             if link.get("rel") == "modulepreload"
         ] == [
+            "./mapApp.bundle.js",
             "./shared.bundle.js",
             "./vendor/maplibre-gl.mjs",
             "./yearWorker.bundle.js",
-            "./vendor/maplibre-gl-worker.mjs",
         ]
 
     def test_preloads_only_files_the_site_has(self, tmp_path):
@@ -363,6 +402,22 @@ class TestRenderHtml:
 
 
 class TestPackageAssets:
+    @pytest.mark.usefixtures("bundle")
+    def test_the_home_screen_calls_the_site_by_its_title(self, tmp_path):
+        plain, named = tmp_path / "plain", tmp_path / "named"
+        for out, title in ((plain, "Flown"), (named, "Flüge")):
+            out.mkdir()
+            package_assets(out, BOUNDS, "data", site_title=title)
+
+        source = (assets_module.STATIC_DIR / "manifest.json").read_bytes()
+        assert (plain / "manifest.json").read_bytes() == source
+        manifest = json.loads((named / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest == {
+            **json.loads(source),
+            "name": "Flüge",
+            "short_name": "Flüge",
+        }
+
     def test_generates_config_css_and_favicons(self, tmp_path, bundle):
         with patch.dict(os.environ, {"CARTO_API_KEY": "test-carto's"}):
             package_assets(tmp_path, BOUNDS, "data")

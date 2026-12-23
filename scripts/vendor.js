@@ -176,8 +176,7 @@ export const LINUX_WEBKIT =
  * Kept to bugs of MapLibre, or of a browser that MapLibre meets, that the
  * app cannot work around from the outside (a cost MapLibre puts on the main
  * thread among them), each a few characters, with its upstream issue text
- * in the owner's hands, and to the worker's URL, which has to be the one the
- * page preloads.
+ * in the owner's hands.
  * A fix whose code is no longer found exactly once fails the build: after a
  * bump, see whether the new version fixed the bug (drop the patch) or only
  * renamed the code around it (match it again). A patch in place of a copy
@@ -224,20 +223,6 @@ export const VENDOR_PATCHES = {
       name: "elevation tiles taken apart in the worker by Linux WebKit",
       find: /(\w+)=(\w+)\((\w+)\)&&(\w+)\(\)\?\3:await this\.readImageNow\(\3\)/,
       replace: `$1=$2($3)&&$4()&&!(${LINUX_WEBKIT})?$3:await this.readImageNow($3)`,
-    },
-    {
-      // getDefaultWorkerUrl: the worker is started from
-      // `./maplibre-gl-worker.mjs?v=<version>`, which MapLibre added (6.13.0)
-      // so that a browser cannot pair a new maplibre-gl.mjs with a worker of
-      // the version before from its cache. The page preloads the worker by
-      // the name it is published under (map_template.html), and a URL with
-      // a query is another URL to the browser: the preload went unused and
-      // the worker, 140 KB gzipped, was downloaded twice. The site publishes
-      // both files together, like its own bundles, whose names carry no
-      // version either.
-      name: "the worker started by a URL the page does not preload",
-      find: /(\w+)\.searchParams\.set\(`v`,\w+\),(\1\.href)/,
-      replace: "$2",
     },
   ],
   "maplibre-gl-worker.mjs": [

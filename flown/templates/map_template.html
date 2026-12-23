@@ -10,10 +10,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta
-      name="description"
-      content="Where you have flown: a map of your flight logs"
-    />
+    <meta name="description" content="$site_description" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#0c131d" />
@@ -23,19 +20,16 @@
       name="apple-mobile-web-app-status-bar-style"
       content="black-translucent"
     />
-    <meta name="apple-mobile-web-app-title" content="Flown" />
-    <meta property="og:title" content="Flown" />
-    <meta
-      property="og:description"
-      content="Where you have flown: a map of your flight logs"
-    />
+    <meta name="apple-mobile-web-app-title" content="$site_title" />
+    <meta property="og:title" content="$site_title" />
+    <meta property="og:description" content="$site_description" />
     <meta property="og:type" content="website" />
     <!-- The preview image, its URL and the card (previews.py); the image
          only with the site's URL, which an og:image needs -->
     $link_preview
     <!-- noindex, nofollow with --private (site_assets.ROBOTS_META) -->
     $robots
-    <title>Flown</title>
+    <title>$site_title</title>
     <!-- The style, then the tiles, glyphs and sprite it names, which come
          from the second host. crossorigin because MapLibre fetches all of
          them. -->
@@ -72,20 +66,22 @@
     <link rel="manifest" href="./manifest.json" />
     <link rel="stylesheet" href="./vendor/maplibre-gl.css" />
     <link rel="stylesheet" href="./styles.css" />
-    <!-- What the app asks for as soon as it runs: the chunk its bundle
-         imports, MapLibre, the two workers (the year files' and the map's,
-         each started once the modules before it have run, a round trip
-         late on a slow network), and the two index files. Requesting them
-         here overlaps their download with the bundle instead of starting it
-         once that has run; the loader's fetch for the same URL is then
-         served from the preload (crossorigin is what makes the two requests
-         match). The file of the year the page opens on is preloaded by
-         yearPreload.bundle.js below, which reads the year off the link or
-         the last visit. -->
-    <link rel="modulepreload" href="./shared.bundle.js" />
-    <link rel="modulepreload" href="./vendor/maplibre-gl.mjs" />
-    <link rel="modulepreload" href="./yearWorker.bundle.js" />
-    <link rel="modulepreload" href="./vendor/maplibre-gl-worker.mjs" />
+    <!-- Configuration with template variables, then the script that requests
+         the file of the year the page opens on, which it reads off the link
+         or the last visit. Both are small and go ahead of the modules: as
+         scripts at the end of the page they came after all of them on a
+         slow line, and the year after that. -->
+    <script src="./map_config.js" defer fetchpriority="high"></script>
+    <script src="./yearPreload.bundle.js" defer fetchpriority="high"></script>
+    <!-- What the app asks for as soon as it runs: the two index files, its
+         bundle and the chunk that imports, MapLibre and the year worker.
+         Requesting them here overlaps their download instead of starting
+         each once the one before has run; the loader's fetch for the same
+         URL is then served from the preload (crossorigin is what makes the
+         two requests match). MapLibre's worker is not among them: at 150 KB
+         it held up the start of the app on a slow line, which does not need
+         it until the map is made, and WebKit asks a second time for a file
+         whose preload is still arriving. -->
     <link
       rel="preload"
       as="fetch"
@@ -98,6 +94,10 @@
       crossorigin
       href="$data_dir_name/airports.json"
     />
+    <link rel="modulepreload" href="./mapApp.bundle.js" />
+    <link rel="modulepreload" href="./shared.bundle.js" />
+    <link rel="modulepreload" href="./vendor/maplibre-gl.mjs" />
+    <link rel="modulepreload" href="./yearWorker.bundle.js" />
     <!-- CARTO's style and the index of its tiles, a round trip each that
          would otherwise wait for the map and then for the style; with the
          key on when the site has one, as the page asks for them. After the
@@ -197,8 +197,8 @@
             class="btn-surface control-btn"
             data-action="showWrapped"
             data-icon="wrapped"
-            title="Wrapped: your flying in review"
-            aria-label="Wrapped: your flying in review"
+            title="Wrapped: the year in review"
+            aria-label="Wrapped: the year in review"
             aria-haspopup="dialog"
           >
             <span class="control-label">Wrapped</span>
@@ -349,9 +349,11 @@
         type="button"
         data-icon="stats"
         aria-controls="stats-rail"
+        aria-expanded="false"
       >
+        <span class="visually-hidden">Statistics, </span>
         <span class="overview-data" hidden>
-          <span class="overview-label">Flight time</span>
+          <span class="overview-label visually-hidden">Flight time</span>
           <strong class="overview-time"></strong>
           <span class="overview-counts"></span>
         </span>
@@ -1053,7 +1055,7 @@
               class="wrapped-square-card"
               aria-labelledby="wrapped-title"
             >
-              <h1 id="wrapped-title">Your Year in Flight</h1>
+              <h1 id="wrapped-title">Year in Flight</h1>
               <p class="year" id="wrapped-year">2025</p>
               <p id="wrapped-aircraft" hidden></p>
               <div class="stat-grid" id="wrapped-stats"></div>
@@ -1142,18 +1144,14 @@
       </a>
     </footer>
 
-    <!-- Deferred scripts and modules execute in document order: config, the
-         preload of the year's file, then the application bundle, which imports MapLibre from vendor/,
-         the year worker's bundle with the first year file and html-to-image
-         on the first export. All code is served
+    <!-- Deferred scripts and modules execute in document order: the two in
+         the head, start.js, then the application bundle, which imports
+         MapLibre from vendor/, the year worker's bundle with the first year
+         file and html-to-image on the first export. All code is served
          from the site itself (vendor/ is copied out of node_modules by
          scripts/vendor.js); only the map tiles come from elsewhere. -->
-    <!-- Configuration with template variables -->
-    <script src="./map_config.js" defer></script>
-    <!-- Preloads the file of the year the page opens on -->
-    <script src="./yearPreload.bundle.js" defer></script>
     <!-- What the page says when the application does not start -->
-    <script src="./start.js" defer></script>
+    <script src="./start.js" defer fetchpriority="high"></script>
 
     <!-- Main application -->
     <script type="module" src="./mapApp.bundle.js"></script>

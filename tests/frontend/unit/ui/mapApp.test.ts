@@ -309,6 +309,30 @@ describe("MapApp", () => {
       button.remove();
     });
 
+    it("names Lockdown Mode on an iPhone without WebGL 2", async () => {
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X)",
+      );
+      Object.defineProperty(navigator, "maxTouchPoints", {
+        value: 5,
+        configurable: true,
+      });
+      try {
+        await initMapApp(config).catch(reportInitFailure);
+      } finally {
+        Reflect.deleteProperty(navigator, "maxTouchPoints");
+      }
+
+      // It has no hardware acceleration to turn on, and its other browsers
+      // draw with the same engine
+      expect(mapEl.querySelector(".init-error")!.textContent).toBe(
+        "WebGL 2 is not available. If Lockdown Mode is on, turn it off for this website in Safari's page menu, or update your device.",
+      );
+      window.mapApp?.destroy();
+      delete window.mapApp;
+    });
+
     it("says why for a browser without WebGL 2, as text", async () => {
       vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 

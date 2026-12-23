@@ -145,7 +145,7 @@ test.describe("Flight list", () => {
       await flight.click();
 
       await expect(page.locator("#selection-chip-count")).toHaveText(
-        "1 flight selected",
+        /^.+ → .+ selected$/,
       );
       await expect(flight).toHaveAttribute("aria-pressed", "true");
     });
@@ -284,7 +284,7 @@ test.describe("Flight list selection", () => {
       await page.evaluate(() => [...window.mapApp!.selectedPathIds]),
     ).toEqual([id]);
     await expect(page.locator("#selection-chip-count")).toHaveText(
-      "1 flight selected",
+      /^.+ → .+ selected$/,
     );
 
     const third = buttons.nth(2);

@@ -6,6 +6,7 @@ import {
   MAX_FRAME_DELTA_MS,
   type ReplayManager,
 } from "../../../../flown/frontend/ui/replayManager";
+import { SPOKEN_GAP_MS } from "../../../../flown/frontend/ui/spokenValue";
 import * as mapHelpers from "../../../../flown/frontend/utils/mapHelpers";
 import { AUTO_ZOOM_FOLLOW } from "../../../../flown/frontend/utils/constants";
 import {
@@ -25,6 +26,31 @@ import { expectGestureEndedBefore } from "../../testHelpers";
 vi.mock("../../../../flown/frontend/utils/htmlGenerators", () => ({
   generateSegmentPopupHtml: vi.fn(() => "<div>popup</div>"),
 }));
+
+/**
+ * Run the frames by hand, each at a time of the test's own: every callback
+ * asked for since the last one and not cancelled, as a browser runs them.
+ * The loop of the replay is not the only one; the camera and the trail ask
+ * for frames of theirs.
+ */
+function framesByHand(): (time: number) => void {
+  let last = 0;
+  const asked = new Map<number, FrameRequestCallback>();
+  vi.mocked(requestAnimationFrame).mockImplementation((callback) => {
+    asked.set(++last, callback);
+    return last;
+  });
+  vi.mocked(cancelAnimationFrame).mockImplementation((id) => {
+    asked.delete(id);
+  });
+  return (time) => {
+    for (const id of [...asked.keys()]) {
+      const callback = asked.get(id);
+      asked.delete(id);
+      callback?.(time);
+    }
+  };
+}
 
 describe("ReplayManager playback", () => {
   let replayManager: ReplayManager;
@@ -179,6 +205,58 @@ describe("ReplayManager playback", () => {
       expect(frames).toHaveLength(4);
     });
 
+    it("reads the timeline out now and then as it plays, and at once as it is moved or paused", () => {
+      // A frame a second, each a second of the replay (MAX_FRAME_DELTA_MS)
+      replayManager.state.speed = 10;
+      vi.mocked(requestAnimationFrame).mockImplementation(
+        (cb) =>
+          setTimeout(() => cb(performance.now()), 1000) as unknown as number,
+      );
+      const slider = el("replay-slider");
+      const write = vi.spyOn(slider, "setAttribute");
+      const spoken = () => slider.getAttribute("aria-valuetext");
+      replayManager.playReplay();
+
+      vi.advanceTimersByTime(SPOKEN_GAP_MS - 1000);
+      expect(el("replay-time-display").textContent).toBe("0:13 / 4:00");
+      expect(write).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(2 * SPOKEN_GAP_MS);
+      expect(write).toHaveBeenCalledTimes(2);
+
+      replayManager.seekReplay("100");
+      expect(replayManager.state.playing).toBe(true);
+      expect(spoken()).toBe("1:40 of 4:00, 4,000 ft, 120 kt");
+      vi.advanceTimersByTime(3000);
+      expect(spoken()).toMatch(/^1:40 /);
+      replayManager.pauseReplay();
+      expect(spoken()).toMatch(/^1:4[23] /);
+    });
+
+    it("reads the timeline out at once as Play at the end starts it over", () => {
+      vi.mocked(requestAnimationFrame).mockImplementation(
+        (cb) =>
+          setTimeout(() => cb(performance.now()), 1000) as unknown as number,
+      );
+      replayManager.state.speed = 10;
+      const spoken = () => el("replay-slider").getAttribute("aria-valuetext");
+      replayManager.playReplay();
+      replayManager.seekReplay("239");
+      vi.advanceTimersByTime(3000);
+      expect(replayManager.state.playing).toBe(false);
+      expect(spoken()).toMatch(/^4:00 of 4:00/);
+
+      // It said the end of the flight for a quarter of a minute more
+      replayManager.playReplay();
+      vi.advanceTimersByTime(1000);
+      expect(replayManager.state.playing).toBe(true);
+      expect(spoken()).toMatch(/^0:00 of 4:00/);
+
+      // And now and then from there on, as before
+      vi.advanceTimersByTime(3000);
+      expect(replayManager.state.currentTime).toBeGreaterThan(1);
+      expect(spoken()).toMatch(/^0:00 of 4:00/);
+    });
+
     it("keeps the user's bearing and pitch through the fit at the end", () => {
       // A fit of MapLibre turns the map north up unless it names a bearing
       mockApp.map!.jumpTo({ bearing: 120, pitch: 45 });
@@ -210,7 +288,7 @@ describe("ReplayManager playback", () => {
         ],
         {
           bearing: 0,
-          padding: { top: 80, right: 48, bottom: 75, left: 48 },
+          padding: { top: 80, right: 100, bottom: 75, left: 100 },
           maxZoom: AUTO_ZOOM_FOLLOW,
           duration: 1000,
           animate: true,
@@ -222,17 +300,12 @@ describe("ReplayManager playback", () => {
 
     it("advances a frame after a stall by at most the frame cap", () => {
       replayManager.state.speed = 10;
-      vi.mocked(requestAnimationFrame).mockRestore();
-      const frames: FrameRequestCallback[] = [];
-      vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
-        frames.push(cb);
-        return frames.length;
-      });
+      const runFrame = framesByHand();
 
       replayManager.playReplay();
-      frames.shift()!(1000);
+      runFrame(1000);
       // The page froze for five seconds before the next frame
-      frames.shift()!(6000);
+      runFrame(6000);
 
       // 100 ms of wall-clock time at 10x, not the 50 s the stall was worth
       expect(replayManager.state.currentTime).toBeCloseTo(
@@ -243,15 +316,10 @@ describe("ReplayManager playback", () => {
 
     it("does not count the time the tab was hidden", () => {
       replayManager.state.speed = 500;
-      vi.mocked(requestAnimationFrame).mockRestore();
-      const frames: FrameRequestCallback[] = [];
-      vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
-        frames.push(cb);
-        return frames.length;
-      });
+      const runFrame = framesByHand();
       replayManager.playReplay();
-      frames.shift()!(1000);
-      frames.shift()!(1016);
+      runFrame(1000);
+      runFrame(1016);
       const beforeHiding = replayManager.state.currentTime;
 
       Object.defineProperty(document, "hidden", {
@@ -261,8 +329,10 @@ describe("ReplayManager playback", () => {
       document.dispatchEvent(new Event("visibilitychange"));
       Reflect.deleteProperty(document, "hidden");
       // A minute later the tab is shown again and frames resume
-      frames.shift()!(61016);
+      runFrame(61016);
 
+      // The loop ran, and took none of that minute into the replay
+      expect(replayManager.state.lastFrameTime).toBe(61016);
       expect(replayManager.state.currentTime).toBe(beforeHiding);
     });
 

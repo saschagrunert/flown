@@ -406,6 +406,26 @@ class TestExtractPlacemarkMetadata:
         assert result["start_airport"] == "EDDS Stuttgart"
         assert result["end_airport"] == "EDDP Leipzig/Halle"
 
+    @pytest.mark.parametrize(
+        ("name", "timestamp"),
+        [
+            # A number, a word that is no month and the year hide the date
+            ("Leg 2 Sat 2026-08-16", "2026-08-16"),
+            ("Abflug 14:30 Uhr 2026-08-16", "2026-08-16"),
+            ("Leg 2 Sat 2025 16 Aug 2026", "16 Aug 2026"),
+            # The word may be a month of a language nothing here knows
+            ("Let 16 kol 2026", "16 kol 2026"),
+            # ... but a flight number is no year, nor a height after a time
+            ("10:45 DLH 1234", None),
+            ("Solo 14:30 for 2000 ft", None),
+        ],
+    )
+    def test_a_word_that_is_no_month_hides_no_date(self, name, timestamp):
+        placemark = etree.fromstring(f"<Placemark><name>{name}</name></Placemark>")
+        result = extract_placemark_metadata(placemark, NS)
+        assert result["timestamp"] == timestamp
+        assert result["year"] == (2026 if timestamp else None)
+
     def test_route_airports_are_kept_apart(self):
         """LFBN is "Niort - Marais Poitevin"; the display name cannot be split."""
         placemark = etree.fromstring(

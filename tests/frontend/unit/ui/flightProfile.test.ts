@@ -54,8 +54,8 @@ function flight(pathId: number, timed = true): PathSegment[] {
   return ALTITUDES.map((altitude, i) => ({
     path_id: pathId,
     coords: [
-      [50 + i / 100, 8],
-      [50 + (i + 1) / 100, 8],
+      [50 + i / 25, 8],
+      [50 + (i + 1) / 25, 8],
     ],
     altitude_ft: altitude,
     groundspeed_knots: i === 9 ? 0 : 90,
@@ -205,6 +205,20 @@ describe("flight profile", () => {
   });
 
   describe("the strip", () => {
+    it("names the one flight, to a screen reader too", () => {
+      const { root } = setup([7], {
+        currentData: createDataset(
+          [{ id: 7, start_airport: "Home", aircraft_registration: "D-EAGJ" }],
+          flight(7),
+        ),
+      });
+
+      expect(text(root, ".profile-leg")).toBe("Home → ? · D-EAGJ");
+      expect(
+        root.querySelector(".profile-plot")!.getAttribute("aria-label"),
+      ).toContain("Altitude over time, Home → ? · D-EAGJ, 0:00 to 9:00");
+    });
+
     it("shows the one selected flight with its figures", () => {
       const { root, toggle } = setup();
 
@@ -288,17 +302,42 @@ describe("flight profile", () => {
 
       expect(root.hidden).toBe(false);
       expect(root.classList.contains("is-timed")).toBe(false);
-      expect(text(root, ".profile-axis")).toMatch(/^0 km10 km$/);
+      expect(text(root, ".profile-axis")).toMatch(/^0 km40 km$/);
       expect(text(root, ".profile-stats")).not.toContain("Below");
     });
 
     it("leaves out the fields of the site's airports", () => {
-      siteData.airports = [{ name: "Middle", lat: 50.04, lon: 8 }];
+      siteData.airports = [{ name: "Middle", lat: 50.16, lon: 8 }];
       const { root } = setup();
 
       expect(text(root, ".profile-stats")).toContain(
         "Lowest en route 1,200 ft AGL",
       );
+    });
+
+    it("leaves out a field without an airport the flight touched down at (regression)", () => {
+      const segments = flight(7);
+      segments[3]!.altitude_ft = 300;
+      const { root } = setup([7], {
+        currentData: createDataset(
+          [{ id: 7, touchdowns: [["EDXX", null]] }],
+          segments,
+        ),
+      });
+
+      expect(text(root, ".profile-stats")).toContain(
+        "Lowest en route 1,200 ft AGL",
+      );
+    });
+
+    it("shows a dash for a flight that never left its field", () => {
+      const { root } = setup([7], {
+        currentData: createDataset([{ id: 7 }], flight(7).slice(0, 2)),
+      });
+
+      const stats = text(root, ".profile-stats");
+      expect(stats).toContain("Lowest en route —");
+      expect(stats).toContain("Below 1,000 ft AGL —");
     });
 
     it("takes in the airports that come after the flight is drawn (regression)", () => {
@@ -311,7 +350,7 @@ describe("flight profile", () => {
       const line = root.querySelector(".profile-line")!;
       const drawn = vi.spyOn(line, "setAttribute");
 
-      siteData.airports = [{ name: "Middle", lat: 50.04, lon: 8 }];
+      siteData.airports = [{ name: "Middle", lat: 50.16, lon: 8 }];
       const strip = featurePart(asMapApp(app), "flightProfile")!;
       strip.refresh();
 
@@ -674,7 +713,7 @@ describe("flight profile", () => {
       app.replayManager.toggleReplay();
       app.replayState.currentTime = 540;
 
-      siteData.airports = [{ name: "Middle", lat: 50.04, lon: 8 }];
+      siteData.airports = [{ name: "Middle", lat: 50.16, lon: 8 }];
       featurePart(asMapApp(app), "flightProfile")!.refresh();
 
       const cursor = cursorOf(root, "cursor");
@@ -850,7 +889,7 @@ describe("flight profile", () => {
 
       plot.dispatchEvent(pointer("pointerdown", 0.5));
       window.dispatchEvent(pointer("pointerup", 0.5));
-      siteData.airports = [{ name: "Middle", lat: 50.04, lon: 8 }];
+      siteData.airports = [{ name: "Middle", lat: 50.16, lon: 8 }];
       featurePart(asMapApp(app), "flightProfile")!.refresh();
 
       await vi.waitFor(() =>
@@ -1140,14 +1179,21 @@ describe("flight profile", () => {
       toastSpy.mockRestore();
     });
 
-    it("draws one that has a profile on its own, and plays both from it", () => {
+    it("names the one that has a profile, and plays both from it", () => {
       // 9 is a stub of one segment, which has no profile
       const segments = [...flight(7), ...flight(9).slice(0, 1)];
       const { app, root, plot } = setup([7, 9], {
-        currentData: createDataset([{ id: 7 }, { id: 9 }], segments),
+        currentData: createDataset(
+          [
+            { id: 9, start_airport: "Stub", end_airport: "Stub" },
+            { id: 7, start_airport: "Home", end_airport: "Away" },
+          ],
+          segments,
+        ),
       });
 
-      expect(root.querySelectorAll(".profile-leg")).toHaveLength(0);
+      expect(root.querySelectorAll(".profile-leg")).toHaveLength(1);
+      expect(text(root, ".profile-leg")).toBe("Home → Away");
       expect(text(root, ".profile-axis")).toBe("0:009:00");
 
       plot.dispatchEvent(pointer("pointerdown", 0.5));

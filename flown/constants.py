@@ -38,6 +38,11 @@ MAX_TIMESTAMP_DISTANCE_SECONDS = 7 * 24 * 3600
 # would carry the time of day of the flight, counted from that midnight.
 STALE_MIDNIGHT_GAP_SECONDS = 10 * 60
 STALE_MIDNIGHT_GAP_INTERVALS = 20
+# The clock may tick from midnight on, which takes no longer than a cold start
+# of the GPS. A first point of its own has to be in the first second of the
+# day, but several may start with one that a logger wrote a few seconds later.
+STALE_MIDNIGHT_RUN_SECONDS = 15 * 60
+STALE_MIDNIGHT_START_SECONDS = 60
 
 # === Altitude Gain ===
 # A climb counts toward the altitude gain of a path only once the altitude has

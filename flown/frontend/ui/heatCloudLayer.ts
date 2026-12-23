@@ -57,6 +57,7 @@ import type { CloudPoints } from "../calculations/heatCloud";
 import { mercatorOf } from "../utils/mercator";
 import {
   drawing,
+  drawnPixelRatio,
   LayerGl,
   mercatorUnitMetres,
   setDepth,
@@ -233,7 +234,7 @@ export class HeatCloudLayer implements CustomLayerInterface {
     const center = map.getCenter();
     const width = gl.drawingBufferWidth;
     const height = gl.drawingBufferHeight;
-    const ratio = map.getPixelRatio();
+    const ratio = drawnPixelRatio(map, gl);
     const zoom = map.getZoom();
     const [mx, my] = mercatorOf([center.lat, center.lng]);
     const elevation = map.getCenterElevation();

@@ -70,6 +70,13 @@ const PERSISTED_KEYS: readonly (keyof StoreState)[] = [
   "crossSectionLine",
 ];
 
+/** The keys that only open a panel, or turn to another tab of one */
+const PANEL_KEYS: ReadonlySet<keyof StoreState> = new Set([
+  "statsPanelVisible",
+  "flightListVisible",
+  "wrappedVisible",
+]);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -145,9 +152,10 @@ export class StateManager {
   visiting = entryState().visiting === true;
   /**
    * Whether the page opened on the defaults in place of a shared link that
-   * could not be read, and the visitor has changed nothing since: the view
-   * they saved must not go for defaults they never asked for. Kept in the
-   * history's entry as well, as a reload finds those in the address bar.
+   * could not be read, and the visitor has changed nothing since but the
+   * panel they look at: the view they saved must not go for defaults they
+   * never asked for. Kept in the history's entry as well, as a reload finds
+   * those in the address bar.
    */
   unread = followedUnreadLink() || entryState().unread === true;
   /**
@@ -181,8 +189,10 @@ export class StateManager {
     for (const key of PERSISTED_KEYS) {
       app.store.subscribe(key, () => {
         this.changed.add(key);
-        // The first load sets keys of its own accord
-        if (!app.isInitializing) this.unread = false;
+        // The first load sets keys of its own accord, as Wrapped's intro
+        // does, and a look at a panel is no choice of what is behind it
+        if (!app.isInitializing && !PANEL_KEYS.has(key) && !app.wrappedVisible)
+          this.unread = false;
         // A year picked since is a choice, and so are all years after it
         if (app.selectedYear !== "all") app.yearStandsIn = false;
         this.scheduleSave();

@@ -9,8 +9,11 @@ import {
   segmentSeconds,
 } from "../../../../flown/frontend/calculations/heatLines";
 import { heatLineTone } from "../../../../flown/frontend/calculations/heatTone";
-import { flatCurves } from "../../../../flown/frontend/calculations/curves";
-import { heatLinesSource } from "../../../../flown/frontend/services/flightLines";
+import {
+  flightColumns,
+  flightsOf,
+  heatLinesSource,
+} from "../../../../flown/frontend/services/flightLines";
 import {
   exposedHeat,
   heatColumns,
@@ -100,10 +103,10 @@ const decoder = {
       exposure: number,
     ) =>
       Promise.resolve(
-        heatLinesSource(
-          { segments, curves: flatCurves(segments) },
-          { keep: keep && Float64Array.from(keep), exposure },
-        ),
+        heatLinesSource(flightsOf(flightColumns(segments)), {
+          keep: keep && Float64Array.from(keep),
+          exposure,
+        }),
       ),
   ),
 };

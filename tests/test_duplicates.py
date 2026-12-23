@@ -5,6 +5,7 @@ import random
 from itertools import pairwise
 from math import cos, floor, hypot, radians
 from typing import Any, ClassVar, cast
+from unittest.mock import MagicMock
 
 import pytest
 from hypothesis import given
@@ -519,6 +520,19 @@ def _count_comparisons(monkeypatch):
 
     monkeypatch.setattr(duplicates_module, "_pair_recordings", compare)
     return calls
+
+
+def test_the_cells_of_a_year_go_once_it_is_compared(monkeypatch):
+    """Those of every year were held until the last one was compared."""
+    calls = _count_comparisons(monkeypatch)
+    index_lines = MagicMock(wraps=duplicates_module._index_lines)
+    monkeypatch.setattr(duplicates_module, "_index_lines", index_lines)
+    _drop([_circuit(0.0, 3), _circuit(0.0, 3, seed=2)], ["a.kml", "b.kml"])
+    index_lines.assert_called()
+    recordings = calls[0][0].values()
+    for recording in [*recordings, *(recording.moving() for recording in recordings)]:
+        assert recording._cells is None
+        assert recording._reach is None
 
 
 class TestKeptOverlaps:

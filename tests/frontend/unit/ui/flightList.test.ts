@@ -1,7 +1,7 @@
 /**
  * The flight list: the Flights tab of the statistics rail.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   COLUMNS,
   FlightList,
@@ -144,7 +144,7 @@ describe("FlightList", () => {
 
   it("lists every flight of the filter in file order, year only", () => {
     expect(cells()).toEqual([
-      ["EDAQ → EDDP", "D-EAGJ", "2025", "0h 20m", "11", "3,500", "1"],
+      ["EDAQ → EDDP", "D-EAGJ", "2025", "20m", "11", "3,500", "1"],
       // No times, so no landings either
       ["EDDP → EDAQ", "D-ESST", "2024", "—", "38", "5,200", "—"],
       // No code, no aircraft, no segments: the stand-ins, and escaped
@@ -376,18 +376,29 @@ describe("FlightList", () => {
     expect(lists.size).toBe(1);
   });
 
-  it("names a checkbox by the route, the aircraft, the year and the distance", () => {
+  it("names a flight's controls by the route, the aircraft, the year and the distance", () => {
     // Several circuits of the home field all read "Select EDAQ → EDAQ",
-    // also of one aircraft in one year
-    expect(
+    // also of one aircraft in one year, and "EDAQ → EDAQ" for the button
+    const names = (selector: string): (string | null)[] =>
       rows().map((row) =>
-        row.querySelector(".pick-box")!.getAttribute("aria-label"),
-      ),
-    ).toEqual([
-      "Select EDAQ → EDDP · D-EAGJ · 2025 · 11 nm",
-      "Select EDDP → EDAQ · D-ESST · 2024 · 38 nm",
-      "Select EDDP → Somewhere <b>odd</b> · 2025",
-    ]);
+        row.querySelector(selector)!.getAttribute("aria-label"),
+      );
+    const labels = [
+      "EDAQ → EDDP · D-EAGJ · 2025 · 11 nm",
+      "EDDP → EDAQ · D-ESST · 2024 · 38 nm",
+      "EDDP → Somewhere <b>odd</b> · 2025",
+    ];
+    expect(names(".pick-box")).toEqual(labels.map((l) => "Select " + l));
+    expect(names(".flight-btn")).toEqual(labels);
+    // The header of the row is said with each of its cells
+    expect(names("th")).toEqual(routes());
+  });
+
+  it("names the table after its tab", () => {
+    const table = panel().querySelector("table")!;
+    expect(
+      document.getElementById(table.getAttribute("aria-labelledby")!)!.id,
+    ).toBe("flights-tab");
   });
 
   it("starts a Shift range afresh as the rows are sorted, searched or closed", () => {
@@ -472,6 +483,31 @@ describe("FlightList", () => {
 
     mockApp.statsPanelVisible = true;
     expect(rows()).toHaveLength(1);
+  });
+
+  it("brings the first selected flight into view as it opens", () => {
+    const seen: string[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
+      this: Element,
+    ) {
+      seen.push(this.querySelector(".flight-btn")!.textContent);
+    });
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => {
+      run(0);
+      return 0;
+    });
+    mockApp.flightListVisible = false;
+    mockApp.selectedPathIds = new Set([13, 12]);
+    expect(seen).toEqual([]);
+
+    mockApp.flightListVisible = true;
+    expect(seen).toEqual(["EDDP → EDAQ"]);
+
+    // Open, it stays where it was scrolled to
+    mockApp.selectedPathIds = new Set([11]);
+    mockApp.selectedYear = "2025";
+    expect(seen).toHaveLength(1);
+    vi.restoreAllMocks();
   });
 
   describe("tabs", () => {

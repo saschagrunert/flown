@@ -715,3 +715,25 @@ export async function expectNoA11yViolations(
     .join("\n");
   expect(results.violations, `${label}\n${summary}`).toEqual([]);
 }
+
+/**
+ * As expectNoA11yViolations, over a map whose airports crowd or reach under
+ * something: zoomed out to fit the flights into a short or a narrow screen,
+ * a marker whose neighbours' squares overlap its own keeps less than the
+ * 24 px target-size asks for (features/airports.ts), and so does one the
+ * camera of a replay leaves half under the attribution. The search opens
+ * any airport's popup as its marker does, which is the criterion's
+ * equivalent exception (WCAG 2.5.8): the markers are left out of that rule
+ * here, and every other target is held to it.
+ */
+export async function expectNoA11yViolationsCrowded(
+  page: Page,
+  label: string,
+): Promise<void> {
+  await expectNoA11yViolations(page, label, (builder) =>
+    builder.disableRules(["target-size"]),
+  );
+  await expectNoA11yViolations(page, label + " (target size)", (builder) =>
+    builder.withRules(["target-size"]).exclude(".airport-marker-root"),
+  );
+}

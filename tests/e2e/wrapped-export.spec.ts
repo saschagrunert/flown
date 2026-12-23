@@ -365,9 +365,7 @@ test.describe("Wrapped and Export", () => {
     await openWrapped(page);
 
     await expect(page.locator("#wrapped-year")).toHaveText(year);
-    await expect(page.locator("#wrapped-title")).toHaveText(
-      "Your Year in Flight",
-    );
+    await expect(page.locator("#wrapped-title")).toHaveText("Year in Flight");
   });
 
   test("wrapped panel updates when aircraft filter changes", async ({
@@ -404,9 +402,7 @@ test.describe("Wrapped and Export", () => {
     await openWrapped(page);
 
     await expect(page.locator("#wrapped-year")).toHaveText("All years");
-    await expect(page.locator("#wrapped-title")).toHaveText(
-      "Your Flight History",
-    );
+    await expect(page.locator("#wrapped-title")).toHaveText("Flight History");
   });
 
   /**
@@ -585,9 +581,9 @@ test.describe("Wrapped and Export", () => {
       await page.evaluate(() => navigator.clipboard.readText()),
     );
     const current = new URL(page.url());
-    expect(copied.origin + copied.pathname).toBe(
-      current.origin + current.pathname,
-    );
+    // The page of the year on the map, whose link preview shows it
+    expect(copied.origin).toBe(current.origin);
+    expect(copied.pathname).toBe(`/y/${current.searchParams.get("y")}.html`);
     expect([...copied.searchParams.keys()]).toEqual([SHARE_TOKEN_PARAM]);
     // The token resolves to the link in the address bar
     const resolved = unpackShareToken(

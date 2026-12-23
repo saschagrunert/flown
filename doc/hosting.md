@@ -131,9 +131,13 @@ that serves files over HTTP and the page works. Every reference in it is
 relative (`./styles.css`, `data/2025/data.json`, and `start_url` is `./` in
 `manifest.json`), so the site works from whatever directory it is served at, and
 the page allows no `<base>` element (`base-uri 'none'` in its CSP), so it has to
-be served at its files rather than rewritten. It needs HTTP: opened from disk it
-shows an empty map (see the [README](../README.md#quick-start)), and the map
-needs WebGL 2 in the browser.
+be served at its files rather than rewritten. Have the server answer a missing
+file with the site's `404.html`, as GitHub Pages does by itself (in nginx
+`error_page 404 /404.html;`, with the directory of the site before the name): a
+copied link to a flight that has since left the site then opens the map instead
+of an error (see [Link previews](output.md#link-previews)). It needs HTTP:
+opened from disk it shows an empty map (see the
+[README](../README.md#quick-start)), and the map needs WebGL 2 in the browser.
 
 The page keeps its saved state (the selection, the switches, and the year and
 the view once they are not those of a first visit) in the browser's localStorage
@@ -146,9 +150,9 @@ key it has always used.
 
 Nothing has to be configured for a subdirectory: the relative references cover
 it, and the link preview pages in `y/` and `f/` send a browser to `../` with the
-year or flight in the query. Only `--site-url` has to name the directory
-(`https://example.org/flights`), since the previews name their images by
-absolute URL (see below). A site moved to another directory of the same host
+view, the year or the flight in the query. Only `--site-url` has to name the
+directory (`https://example.org/flights`), since the previews name their images
+by absolute URL (see below). A site moved to another directory of the same host
 starts with a fresh saved state, since the key names the directory.
 
 ## Headers and compression
@@ -166,7 +170,7 @@ the browser takes the bundle from its cache again without asking the server.
 | Path                                                                                                     | Cache policy                                                                                                      |
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `index.html`, `map_config.js`, `start.js`, `data/**`, `*.bundle.js`, `*.css`, `flown-src.zip`, `vendor/` | `no-cache`: the browser keeps a copy and asks whether it changed, which costs a request and no download           |
-| `flags/`, the favicons, `manifest.json`, `preview.png`, `y/`, `f/`, `*.map`                              | `no-cache` as well, or a modest `max-age` (an hour to a day), never `immutable`: a stale one shows an old picture |
+| `flags/`, the favicons, `manifest.json`, `preview.png`, `404.html`, `y/`, `f/`, `*.map`                  | `no-cache` as well, or a modest `max-age` (an hour to a day), never `immutable`: a stale one shows an old picture |
 
 Revalidation works with `ETag` or `Last-Modified`. A server that derives its
 ETags from the modification times, as GitHub Pages does, keeps them for the
@@ -209,6 +213,11 @@ airport database from `davidmegginson.github.io` and the elevation tiles from
 `s3.amazonaws.com`, and runs WebAssembly and two modules from `blob:` URLs (see
 [SECURITY.md](../SECURITY.md#your-flights)). Leave such a header off that one
 file, or allow those, or the panel says the Python runtime could not be loaded.
+The link preview pages (`y/`, `f/` and `404.html`) carry a script in the page,
+which their meta tag allows by its hash: a header with a `script-src` has to
+allow that hash as well, or be left off them, and nothing on the way may rewrite
+the script (a proxy that minifies HTML does), or a copied link stays on a page
+with nothing but a link to the flight or the year.
 
 ## Your flights and the origin
 

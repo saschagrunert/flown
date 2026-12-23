@@ -55,10 +55,15 @@ class TestMakeLint:
             path.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
             path.chmod(0o755)
 
-        def run(tool_status, *arguments):
+        def run(tool_status, *arguments, git=None):
             for name in {command.split()[0] for command in LINT_COMMANDS}:
                 stub(name, f'echo "{name} $*" >> "{log}"; exit {tool_status}')
-            stub("git", r"case $1 in grep | ls-files) printf 'a.txt\0' ;; esac")
+            stub(
+                "git",
+                f'exec "{git}" "$@"'
+                if git
+                else r"case $1 in grep | ls-files) printf 'a.txt\0' ;; esac",
+            )
             assert MAKE is not None
             result = subprocess.run(  # noqa: S603
                 [MAKE, "-C", str(tmp_path), *arguments],
@@ -87,6 +92,27 @@ class TestMakeLint:
 
     def test_one_check_runs_alone(self, lint):
         assert lint(0, "lint-mypy") == (0, ["mypy ."])
+
+    def test_the_fixers_leave_the_aircraft_names_out(self, lint, tmp_path):
+        """aircraft.json is written by hand next to the flights, and a copy
+        keeps its own outside data/."""
+        git = shutil.which("git")
+        assert git is not None
+        for name in ("data/a.txt", "flights/1_DEABC_DA20.kml", "notes.txt"):
+            path = tmp_path / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("text\n", encoding="utf-8")
+        (tmp_path / "flights/aircraft.json").write_text("{}", encoding="utf-8")
+        for command in (["init", "-q"], ["add", "data", "flights", "notes.txt"]):
+            subprocess.run([git, "-C", str(tmp_path), *command], check=True)  # noqa: S603
+
+        status, calls = lint(0, "lint-files", git=git)
+
+        assert status == 0
+        assert calls[:2] == [
+            "end-of-file-fixer notes.txt",
+            "trailing-whitespace-fixer --markdown-linebreak-ext=md notes.txt",
+        ]
 
     def test_no_check_is_left_out_of_the_list(self):
         """A lint-* target LINT_CHECKS does not name would never run."""

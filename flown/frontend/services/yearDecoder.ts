@@ -30,20 +30,27 @@ import {
   columnBuffers,
   flatRuns,
   flightColumns,
+  flightsOf,
   heatLinesSource,
   runsSource,
   type LineRun,
 } from "./flightLines";
 import { heatColumns } from "../calculations/heatExposure";
-import { flatCurves } from "../calculations/curves";
 import type { KMLDataset, PathSegment } from "../types";
 import type { Coordinate } from "../utils/geometry";
-import type { LinesRequest, YearRequest, YearResponse } from "./yearWorker";
+import type {
+  LinesRequest,
+  SignOfLife,
+  YearRequest,
+  YearResponse,
+} from "./yearWorker";
 
 /**
- * How long the worker may go without answering while requests wait. It
- * answers one at a time, and each takes it some milliseconds, so this only
- * ever ends a wait for a worker that hangs.
+ * How long the worker may say nothing while requests wait. It answers one at
+ * a time, most of them within some milliseconds, and through the seconds that
+ * the lines and the heat of a thousand flights take it, more on a slow
+ * phone, it sends a sign of life (utils/signOfLife.ts). So this only ever
+ * ends a wait for a worker that hangs.
  */
 const DECODE_TIMEOUT_MS = 30_000;
 
@@ -141,9 +148,10 @@ export function createYearDecoder(
   let nextId = 0;
   const pending = new Map<number, Settle>();
   /**
-   * Gives up on a worker that has not answered for `timeoutMs` while some
-   * request waits. Started by a request, again by every answer: a queue of
-   * them behind a long one is the worker at work, not one that hangs.
+   * Gives up on a worker that has said nothing for `timeoutMs` while some
+   * request waits. Started by a request, again by every answer and every
+   * sign of life: a queue of them behind a long one is the worker at work,
+   * not one that hangs.
    */
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   const watch = (): void => {
@@ -201,8 +209,8 @@ export function createYearDecoder(
   try {
     worker = createWorker();
     worker.addEventListener("message", (event) => {
-      const answer = (event as MessageEvent<YearResponse>).data;
-      pending.get(answer.id)?.(answer);
+      const answer = (event as MessageEvent<YearResponse | SignOfLife>).data;
+      if ("id" in answer) pending.get(answer.id)?.(answer);
       watch();
     });
     // A script that did not load, or an error nobody caught in it
@@ -252,8 +260,8 @@ export function createYearDecoder(
   /**
    * Lines along the flights of `segments` (see services/flightLines.ts):
    * the worker is handed them with the first lines asked of them, and keeps
-   * them for the next. Drawn here instead, `work` draws them along the
-   * curves of the page, and the worker is handed them again next time.
+   * them for the next. Drawn here instead, `work` draws them, and the
+   * worker is handed them again next time.
    */
   const linesOf = (
     what: string,
@@ -318,13 +326,13 @@ export function createYearDecoder(
     heatLines(segments, keep, exposure) {
       const heatLines = { keep: keep && Float64Array.from(keep), exposure };
       return linesOf("draw the heat lines", segments, { heatLines }, () =>
-        heatLinesSource({ segments, curves: flatCurves(segments) }, heatLines),
+        heatLinesSource(flightsOf(flightColumns(segments)), heatLines),
       );
     },
     runsSource(segments, runs, g) {
       const flat = flatRuns(runs, g);
       return linesOf("draw the lines", segments, { runs: flat }, () =>
-        runsSource({ segments, curves: flatCurves(segments) }, flat),
+        runsSource(flightsOf(flightColumns(segments)), flat),
       );
     },
     combine: combineYearData,

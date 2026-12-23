@@ -15,7 +15,7 @@ import {
   toggleStatsPanel,
 } from "./helpers";
 
-const CLOCK = /^\d+:\d{2} into every flight$/;
+const CLOCK = /^\d+(:\d{2}){2} into every flight$/;
 
 /** What the layer of the replay has drawn: frames and the time of the last */
 function drawn(page: Page): Promise<{ frames: number; time: number } | null> {
@@ -57,7 +57,7 @@ test.describe("Replay all flights", () => {
     // A minute of flight passes in a third of a second at 200 times
     const clock = page.locator("#replay-all-clock");
     await expect(clock).toHaveText(CLOCK);
-    await expect(clock).not.toHaveText("0:00 into every flight", {
+    await expect(clock).not.toHaveText("0:00:00 into every flight", {
       timeout: 10000,
     });
     // And the layer draws the flights as far as the clock has come
@@ -89,7 +89,7 @@ test.describe("Replay all flights", () => {
     const panel = page.locator("#replay-all-controls");
     await expect(panel).toBeVisible({ timeout: 10000 });
     const clock = page.locator("#replay-all-clock");
-    await expect(clock).not.toHaveText("0:00 into every flight", {
+    await expect(clock).not.toHaveText("0:00:00 into every flight", {
       timeout: 10000,
     });
     // Tilted, so laying it flat again below is the close's doing
@@ -178,7 +178,7 @@ test.describe("Replay all flights", () => {
     await page.keyboard.press("ArrowLeft");
     await expect.poll(until).toBeLessThan(atEnd);
     await page.keyboard.press("Home");
-    await expect(clock).toHaveText("0:00 into every flight");
+    await expect(clock).toHaveText("0:00:00 into every flight");
     await expect.poll(until).toBe(0);
     await expect.poll(async () => (await drawn(page))?.time).toBe(0);
 
@@ -218,8 +218,69 @@ test.describe("Replay all flights", () => {
   });
 });
 
-test.describe("Replay all flights on a tablet held upright", () => {
+/** How many controls the panel has on each of its rows, top to bottom */
+function controlsPerRow(page: Page): Promise<number[]> {
+  return page
+    .locator("#replay-all-controls")
+    .locator("> button, > select, > input")
+    .evaluateAll((controls) => {
+      const rows: { middle: number; count: number }[] = [];
+      for (const control of controls) {
+        const box = control.getBoundingClientRect();
+        const middle = box.top + box.height / 2;
+        const row = rows.find((r) => Math.abs(r.middle - middle) < 9);
+        if (row) row.count++;
+        else rows.push({ middle, count: 1 });
+      }
+      return rows.map((row) => row.count);
+    });
+}
+
+/** How far the controls reach over the panel's padding, 0 where they fit */
+function controlsOver(page: Page): Promise<number> {
+  return page
+    .locator("#replay-all-controls")
+    .evaluate((panel) => panel.scrollWidth - panel.clientWidth);
+}
+
+test.describe("Replay all flights on a tablet", () => {
   test.use({ hasTouch: true });
+
+  test("the panel keeps one row inside the window", async ({ page }) => {
+    // The hours in its clock pushed the close button alone onto a second
+    // row at 768 px, and the panel over both edges of the window
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await gotoApp(page);
+    await page.locator("#replay-all-btn").click();
+    const panel = page.locator("#replay-all-controls");
+    await expect(panel).toBeVisible({ timeout: 10000 });
+
+    for (const width of [768, 780, 810, 1024]) {
+      await page.setViewportSize({ width, height: 1024 });
+      expect(await controlsPerRow(page), `rows at ${width} px`).toEqual([5]);
+      expect(await controlsOver(page), `over at ${width} px`).toBe(0);
+      const box = (await panel.boundingBox())!;
+      expect(box.x, `left edge at ${width} px`).toBeGreaterThanOrEqual(0);
+      expect(
+        box.x + box.width,
+        `right edge at ${width} px`,
+      ).toBeLessThanOrEqual(width);
+    }
+
+    // And beside the statistics as soon as the map has the room
+    await toggleStatsPanel(page);
+    for (const width of [1024, 1100, 1180, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(
+        await controlsPerRow(page),
+        `rows beside the statistics at ${width} px`,
+      ).toEqual([5]);
+      expect(await controlsOver(page), `over at ${width} px`).toBe(0);
+      // As the slider gives way, it stays long enough to take hold of
+      const slider = (await page.locator("#replay-all-time").boundingBox())!;
+      expect(slider.width).toBeGreaterThanOrEqual(80);
+    }
+  });
 
   test("the panel beside the statistics keeps to two rows, and the GitHub link steps aside", async ({
     page,
@@ -233,21 +294,14 @@ test.describe("Replay all flights on a tablet held upright", () => {
     const panel = page.locator("#replay-all-controls");
     await expect(panel).toBeVisible({ timeout: 10000 });
 
-    for (const width of [768, 820, 860, 875, 1160]) {
+    for (const width of [768, 820, 860, 875, 960, 1160]) {
       await page.setViewportSize({ width, height: 1024 });
-      const middles = await panel
-        .locator("> button, > select, > input")
-        .evaluateAll((controls) =>
-          controls.map((control) => {
-            const box = control.getBoundingClientRect();
-            return Math.round(box.top + box.height / 2);
-          }),
-        );
-      expect(middles).toHaveLength(5);
-      const rows = middles.filter(
-        (y, i) => !middles.slice(0, i).some((other) => Math.abs(other - y) < 9),
-      );
+      const rows = await controlsPerRow(page);
+      expect(rows.reduce((sum, count) => sum + count, 0)).toBe(5);
       expect(rows.length, `rows at ${width} px`).toBeLessThanOrEqual(2);
+      // The first has the play button beside the clock; the close button is
+      // never alone on the last
+      expect(rows.at(-1), `last row at ${width} px`).toBeGreaterThan(1);
       await expect(page.locator("#github-footer")).toBeHidden();
     }
 

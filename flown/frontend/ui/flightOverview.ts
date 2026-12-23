@@ -34,20 +34,32 @@ export function followFlightOverview(app: MapApp): void {
       if (path.end_airport) airports.add(path.end_airport);
     }
     const distance = formatNumber(km / NAUTICAL_MILES_TO_KM) + " nm";
+    // What the figures are of, which read as those of the whole site: the
+    // year and the aircraft filtered by. The phone's pill has room for one of
+    // them: the aircraft, which leaves out more and shows nowhere else there.
+    // A selection has its chip.
+    const year = app.selectedYear;
+    const all = year === "all";
+    const selected = app.selectedPathIds.size > 0;
+    const aircraft =
+      selected || app.selectedAircraft === "all" ? "" : app.selectedAircraft;
+    const scope = selected
+      ? ", selected"
+      : (all ? ", all years" : " " + year) + (aircraft && " · " + aircraft);
+    const phoneScope = aircraft || (all ? "" : year);
     const count = pluralFlights(paths.length);
     const fields =
       formatNumber(airports.size) +
       (airports.size === 1 ? " airport" : " airports");
     for (const summary of summaries) {
       const phone = summary.parentElement?.id === "phone-summary";
-      summary.querySelector(".overview-label")!.textContent = seconds
-        ? "Flight time"
-        : "Distance";
+      summary.querySelector(".overview-label")!.textContent =
+        (seconds ? "Flight time" : "Distance") + scope;
       summary.querySelector(".overview-time")!.textContent = seconds
         ? formatFlightTime(seconds)
         : distance;
       summary.querySelector(".overview-counts")!.textContent = [
-        count,
+        (phone && phoneScope ? phoneScope + ": " : "") + count,
         ...(!phone && seconds ? [distance] : []),
         fields,
       ].join(" · ");

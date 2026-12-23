@@ -150,12 +150,12 @@ test.describe("Hotspot tour", HEAVY, () => {
     // Picking the tour closed the menu, so the focus is handed to its
     // summary as the tour stops
     const menu = page.locator("#tools-menu summary");
-    await expect(page.locator("#tools-menu")).not.toHaveAttribute("open");
+    await tourExpect(page.locator("#tools-menu")).not.toHaveAttribute("open");
     await page.locator("#hotspot-tour-stop-btn").focus();
     await page.keyboard.press("Escape");
 
     await tourExpect(page.locator("#hotspot-tour")).toBeHidden();
-    await expect(menu).toBeFocused();
+    await tourExpect(menu).toBeFocused();
   });
 });
 
@@ -170,7 +170,7 @@ test.describe("Hotspot tour on a phone", HEAVY, () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await gotoApp(page);
     await page.locator("#mobile-tab-more").click();
-    await expect(page.locator("#mobile-sheet")).toBeVisible();
+    await tourExpect(page.locator("#mobile-sheet")).toBeVisible();
     await page.locator('.sheet-row[data-row="hotspot-tour"]').click();
 
     await tourExpect(page.locator("#hotspot-tour")).toBeVisible();

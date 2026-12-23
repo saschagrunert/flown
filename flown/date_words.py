@@ -23,6 +23,7 @@ __all__ = [
     "POSSIBLE_MONTHS_WITH_A_YEAR",
     "ROMAN_MONTHS",
     "SEASONS",
+    "TRIP_WORDS",
     "WEEKDAYS_ENGLISH",
     "WEEKDAYS_FINNISH",
     "WEEKDAYS_GERMAN",
@@ -654,6 +655,54 @@ SEASONS = (
     "зимы",
 )
 
+# What a flight or a journey is called, in German, English and the languages
+# of the north: a month, a season or a holiday with one of these after it, in
+# one word or not, dates it ("Augusttour", "Summer flight 2026",
+# "Pfingstcamp"), where another word may make it a place ("Winterberg",
+# "Osterholz") or a name ("Augustin")
+TRIP_WORDS = (
+    "abflug",
+    "ausflug",
+    "ausflüge",
+    "ausfluege",
+    "camp",
+    "fahrt",
+    "ferien",
+    "fliegen",
+    "fliegerlager",
+    "flight",
+    "flights",
+    "flug",
+    "fluglager",
+    "flugtag",
+    "flugwoche",
+    "flyg",
+    "flying",
+    "flüge",
+    "fluege",
+    "holiday",
+    "holidays",
+    "lager",
+    "reise",
+    "reisen",
+    "resa",
+    "runde",
+    "rundflug",
+    "rundflüge",
+    "rundfluege",
+    "tour",
+    "touren",
+    "tours",
+    "treffen",
+    "trip",
+    "trips",
+    "tur",
+    "urlaub",
+    "vacation",
+    "weekend",
+    "wochenende",
+)
+
 # The weekdays named in full (see date_tokens._WEEKDAY), in English ...
 WEEKDAYS_ENGLISH = (
     "monday",
@@ -910,12 +959,13 @@ WEEKDAYS_FINNISH = (
 # The holidays (see date_tokens._HOLIDAY) as patterns, read in any case:
 # the common ones of the English and German speaking countries, each in
 # both languages where it has a name in both
+_TRIP = f"(?:{'|'.join(TRIP_WORDS)})"
 HOLIDAYS_ENGLISH = (
-    r"christmas(?:\s+(?:eve|day))?",
-    r"x-?mas(?:\s+(?:eve|day))?",
+    rf"christmas(?:\s+(?:eve|day)|{_TRIP})?",
+    rf"x-?mas(?:\s+(?:eve|day)|{_TRIP})?",
     r"boxing\s+day",
     r"new\s+year'?s?(?:\s+(?:eve|day))?",
-    r"easter(?:\s+(?:sunday|monday))?",
+    rf"easter(?:\s+(?:sunday|monday)|{_TRIP})?",
     r"good\s+friday",
     r"maundy\s+thursday",
     r"whit(?:sun(?:day)?|\s+(?:sunday|monday))",
@@ -983,14 +1033,14 @@ HOLIDAYS_GERMAN = (
     r"silvester[^\W\d_]*",
     r"neujahr[^\W\d_]*",
     "ostern",
-    rf"oster(?:sonntag|montag|samstag|feiertage?|flug|ferien|wochenende){_COMPOUND}",
+    rf"oster(?:sonntag|montag|samstag|feiertage?|{_TRIP}){_COMPOUND}",
     rf"karfreitag{_COMPOUND}",
     rf"karsamstag{_COMPOUND}",
     rf"palmsonntag{_COMPOUND}",
     rf"gründonnerstag{_COMPOUND}",
     rf"gruendonnerstag{_COMPOUND}",
     "pfingsten",
-    rf"pfingst(?:sonntag|montag|samstag|feiertage?|flug|ferien|wochenende){_COMPOUND}",
+    rf"pfingst(?:sonntag|montag|samstag|feiertage?|{_TRIP}){_COMPOUND}",
     rf"(?:christi\s+)?himmelfahrt{_COMPOUND}",
     rf"vatertag{_COMPOUND}",
     rf"muttertag{_COMPOUND}",
@@ -1018,7 +1068,7 @@ HOLIDAYS_GERMAN = (
         r"(?:[1-4]\.?|erste[nr]?|zweite[nr]?|dritte[nr]?|vierte[nr]?)\s*advent"
         r"(?:s(?:sonntag|wochenende)[^\W\d_]*)?"
     ),
-    rf"adventssonntag{_COMPOUND}",
+    rf"advents(?:sonntag|{_TRIP}){_COMPOUND}",
     rf"stephanstag{_COMPOUND}",
     rf"valentinstag{_COMPOUND}",
     rf"patrickstag{_COMPOUND}",
@@ -1174,6 +1224,8 @@ NO_MONTH_WORDS = frozenset(
         "days",
         "week",
         "weeks",
+        "quarter",
+        "half",
         "month",
         "months",
         "year",
@@ -1228,6 +1280,8 @@ NO_MONTH_WORDS = frozenset(
         "tagen",
         "woche",
         "wochen",
+        "quartal",
+        "halbjahr",
         "monat",
         "monate",
         "monaten",

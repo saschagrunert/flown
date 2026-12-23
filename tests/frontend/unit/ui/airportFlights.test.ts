@@ -335,7 +335,7 @@ describe("listFlights", () => {
 
     const labels = [...container.querySelectorAll(".popup-section-label")];
     expect(labels.map((label) => label.textContent)).toEqual([
-      "Runways",
+      "Runways, by share of touchdowns",
       "Flights",
     ]);
     const runways = labels[0]!.nextElementSibling!;

@@ -7,7 +7,9 @@ fixture airport and runway databases check that it reads a real log.
 
 import math
 import os
+import random
 from datetime import UTC, datetime
+from itertools import groupby
 from pathlib import Path
 from typing import cast
 
@@ -25,7 +27,6 @@ from flown.airport_lookup import (
     load_runway_database,
 )
 from flown.constants import FEET_TO_METERS
-from flown.data_exporter import export_all_data
 from flown.exceptions import AirportDatabaseError
 from flown.geometry import planar_km
 from flown.landings import (
@@ -33,7 +34,6 @@ from flown.landings import (
     Field,
     FieldIndex,
     FlightLandings,
-    detect_landings,
     detect_path_landings,
     field_index,
     name_airports,
@@ -41,7 +41,7 @@ from flown.landings import (
 )
 from flown.parser import parse_and_cache
 from flown.types import PathMetadata, TrackPoint
-from tests.conftest import parse_data, parse_kml_coordinates
+from tests.conftest import export_all, parse_data, parse_kml_coordinates
 
 DATA_DIR = Path(__file__).parent.parent / "data"
 # Takeoffs, full stops, touch-and-goes and go-arounds of the first sample
@@ -520,6 +520,28 @@ class TestTheRules:
 
         assert (found.takeoffs, found.landings, found.touch_and_goes) == (1, 1, 0)
 
+    @pytest.mark.parametrize(
+        ("fix_seconds", "jitter_m"), [(0.1, 1.0), (0.2, 3.0), (0.5, 6.0), (1, 12.0)]
+    )
+    def test_jitter_does_not_hide_the_taxiing(self, fix_seconds, jitter_m):
+        """Summed fix by fix the jitter was faster than any taxiing, so nothing
+        told that the logger reads 150 ft high: no landing (regression)."""
+        flight = Flight(fix_seconds=fix_seconds).takeoff().circuit().final().stop()
+        rng = random.Random(1)  # noqa: S311 - jitter, not secrets
+        points = [
+            point._replace(
+                lat=point.lat + rng.gauss(0, jitter_m) / 111_320,
+                lon=point.lon + rng.gauss(0, jitter_m) / 71_555,
+                alt=point.alt + 150 * FEET_TO_METERS,
+            )
+            for point in flight.points
+        ]
+
+        found = _detect(points)
+
+        assert (found.takeoffs, found.landings) == (1, 1)
+        assert (found.departure, found.arrival) == ("EXMP", "EXMP")
+
     def test_a_flight_that_starts_in_the_air_can_land(self):
         flight = Flight(alt_ft=LOGGED_GROUND_FT + 1000).circuit().final().stop()
 
@@ -645,6 +667,78 @@ class TestTheRules:
 
         assert (found.landings, found.arrival) == (1, "EXMP")
         assert found.touchdowns == [("EXMP", None)]
+
+    @pytest.mark.parametrize(
+        ("lon", "touchdown"), [(8.0229, ("AWAY", "27")), (7.965, ("EXMP", None))]
+    )
+    def test_a_runway_the_list_does_not_place_is_near(self, lon, touchdown):
+        """It lines up with the track where that of the nearest field does not,
+        but further than 2 km away it is not the one touched down on."""
+        field = FIELD._replace(runways=(RunwayEnd("18", 180.0), RunwayEnd("36", 0.0)))
+        # The touchdown is 0.8 km east of the nearest field
+        flight = Flight(lon=8.0113 + 0.0453, alt_ft=LOGGED_GROUND_FT + 750)
+        flight.leg(90, 70, -500).stop()
+
+        found = _detect(
+            flight, FieldIndex([field, FIELD._replace(ident="AWAY", lon=lon)])
+        )
+
+        assert found.touchdowns == [touchdown]
+
+    @staticmethod
+    def _pass_reading(heights, fix_seconds):
+        """A flight past the field along its runway, away from it at both ends,
+        and the heights above it the logger read on the way over."""
+        flight = Flight(
+            lon=8.1, alt_ft=LOGGED_GROUND_FT + 1000, fix_seconds=fix_seconds
+        )
+        flight.leg(100, 90, -300).leg(60, 90)
+        first = len(flight.points)
+        flight.leg(len(heights) * fix_seconds, 90).leg(120, 90)
+        assert flight.alt_ft == LOGGED_GROUND_FT + 500
+        for index, height in enumerate(heights, start=first):
+            flight.points[index] = flight.points[index]._replace(
+                alt=(FIELD.elevation_ft + height) * FEET_TO_METERS
+            )
+        return flight
+
+    def test_an_altitude_that_jumps_near_a_field_is_no_go_around(self):
+        """300 ft lost within two seconds and back as quickly 20 s later, too
+        little for a glitch the smoothing takes out."""
+        flight = self._pass_reading([370, *[220] * 20, 370], 1)
+
+        assert _detect(flight) == FlightLandings()
+
+    def test_an_altitude_below_the_ground_is_no_touchdown(self):
+        """The logger loses its altitude over 15 seconds, down to 80 ft under the
+        field, and has it back once it is past it."""
+        flight = self._pass_reading([290, 90, *[-80] * 8, 215], 5)
+
+        assert _detect(flight) == FlightLandings()
+
+    def test_a_drive_up_a_gentle_road_is_no_takeoff(self):
+        """400 ft up in ten minutes, in a recording without a flight: too slow
+        a climb for the slowest aircraft."""
+        flight = Flight().leg(60, 0.5).leg(600, 27, 40).leg(120, 0.5)
+
+        assert _detect(flight).takeoffs == 0
+
+    def test_a_stale_first_fix_is_no_start_in_the_air(self):
+        """The jump from where the last recording ended is no groundspeed, so
+        the takeoff after it counts."""
+        flight = Flight().takeoff().circuit().final().stop()
+        flight.points[0] = flight.points[0]._replace(lat=51.0)
+
+        found = _detect(flight)
+
+        assert (found.takeoffs, found.landings) == (1, 1)
+
+    def test_the_fewest_fixes_that_are_read(self):
+        points = Flight().leg(45, 10).points
+        assert len(points) == 10
+
+        assert detect_path_landings(points, FIELDS) == FlightLandings()
+        assert detect_path_landings(points[1:], FIELDS) is None
 
     def test_a_field_without_an_elevation_stands_on_its_taxiing(self):
         field = FIELD._replace(elevation_ft=None)
@@ -910,7 +1004,13 @@ class TestSampleFlights:
             _, groups, _ = parse_kml_coordinates(str(kml))
             paths[int(kml.name.split("_")[0])] = groups[0]
 
-        found = detect_landings(paths)
+        found = {
+            number: landings
+            for number, landings in zip(
+                paths, path_landings(list(paths.values())), strict=True
+            )
+            if landings is not None
+        }
 
         assert len(found) == len(paths)
         # Every touchdown is on a runway of its field
@@ -926,22 +1026,6 @@ class TestSampleFlights:
             for key in ("takeoffs", "landings", "touch_and_goes", "go_arounds")
         ]
         assert totals == TOTALS
-
-
-class TestDetectLandings:
-    def test_without_an_airport_database_nothing_is_counted(self, caplog):
-        flight = Flight().takeoff().circuit().final().stop()
-
-        assert detect_landings({1: flight.points}, FieldIndex([])) == {}
-        assert "landings are not counted" in caplog.text
-
-    def test_untimed_paths_are_left_out(self):
-        timed = Flight().takeoff().circuit().final().stop().points
-        untimed = [point._replace(ts=None) for point in timed]
-
-        found = detect_landings({1: timed, 2: untimed}, FIELDS)
-
-        assert list(found) == [1]
 
 
 class TestNameAirports:
@@ -978,6 +1062,8 @@ class TestNameAirports:
         [
             # A single airport, a route with codes and one without
             ("EDDS", {}),
+            # A code the database lacks, which is all of the name but its date
+            ("EDXX 14.03.2020", {}),
             ("EDDS - EDDF", {"start_airport": "EDDS", "end_airport": "EDDF"}),
             ("Home strip - Aunt farm", {"start_airport": "Home strip"}),
         ],
@@ -1006,13 +1092,72 @@ class TestNameAirports:
             encoding="utf-8",
         )
 
-        (_, _, metadata), _ = parse_and_cache(str(kml_file), None, path_landings)
+        (_, _, metadata), _ = parse_and_cache(str(kml_file))
 
         assert metadata[0]["airport_name"] == "Flight"
         assert (metadata[0]["start_airport"], metadata[0]["end_airport"]) == (
             "EDAQ Halle-Oppin",
             "EDAQ Halle-Oppin",
         )
+
+    @pytest.mark.parametrize("exporter", ["tar1090", "GPSBabel"])
+    def test_the_layouts_of_other_exporters_say_the_same(self, tmp_path, exporter):
+        """tar1090 parts a track where the aircraft lands, with 0 m on the
+        ground, and GPSBabel writes a line and timed Points."""
+        lat, lon = 51.552223, 12.053889
+        flight = Flight(lat, lon + 0.004).takeoff().circuit().final().touch_and_go()
+        flight.circuit().final().stop()
+        points = [
+            point._replace(lat=round(point.lat, 6), lon=round(point.lon, 6))
+            for point in flight.points
+        ]
+
+        def when(point):
+            moment = datetime.fromtimestamp(1742032800 + point.ts, UTC)
+            return f"<when>{moment:%Y-%m-%dT%H:%M:%SZ}</when>"
+
+        if exporter == "tar1090":
+            ground_m = LOGGED_GROUND_FT * FEET_TO_METERS
+            body = ""
+            for ground, group in groupby(points, lambda point: point.alt == ground_m):
+                track = "".join(
+                    f"{when(p)}<gx:coord>{p.lon} {p.lat} {0 if ground else p.alt}"
+                    "</gx:coord>"
+                    for p in group
+                )
+                mode = "" if ground else "<altitudeMode>absolute</altitudeMode>"
+                body += (
+                    "<Placemark><name>D-EAGJ</name>"
+                    f"<gx:Track>{mode}{track}</gx:Track></Placemark>"
+                )
+            assert body.count("<gx:Track>") == 5
+        else:
+            body = "".join(
+                f"<Placemark><TimeStamp>{when(p)}</TimeStamp><Point>"
+                f"<coordinates>{p.lon},{p.lat},{p.alt}</coordinates></Point>"
+                "</Placemark>"
+                for p in points
+            )
+            line = " ".join(f"{p.lon},{p.lat},{p.alt}" for p in points)
+            body += (
+                "<Placemark><name>Path</name><LineString><coordinates>"
+                f"{line}</coordinates></LineString></Placemark>"
+            )
+        kml_file = tmp_path / "1_DEAGJ_DA20.kml"
+        kml_file.write_text(
+            '<kml xmlns="http://www.opengis.net/kml/2.2" '
+            'xmlns:gx="http://www.google.com/kml/ext/2.2"><Document>'
+            f"{body}</Document></kml>",
+            encoding="utf-8",
+        )
+
+        (_, paths, (metadata,)), landings = parse_and_cache(str(kml_file))
+
+        assert [len(path) for path in paths] == [len(points)]
+        assert landings == path_landings([points])
+        assert landings[0] is not None
+        assert (landings[0].landings, landings[0].touch_and_goes) == (1, 1)
+        assert metadata["end_airport"] == "EDAQ Halle-Oppin"
 
     def test_without_landings_nothing_changes(self):
         assert self._named("Flight", None) == (None, None)
@@ -1035,7 +1180,7 @@ class TestExport:
             "year": 2025,
         }
 
-        export_all_data(
+        export_all(
             [flight.points, untimed],
             [metadata, metadata],
             [],

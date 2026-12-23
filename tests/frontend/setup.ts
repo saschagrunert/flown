@@ -31,8 +31,13 @@ Reflect.deleteProperty(window, "matchMedia");
 //
 // No stored settings either: one jsdom serves every file of a worker
 // (vmThreads), so what a test stored (the tip of the 3D view offered, a
-// panel left open) was there for whichever file the shuffle ran next.
+// panel left open) was there for whichever file the shuffle ran next. Nor
+// the marks the app leaves on the page: under the "flights-failed" of an
+// earlier file the presses of the next were refused.
 beforeEach(() => {
+  for (const { attributes } of [document.documentElement, document.body]) {
+    while (attributes.length) attributes.removeNamedItem(attributes[0]!.name);
+  }
   delete (window as { ontouchstart?: unknown }).ontouchstart;
   localStorage.clear();
   sessionStorage.clear();
@@ -84,3 +89,6 @@ afterEach(() => {
     document.getElementById(id)?.remove();
   }
 });
+
+// jsdom lays nothing out and lacks it
+Element.prototype.scrollIntoView ??= () => {};

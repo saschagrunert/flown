@@ -37,8 +37,9 @@ import {
 import { followSelectionHighlight } from "./ui/selectionHighlight";
 import { followHeatLegend } from "./ui/heatLegend";
 import { followStatsPanel } from "./ui/statsPanel";
+import { followTileFailures } from "./ui/tileFailures";
 import type { MobileBar } from "./ui/mobileBar";
-import { bindActions, failStart, showLoading } from "./ui/actions";
+import { bindActions, failStart, latestPress, showLoading } from "./ui/actions";
 import { loadInitialData } from "./appInitializer";
 import { logError } from "./utils/logger";
 import { dismissToast, RELOAD_ACTION, showToast } from "./utils/toast";
@@ -58,7 +59,12 @@ import {
   whenStyleReady,
 } from "./utils/mapHelpers";
 import { prefersReducedMotion } from "./utils/motion";
-import { followPhoneLayout, isPhoneLayout, TouchClock } from "./utils/device";
+import {
+  followPhoneLayout,
+  isAppleTouch,
+  isPhoneLayout,
+  TouchClock,
+} from "./utils/device";
 import { resetSafeArea } from "./utils/safeArea";
 import { whenIdle } from "./utils/whenIdle";
 import {
@@ -121,6 +127,7 @@ import { setLocalStateMode } from "./ui/stateManager";
 import {
   followAttributionHeight,
   followKeyboard,
+  followPageZoom,
   followReplayAvailability,
   setupButtonSync,
   setupStatsRail,
@@ -208,6 +215,17 @@ export const MAP_STALL_MS = 20_000;
 export const MAP_STALL_MESSAGE =
   "The map is taking long to draw. If it stays empty, reload the page.";
 
+/**
+ * The controls whose press may wait for a lazy bundle (toggleLazily, and the
+ * showWrapped of ui/actions.ts)
+ */
+type LazyToggle =
+  | FeatureToggle
+  | "toggleReplay"
+  | "toggleSearch"
+  | "toggleLocalFlights"
+  | "showWrapped";
+
 /** A failure whose message is for the user, shown in place of the map */
 export class UnsupportedBrowserError extends Error {}
 
@@ -251,16 +269,11 @@ export class MapApp {
    * as long as the app lives pass its signal, so one call removes them all.
    */
   private readonly lifetime = new AbortController();
-  /** Set while a click on Replay waits for the feature bundle */
-  private pendingReplayToggle: Promise<void> | null = null;
   /**
-   * The toggles of a lazy bundle a click waits for the bundle for. Wrapped
-   * reads them, whose press may be the later one (showWrapped in
-   * ui/actions.ts).
+   * The controls of a lazy bundle a click waits for the bundle for, which
+   * tell the later of two presses (latestPress in ui/actions.ts)
    */
-  readonly pendingToggles = new Set<
-    FeatureToggle | "toggleSearch" | "toggleLocalFlights"
-  >();
+  readonly pendingToggles = new Set<LazyToggle>();
   /** Files dropped on the page before the bundle of Your flights arrived */
   private readonly pendingDrops: (File | FileSystemEntry)[] = [];
   /** The view a first visit opens on, which Reset view goes back to */
@@ -527,7 +540,7 @@ export class MapApp {
     setupStatsRail(this);
 
     // The data goes into sources that only exist once the style has loaded.
-    // The files are preloaded by the page (the year's by yearPreload.ts), so
+    // The page asks for the files early (the year's in yearPreload.ts), so
     // waiting here does not hold their download back, and the year the page
     // ships with is decoded meanwhile if it is still the one to show: it
     // waited for the style and the metadata, while its file had long
@@ -582,11 +595,7 @@ export class MapApp {
     const loaded = this.currentData !== null;
     if (this.crossSectionLine) {
       if (loaded) {
-        this.toggleFeature(
-          "toggleCrossSection",
-          CROSS_SECTION_UNAVAILABLE_MESSAGE,
-          () => !!this.crossSectionLine,
-        );
+        this.toggleCrossSection(() => !!this.crossSectionLine);
       } else this.crossSectionLine = "";
     }
 
@@ -693,7 +702,10 @@ export class MapApp {
     const gl = canvas.getContext("webgl2");
     if (!gl) {
       throw new UnsupportedBrowserError(
-        "WebGL 2 is not available. Turn on hardware acceleration or try another browser.",
+        "WebGL 2 is not available. " +
+          (isAppleTouch()
+            ? "If Lockdown Mode is on, turn it off for this website in Safari's page menu, or update your device."
+            : "Turn on hardware acceleration or try another browser."),
       );
     }
     // Free the test context immediately
@@ -757,6 +769,7 @@ export class MapApp {
     });
     map.addControl(new AttributionControl({ compact: false }), "bottom-right");
     followAttributionHeight(map, this.signal);
+    followPageZoom(map, this.signal);
     this.map = map;
     // A first visit has just been fitted to it, and a saved view or a link
     // may show the very same (see isStartView)
@@ -766,6 +779,7 @@ export class MapApp {
     // Registered before anything can fail. Without a listener MapLibre
     // writes every error to the console itself.
     map.on("error", this.handleMapError);
+    followTileFailures(this, map);
     // Before any other listener of the map, which may ask whether it has
     // its WebGL context (hasLostContext)
     followContextLoss(map);
@@ -824,7 +838,8 @@ export class MapApp {
 
   /**
    * Report what the map could not load. A tile or a glyph that fails leaves
-   * a hole and nothing more, and the base style is not the map's to load.
+   * a hole and nothing more, but for the layers followTileFailures speaks
+   * for, and the base style is not the map's to load.
    */
   private readonly handleMapError = (e: { error?: unknown }): void => {
     const error = e.error;
@@ -953,10 +968,10 @@ export class MapApp {
    * Open or close replay, fetching the feature bundle on first use. Clicks
    * that land while the bundle is still on its way are dropped: each one
    * queued a toggle of its own, and two quick ones opened replay and closed
-   * it again the moment the bundle arrived. What opened meanwhile, Replay
-   * all or Wrapped waiting on the same bundle, is not closed by the late
-   * click, nor covered by a replay. One flight or several, the replay
-   * manager plays them; the replay of every flight holds the control.
+   * it again the moment the bundle arrived. What opened meanwhile is not
+   * closed by the late click, nor covered by a replay (toggleMode). One
+   * flight or several, the replay manager plays them; the replay of every
+   * flight holds the control.
    */
   toggleReplay(): void {
     if (this.replayActive && this.replayState.all) return;
@@ -964,18 +979,44 @@ export class MapApp {
       this.replayManager.toggleReplay();
       return;
     }
-    this.pendingReplayToggle ??= showLoading("toggleReplay", this.loadReplay())
-      .then((manager) => {
-        this.pendingReplayToggle = null;
-        if (this.destroyed || this.replayActive || this.wrappedVisible) return;
-        // Decided again: the replay of every flight may have opened, and
-        // the selection changed, meanwhile
-        if (manager) this.toggleReplay();
-      })
-      .catch((error) => {
-        this.pendingReplayToggle = null;
-        logError(error);
-      });
+    this.toggleMode(
+      "toggleReplay",
+      () => this.loadReplay(),
+      // Decided again: the selection may have changed meanwhile
+      () => !this.replayActive && !this.wrappedVisible && this.toggleReplay(),
+    );
+  }
+
+  /**
+   * As toggleLazily, for a mode that takes the map: a year picked while its
+   * code came is loaded first, and it does not start over what was opened
+   * since the press, such as a search being typed in. The statistics are no
+   * such thing: they stand beside a mode, and stay open under it on a phone.
+   * Nor is the phone's Filter sheet once a filter was picked in it, the
+   * only place to pick one there: the mode plays what was picked, and
+   * closes the sheet as it starts (MobileBar.followEdge). One without a
+   * pick yet would close under the finger.
+   */
+  private toggleMode<T>(
+    name: LazyToggle,
+    load: () => Promise<T | null | undefined>,
+    toggle: (module: T) => void,
+  ): void {
+    const later = this.filterManager.laterSwitch();
+    const latest = latestPress(this);
+    let beside = '[data-action="toggleStats"]';
+    this.toggleLazily(
+      name,
+      async () => {
+        const module = await load();
+        // Every sheet of the bar is this one element
+        if ((await later()) && this.mobileBar?.currentTab() === "filter") {
+          beside += ",#mobile-sheet";
+        }
+        return module;
+      },
+      (module) => latest(beside) && toggle(module),
+    );
   }
 
   /**
@@ -984,28 +1025,19 @@ export class MapApp {
    * its way is dropped, and one that loads nothing says so.
    */
   toggleReplayAll(): void {
-    this.toggleFeature("toggleReplayAll", REPLAY_UNAVAILABLE_MESSAGE);
+    this.toggleMode(
+      "toggleReplayAll",
+      () => loadLazyBundle(loadFeatures, REPLAY_UNAVAILABLE_MESSAGE),
+      (features) => features.toggleReplayAll(this),
+    );
   }
 
   /** Start or stop the hotspot tour (ui/hotspotTour.ts), as Replay all */
   toggleHotspotTour(): void {
-    this.toggleFeature("toggleHotspotTour", TOUR_UNAVAILABLE_MESSAGE);
-  }
-
-  /**
-   * As toggleLazily, the feature bundle's `name`. With `still` it is not a
-   * press but a restored state, and opens only if that says so then.
-   */
-  private toggleFeature(
-    name: FeatureToggle,
-    unavailable: string,
-    still?: () => boolean,
-  ): void {
-    this.toggleLazily(
-      name,
-      () => loadLazyBundle(loadFeatures, unavailable),
-      (features) => (still?.() ?? true) && features[name](this),
-      !still,
+    this.toggleMode(
+      "toggleHotspotTour",
+      () => loadLazyBundle(loadFeatures, TOUR_UNAVAILABLE_MESSAGE),
+      (features) => features.toggleHotspotTour(this),
     );
   }
 
@@ -1015,8 +1047,8 @@ export class MapApp {
    * which the control shows if it was `pressed`
    */
   private toggleLazily<T>(
-    name: FeatureToggle | "toggleSearch" | "toggleLocalFlights",
-    load: () => Promise<T | null>,
+    name: LazyToggle,
+    load: () => Promise<T | null | undefined>,
     toggle: (module: T) => void,
     pressed = true,
   ): void {
@@ -1036,10 +1068,17 @@ export class MapApp {
 
   /**
    * Open or close the cross-section (ui/crossSection.ts), which comes with
-   * the feature bundle, dropping clicks while it is on its way as above
+   * the feature bundle, dropping clicks while it is on its way as above.
+   * With `still` it is not a press but a restored state, and opens only if
+   * that says so then.
    */
-  toggleCrossSection(): void {
-    this.toggleFeature("toggleCrossSection", CROSS_SECTION_UNAVAILABLE_MESSAGE);
+  toggleCrossSection(still?: () => boolean): void {
+    this.toggleLazily(
+      "toggleCrossSection",
+      () => loadLazyBundle(loadFeatures, CROSS_SECTION_UNAVAILABLE_MESSAGE),
+      (features) => (still?.() ?? true) && features.toggleCrossSection(this),
+      !still,
+    );
   }
 
   /**
@@ -1159,12 +1198,14 @@ export class MapApp {
    * themselves rather than with the page. The same treatment the statistics
    * panel gets: without it the column simply stops at the bottom of the
    * screen, as often as not through the middle of a row, and nothing says
-   * the last control is still down there.
+   * the last control is still down there. Its groups are watched as well,
+   * which the Layers title folds.
    */
   private followColumnScrollEnd(): void {
     for (const id of ["left-buttons", "right-buttons"]) {
       const column = domCache.get(id);
-      if (column) this.columnScrollWatchers.push(watchScrollEnd(column));
+      if (!column) continue;
+      this.columnScrollWatchers.push(watchScrollEnd(column, column.children));
     }
   }
 
@@ -1235,8 +1276,10 @@ export class MapApp {
     // (see isReplayCameraMove)
     this.mapHandlers = {
       moveend: (e: { originalEvent?: unknown }) => {
-        // The visitor's own move, not a fit or a flight of the app's
-        if (e.originalEvent) this.stateManager.unread = false;
+        // The visitor's own move, not a fit or a flight of the app's, nor
+        // one of the overview in Wrapped, which nothing saves
+        if (e.originalEvent && !this.wrappedVisible)
+          this.stateManager.unread = false;
         if (!isReplayCameraMove(e)) this.stateManager.scheduleSave();
       },
       zoomend: (e) => {

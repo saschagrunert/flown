@@ -21,10 +21,8 @@ from lxml import html as lxml_html
 
 import flown.airport_lookup as lookup_module
 import flown.cache as cache_module
-import flown.data_exporter as exporter_module
 import flown.pipeline as pipeline_module
 from flown import path_content
-from flown.data_exporter import export_all_data
 from flown.exceptions import (
     ExportError,
     FlownError,
@@ -56,17 +54,19 @@ from flown.pipeline import (
     load_cached,
     no_flight_reason,
     parse_files,
+    preflight,
     trim_paths,
     trimmed_away_files,
 )
 from flown.previews import encode_path_id
-from flown.site_output import STABLE_MTIMES_ENV, STAGING_PREFIX
+from flown.site_output import STABLE_MTIMES_ENV, STAGING_PREFIX, SiteOutput
 from flown.types import PathMetadata, TrackPoint
 from flown.workers import configure_workers
 from tests.conftest import (
     FIXTURE_AIRPORTS_CSV,
     FIXTURE_RUNWAYS_CSV,
     decoded_segments,
+    export_all,
     parse_kml_coordinates,
     segments_by_id,
 )
@@ -417,7 +417,7 @@ class TestParseWithoutAPool:
             # reads it, and finds no landing either
             with (
                 patch("flown.pipeline.parse_and_cache", side_effect=AssertionError),
-                patch("flown.pipeline.path_landings", side_effect=AssertionError),
+                patch("flown.parser.path_landings", side_effect=AssertionError),
             ):
                 _parse_kml_files(files)
 
@@ -960,9 +960,7 @@ class TestExportSite:
             {"year": 2025, "start_point": [50.0, 8.0, 100.0], "airport_name": ""}
         ]
         with pytest.raises(ValueError, match="one per path"):
-            export_all_data(
-                [path], metadata, [], tmp_path, landings=[], available_flags=[]
-            )
+            export_all([path], metadata, [], tmp_path, landings=[], available_flags=[])
 
     def test_exports_and_excludes_yearless_paths(self, tmp_path, parse_data):
         coords = [
@@ -989,7 +987,12 @@ class TestExportSite:
         out = tmp_path / "out"
 
         result = _export_site(
-            paths, metadata, out / "index.html", out / "data", {"D-EAGJ": "Katana"}
+            paths,
+            metadata,
+            out / "index.html",
+            out / "data",
+            {"D-EAGJ": "Katana"},
+            landings=[None] * len(paths),
         )
 
         # The map is fitted to the exported path only
@@ -1032,7 +1035,13 @@ class TestExportSite:
             )
         ]
         out = tmp_path / "out"
-        _export_site(paths, metadata, out / "index.html", out / "data")
+        _export_site(
+            paths,
+            metadata,
+            out / "index.html",
+            out / "data",
+            landings=[None] * len(paths),
+        )
         info = parse_data(out / "data" / "2025" / "data.json")["path_info"]
         assert "start_airport" not in info[0]
         assert "end_airport" not in info[0]
@@ -1069,7 +1078,13 @@ class TestExportSite:
         ]
         out = tmp_path / "out"
 
-        _export_site(paths, metadata, out / "index.html", out / "data")
+        _export_site(
+            paths,
+            metadata,
+            out / "index.html",
+            out / "data",
+            landings=[None] * len(paths),
+        )
 
         airports = parse_data(out / "data" / "airports.json")["airports"]
         assert [airport["name"] for airport in airports] == [
@@ -1095,7 +1110,13 @@ class TestExportSite:
         moved = [TrackPoint(52.0, 10.0, 100.0), TrackPoint(52.5, 10.5, 200.0)]
         out = tmp_path / "out"
 
-        _export_site([path, moved], metadata, out / "index.html", out / "data")
+        _export_site(
+            [path, moved],
+            metadata,
+            out / "index.html",
+            out / "data",
+            landings=[None] * len([path, moved]),
+        )
 
         airports = parse_data(out / "data" / "airports.json")["airports"]
         assert {"Anna Mueller", "Bob Smith"} <= {
@@ -1121,7 +1142,13 @@ class TestExportSite:
         ]
         out = tmp_path / "out"
 
-        _export_site([path], metadata, out / "index.html", out / "data")
+        _export_site(
+            [path],
+            metadata,
+            out / "index.html",
+            out / "data",
+            landings=[None] * len([path]),
+        )
 
         warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
         assert any(
@@ -1150,7 +1177,12 @@ class TestExportSite:
         out = tmp_path / "out"
 
         _export_site(
-            [path], metadata, out / "index.html", out / "data", trim_metres=600
+            [path],
+            metadata,
+            out / "index.html",
+            out / "data",
+            trim_metres=600,
+            landings=[None],
         )
 
         # The first and the last fix within 600 m of either end are gone
@@ -1166,7 +1198,12 @@ class TestExportSite:
         out = tmp_path / "out"
 
         _export_site(
-            groups, metadata, out / "index.html", out / "data", trim_metres=1000
+            groups,
+            metadata,
+            out / "index.html",
+            out / "data",
+            trim_metres=1000,
+            landings=[None] * len(groups),
         )
 
         (data_file,) = (out / "data").glob("*/data.json")
@@ -1202,6 +1239,7 @@ class TestExportSite:
                 out / "index.html",
                 out / "data",
                 trim_metres=600,
+                landings=[None, None],
             )
         assert f"in/1_DEAGJ_DA20.kml: {TRIMMED_AWAY_REASON}" in capsys.readouterr().err
         # Without the trim it is a flight
@@ -1247,7 +1285,12 @@ class TestExportSite:
         out = tmp_path / "out"
 
         _export_site(
-            [path], metadata, out / "index.html", out / "data", trim_metres=600
+            [path],
+            metadata,
+            out / "index.html",
+            out / "data",
+            trim_metres=600,
+            landings=[None],
         )
 
         airports = parse_data(out / "data" / "airports.json")["airports"]
@@ -1293,7 +1336,13 @@ class TestExportSite:
         ]
         out = tmp_path / "out"
 
-        _export_site([panel, phone], metadata, out / "index.html", out / "data")
+        _export_site(
+            [panel, phone],
+            metadata,
+            out / "index.html",
+            out / "data",
+            landings=[None] * len([panel, phone]),
+        )
 
         year = parse_data(out / "data" / "2025" / "data.json")
         assert len(year["path_info"]) == 1
@@ -1327,7 +1376,13 @@ class TestExportSite:
         ]
         out = tmp_path / "out"
 
-        _export_site([path, list(path)], metadata, out / "index.html", out / "data")
+        _export_site(
+            [path, list(path)],
+            metadata,
+            out / "index.html",
+            out / "data",
+            landings=[None] * len([path, list(path)]),
+        )
 
         airports = parse_data(out / "data" / "airports.json")["airports"]
         assert [airport["name"] for airport in airports] == [
@@ -1353,11 +1408,14 @@ class TestExportSite:
             return real_check(path)
 
         out = tmp_path / "out"
-        with (
-            patch("flown.pipeline.is_exportable_path", check),
-            patch.object(exporter_module, "is_exportable_path", check),
-        ):
-            _export_site(paths, metadata, out / "index.html", out / "data")
+        with patch("flown.pipeline.is_exportable_path", check):
+            _export_site(
+                paths,
+                metadata,
+                out / "index.html",
+                out / "data",
+                landings=[None] * len(paths),
+            )
         assert checked == [2, 1]
 
     def test_nothing_exportable_raises_before_writing(self, tmp_path):
@@ -1368,7 +1426,13 @@ class TestExportSite:
         out = tmp_path / "out"
 
         with pytest.raises(FlownError, match="No flight paths"):
-            _export_site(paths, metadata, out / "index.html", out / "data")
+            _export_site(
+                paths,
+                metadata,
+                out / "index.html",
+                out / "data",
+                landings=[None] * len(paths),
+            )
 
         assert not out.exists()
 
@@ -1459,6 +1523,24 @@ class TestCreateProgressiveHeatmap:
                 [kml_file], str(out / "index.html"), str(out / "data"), [aircraft]
             )
 
+    @pytest.mark.usefixtures("bundle")
+    def test_a_busy_output_fails_before_any_work(self, tmp_path):
+        """It was found only once every flight was parsed and compared."""
+        kml_file = _write_kml(tmp_path / "input" / "1_DEAGJ_DA20.kml")
+        out = tmp_path / "out"
+        with (
+            SiteOutput(out, out / "data"),
+            patch("flown.pipeline._parse_kml_files") as parse,
+            pytest.raises(FlownError, match="Another run is writing to"),
+        ):
+            build_site([kml_file], str(out / "index.html"), str(out / "data"))
+        parse.assert_not_called()
+
+        # Asked, not held: the next run takes it
+        preflight(out / "index.html", out / "data", [kml_file])
+        with SiteOutput(out, out / "data"):
+            pass
+
     def test_missing_bundle_fails_before_any_work(self, tmp_path, capsys, monkeypatch):
         missing = tmp_path / "static" / "missing.js"
         monkeypatch.setattr("flown.site_assets.BUNDLE_FILE", missing)
@@ -1473,7 +1555,30 @@ class TestCreateProgressiveHeatmap:
         assert "JavaScript bundle not found" not in capsys.readouterr().err
         assert "JavaScript bundle not found" in str(failure.value)
         assert "npm run build" in str(failure.value)
+        assert "pip install" not in str(failure.value)
         assert not out.exists()
+
+    def test_an_installed_package_without_bundles_is_installed_again(
+        self, tmp_path, monkeypatch
+    ):
+        """The build in the checkout does not reach it, and the message named
+        every file of it by its whole path."""
+        static = tmp_path / "site-packages" / "flown" / "static"
+        monkeypatch.setattr("flown.site_assets.STATIC_DIR", static)
+        monkeypatch.setattr(
+            "flown.site_assets.BUNDLE_FILES", (static / "a.js", static / "b.js")
+        )
+        monkeypatch.setattr("flown.pipeline.FRONTEND_DIR", static.parent / "frontend")
+        kml_file = _write_kml(tmp_path / "input" / "1_DEAGJ_DA20.kml")
+        out = tmp_path / "out"
+
+        with pytest.raises(FlownError) as failure:
+            build_site([kml_file], str(out / "index.html"), str(out / "data"))
+
+        message = str(failure.value)
+        assert "then 'pip install .' again" in message
+        assert message.count(str(static)) == 1
+        assert "a.js and " in message
 
     @pytest.mark.usefixtures("bundle")
     @pytest.mark.parametrize(
@@ -2064,6 +2169,29 @@ class TestLinkPreviews:
             f"{self.SITE}/preview.png"
         ]
         assert (out / "preview.png").is_file()
+
+    @pytest.mark.parametrize("option", [None, "Flights from EDAQ"])
+    def test_the_site_is_called_what_its_owner_says(
+        self, tmp_path, monkeypatch, option
+    ):
+        monkeypatch.setenv("FLOWN_SITE_TITLE", "Flights of a club")
+        out = tmp_path / "out"
+
+        assert build_site(
+            self._inputs(tmp_path),
+            str(out / "index.html"),
+            str(out / "data"),
+            site_title=option,
+        )
+
+        title = option or "Flights of a club"
+        assert self._meta(out / "index.html", "og:title") == [title]
+        assert self._meta(out / "index.html", "og:description") == [
+            "A map of 2 flights from 2025 to 2026"
+        ]
+        assert json.loads((out / "manifest.json").read_text())["name"] == title
+        stub = next((out / "f").glob("*.html"))
+        assert self._meta(stub, "og:title")[0].endswith(f" · {title}")
 
     def test_without_a_site_url_the_pages_go_without_images(self, tmp_path):
         out = tmp_path / "out"

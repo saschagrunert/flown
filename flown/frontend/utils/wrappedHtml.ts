@@ -4,7 +4,7 @@
  * main bundle carries and shares.
  */
 import type { FilteredStatistics, FunFact, YearStats } from "../types";
-import { METERS_TO_FEET } from "./constants";
+import { METERS_TO_FEET, NAUTICAL_MILES_TO_KM } from "./constants";
 import { formatNumber } from "./formatters";
 import { escapeHtml } from "./escape";
 import { pluralFlights, type AirportCount } from "./htmlGenerators";
@@ -51,11 +51,20 @@ function wrappedSectionTitle(
  *
  * No space between the two in the markup: `.stat-unit` opens the gap with a
  * margin instead, one hairline of `--unit-gap` rather than a word space. The
- * h and m that markFlightTimeUnits marks up carry the same class and so get
- * the same gap, which is the point: "5,118.2 nm" beside "51h 38m" was two
+ * h and min that markFlightTimeUnits marks up carry the same class and so get
+ * the same gap, which is the point: "5,118.2 nm" beside "51 h 38 min" was two
  * treatments of the same thing.
+ *
+ * `alt` is the figure in the metric system, for a reader who does not fly.
+ * It stands under the label, so the labels of a row stay level where only
+ * one of its tiles has it.
  */
-function statCard(value: string, unit: string, label: string): string {
+function statCard(
+  value: string,
+  unit: string,
+  label: string,
+  alt?: string,
+): string {
   const unitHtml = unit
     ? '<span class="stat-unit">' + escapeHtml(unit) + "</span>"
     : "";
@@ -68,6 +77,7 @@ function statCard(value: string, unit: string, label: string): string {
     '<div class="stat-label">' +
     label +
     "</div>" +
+    (alt ? '<div class="stat-alt">' + alt + "</div>" : "") +
     "</div>"
   );
 }
@@ -92,19 +102,27 @@ export function generateStatsHtml(
   hasTimingData: boolean,
 ): string {
   const maxAltitudeM = filteredStats?.max_altitude_m;
+  const knots = filteredStats?.max_groundspeed_knots || 0;
 
   return (
     statCard(formatNumber(yearStats.total_flights), "", "Flights") +
     statCard(formatNumber(yearStats.num_airports), "", "Airports") +
     // One decimal, like the statistics panel: the same figure reading 4746
     // here and 4745.5 there only makes the reader wonder which one is right
-    statCard(formatNumber(yearStats.total_distance_nm, 1), "nm", "Distance") +
+    statCard(
+      formatNumber(yearStats.total_distance_nm, 1),
+      "nm",
+      "Distance",
+      formatNumber(yearStats.total_distance_nm * NAUTICAL_MILES_TO_KM, 1) +
+        " km",
+    ) +
     (hasTimingData
       ? flightTimeCard(yearStats.flight_time) +
         statCard(
-          formatNumber(filteredStats?.max_groundspeed_knots || 0),
+          formatNumber(knots),
           "kt",
           "Max groundspeed",
+          formatNumber(knots * NAUTICAL_MILES_TO_KM) + " km/h",
         )
       : "") +
     // Like the timing cards: no data, no card, rather than a figure of 0 ft
@@ -113,7 +131,8 @@ export function generateStatsHtml(
       : statCard(
           formatNumber(maxAltitudeM * METERS_TO_FEET),
           "ft",
-          "Max altitude (MSL)",
+          "Max altitude",
+          formatNumber(maxAltitudeM) + " m above sea level",
         ))
   );
 }

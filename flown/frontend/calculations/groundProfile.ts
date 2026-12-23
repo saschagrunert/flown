@@ -255,7 +255,7 @@ let flightGround = new WeakMap<PathSegment, Map<number, number[]>>();
  */
 export function releaseGroundProfiles(): void {
   clearTimeout(releasing);
-  holding = false;
+  holders.clear();
   sampledGround = new WeakMap();
   flightGround = new WeakMap();
   groundPaths = new WeakMap();
@@ -265,9 +265,9 @@ export function releaseGroundProfiles(): void {
 
 /**
  * How long the ground of every level and the flights smoothed on it are
- * kept once the 3D view goes, as long as the heat cloud keeps its points
- * (CLOUD_IDLE_MS in ui/heatCloud.ts): turned off and on again within it,
- * the view stands on them again. Smoothed anew, every flight of a year
+ * kept once the 3D view or a replay of all flights goes, as long as the
+ * heat cloud keeps its points (CLOUD_IDLE_MS in ui/heatCloud.ts): turned
+ * off and on again within it, the view stands on them again. Smoothed anew, every flight of a year
  * took 90 ms of a CPU four times slower than a laptop's.
  */
 export const GROUND_IDLE_MS = 15_000;
@@ -276,20 +276,30 @@ export const GROUND_IDLE_MS = 15_000;
 let releasing: ReturnType<typeof setTimeout> | undefined;
 
 /**
- * Whether the 3D view is on (see holdGroundProfiles): the curves of the
- * flights of every dataset it showed are kept then (chainCurves)
+ * The 3D view while it is on, and every replay of all flights that is open
+ * (see holdGroundProfiles): the curves of the flights of every dataset they
+ * showed are kept then (chainCurves)
  */
-let holding = false;
+const holders = new Set<object | "3D view">();
 
 /**
- * Follow the 3D view as `held` says whether it is on: let go of the ground
- * and the flights smoothed on it once it has been off for GROUND_IDLE_MS
- * (see releaseGroundProfiles), and keep them while it is on
+ * Follow the 3D view, or `by`, a replay of all flights
+ * (ui/replayAllPlayer.ts), as `held` says whether it is on: keep the ground
+ * and the flights smoothed on it while either is, and let go of them once
+ * the last has been off for GROUND_IDLE_MS (see releaseGroundProfiles).
+ * Each has a hold of its own: with one for both, the 3D view turned off let
+ * go of them under a replay that was still open.
  */
-export function holdGroundProfiles(held: boolean): void {
+export function holdGroundProfiles(
+  held: boolean,
+  by: object | "3D view" = "3D view",
+): void {
   clearTimeout(releasing);
-  holding = held;
-  if (!held) releasing = setTimeout(releaseGroundProfiles, GROUND_IDLE_MS);
+  if (held) holders.add(by);
+  else holders.delete(by);
+  if (!holders.size) {
+    releasing = setTimeout(releaseGroundProfiles, GROUND_IDLE_MS);
+  }
 }
 
 /**
@@ -338,8 +348,9 @@ function smoothedCurves(segments: readonly PathSegment[]): SmoothedFlights {
  * the same in every dataset that has the flight, as a year's and all
  * years' share their segments (combineYearData in services/yearDataset.ts).
  * A year shown again, or all years after one of them, takes its flights'
- * curves from here. Kept while the 3D view is on (holdGroundProfiles), and
- * otherwise only as long as the curves of the dataset are.
+ * curves from here. Kept while the 3D view is on or a replay of all flights
+ * is open (holdGroundProfiles), and otherwise only as long as the curves of
+ * the dataset are.
  */
 let chainCurves = new WeakMap<PathSegment, SmoothedLine>();
 
@@ -487,7 +498,7 @@ export function onReleaseGrounded(release: () => void): void {
 export function releaseGroundedFlights(): void {
   grounded = null;
   curves = null;
-  if (!holding) chainCurves = new WeakMap();
+  if (!holders.size) chainCurves = new WeakMap();
   for (const release of alsoReleased) release();
 }
 

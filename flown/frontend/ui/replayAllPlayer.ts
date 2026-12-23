@@ -14,7 +14,7 @@ import {
   calculateAltitudeRange,
 } from "../features/layers";
 import { getColorForAirspeed, getColorForAltitude } from "../utils/colors";
-import { releaseGroundedFlights } from "../calculations/groundProfile";
+import { holdGroundProfiles } from "../calculations/groundProfile";
 import { keptGrounded } from "../calculations/smoothGrounded";
 import { isLiftedAt, liftExaggeration } from "../calculations/lift";
 import {
@@ -225,11 +225,13 @@ export class ReplayAllPlayer {
         signal,
       );
     }
-    // A destroyed app leaves the map as it is, but no frame runs on for it
+    // A destroyed app leaves the map as it is, but no frame runs on for it,
+    // nor are the flights held for it
     signal.addEventListener("abort", () => {
       this.pause();
       this.halt();
       this.following?.abort();
+      holdGroundProfiles(false, this);
     });
   }
 
@@ -313,6 +315,8 @@ export class ReplayAllPlayer {
     this.aheadDrawn = this.nearAhead();
     this.lifted = isLiftedAt(map.getZoom());
     this.time = 0;
+    // Smoothed for the run, the flights stay for the next one (see stop)
+    holdGroundProfiles(true, this);
     this.cut();
     if (this.flights === 0) {
       this.stop();
@@ -439,8 +443,9 @@ export class ReplayAllPlayer {
     this.cuts.clear();
     this.layer.setPoints(null);
     // On the flat map nothing else draws along the smoothed flights, which
-    // for all years are tens of megabytes (see releaseGroundedFlights)
-    if (wasActive && !this.app.threeDVisible) releaseGroundedFlights();
+    // for all years are tens of megabytes. They go a while later, as with
+    // the 3D view: smoothed anew, they held up a replay opened again.
+    if (wasActive) holdGroundProfiles(false, this);
     const map = this.app.map;
     const id = this.layer.id;
     if (map && !hasLostContext(map) && map.getLayer(id)) map.removeLayer(id);

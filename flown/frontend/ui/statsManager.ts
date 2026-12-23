@@ -96,7 +96,7 @@ interface Metric {
 /**
  * A number with its unit set against it: the stylesheet opens one hairline of
  * space rather than the word space this used to carry, the same treatment the
- * lead figures and the h and m of a flight time get. The two arrive
+ * lead figures and the h and min of a flight time get. The two arrive
  * separately rather than as one formatted string because most callers of the
  * formatters want plain text, for a title or an aria-label, and only the
  * places that typeset a figure want the split.
@@ -112,7 +112,7 @@ function figure(value: string, unit: string): string {
  * One lead figure at the top of the panel.
  *
  * No space in the markup: `.stats-lead-unit` opens one hairline of
- * `--unit-gap` with a margin. The h and m that markFlightTimeUnits marks up
+ * `--unit-gap` with a margin. The h and min that markFlightTimeUnits marks up
  * carry the same class and so are set the same way, which is the point.
  */
 function leadItem(
@@ -399,7 +399,7 @@ function distanceMetrics(stats: FilteredStatistics): Metric[] {
   const avgDistanceNm = stats.total_distance_nm / stats.num_paths;
   const metrics: Metric[] = [
     {
-      label: "Average distance per trip",
+      label: "Average distance per flight",
       value: formatNumber(avgDistanceNm, 1),
       unit: "nm",
       alt: formatNumber(avgDistanceNm * NAUTICAL_MILES_TO_KM, 1),
@@ -421,12 +421,15 @@ function distanceMetrics(stats: FilteredStatistics): Metric[] {
 }
 
 /**
- * What the cruise figures are measured from: the terrain under the flights,
- * or for a filter with a flight the export has no terrain for, the flight's
- * own airfield (see heightsAboveGround in calculations/statistics.ts)
+ * What the height that makes a cruise is measured from: the terrain under
+ * the flights, or for a filter with a flight the export has no terrain for,
+ * the flight's own airfield (see heightsAboveGround in
+ * calculations/statistics.ts)
  */
 function cruiseReference(stats: FilteredStatistics): string {
-  return stats.cruise_height_above_terrain === false ? "above field" : "AGL";
+  return stats.cruise_height_above_terrain === false
+    ? "above the field"
+    : "above ground";
 }
 
 /** Groundspeed rows, knots first and km/h underneath */
@@ -435,7 +438,7 @@ function speedMetrics(stats: FilteredStatistics): Metric[] {
   const speeds: Array<[string, number | undefined]> = [
     ["Average groundspeed", stats.avg_groundspeed_knots],
     [
-      "Cruise speed (> " +
+      "Cruise speed (over " +
         formatNumber(CRUISE_ALTITUDE_THRESHOLD_FT) +
         " ft " +
         cruiseReference(stats) +
@@ -467,7 +470,7 @@ function altitudeMetrics(stats: FilteredStatistics): Metric[] {
   // 0 ft is an altitude; undefined means the filter has none
   if (stats.max_altitude_ft !== undefined) {
     metrics.push({
-      label: "Max altitude (MSL)",
+      label: "Max altitude above sea level",
       value: formatNumber(stats.max_altitude_ft),
       unit: "ft",
       alt: formatNumber(stats.max_altitude_ft * FEET_TO_METERS),
@@ -490,7 +493,7 @@ function altitudeMetrics(stats: FilteredStatistics): Metric[] {
     stats.most_common_cruise_altitude_ft > 0
   ) {
     metrics.push({
-      label: "Most common cruise altitude (" + cruiseReference(stats) + ")",
+      label: "Most common cruise altitude above sea level",
       value: formatNumber(stats.most_common_cruise_altitude_ft),
       unit: "ft",
       alt: formatNumber(stats.most_common_cruise_altitude_m || 0),

@@ -12,6 +12,10 @@ export CARTO_API_KEY
 FLOWN_SITE_URL ?=
 export FLOWN_SITE_URL
 
+# What the site is called (see --site-title)
+FLOWN_SITE_TITLE ?=
+export FLOWN_SITE_TITLE
+
 # The commit the site is stamped with and the remote it is in; the image
 # carries no .git to ask. Evaluated once, not for every recipe line.
 ifndef FLOWN_COMMIT
@@ -91,6 +95,7 @@ help: ## Show available targets and variables
 	@echo "  LINT_BASE=$(LINT_BASE)"
 	@echo "  CARTO_API_KEY (value is not printed)"
 	@echo "  FLOWN_SITE_URL=$(FLOWN_SITE_URL)"
+	@echo "  FLOWN_SITE_TITLE=$$FLOWN_SITE_TITLE"
 
 require-runtime:
 	@test -n "$(CONTAINER_RUNTIME)" || { \
@@ -127,7 +132,7 @@ build: require-runtime ## Build the image and generate OUTPUT_DIR from INPUT_DIR
 	    exit 1;; esac
 	$(CONTAINER_RUNTIME) build -t $(IMAGE_NAME) .
 	$(CONTAINER_RUNTIME) run --rm $(CONFINED) -e HOME=/tmp \
-	  -e CARTO_API_KEY -e FLOWN_SITE_URL \
+	  -e CARTO_API_KEY -e FLOWN_SITE_URL -e FLOWN_SITE_TITLE \
 	  -e FLOWN_COMMIT -e FLOWN_REPOSITORY -e SOURCE_DATE_EPOCH \
 	  -e FLOWN_STABLE_MTIMES -e FLOWN_REQUIRE_AIRPORT_DB \
 	  -e FLOWN_REQUIRE_TERRAIN \
@@ -201,7 +206,9 @@ check-obfuscation: ## Check that the KML files in INPUT_DIR and the fixture flig
 # The obfuscation check of CI only sees a real date once it is public; the hook
 # refuses the push before. Copied from scripts/pre-push-hook (see there).
 # The pre-commit hooks of .pre-commit-config.yaml go in along with it where
-# pre-commit is installed; a missing pre-commit is said, not failed on.
+# pre-commit is installed, and the tools they call: without those every
+# commit fails, that of an obfuscated flight as well. What is missing is
+# said, not failed on.
 hooks: ## Install the pre-push hook that refuses to push KML files with real dates, and the pre-commit hooks
 	@hook="$$(git rev-parse --git-path hooks/pre-push)" && \
 	  wrapper="$(CURDIR)/scripts/pre-push-hook" && \
@@ -215,8 +222,13 @@ hooks: ## Install the pre-push hook that refuses to push KML files with real dat
 	  mkdir -p "$$(dirname "$$hook")" && rm -f "$$hook" && \
 	  cp "$$wrapper" "$$hook" && chmod 755 "$$hook" && \
 	  echo "Installed $$hook"
-	@if command -v pre-commit >/dev/null 2>&1; then pre-commit install; else \
-	  echo "warning: pre-commit is not installed, skipping its hooks (see CONTRIBUTING.md)" >&2; fi
+	@for tool in pre-commit end-of-file-fixer typos ruff node_modules/.bin/prettier; do \
+	  command -v "$$tool" >/dev/null 2>&1 || { \
+	    echo "warning: skipping the pre-commit hooks, which need $$tool. Install it and run 'make hooks' again:" >&2; \
+	    echo "  uv sync --locked --extra test --extra dev && source .venv/bin/activate" >&2; \
+	    echo "  npm ci && uv tool install pre-commit" >&2; \
+	    exit 0; }; \
+	done; pre-commit install
 
 # Every check of the CI lint job, each a target of its own: make ends a
 # recipe at the first command that fails, and -k only goes on to the next
@@ -276,10 +288,10 @@ lint-zizmor:
 
 # The fixers of the pre-commit hooks, which fix what they find (as the hooks
 # do) and fail naming the file, over every tracked text file but the flights
-# of data/ and INPUT_DIR
+# of data/ and INPUT_DIR and their aircraft.json
 lint-files:
 	@files=$$(mktemp) || exit 1; status=0; \
-	  git grep -Izl -e '' -- ':(exclude)data/' ':(exclude,glob,icase)**/*.km[lz]' > "$$files" || status=1; \
+	  git grep -Izl -e '' -- ':(exclude)data/' ':(exclude,glob,icase)**/*.km[lz]' ':(exclude,glob)**/aircraft.json' > "$$files" || status=1; \
 	  xargs -0 end-of-file-fixer < "$$files" || status=1; \
 	  xargs -0 trailing-whitespace-fixer --markdown-linebreak-ext=md < "$$files" || status=1; \
 	  git grep -Izl -e '' | xargs -0 check-merge-conflict --assume-in-merge || status=1; \

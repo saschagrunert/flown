@@ -2,7 +2,9 @@
 
 import logging
 import os
+import re
 import zipfile
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -164,6 +166,12 @@ class TestParseKmlCoordinates:
         err = capsys.readouterr().err
         assert "empty.kml: No valid coordinates found" in err
         assert err.count("\n") == 1
+
+    def test_a_file_of_another_format_is_said_to_be_one(self, tmp_path):
+        """A GPX file named .kml, which held "no valid coordinates"."""
+        gpx = '<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk/></gpx>'
+        with pytest.raises(KMLParseError, match="root element is <gpx>"):
+            parse_kml_coordinates(_write(tmp_path, "track.kml", gpx))
 
     def test_unprefixed_track_next_to_namespaced_point(self, tmp_path):
         """The namespace fallback is decided per element kind."""
@@ -1290,6 +1298,11 @@ class TestLinesDatedByPoints:
             "16 Sept 2026",
             "16-Aug-2026",
             "2026/08/16",
+            # The number of a glider that reads as a day and a month is left
+            # alone, but the year after it counts (regression)
+            "OE-1608 2026",
+            "D-1608-2026",
+            "D-0101 2026",
         ],
     )
     def test_the_name_dates_a_line_that_nothing_else_does(self, tmp_path, date):
@@ -1383,6 +1396,214 @@ class TestLinesDatedByPoints:
         )
         _, _, metadata = parse_kml_coordinates(_write(tmp_path, "mixed.kml", kml))
         assert metadata[0]["year"] is None
+
+
+class TestLinesTimedByPoints:
+    """GPSBabel writes the track as a line and a timed Point per position."""
+
+    @staticmethod
+    def _kml(times, line=None, points=None):
+        """A line, by default of a position per time, and the Points of them."""
+        places = [f"{8 + 0.01 * i:.2f},48.5,{500 + i}" for i in range(len(times))]
+        timed = "".join(
+            f"<Placemark><TimeStamp><when>{when}</when></TimeStamp>"
+            f"<Point><coordinates>{place}</coordinates></Point></Placemark>"
+            for when, place in zip(times, points or places, strict=True)
+        )
+        return (
+            f"{KML_HEADER}<Document><Folder><name>Points</name>{timed}</Folder>"
+            f"<Placemark><name>Path</name>{_line_string(' '.join(line or places))}"
+            "</Placemark></Document></kml>"
+        )
+
+    @staticmethod
+    def _times(count, start=10 * 3600, day="2025-06-15"):
+        return [
+            f"{day}T{t // 3600:02d}:{t // 60 % 60:02d}:{t % 60:02d}Z"
+            for t in range(start, start + 30 * count, 30)
+        ]
+
+    def _seconds(self, tmp_path, kml):
+        """The times of the only path, from its first one on, and its metadata."""
+        _, (path,), (metadata,) = parse_kml_coordinates(
+            _write(tmp_path, "points.kml", kml)
+        )
+        first = next((p.ts for p in path if p.ts is not None), 0)
+        return [None if p.ts is None else p.ts - first for p in path], metadata
+
+    def test_a_line_takes_the_times_of_its_points(self, tmp_path):
+        times = self._times(40)
+
+        seconds, metadata = self._seconds(tmp_path, self._kml(times))
+
+        assert seconds == [30 * i for i in range(40)]
+        assert metadata["timestamp"] == times[0]
+        assert metadata["end_timestamp"] == times[-1]
+        assert metadata["year"] == 2025
+
+    def test_a_place_passed_twice_has_two_times(self, tmp_path):
+        places = [f"{8 + 0.01 * (i % 20):.2f},48.5,{500 + i}" for i in range(40)]
+
+        seconds, _ = self._seconds(tmp_path, self._kml(self._times(40), places, places))
+
+        assert seconds == [30 * i for i in range(40)]
+
+    def test_flightradar24_writes_a_line_for_every_two_positions(self, tmp_path):
+        kml = self._kml(self._times(40))
+        places = [f"{8 + 0.01 * i:.2f},48.5,{500 + i}" for i in range(40)]
+        lines = "".join(
+            f"<Placemark>{_line_string(f'{a} {b}')}</Placemark>"
+            for a, b in pairwise(places)
+        )
+        kml = kml.replace("</Document>", f"</Document><Folder>{lines}</Folder>")
+        kml = re.sub("<Placemark><name>Path.*?</Placemark>", "", kml)
+
+        seconds, _ = self._seconds(tmp_path, kml)
+
+        assert seconds == [30 * i for i in range(40)]
+
+    def test_the_start_is_the_first_point_left(self, tmp_path):
+        """A stale first fix goes, and the airport is not placed at it."""
+        stale = "8.00,49.5,500"
+        places = [stale, *(f"{8 + 0.01 * i:.2f},48.5,{500 + i}" for i in range(1, 40))]
+
+        _, (path,), (metadata,) = parse_kml_coordinates(
+            _write(tmp_path, "points.kml", self._kml(self._times(40), places, places))
+        )
+
+        assert len(path) == 39
+        assert metadata["start_point"] == [48.5, 8.01, path[0].alt]
+
+    def test_a_point_or_two_too_few_leave_a_gap(self, tmp_path):
+        kml = self._kml(self._times(40)).replace(
+            "<Point><coordinates>8.10,", "<Point><coordinates>9.10,"
+        )
+
+        seconds, _ = self._seconds(tmp_path, kml)
+
+        assert seconds == [None if i == 10 else 30 * i for i in range(40)]
+
+    @pytest.mark.parametrize(
+        "times",
+        [
+            pytest.param([*_times(20), *_times(20, 0)], id="back in time"),
+            pytest.param(["2025-06-15T10:00:00Z"] * 40, id="all the same"),
+        ],
+    )
+    def test_times_that_are_none_of_a_recording(self, tmp_path, times):
+        seconds, metadata = self._seconds(tmp_path, self._kml(times))
+        assert seconds == [None] * 40
+        # They still tell the year
+        assert metadata["year"] == 2025
+
+    def test_markers_along_a_route_time_nothing(self, tmp_path):
+        kml = self._kml(self._times(40)).replace(
+            "8.05,48.5,505 ",
+            "8.05,48.5,505 8.051,48.5,505 8.052,48.5,505 8.053,48.5,505 ",
+        )
+        seconds, _ = self._seconds(tmp_path, kml)
+        assert seconds == [None] * 43
+
+    @pytest.mark.parametrize("obfuscated", [False, True])
+    def test_a_clock_not_set_yet_gives_no_time_of_day_away(self, tmp_path, obfuscated):
+        """The obfuscator keeps the gap after the midnight of such a Point."""
+        kml = self._kml(["2025-06-15T00:00:00Z", *self._times(39)])
+        if obfuscated:
+            obfuscated_kml = obfuscate_kml_content(kml)
+            assert obfuscated_kml is not None
+            kml = obfuscated_kml
+            assert "2025-01-01T10:00:00Z" in kml
+
+        seconds, _ = self._seconds(tmp_path, kml)
+
+        assert seconds == [None] * 40
+
+    @pytest.mark.parametrize("obfuscated", [False, True])
+    @pytest.mark.parametrize(
+        ("start", "stale", "left"),
+        [
+            # A flight of the morning, which the obfuscator takes for one with
+            # the midnight, and one of the afternoon, with the end of the day
+            pytest.param("09:12", {1: "15T00:00:00"}, "09:12:00", id="midnight second"),
+            pytest.param("14:12", {-1: "15T23:59:59"}, "09:47:59", id="end of the day"),
+            pytest.param(
+                "14:12",
+                {-2: "15T23:59:59", -1: "15T23:59:59"},
+                "09:47:59",
+                id="end of the day twice",
+            ),
+            # The clock goes on from there (regression)
+            pytest.param(
+                "14:12",
+                {-2: "15T23:59:58", -1: "15T23:59:59"},
+                "09:47:58",
+                id="end of the day ticking",
+            ),
+            pytest.param(
+                "14:12",
+                {-2: "16T00:00:00", -1: "16T00:00:01"},
+                "09:48:00",
+                id="next day ticking",
+            ),
+        ],
+    )
+    def test_nor_does_a_stale_time_elsewhere(
+        self, tmp_path, start, stale, left, obfuscated
+    ):
+        """After a first real time, or as the last, the midnight tells as much."""
+        hour, minute = map(int, start.split(":"))
+        times = self._times(40, hour * 3600 + minute * 60)
+        for index, clock in stale.items():
+            times[index] = f"2025-06-{clock}Z"
+        kml = self._kml(times)
+        if obfuscated:
+            obfuscated_kml = obfuscate_kml_content(kml)
+            assert obfuscated_kml is not None
+            kml = obfuscated_kml
+            # The gap is still there, as long as the time of day
+            assert f"2025-01-01T{left}Z" in kml
+
+        seconds, _ = self._seconds(tmp_path, kml)
+
+        assert seconds == [None] * 40
+
+    @pytest.mark.parametrize(
+        ("before", "gap", "after", "timed"),
+        [
+            # Positions every 30 seconds: 14 and 16 minutes at either end, and
+            # stops of 9 and 11 minutes. doc/adding-flights.md names the bounds.
+            (60, 120, 29, False),
+            (60, 120, 33, True),
+            (29, 120, 60, False),
+            (33, 120, 60, True),
+            (60, 9, 3, True),
+            (60, 11, 3, False),
+        ],
+    )
+    def test_a_short_hop_past_a_long_gap_costs_the_times(
+        self, tmp_path, before, gap, after, timed
+    ):
+        start = 10 * 3600
+        landing = start + 30 * (before - 1)
+        times = [
+            *self._times(before, start),
+            *self._times(after, landing + 60 * gap),
+        ]
+
+        seconds, _ = self._seconds(tmp_path, self._kml(times))
+
+        assert (None not in seconds) is timed
+
+    def test_a_long_stop_in_the_middle_costs_no_times(self, tmp_path):
+        """Twenty minutes of flight on either side of it are no stale clock."""
+        times = [*self._times(41), *self._times(41, 13 * 3600)]
+
+        seconds, _ = self._seconds(tmp_path, self._kml(times))
+
+        assert seconds == [
+            *(30 * i for i in range(41)),
+            *(3 * 3600 + 30 * i for i in range(41)),
+        ]
 
 
 def _new_year_track():
@@ -1736,7 +1957,7 @@ class TestKmz:
         with caplog.at_level(logging.WARNING, logger="flown"):
             _parse_kml_tree(kmz)
         assert (
-            "tracks.kmz: the KMZ archive holds 1 more KML file(s) than tracks/a.kml"
+            "tracks.kmz: the KMZ archive holds 1 more KML file(s) than 'tracks/a.kml'"
             in caplog.text
         )
 
@@ -1767,6 +1988,19 @@ class TestKmz:
         )
         with pytest.raises(KMLParseError, match="another archive"):
             _parse_kml_tree(kmz)
+
+    def test_member_names_write_no_control_sequences(self, tmp_path, caplog):
+        """The archive picks them, and they are printed on a terminal."""
+        name = "\x1b[2J\n::error::no.kml"
+        others = _kmz(tmp_path / "others.kmz", {name: KMZ_TRACK, "b.kml": KMZ_TRACK})
+        with caplog.at_level(logging.WARNING, logger="flown"):
+            _parse_kml_tree(others)
+        (record,) = caplog.records
+        assert r"than '\x1b[2J\n::error::no.kml', which" in record.getMessage()
+
+        nested = _kmz(tmp_path / "nested.kmz", {"\x1b[2J.zip": "x"})
+        with pytest.raises(KMLParseError, match=r"\('\\x1b\[2J\.zip'\)"):
+            _parse_kml_tree(nested)
 
     def test_a_damaged_member_name_is_a_bad_archive(self, tmp_path):
         """zipfile raises a UnicodeDecodeError for it, which is no bug of ours."""

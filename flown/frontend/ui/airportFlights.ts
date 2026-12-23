@@ -103,7 +103,7 @@ export function listFlights(
   if (use) {
     const label = document.createElement("div");
     label.className = "popup-section-label popup-flights-label";
-    label.textContent = "Runways";
+    label.textContent = "Runways, by share of touchdowns";
     const runways = document.createElement("div");
     runways.className = "popup-runways";
     runways.textContent = use;

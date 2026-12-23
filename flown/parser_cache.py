@@ -270,9 +270,8 @@ class CachedParse(NamedTuple):
     path_groups: FlightPathGroup
     path_metadata: list[PathMetadata]
     warnings: list[tuple[int, str]]
-    # The landings of every path (see landings.path_landings), None for an
-    # entry stored without them
-    landings: list[FlightLandings | None] | None = None
+    # The landings of every path (see landings.path_landings)
+    landings: list[FlightLandings | None]
 
 
 def _landings_to_json(landings: FlightLandings | None) -> dict[str, Any] | None:
@@ -402,9 +401,9 @@ def load_cached_parse(cache_path: Path) -> CachedParse | None:
     """Load cached parse results, or None if the cache entry is invalid.
 
     Path points are stored as indices into the points of the entry, so a
-    path point and its coordinate entry are the same object after loading,
-    as they are after parsing. A loaded entry is touched, which keeps it
-    from being pruned for its age.
+    path point that is in the coordinate list as well is the same object
+    after loading, as it is after parsing. A loaded entry is touched, which
+    keeps it from being pruned for its age.
     """
     try:
         header, rest = _split_entry(cache_path.read_bytes())
@@ -414,11 +413,7 @@ def load_cached_parse(cache_path: Path) -> CachedParse | None:
         coordinates, path_groups = _points(header, rest)
         path_metadata = _metadata_list(header["path_metadata"], len(path_groups))
         warnings = [(int(level), str(message)) for level, message in header["warnings"]]
-        landings = (
-            _landings_from_json(header["landings"], len(path_groups))
-            if "landings" in header
-            else None
-        )
+        landings = _landings_from_json(header["landings"], len(path_groups))
     except (
         json.JSONDecodeError,
         zstd.ZstdError,
@@ -443,18 +438,20 @@ def save_to_cache(
     path_groups: FlightPathGroup,
     path_metadata: list[PathMetadata],
     warnings: Sequence[tuple[int, str]] = (),
-    landings: Sequence[FlightLandings | None] | None = None,
+    *,
+    landings: Sequence[FlightLandings | None],
 ) -> None:
     """Save parse results to cache, with the warnings the parse logged.
 
     ``landings``, one per path, are kept with them (see
-    ``landings.path_landings``); an entry without them gets them found
-    again by the build.
+    ``landings.path_landings``).
 
-    The parser appends every path point to the coordinate list as well, so a
-    path is stored as the indices of its points. A point that is not in the
-    coordinate list (results built by hand) is stored after the coordinates,
-    which the entry says the number of.
+    Most path points are in the coordinate list as well, so a path is stored
+    as the indices of its points. Those that are not are stored after the
+    coordinates, which the entry says the number of: the points of a line
+    timed by its Points and of a track on the ground, which are made anew
+    (see ``parser._time_lines_by_points`` and
+    ``parser_gx_track._with_ground``).
     """
     table = list(coordinates)
     index_by_id = {id(point): index for index, point in enumerate(table)}
@@ -473,9 +470,8 @@ def save_to_cache(
         "path_lengths": [len(path) for path in path_groups],
         "path_metadata": path_metadata,
         "warnings": [list(warning) for warning in warnings],
+        "landings": [_landings_to_json(item) for item in landings],
     }
-    if landings is not None:
-        header["landings"] = [_landings_to_json(item) for item in landings]
     columns = [
         _little_endian(
             array(

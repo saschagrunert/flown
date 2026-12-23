@@ -89,9 +89,18 @@ describe("LayerManager pointer", () => {
 
     it("opens a popup with the segment's values on touch and leaves the selection alone", () => {
       const lngLat = mockApp.map!.unproject([10, 10]) as LngLat;
+      const { path_info: info, path_segments: segments } = mockApp.currentData!;
+      mockApp.currentData = {
+        path_info: info.map((path) => ({
+          ...path,
+          start_airport: "Home",
+          aircraft_registration: "D-EAGJ",
+        })),
+        path_segments: segments,
+      };
 
       layerManager.onPathClick(
-        hitOf(mockApp.currentData!.path_segments[0]!),
+        hitOf(mockApp.currentData.path_segments[0]!),
         lngLat,
         true,
       );
@@ -112,6 +121,9 @@ describe("LayerManager pointer", () => {
       expect(popup.getLngLat()).toEqual(lngLat);
       expect(popup.isOpen()).toBe(true);
       expect(popup.getElement().innerHTML).toContain("3,000 ft");
+      expect(
+        popup.getElement().querySelector(".popup-header")!.textContent.trim(),
+      ).toBe("Home → ? · D-EAGJ");
       // Looking at a flight on a phone selected it, and a second look
       // took it out again
       expect(mockApp.pathSelection.togglePathSelection).not.toHaveBeenCalled();

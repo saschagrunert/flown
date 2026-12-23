@@ -77,13 +77,10 @@ The rules, per timed fix of a flight:
 
 The detection runs with the parse of every file, in the parse workers
 (see ``path_landings``), and the parse cache keeps what it found with the
-paths: its key covers the airport and the runway database. The export
-only falls back to detecting them itself (``detect_landings``) for paths
-that come without them; its workers never load the databases.
+paths: its key covers the airport and the runway database.
 """
 
 import math
-import time
 from bisect import bisect_left
 from dataclasses import dataclass, field
 from itertools import pairwise
@@ -124,7 +121,6 @@ __all__ = [
     "Field",
     "FieldIndex",
     "FlightLandings",
-    "detect_landings",
     "detect_path_landings",
     "field_index",
     "log_landings",
@@ -186,6 +182,10 @@ ON_RUNWAY_BEFORE_METRES = 500.0
 # ... and on one the list does not place, of a field that is not the nearest,
 # when it is no further than this from the reference point of that field
 OTHER_FIELD_MAX_KM = 2.0
+# The length of the track of an aircraft that may be taxiing is measured in
+# steps this long: a glider circles through some 60 degrees in one, and a
+# jitter of the position of 10 m reads as less than 10 kt
+TRACK_STEP_SECONDS = 3.0
 # Fewer timed fixes than this say nothing about landings
 MIN_TIMED_FIXES = 10
 
@@ -410,11 +410,18 @@ def _taxiing(
     groundspeed is measured over (``speeds``), and along the track between
     them as well: a glider circling in a thermal is back where it was after
     some twenty seconds, which reads as slow, and counted as taxiing its
-    thermals put the ground thousands of feet up.
+    thermals put the ground thousands of feet up. The track goes in steps of
+    ``TRACK_STEP_SECONDS``: summed fix by fix, the jitter of a logger that
+    writes several a second was faster than any taxiing.
     """
-    flown = [0.0]
-    for a, b in pairwise(fixes):
-        flown.append(flown[-1] + planar_km(a.lat, a.lon, b.lat, b.lon))
+    flown: list[float] = []
+    # The last step's end, and the distance flown up to it
+    at, to_step = fixes[0], 0.0
+    for fix in fixes:
+        km = to_step + planar_km(at.lat, at.lon, fix.lat, fix.lon)
+        flown.append(km)
+        if fix.t - at.t >= TRACK_STEP_SECONDS:
+            at, to_step = fix, km
     # The distance flown stands in for the latitude, so that the window is
     # the one of the groundspeeds
     along = window_knots(
@@ -940,8 +947,7 @@ def path_landings(paths: Sequence[FlightPath]) -> list[FlightLandings | None]:
 
     What a parse keeps with its paths in the parse cache, whose key covers
     the airport and runway databases the fields come from. Without an
-    airport database every path gets None, as ``detect_landings`` counts no
-    landing then.
+    airport database every path gets None.
     """
     fields = _fields_of_this_process()
     if not len(fields):
@@ -976,40 +982,11 @@ def name_airports(metadata: PathMetadata, landings: FlightLandings | None) -> No
         )
 
 
-def detect_landings(
-    paths: Mapping[int, FlightPath], fields: FieldIndex | None = None
-) -> dict[int, FlightLandings]:
-    """The landings of every path, by its key; paths without timing are left out.
-
-    ``fields`` defaults to the airport and runway databases (``field_index``).
-    """
-    started = time.monotonic()
-    if fields is None:
-        fields = field_index()
-    if not len(fields):
-        logger.warning("No airport database: the landings are not counted")
-        return {}
-    found: dict[int, FlightLandings] = {}
-    for key, path in paths.items():
-        landings = detect_path_landings(path, fields)
-        if landings is not None:
-            found[key] = landings
-    log_landings(found, time.monotonic() - started)
-    return found
-
-
-def log_landings(
-    found: Mapping[int, FlightLandings], seconds: float | None = None
-) -> None:
-    """Say how many landings the flights hold, and the time it took to tell.
-
-    Without ``seconds`` they came with the parse, from the cache or not.
-    """
-    took = "with the parse" if seconds is None else f"in {seconds:.1f} s"
+def log_landings(found: Mapping[int, FlightLandings]) -> None:
+    """Say how many landings the flights hold."""
     logger.info(
-        "  Found %d landing(s) and %d touch-and-go(es) in %d flight(s) %s",
+        "  Found %d landing(s) and %d touch-and-go(es) in %d flight(s)",
         sum(landings.landings for landings in found.values()),
         sum(landings.touch_and_goes for landings in found.values()),
         len(found),
-        took,
     )

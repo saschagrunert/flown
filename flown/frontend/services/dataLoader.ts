@@ -97,7 +97,9 @@ function countBytes(
 }
 
 /**
- * Fetch a file of the site and read its body
+ * Fetch a file of the site and read its body. A file the page has requested
+ * already (yearPreload.ts) is taken from there, once: if that request
+ * failed, and when the file is asked for again, it is fetched here.
  * @param url - URL to load
  * @param options - Timeout and progress callback, see FetchJsonOptions
  * @param read - Reads the body off the response, which may be a counted one
@@ -107,16 +109,20 @@ function countBytes(
  */
 async function fetchBody<T>(
   url: string,
-  { timeoutMs, onProgress }: FetchJsonOptions,
+  options: FetchJsonOptions,
   read: (response: Response) => Promise<T>,
   idleMs?: number,
 ): Promise<T> {
-  const controller = new AbortController();
+  const { timeoutMs, onProgress } = options;
+  const early = window.earlyFiles?.[url];
+  if (early) delete window.earlyFiles![url];
+  const controller = early?.controller ?? new AbortController();
   const abort = (): void => controller.abort();
   // Not only until the headers: a response can still stall halfway through
   let timer = setTimeout(abort, timeoutMs);
   try {
-    const response = await fetch(url, { signal: controller.signal });
+    const response = await (early?.response ??
+      fetch(url, { signal: controller.signal }));
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
@@ -138,11 +144,11 @@ async function fetchBody<T>(
       new Response(countBytes(response.body, arriving, onProgress)),
     );
   } catch (error) {
-    const reason = controller.signal.aborted
-      ? "Timed out loading"
-      : "Failed to load";
+    const timedOut = controller.signal.aborted;
     // Whatever went wrong, a body that is still arriving is let go of
     controller.abort();
+    if (early && !timedOut) return fetchBody(url, options, read, idleMs);
+    const reason = timedOut ? "Timed out loading" : "Failed to load";
     throw new Error(`${reason} ${url}`, { cause: error });
   } finally {
     clearTimeout(timer);
@@ -719,10 +725,10 @@ export class DataLoader {
       // The rejection is met where it is awaited, below.
       const decoder = this.getDecoder();
       decoder.catch(() => {});
-      // The page preloads the year it opens on (yearPreload.ts), so this
-      // request is usually answered by one that is already under way, which is why the file is
-      // fetched here and not by the worker: a preload serves the page that
-      // made it. Bytes are counted only for a file whose size is known:
+      // The page asks for the year it opens on ahead of the app
+      // (yearPreload.ts), so this request is usually one that is already
+      // under way (fetchBody), which is why the file is fetched here and not
+      // by the worker. Bytes are counted only for a file whose size is known:
       // without it no bar is drawn. A preload (`early`) starts before the
       // metadata, which may still bring it.
       const bytes = await this.fetchBytes(

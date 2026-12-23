@@ -154,16 +154,16 @@ const RESTART_PAN_MS = 500;
 /** Time the view takes to show the whole flight once the replay ends (ms) */
 const FIT_BOUNDS_MS = 1000;
 
-/** Pixels kept free beside the flight in that view, and above it */
+/** The least pixels kept free beside the flight in that view, and above it */
 const FIT_SIDE_PX = 48;
 const FIT_TOP_PX = 80;
 
 /**
- * The room under the flight in that view, above the panel, as a share of
- * the map that shows there: more than the margin the follow starts at
+ * The room around the flight in that view, as a share of the map that
+ * shows above the panel: more than the margin the follow starts at
  * (EDGE_MARGIN_FRACTION), or the view moved as the airplane came by
  */
-const FIT_BOTTOM_SHARE = 1 / 8;
+const FIT_EDGE_SHARE = 1 / 8;
 
 /**
  * Longest wall-clock step a single frame may advance the replay by (ms).
@@ -1113,7 +1113,9 @@ export class ReplayManager {
     if (saved) this.renderer.camera.keepSaved(saved, FIT_BOUNDS_MS);
     const { bearing, pitch } = saved ?? view ?? {};
     const visible = this.renderer.camera.visibleHeight(map);
-    const under = visible * FIT_BOTTOM_SHARE;
+    const { width, height } = mapSize(map);
+    const under = visible * FIT_EDGE_SHARE;
+    const beside = Math.max(FIT_SIDE_PX, width * FIT_EDGE_SHARE);
     const options = {
       // A fit turns the map north up unless it is told the bearing, and
       // the replay leaves the orientation to the user
@@ -1122,9 +1124,9 @@ export class ReplayManager {
       padding: {
         // Less on a phone held sideways, whose panel leaves little height
         top: Math.max(Math.min(FIT_TOP_PX, visible / 3), under),
-        right: FIT_SIDE_PX,
-        bottom: mapSize(map).height - visible + under,
-        left: FIT_SIDE_PX,
+        right: beside,
+        bottom: height - visible + under,
+        left: beside,
       },
       maxZoom: AUTO_ZOOM_FOLLOW,
     };
@@ -1213,6 +1215,8 @@ export class ReplayManager {
     this.state.lastFrameTime = null;
 
     if (wasPlaying && announce) {
+      // The slider's spoken value lagged behind as it played
+      this.renderer.updateTransport(this.state);
       this.announce("Replay paused at " + this.spokenTime());
     }
   }

@@ -36,13 +36,15 @@ marca 2024", "2024. március 14.", "14. maaliskuuta 2024", "14 марта 2024
 "v březnu roku 2024") and their abbreviations ("14 ago 2024", "14 kwi 2024";
 see date_words). With the month in Roman numerals: "14.III.2024", "14. III.
 2024" and "2024. III. 14.". And the date of flight of an ICAO flight plan,
-"DOF/240314". A weekday named in full ("Sunday", "Sonntag", "samedi",
-"sobota") gives the day away as well (``find_weekday_tokens``), and so do
-a holiday ("Christmas Eve", "Ostermontag", ``find_holiday_tokens``) and a
-Unix time (``epoch_spans``). A day, a word and a year in a language none
-of that knows may be a date, and so may a month name of some more languages
-next to a day or a year ("16. kolovoza", "Ağustos 2026",
-``find_possible_date_tokens``), which the check leaves to a person.
+"DOF/240314", or of a date-time group, "141430ZMAR24". A weekday named in full
+("Sunday", "Sonntag", "samedi", "sobota") gives the day away as well
+(``find_weekday_tokens``), and so do a holiday ("Christmas Eve", "Ostermontag",
+``find_holiday_tokens``) and a Unix time (``epoch_spans``). A day, a word and a
+year in a language none of that knows may be a date, and so may a month name of
+some more languages next to a day or a year ("16. kolovoza", "Ağustos 2026",
+``find_possible_date_tokens``), as may a month or a season apart from its year
+("August tour 2026") and a day and a year after the nationality mark of a glider
+("OE-1608-2026"), which the check leaves to a person.
 
 Names lose more than that (``strip_dates``): a day and month without the
 year ("16 Aug", "16. Mai", "augusztus 16.", "16.08.", "16. 8.", "26.08",
@@ -56,7 +58,9 @@ the flight completes, six digits that are a date ("260816", "log_260816",
 "2026228"), four digits after an aircraft type that are a day and a month
 ("DA20-2608"), a season, quarter or half of a year with it ("Summer 2026",
 "Summer '26", "Sommer 2026", "été 2026", "Q3 2026", "Q3/26", "3Q26", "H2
-2026"), a weekday abbreviated next to a date, a day of the month or a time
+2026", "3rd quarter 2026"), also in a word for a flight or before one ("Sommertour
+2026", "Summer tour 2026"), a month in such a word with the year or without
+("Augusttour"), a weekday abbreviated next to a date, a day of the month or a time
 ("Sat 16 Aug", "Sa., 16.08.2026", "Sat16Aug", "Sa 16", "Sat. 16th", "Sat
 14:30", "sáb 16 ago") and a time of day ("14:30", "1430Z", "0930z",
 "1430L", "1513h" as in a Charterware file name, "14h30", "14H30", "14h30m",
@@ -71,9 +75,13 @@ bis 15.45 Uhr" whole), with the zone, the fraction or the offset after it
 every one there is. "14.30" alone stays: it is a
 decimal as often ("fuel 14.30"), and only goes with a zone, the local time
 or the hours ("14.30Z", "14.30L", "14.30 hrs"), or after a word of the clock
-("kl. 14.30", "um 14.30", "kl 1430"). The obfuscator's check
+("kl. 14.30", "um 14.30", "kl 1430"), and four digits after a word of a flight
+("Takeoff 1430", "T/O 1430", "ETD 1430", "Landung 1545"), which stays, but for
+a height or an amount and, after a word, a year from 2000 to 2039. So do the
+hours of a forecast ("TEMPO 1614/1618", "FM161400"). The obfuscator's check
 reports the times of day, the weekdays and the holidays anywhere
-(``find_time_tokens``), and in the text of every element and in the file
+(``find_time_tokens``, but see ``is_style_of_a_flight_word`` for the ids of
+styles), and in the text of every element and in the file
 names the parts of a date as well (``find_partial_date_tokens``): the year
 of the flight completes them. The obfuscator takes all of it out of names,
 descriptions and the other elements of free text (``stray_date_spans``).
@@ -108,6 +116,7 @@ from .date_words import (
     POSSIBLE_MONTHS_WITH_A_YEAR,
     ROMAN_MONTHS,
     SEASONS,
+    TRIP_WORDS,
     WEEKDAY_ABBREVIATIONS,
     WEEKDAY_ABBREVIATIONS_OTHER,
     WEEKDAYS_ENGLISH,
@@ -133,14 +142,19 @@ __all__ = [
     "dated_name",
     "epoch_is_obfuscated",
     "epoch_spans",
+    "field_may_be_date",
     "find_date_tokens",
     "find_holiday_tokens",
+    "find_named_date_parts",
     "find_partial_date_tokens",
     "find_possible_date_tokens",
     "find_recorder_names",
     "find_time_tokens",
     "find_times_after_jan_first",
     "find_weekday_tokens",
+    "flight_log_date",
+    "glider_year",
+    "is_style_of_a_flight_word",
     "merged_spans",
     "month_number",
     "near_jan_first",
@@ -817,6 +831,14 @@ _FLIGHT_PLAN_DATE = re.compile(
     r"\bDOF/(?P<year>\d{2})(?P<month>0[1-9]|1[0-2])(?P<day>0[1-9]|[12]\d|3[01])"
     r"(?!\d)"
 )
+# A date-time group, the day, the time, its zone, the month and the year in one
+# ("161430ZAUG26", "161430ZAUG2026"), or with a separator after its Z ("161430Z
+# AUG 26"), and without the year or the zone ("161430AUG")
+_DATE_TIME_GROUP = re.compile(
+    rf"(?<![^\W_])(?P<day>{_DAY_2})(?P<time>(?:[01]\d|2[0-3])[0-5]\d)"
+    rf"(?:[A-Za-z]?|[Zz][\s_-])(?P<month>{_MONTH_NAME_RE}|{_DAY_FIRST_MONTH_RE})"
+    r"(?:[\s_-]?(?:(?:19|20)\d{2}|\d{2}))?(?![^\W_]|:\d)"
+)
 # A runway is named by its two directions, which are 180 degrees apart:
 # 08/26, 16/34. 26/08 is August 26th as well, so such a pair only counts as
 # a runway in a name that says it speaks of one.
@@ -873,11 +895,53 @@ _SEASON_YEAR = re.compile(
     rf"(?<![^\W_]|[./-]){_YEAR_RE}[\s_/-]?{_PART_OF_YEAR}(?![^\W_])|"
     rf"(?<![^\W_]|[./-]){_YEAR_RE}{_YEAR_FIRST_SEP}{_SEASON_RE}(?![^\W\d_])"
 )
+# ... and its quarters and halves in words, "3rd quarter 2026", "first half of
+# 2026", "3. Quartal 2026", "Quartal 3 2026" and "2026 3rd quarter"
+_PART_IN_WORDS = (
+    r"(?i:(?:[1-4](?:\.|st|nd|rd|th)?|first|second|third|fourth|last|erste[ns]?"
+    r"|zweite[ns]?|dritte[ns]?|vierte[ns]?|letzte[ns]?)"
+    r"[\s_-]?(?:quarter|quartal|half|halbjahr|hälfte|haelfte)"
+    r"|(?:quarter|quartal|halbjahr)[\s_-]?[1-4])"
+)
+_PART_IN_WORDS_YEAR = re.compile(
+    rf"(?<![^\W_]|[./-]){_PART_IN_WORDS}[\s_/,-]+(?:(?i:of)\s+)?{_YEAR_RE}"
+    rf"{_AFTER_A_YEAR}{_UNIT_AFTER}|"
+    rf"(?<![^\W_]|[./-]){_YEAR_RE}[\s_/,-]{{1,3}}{_PART_IN_WORDS}(?![^\W_])"
+)
+_TRIP_RE = "(?i:" + "|".join(sorted(TRIP_WORDS, key=len, reverse=True)) + ")"
+# A season or a quarter with a word for a flight between it and the year, which
+# may have another one or two before it: "Summer tour 2026", "Q3 trip Italy
+# 2026", "Sommertour 2026" and "2026 Sommertour". Only the season goes, or the
+# word it is a part of. Without the year it stays, as above, and with any other
+# word ("Winter Haven 2026", "Spring break 2026") find_possible_date_tokens
+# reports it.
+_SEASON_TRIP = re.compile(
+    rf"(?<![^\W\d_])(?:(?P<word>{_SEASON_RE}s?{_TRIP_RE})"
+    rf"|(?P<season>{_SEASON_RE}|(?i:q)[1-4])(?=[\s_-]+{_TRIP_RE}(?![^\W\d_])))"
+    r"(?![^\W\d_])"
+)
+_YEAR_AFTER_WORDS = re.compile(
+    rf"(?:[\s_,/-]++[^\W_]++){{0,3}}[\s_,/-]+{_YEAR_RE}(?![^\W_]){_UNIT_AFTER}"
+)
+_YEAR_RIGHT_BEFORE = re.compile(rf"(?<!\d){_YEAR_RE}[\s_,/-]{{1,3}}\Z")
+_YEAR_RIGHT_BEFORE_WINDOW = 8
+# A month in one word with such a word, which names nothing else, with the year
+# or without it: "Augusttour", "Septemberflug", "Maiflüge". Not the river
+# March, nor the planet Mars.
+_TRIP_MONTH_RE = _names_re(
+    [name for name in MONTHS_LONG if name != "March"]
+    + [name for name in GERMAN_MONTHS if len(name) > 3 or name == "mai"]
+    + ["januari", "februari", "maj", "augusti", "marts", "desember"]
+)
+_MONTH_TRIP = re.compile(
+    rf"(?<![^\W\d_])(?P<month>{_TRIP_MONTH_RE})s?{_TRIP_RE}(?![^\W\d_])"
+)
 # The first quarter and half, and the winter, hold January 1st (not the
 # "podzim" of Czech, the autumn)
 _SEASON_NEAR_JAN_FIRST = re.compile(
     r"(?i:winter|vinter|hiver|invierno|inverno|(?<!pod)zim|\u0437\u0438\u043c|talv"
-    r"|t[eé]l|[qh]1(?!\d)|(?<!\d)1[qh])"
+    r"|t[eé]l|[qh]1(?!\d)|(?<!\d)1(?:\.|st)?[\s_-]?[qh]|first|erste"
+    r"|(?:quarter|quartal|halbjahr)[\s_-]?1(?!\d))"
 )
 
 
@@ -912,8 +976,29 @@ def _ordinal_spans(text: str) -> list[tuple[int, int]]:
 
 
 def _season_spans(text: str) -> list[tuple[int, int]]:
-    """The seasons, quarters and halves of a year with it (``_SEASON_YEAR``)."""
-    return [match.span() for match in _SEASON_YEAR.finditer(text)]
+    """The seasons, quarters and halves of a year with it (``_SEASON_YEAR``).
+
+    And those a flight with a year is named after (``_SEASON_TRIP``).
+    """
+    spans = [
+        match.span()
+        for pattern in (_SEASON_YEAR, _PART_IN_WORDS_YEAR)
+        for match in pattern.finditer(text)
+    ]
+    spans.extend(
+        match.span()
+        for match in _SEASON_TRIP.finditer(text)
+        if _YEAR_AFTER_WORDS.match(text, match.end())
+        or _YEAR_RIGHT_BEFORE.search(
+            text, max(0, match.start() - _YEAR_RIGHT_BEFORE_WINDOW), match.start()
+        )
+    )
+    return spans
+
+
+def _month_trip_spans(text: str) -> list[tuple[int, int]]:
+    """The months in one word with a flight (``_MONTH_TRIP``)."""
+    return [match.span() for match in _MONTH_TRIP.finditer(text)]
 
 
 # The zones a time of day is given in: UTC, UT and GMT, with an offset of up
@@ -956,7 +1041,7 @@ _TIME_OF_DAY = re.compile(
 # digits for the hour, or one from 4 on as in "9h30": "1h30" and "1.30 hrs"
 # are durations, and "14h30m" and "14h30min" times too), either with a zone
 # ("14h30Z", "9h30 UTC", "14.30Z", "9.30 CET"), anything with "Uhr" ("14.30
-# Uhr", "1430 Uhr", "14 Uhr"), the hour
+# Uhr", "1430 Uhr", "14 Uhr", "14 Uhr 30"), the hour
 # alone with its "h" ("14h", "14 h"; two digits as well, and in lowercase:
 # "21H" is an airport in the US), and the English "3pm", "3 p.m.", "10 AM",
 # "930am", "0930a" (four digits for the letter alone) and
@@ -987,13 +1072,18 @@ _TIME_RANGE_WORDS = (
     rf"(?:[01]?\d|2[0-3])\.[0-5]\d{_TIME_JOIN}(?:[01]?\d|2[0-3])\.[0-5]\d"
     rf"(?:\s*{_ZONE_NAME}|L|{_HOURS})(?![A-Za-z])"
 )
+# The "m" after the minutes of "14h30m", with the seconds ("14h30m00s")
+_SECONDS_AFTER_M = r"(?:\s?[0-5]\ds(?:ec)?)?"
+_MINUTES_AFTER_H = rf"(?:m(?:in)?{_SECONDS_AFTER_M})?"
 _TIME_OF_DAY_WORDS = re.compile(
     r"(?<![^\W_]|[.:])"
     rf"(?:{_TIME_RANGE_WORDS}|"
     rf"(?:[01]?\d|2[0-3])[hH.][0-5]\d\s*{_ZONE_NAME}(?![A-Za-z])|"
-    rf"(?:[01]\d|2[0-3])(?:[hH][0-5]\d(?:m(?:in)?)?|\.[0-5]\d(?:L|{_HOURS})(?![A-Za-z]))|"
-    r"[4-9][hH][0-5]\d(?:m(?:in)?)?|"
+    rf"(?:[01]\d|2[0-3])(?:[hH][0-5]\d{_MINUTES_AFTER_H}"
+    rf"|[hH]\s[0-5]\dm(?:in)?{_SECONDS_AFTER_M}|\.[0-5]\d(?:L|{_HOURS})(?![A-Za-z]))|"
+    rf"[4-9][hH][0-5]\d{_MINUTES_AFTER_H}|"
     rf"{_NOT_AFTER_A_NAME}(?:1[0-2]|0[1-9])[0-5]\d[ap]|"
+    rf"(?:[01]?\d|2[0-3])\s*Uhr\s?[0-5]\d(?!\d){_UNIT_AFTER}|"
     r"(?:[01]?\d|2[0-3])(?:[.:]?[0-5]\d)?\s*Uhr|"
     rf"{_NOT_AFTER_A_NAME}{_HOUR_12}(?i:p\.?m\.?|a\.m\.|am)|"
     rf"{_NOT_AFTER_A_NAME}{_HOUR_12}(?:\s(?i:p\.?m\.?|a\.m\.)|\sA\.?M\.?)|"
@@ -1119,15 +1209,70 @@ def _starts_with_code(text: str) -> bool:
 # ("N1430Z", "N1513H"), and so does a nationality prefix with its hyphen
 # ("RA-1513H", but not "EDDS-1513H", nor the second time of a range,
 # "0930Z-1045Z"); aircraft types start with a letter as well. A range goes
-# whole ("1430 LT-1545 LT", "0930Z-1045").
+# whole ("1430 LT-1545 LT", "0930Z-1045"). The day of the month stands before
+# it in a weather report ("161430Z"), which reads as a time with its seconds up
+# to the 23rd only.
 _BARE_OFFSET = r"\+(?:0\d|1[0-4]):?(?:00|30|45)"
 _COMPACT_TIME = re.compile(
     r"(?<![A-Za-z\d])(?<!(?<![A-Za-z\d])[A-Z]-)(?<!(?<![A-Za-z\d])[A-Z]{2}-)"
     rf"(?:T{_HHMM}(?:[.,]\d+)?(?:[Zz]|(?i:utc)|{_OFFSET})?"
+    rf"|{_DAY_2}(?:[01]\d|2[0-3])[0-5]\d[Zz]"
     rf"|{_HHMM}(?:{_ZONE}|{_HOURS}|{_BARE_OFFSET})"
     rf"(?:-{_HHMM}(?:{_ZONE}|{_HOURS}|{_BARE_OFFSET})?)?)"
     r"(?![A-Za-z\d])"
 )
+# The hours a forecast (TAF) speaks of, each with its day: "1612/1718" after
+# the words that start a period of one or before its wind, and "FM161400". In
+# any other text the first may be two heights.
+_TAF_HOUR = rf"{_DAY_2}(?:[01]\d|2[0-4])"
+_TAF_PERIOD = rf"{_TAF_HOUR}/{_TAF_HOUR}"
+_TAF_TIME = re.compile(
+    r"(?<![^\W_])(?:"
+    r"(?:TAF(?:\s+(?:AMD|COR))?(?:\s+[A-Z]{4})?(?:\s+\d{6}Z)?|TEMPO|BECMG|PROB[34]0"
+    rf"|\d{{6}}Z)\s+(?P<after>{_TAF_PERIOD})|"
+    rf"(?P<before>{_TAF_PERIOD})(?=\s+(?:\d{{3}}|VRB)\d{{2,3}}(?:G\d{{2,3}})?(?:KT|MPS))|"
+    rf"(?P<start>FM{_DAY_2}(?:[01]\d|2[0-3])[0-5]\dZ?))"
+    r"(?![^\W_]|/)"
+)
+# What a pilot writes before a time of four digits: the abbreviations of a
+# flight plan, in capitals, and words, which take a time only ...
+_PLANNED_TIME_WORD = (
+    r"(?:[ACET]?OBT|CTOT|[EAS]T[DA]|(?i:t/o|(?:off|on)[\s-]?blocks?"
+    r"|blocks?[\s-]o(?:ff|n)|(?:start|lande|abflug|ankunfts)zeit"
+    r"|(?:take-?off|landing|departure|arrival)\stime))"
+)
+# ... and those a year may follow as well ("Landing 2026"), so that they take
+# none from 1950 to 1959 and from 2000 to 2039
+_FLOWN_TIME_WORD = (
+    r"(?i:take[\s-]?off|landing|landed|touchdown|airborne|dep|departure|departed"
+    r"|arr(?:iv(?:al|ed))?|abflug|ankunft|landung|gestartet|gelandet)"
+)
+# What else makes the number after such a word no time: what a height is above
+# ("Landing 1500 AMSL"), a frequency, the width of a runway after its length
+# ("1800 x 30 m") and a unit with a hyphen ("1200-ft strip"). A number after
+# the reference is another's: the ground frequency of "Landing 1430 GND 121.8",
+# the flight of "Arrival 1430 AAL 123".
+_HEIGHT_OR_SIZE_AFTER = (
+    r"(?![\s_]*(?i:a?msl|agl|asl|[km]hz|(?:gnd|aal)(?!\s*\d))(?![^\W\d_])"
+    r"|\s*[x\u00d7]\s*\d{2}"
+    r"|-\s?(?i:ft|feet|foot|m|met(?:er|re)s?)(?![^\W\d_]))"
+)
+# With an airport and an "at" between them ("landing at EDDS 1430"), and the
+# end of a range. No height, amount or telephone number.
+_FLIGHT_WORD_TIME = re.compile(
+    rf"(?<![^\W_])(?:(?P<planned>{_PLANNED_TIME_WORD})|{_FLOWN_TIME_WORD})\.?"
+    r"(?![^\W\d_])(?:\s+(?:[A-Z]{4}|(?i:at|in|um))(?![^\W_])){0,3}[\s:=@_-]*"
+    r"(?(planned)|(?!(?:195|20[0-3])\d(?!\d)))"
+    r"(?P<time>(?:[01]\d|2[0-3])\.?[0-5]\d"
+    rf"(?:(?:{_TIME_JOIN}|/)(?:[01]\d|2[0-3])\.?[0-5]\d)?+)"
+    r"(?![^\W_]|[.,:]\d|[\s/-]*\d{5}|\s?[/-]\s?\d{4}(?!\d))"
+    + _UNIT_AFTER
+    + _AMOUNT_AFTER
+    + r"(?!\s*(?:['\u2019\u2032]|(?i:foot|met(?:er|re)s?|lit(?:er|re)s?|pounds?|miles?"
+    r"|mph|fpm|rpm|qnh|qfe)(?![^\W\d_])))" + _HEIGHT_OR_SIZE_AFTER
+)
+# The altimeter setting of the standard atmosphere, which "STD" is as well
+_STANDARD_PRESSURE = "1013"
 # The time of day right after a date is one in any form: the "T14:30:00Z"
 # of an ISO timestamp, whose T would be left behind otherwise, the "1430" of
 # 20260816-1430, 2026-08-16_1430 and 202608161430, the "14-30" of
@@ -1472,8 +1617,9 @@ def _with_time_after(text: str, spans: list[tuple[int, int]]) -> list[tuple[int,
 def _time_spans(text: str) -> list[tuple[int, int]]:
     """The times of day of a text, wherever they stand.
 
-    Each with the clock word before it ("kl. 14:30"), and none that is only a
-    part of another ("um 14.30" of "um 14.30 Uhr").
+    Each with the clock word before it ("kl. 14:30"), but without the word of
+    a flight ("Takeoff 1430"), and none that is only a part of another ("um
+    14.30" of "um 14.30 Uhr").
     """
     spans = []
     for pattern in (_TIME_OF_DAY, _TIME_OF_DAY_WORDS, _COMPACT_TIME, _CLOCK_WORD_TIME):
@@ -1483,6 +1629,12 @@ def _time_spans(text: str) -> list[tuple[int, int]]:
                 text, max(0, start - _CLOCK_WORD_LENGTH), start
             )
             spans.append((word.start() if word else start, end))
+    spans.extend(match.span(match.lastgroup or 0) for match in _TAF_TIME.finditer(text))
+    spans.extend(
+        match.span("time")
+        for match in _FLIGHT_WORD_TIME.finditer(text)
+        if (match["planned"], match["time"]) != ("STD", _STANDARD_PRESSURE)
+    )
     whole: list[tuple[int, int]] = []
     for start, end in sorted(set(spans), key=lambda span: (span[0], -span[1])):
         if not whole or end > whole[-1][1]:
@@ -1644,11 +1796,19 @@ def _roman_month_number(name: str) -> int | None:
 # year last goes after no letter, and a year first after no letter alone:
 # "N1012" and "N2026" are registrations. A letter after the year first makes
 # it something else (the color of a style, "1899-0816AB"), but for the T of a
-# time.
+# time. Nor does a year last go after the nationality mark of a register that
+# gives its gliders four digits, "D-1012 2026": only these marks, in capitals
+# and at the start of a word, as "EDAQ-1608 2026" and "Flug-1608 2026" are
+# dates. After one it may still be a date, the day after a country code
+# ("EDDS OE-1608-2026"), which a person has to tell (see _GLIDER_OR_DATE).
+_GLIDER_MARKS = "D|ES|HA|HB|OE|OH|OK|OM|PH|SP|YR|YU"
+_NOT_A_REGISTRATION = "".join(
+    rf"(?<!(?<![^\W_]){mark}-)" for mark in _GLIDER_MARKS.split("|")
+)
 _COMPACT_DAY = rf"(?P<day>{_MONTH_2}{_DAY_2}|{_DAY_2}{_MONTH_2})"
 _COMPACT_DAY_AND_YEAR = re.compile(
-    rf"(?<![^\W_])(?<!\d\.){_COMPACT_DAY}(?P<sep>[-_ ./])(?P<year>{_YEAR_RE})"
-    r"(?!\d|[.,]\d)"
+    rf"(?<![^\W_])(?<!\d\.){_NOT_A_REGISTRATION}{_COMPACT_DAY}(?P<sep>[-_ ./])"
+    rf"(?P<year>{_YEAR_RE})(?!\d|[.,]\d)"
 )
 _YEAR_AND_COMPACT_DAY = re.compile(
     rf"(?<![\d.])(?<!(?<![A-Za-z\d])[A-Z])(?P<year>{_YEAR_RE})(?P<sep>[-_ ./])"
@@ -1713,6 +1873,24 @@ def _compact_day_spans(
     return spans
 
 
+def _date_time_group_spans(
+    text: str, skip_near_jan_first: bool
+) -> list[tuple[int, int]]:
+    """The date-time groups of a text (``_DATE_TIME_GROUP``).
+
+    One of January 1st passes only at midnight, as it holds the time as well.
+    """
+    return [
+        match.span()
+        for match in _DATE_TIME_GROUP.finditer(text)
+        if not (
+            skip_near_jan_first
+            and match["time"] == "0000"
+            and near_jan_first(any_month_number(match["month"]) or 0, int(match["day"]))
+        )
+    ]
+
+
 def _written_date_spans(text: str) -> list[tuple[int, int]]:
     """The dates of ``_date_spans`` but those of ``_compact_day_spans``."""
     spans = [
@@ -1724,6 +1902,7 @@ def _written_date_spans(text: str) -> list[tuple[int, int]]:
     )
     spans.extend(_text_month_spans(_ROMAN_DATE, text, False, _roman_month_number))
     spans.extend(match.span() for match in _FLIGHT_PLAN_DATE.finditer(text))
+    spans.extend(_date_time_group_spans(text, skip_near_jan_first=False))
     return spans
 
 
@@ -1752,6 +1931,7 @@ def _full_date_spans(text: str, skip_near_jan_first: bool) -> list[tuple[int, in
         if not skip_near_jan_first
         or not near_jan_first(int(match["month"]), int(match["day"]))
     )
+    spans.extend(_date_time_group_spans(text, skip_near_jan_first))
     spans.extend(_compact_day_spans(text, skip_near_jan_first))
     return spans
 
@@ -1773,6 +1953,33 @@ def find_date_tokens(text: str, *, skip_near_jan_first: bool = False) -> list[st
 _OWN_YEAR = re.compile(rf"(?<!\d){_YEAR_RE}(?!\d)")
 
 
+def flight_log_date(name: str) -> re.Match[str] | None:
+    """The date of a name in a form of ``DATE_PATTERN``, None without one.
+
+    The first whose word is a month: the "2 Sat 2026" of "Leg 2 Sat
+    2026-08-16" is none, but hides the date that starts within it. Without
+    one the first with a year of this or the last century, as the word may be
+    a month in a language the patterns do not know ("16 kol 2026"), but not
+    where the minutes of a time are its day ("14:30 for 2000 ft"). The
+    parser reads the year of a flight from it and the obfuscator keeps that
+    year, both through this.
+    """
+    unknown = None
+    position = 0
+    while match := DATE_PATTERN.search(name, position):
+        words = match[1].split()
+        if len(words) == 1 or any_month_number(words[1]) is not None:
+            return match
+        if (
+            unknown is None
+            and _OWN_YEAR.fullmatch(words[2])
+            and name[max(match.start() - 1, 0)] != ":"
+        ):
+            unknown = match
+        position = match.start() + 1
+    return unknown
+
+
 def dated_name(name: str) -> tuple[int, int, int] | None:
     """The first date of a name in any other form than ``DATE_PATTERN``'s.
 
@@ -1782,9 +1989,9 @@ def dated_name(name: str) -> tuple[int, int, int] | None:
     digits ("20260816") is as often no year at all. The parser takes the year
     of a flight from it when nothing else gives one, and the obfuscator
     moves it to January 1st, both through this. None as well for a name with
-    a date of ``DATE_PATTERN``, which the parser reads in its place.
+    a ``flight_log_date``, which the parser reads in its place.
     """
-    if DATE_PATTERN.search(name):
+    if flight_log_date(name):
         return None
     plain, positions = _plain(name)
     first: tuple[int, int] | None = None
@@ -1802,6 +2009,25 @@ def dated_name(name: str) -> tuple[int, int, int] | None:
     if positions is not None:
         start, end = positions[start], positions[end]
     return start, end, int(year[0])
+
+
+def glider_year(name: str) -> tuple[int, int, int] | None:
+    """The first year after the number of a glider in a name.
+
+    Its start, its end and the year, None without one: "OE-1608 2026" is that
+    glider in 2026 or August 16th 2026, so the flight is of 2026 either way.
+    ``dated_name`` leaves it out, as what it finds moves to January 1st, the
+    number of the glider with it. The parser takes the year from here when
+    ``dated_name`` finds none, and the obfuscator keeps it for that.
+    """
+    plain, positions = _plain(name)
+    match = _GLIDER_OR_DATE.search(plain)
+    if match is None:
+        return None
+    start, end = match.span("year")
+    if positions is not None:
+        start, end = positions[start], positions[end]
+    return start, end, int(match["year"])
 
 
 def _numbers(text: str) -> list[int]:
@@ -1834,6 +2060,10 @@ def _partial_near_jan_first(kind: str, text: str) -> bool:
         return week == 1 and ("/" in text or all(number == 1 for number in rest))
     if kind == "season":
         return _SEASON_NEAR_JAN_FIRST.search(text) is not None
+    if kind == "trip":
+        trip = _MONTH_TRIP.fullmatch(text)
+        assert trip is not None  # noqa: S101 - the spans are its matches
+        return any_month_number(trip["month"]) == 1
     if kind == "ordinal":
         return int(text[-3:]) <= 1 + MAX_DAYS_AFTER_JAN_1
     if kind == "six":
@@ -1886,8 +2116,9 @@ def _partial_date_spans(
         ("month", _month_year_spans(rest)),
         ("ordinal", _ordinal_spans(rest)),
         ("season", _season_spans(rest)),
+        ("trip", _month_trip_spans(rest)),
     ):
-        if days_only and kind in ("week", "month", "season"):
+        if days_only and kind in ("week", "month", "season", "trip"):
             continue
         spans.extend(
             (start, end)
@@ -2077,6 +2308,13 @@ _POSSIBLE_DATE = re.compile(
     r"(?<![^\W_])(?:0?[1-9]|[12]\d|3[01])[\s_.-]*(?P<word>[^\W\d_]{3,})"
     rf"[\s_.,-]*(?:19|20)\d{{2}}(?![^\W_]){_UNIT_AFTER}"
 )
+# The other date for a person to look at: a day, a month and a year after one of
+# the marks of _GLIDER_MARKS, which are a glider and a year as often. Either way
+# the year is that of the flight (see glider_year).
+_GLIDER_OR_DATE = re.compile(
+    rf"(?<![^\W_])(?:{_GLIDER_MARKS})-(?P<date>{_COMPACT_DAY}"
+    rf"[-_ ./](?P<year>{_YEAR_RE}))(?!\d|[.,]\d){_UNIT_AFTER}"
+)
 
 
 _JAN_FIRST_AFTER = re.compile(r"[-_.]01[-_.]01(?!\d)")
@@ -2135,12 +2373,64 @@ def _possible_month_spans(plain: str) -> list[tuple[int, int, int]]:
     return spans
 
 
-def find_possible_date_tokens(text: str) -> list[str]:
-    """What may be a date in a language the patterns do not know.
+# A month the patterns know, or a season, with up to three words between it and
+# a year ("August tour 2026", "Juli Rundflug 2026", "2026 trip in September",
+# "Summer in Italy 2026"), and a month with a word for a flight after it
+# ("August tour"): as often a name or a place ("April Smith 2026", "Winter
+# Haven 2026"), so a person has to tell. One of three letters, a word as often
+# ("may", the "ago" of Spanish), needs its capital.
+_MONTHS_APART = frozenset(_MONTH_NUMBERS) | frozenset(_DAY_FIRST_MONTH_NUMBERS)
+_SEASONS_APART = frozenset(SEASONS)
+_SHORT_MONTH = 3
+_TRIP_AFTER = re.compile(rf"[\s_-]+{_TRIP_RE}(?![^\W\d_])")
+_YEAR_BEFORE_WORDS = re.compile(
+    rf"(?<![^\W_]){_YEAR_RE}(?:[\s_,/-]++[^\W\d_]++){{1,3}}[\s_,/-]+\Z"
+)
+_YEAR_BEFORE_WORDS_WINDOW = 60
 
-    A day, a word and a year ("16 setyembre 2026", see _POSSIBLE_DATE), and a
-    month name of POSSIBLE_MONTHS next to a day or a year ("16. kolovoza",
-    "Ağustos 2026").
+
+def _month_apart_spans(plain: str) -> list[tuple[int, int]]:
+    """The months and seasons with words between them and a year (see above)."""
+    spans = []
+    for match in _LETTERS.finditer(plain):
+        word = match[0].lower()
+        a_month = word in _MONTHS_APART
+        if not a_month and word not in _SEASONS_APART:
+            continue
+        if len(word) <= _SHORT_MONTH and match[0] == word:
+            continue
+        start, end = match.span()
+        if (after := _YEAR_AFTER_WORDS.match(plain, end)) or (
+            a_month and (after := _TRIP_AFTER.match(plain, end))
+        ):
+            spans.append((start, after.end(), start, end))
+        elif before := _YEAR_BEFORE_WORDS.search(
+            plain, max(0, start - _YEAR_BEFORE_WORDS_WINDOW), start
+        ):
+            spans.append((before.start(), end, start, end))
+    if not spans:
+        return []
+    # Not a month of a date that the check and the rewrite know as one
+    known = _blank(
+        plain,
+        _date_spans(plain) + _partial_date_spans(plain, skip_near_jan_first=False),
+    )
+    return [
+        (start, end)
+        for start, end, low, high in spans
+        if known[low:high] == plain[low:high]
+    ]
+
+
+def find_possible_date_tokens(text: str) -> list[str]:
+    """What may be a date, for a person to look at.
+
+    In a language the patterns do not know a day, a word and a year ("16
+    setyembre 2026", see _POSSIBLE_DATE), and a month name of POSSIBLE_MONTHS
+    next to a day or a year ("16. kolovoza", "Ağustos 2026"); in one they know
+    a month or a season apart from its year ("August tour 2026", see
+    _MONTHS_APART). And the day and the year after the nationality mark of a
+    glider ("OE-1608-2026", see _GLIDER_OR_DATE).
     """
     plain = _plain(text)[0]
     spans = [
@@ -2164,7 +2454,124 @@ def find_possible_date_tokens(text: str) -> list[str]:
         index = bisect_right(starts, month) - 1
         if index < 0 or spans[index][1] <= month:
             found.append((start, end))
+    found.extend(_month_apart_spans(plain))
+    # Not January 1st, which the obfuscator writes
+    found.extend(
+        match.span("date")
+        for match in _GLIDER_OR_DATE.finditer(plain)
+        if match["day"] != "0101"
+    )
     return [plain[start:end] for start, end in sorted(found)]
+
+
+# The words that name a part of a date in a field of its own (Day=16), in a link
+# (?y=2026&m=08&d=16) or in a table, and what names more than one part of it
+_PART_NAMES = {
+    "day": "day",
+    "tag": "day",
+    "month": "month",
+    "monat": "month",
+    "year": "year",
+    "jahr": "year",
+    "hour": "hour",
+    "stunde": "hour",
+    "minute": "minute",
+}
+_PART_LETTERS = {"d": "day", "m": "month", "y": "year"}
+_FIELD_NAMES = _PART_NAMES | {
+    "date": "date",
+    "datum": "date",
+    **dict.fromkeys(("time", "uhrzeit", "departure", "arrival", "abflug"), "time"),
+    **dict.fromkeys(("ankunft", "takeoff", "take", "landing", "landung"), "time"),
+}
+# What stands with those in the name of a field ("ScheduledDepartureTime"). Any
+# other word makes it something else ("LandingAltitude", "MonthlyHours").
+_FIELD_FILLERS = frozenset(
+    ("actual", "block", "flight", "flug", "local", "of", "scheduled", "utc", "z")
+) | {"end", "off", "on", "start", "stop"}
+_FIELD_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[^\W_a-zA-Z]+")
+_PART_VALUES = {
+    "day": re.compile(r"0?[1-9]|[12]\d|3[01]"),
+    "month": re.compile(r"0?[1-9]|1[0-2]"),
+    "year": re.compile(_YEAR_RE),
+    "hour": re.compile(r"[01]?\d|2[0-3]"),
+    "minute": re.compile(r"[0-5]?\d"),
+    "time": re.compile(r"(?:[01]?\d|2[0-3])\.?[0-5]\d(?:\.?[0-5]\d)?"),
+    "date": re.compile(rf"\d{{1,2}}\.\d{{1,2}}|(?!{_YEAR_RE}\Z)\d{{3,8}}"),
+}
+# Midnight and January 1st, as the obfuscator writes them
+_NO_PART = {
+    "day": re.compile(r"0?1"),
+    "month": re.compile(r"0?1"),
+    "date": re.compile(r"(?:\d\d){0,2}(?:0101|0?1\.0?1)(?:\d\d){0,2}"),
+    **dict.fromkeys(("hour", "minute", "time"), re.compile(r"[0.]+")),
+}
+_NAMED_PART = re.compile(
+    rf"(?<![^\W_])(?:(?P<name>(?i:{'|'.join(_PART_NAMES)}))[\s=:]{{1,3}}"
+    r"|(?P<letter>(?i:[dmy]))=)(?P<value>\d{1,4}+|[^\W\d_]{3,}+)(?![^\W_])"
+)
+_PART_JOINT = re.compile(r"[\s&;,|]{0,4}")
+
+
+def _is_part(kind: str, value: str) -> bool:
+    """Whether a value may be the part of a date that its name says."""
+    if kind == "month" and any_month_number(value) is not None:
+        return True
+    return _PART_VALUES[kind].fullmatch(value) is not None
+
+
+def _tells_nothing(kind: str, value: str) -> bool:
+    """Whether a part of a date is the year, midnight or of January 1st."""
+    if kind == "year" or (kind == "month" and any_month_number(value) == 1):
+        return True
+    return _NO_PART[kind].fullmatch(value) is not None
+
+
+def field_may_be_date(name: str, value: str) -> bool:
+    """Whether a field holds a part of a date that only its name tells.
+
+    A number alone is a number to the other patterns, and a month alone may be
+    a name: "Day" 16, "Month" August, "DepartureTime" 1430, "Date" 160826.
+    """
+    words = [word.lower() for word in _FIELD_WORD.findall(name)]
+    kinds = {_FIELD_NAMES[word] for word in words if word in _FIELD_NAMES}
+    if any(word not in _FIELD_NAMES and word not in _FIELD_FILLERS for word in words):
+        return False
+    value = value.strip()
+    return any(
+        _is_part(kind, value) and not _tells_nothing(kind, value) for kind in kinds
+    )
+
+
+def find_named_date_parts(text: str) -> list[str]:
+    """The parts of a date that stand together under names of their own.
+
+    Those of a link ("?y=2026&m=08&d=16") or of a table ("Day 16 Month 8 Year
+    2026"), for a person to look at: one alone is as often a count ("Day 2").
+    """
+    found = []
+    run: list[tuple[str, str]] = []
+    start = end = 0
+    for match in _NAMED_PART.finditer(text):
+        kind = (
+            _PART_NAMES[match["name"].lower()]
+            if match["name"]
+            else _PART_LETTERS[match["letter"].lower()]
+        )
+        if not _is_part(kind, match["value"]):
+            continue
+        if not run or not _PART_JOINT.fullmatch(text, end, match.start()):
+            found.append((run, start, end))
+            run, start = [], match.start()
+        run.append((kind, match["value"]))
+        end = match.end()
+    found.append((run, start, end))
+    return [
+        text[start:end]
+        for run, start, end in found
+        if len({kind for kind, _ in run}) > 1
+        and not all(_tells_nothing(*part) for part in run)
+    ]
 
 
 # The short name a glider's flight recorder gives an IGC file, which a file
@@ -2214,6 +2621,29 @@ def find_time_tokens(text: str, *, skip_midnight: bool = False) -> list[str]:
     if skip_midnight:
         return [token for token in found if not _is_midnight(token)]
     return found
+
+
+# The id of a style after the word of a flight: with what an app puts next to
+# the name of a style ("sn_landing_1200", "takeoff-1200-highlight") and
+# nothing else, as "landing_1200_utc", "landing_1200-30" and "Sat_landing_1200"
+# tell a time or a day
+_STYLE_WORD = (
+    r"(?i:m?s[nh]|style(?:map)?|schema|line|poly(?:gon)?|icon|label|track|path"
+    r"|normal|highlight(?:ed)?|hover|nodesc|colou?r)"
+)
+_FLIGHT_WORD_STYLE = re.compile(
+    rf"(?:{_STYLE_WORD}[-_.]+)*{_FLOWN_TIME_WORD}[-_.]*\d{{4}}(?:[-_.]+{_STYLE_WORD})*"
+)
+
+
+def is_style_of_a_flight_word(identifier: str) -> bool:
+    """Whether an id is the word of a flight and a number, and no time of day.
+
+    ``find_time_tokens`` reads "Landing 1200" as a time, but in the id of a
+    style ("landing_1200") the number is as often a width or a place in a list.
+    Not after a word that takes nothing but a time ("ETD_1200").
+    """
+    return _FLIGHT_WORD_STYLE.fullmatch(identifier) is not None
 
 
 # The half of the day after a time, of which "12" is midnight in the first

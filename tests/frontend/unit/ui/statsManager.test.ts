@@ -251,7 +251,7 @@ describe("StatsManager", () => {
       expect(statsPanel.textContent).toContain("3 data points");
       expect(statsPanel.textContent).toContain("EDDF");
       expect(statsPanel.textContent).not.toContain("EDDK");
-      expect(leadValue(statsPanel, "Total flight time")).toBe("0h 10m");
+      expect(leadValue(statsPanel, "Total flight time")).toBe("10min");
     });
 
     it("shows statistics for the selected paths only", () => {
@@ -409,7 +409,7 @@ describe("StatsManager", () => {
       ],
       total_distance_km: 5000,
       total_distance_nm: 2700,
-      total_flight_time_str: "25h 30m",
+      total_flight_time_str: "25 h 30 min",
       max_altitude_ft: 10000,
       total_altitude_gain_ft: 50000,
       avg_groundspeed_knots: 120,
@@ -521,7 +521,7 @@ describe("StatsManager", () => {
         "Airports",
       ]);
       expect(leadValue(statsPanel, "Distance")).toBe("2,700.0nm");
-      expect(leadValue(statsPanel, "Total flight time")).toBe("25h 30m");
+      expect(leadValue(statsPanel, "Total flight time")).toBe("25h 30min");
       expect(leadValue(statsPanel, "Flights")).toBe("50");
       expect(leadValue(statsPanel, "Airports")).toBe("3");
       // The metric equivalent of the distance stays on the lead figure
@@ -592,38 +592,38 @@ describe("StatsManager", () => {
     it("renders all metrics with both unit systems", () => {
       statsManager.updateStatsPanel(mockStats, false);
 
-      expect(metricRow(statsPanel, "Average distance per trip")).toBe(
+      expect(metricRow(statsPanel, "Average distance per flight")).toBe(
         "54.0nm (100.0km)",
       );
       expect(metricRow(statsPanel, "Longest flight")).toBe("270.0nm (500.0km)");
       expect(metricRow(statsPanel, "Average groundspeed")).toBe(
         "120kt (222km/h)",
       );
-      expect(metricRow(statsPanel, "Cruise speed (> 1,000 ft AGL)")).toBe(
-        "125kt (232km/h)",
-      );
+      expect(
+        metricRow(statsPanel, "Cruise speed (over 1,000 ft above ground)"),
+      ).toBe("125kt (232km/h)");
       expect(metricRow(statsPanel, "Max groundspeed")).toBe("150kt (278km/h)");
-      expect(metricRow(statsPanel, "Max altitude (MSL)")).toBe(
+      expect(metricRow(statsPanel, "Max altitude above sea level")).toBe(
         "10,000ft (3,048m)",
       );
       expect(metricRow(statsPanel, "Elevation gain")).toBe(
         "50,000ft (15,240m)",
       );
-      expect(metricRow(statsPanel, "Most common cruise altitude (AGL)")).toBe(
-        "5,500ft (1,676m)",
-      );
+      expect(
+        metricRow(statsPanel, "Most common cruise altitude above sea level"),
+      ).toBe("5,500ft (1,676m)");
     });
 
     it("says the distance of a single flight once", () => {
       statsManager.updateStatsPanel({ ...mockStats, num_paths: 1 }, true);
 
       const text = statsPanel.textContent;
-      expect(text).not.toContain("Average distance per trip");
+      expect(text).not.toContain("Average distance per flight");
       expect(text).not.toContain("Longest flight");
       expect(metricRow(statsPanel, "Max groundspeed")).toBe("150kt (278km/h)");
     });
 
-    it("says above field for a cruise measured without terrain (regression)", () => {
+    it("says above the field for a cruise measured without terrain (regression)", () => {
       // The height above a flight's own lowest altitude used to be called
       // AGL; it is only that where the export carries the terrain
       statsManager.updateStatsPanel(
@@ -632,12 +632,9 @@ describe("StatsManager", () => {
       );
 
       expect(
-        metricRow(statsPanel, "Cruise speed (> 1,000 ft above field)"),
+        metricRow(statsPanel, "Cruise speed (over 1,000 ft above the field)"),
       ).toBe("125kt (232km/h)");
-      expect(
-        metricRow(statsPanel, "Most common cruise altitude (above field)"),
-      ).toBe("5,500ft (1,676m)");
-      expect(statsPanel.textContent).not.toContain("AGL");
+      expect(statsPanel.textContent).not.toContain("above ground");
     });
 
     it("lists every aircraft with registration, type and flights", () => {
@@ -940,7 +937,9 @@ describe("StatsManager", () => {
         false,
       );
 
-      expect(metricRow(statsPanel, "Max altitude (MSL)")).toContain("0ft");
+      expect(metricRow(statsPanel, "Max altitude above sea level")).toContain(
+        "0ft",
+      );
       expect(metricRow(statsPanel, "Elevation gain")).toContain("0ft");
     });
 

@@ -1,6 +1,6 @@
 /**
- * The preload of the year the page opens on (yearPreload.ts), which has to
- * name the year the app then asks for.
+ * The early request for the year the page opens on (yearPreload.ts), which
+ * has to be of the year the app then asks for.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -13,9 +13,12 @@ import { SHARE_TOKEN_PARAM } from "../../../flown/frontend/state/urlState";
 
 const YEARS = [2023, 2024, 2025];
 
-/** The files the script preloads on a page opened with `query` */
+const fetchMock = vi.fn<typeof fetch>();
+
+/** The files the script requests on a page opened with `query` */
 async function preloaded(query = "", years?: number[]): Promise<string[]> {
-  document.head.replaceChildren();
+  fetchMock.mockClear();
+  delete window.earlyFiles;
   history.replaceState(null, "", "/" + query);
   window.MAP_CONFIG = {
     bounds: [
@@ -27,9 +30,10 @@ async function preloaded(query = "", years?: number[]): Promise<string[]> {
   };
   vi.resetModules();
   await import("../../../flown/frontend/yearPreload");
-  return [...document.head.querySelectorAll("link")].map((link) =>
-    link.getAttribute("href")!,
-  );
+  const asked = fetchMock.mock.calls.map(([url]) => url as string);
+  // What the loader finds is what was asked for
+  expect(Object.keys(window.earlyFiles ?? {})).toEqual(asked);
+  return asked;
 }
 
 function save(state: unknown): void {
@@ -42,24 +46,35 @@ const token = (query: string): string =>
 const LATEST = ["data/2025/data.json"];
 
 describe("yearPreload", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    fetchMock
+      .mockReset()
+      .mockImplementation(() => Promise.resolve(new Response("{}")));
+    vi.stubGlobal("fetch", fetchMock);
+  });
 
   afterEach(() => {
     delete window.MAP_CONFIG;
+    delete window.earlyFiles;
     localStorage.clear();
-    document.head.replaceChildren();
     history.replaceState(null, "", "/");
   });
 
-  it("preloads the latest year for a first visit, as the loader asks for it", async () => {
+  it("requests the latest year for a first visit, and leaves it to the loader", async () => {
+    const answer = new Response("{}");
+    fetchMock.mockResolvedValue(answer);
     expect(await preloaded()).toEqual(LATEST);
 
-    const link = document.head.querySelector("link")!;
-    expect(link.rel).toBe("preload");
-    expect(link.as).toBe("fetch");
-    expect(link.getAttribute("crossorigin")).toBe("");
-    // After the page's own scripts and styles, which start the map
-    expect(link.getAttribute("fetchpriority")).toBe("low");
+    const { response, controller } = window.earlyFiles![LATEST[0]!]!;
+    expect(await response).toBe(answer);
+    const init = fetchMock.mock.calls[0]![1]!;
+    // The loader ends it with its own timeouts
+    expect(init.signal).toBe(controller.signal);
+    // Not after the modules and among the tiles of the map
+    expect(init.priority).toBe("high");
+    // No preload, which WebKit does not hand to a fetch while it arrives
+    expect(document.querySelector("link")).toBeNull();
   });
 
   it("preloads the year of a link, and every year for all of them", async () => {

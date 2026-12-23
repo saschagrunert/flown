@@ -66,48 +66,41 @@ export function splitAirportName(label: string, code?: string): AirportLabel {
 export type UnitClass = "stat-unit" | "stats-lead-unit";
 
 /**
- * Mark the h and m of a flight time as units.
+ * Mark the h and min of a flight time as units.
  *
  * Every other lead figure sets its unit in the small muted type ("4,745.5
- * nm"), so "47h 44m" has to do the same rather than shouting both letters at
- * full weight. The class differs per surface, hence the parameter, which is a
- * closed set rather than a string: it lands inside a class attribute, and a
- * caller reaching this with something it read from the data would be writing
- * markup through it.
+ * nm"), so "47 h 44 min" has to do the same rather than shouting both at full
+ * weight. The class opens the gap before them (`--unit-gap`), so the space
+ * goes. It differs per surface, hence the parameter, which is a closed set
+ * rather than a string: it lands inside a class attribute, and a caller
+ * reaching this with something it read from the data would be writing markup
+ * through it.
  *
- * @param flightTime - Formatted time, e.g. "47h 44m"
- * @param unitClass - Class the h and m are wrapped in
+ * @param flightTime - Formatted time, e.g. "47 h 44 min"
+ * @param unitClass - Class the h and min are wrapped in
  */
 export function markFlightTimeUnits(
   flightTime: string,
   unitClass: UnitClass,
 ): string {
   return escapeHtml(flightTime).replace(
-    /(\d+)\s*(h)\s*(\d+)\s*(m)/,
-    (_match, hours: string, hourUnit: string, mins: string, minUnit: string) =>
-      hours +
-      '<span class="' +
-      unitClass +
-      '">' +
-      hourUnit +
-      "</span> " +
-      mins +
-      '<span class="' +
-      unitClass +
-      '">' +
-      minUnit +
-      "</span>",
+    / (h|min)\b/g,
+    `<span class="${unitClass}">$1</span>`,
   );
 }
 
 /**
- * Format seconds into flight time string (e.g., "2h 30m", "1h 03m"). The
- * minutes always take two digits, so the times of a column line up.
+ * Format seconds into flight time string (e.g., "2 h 30 min", "1 h 03 min",
+ * "48 min"), in the style of formatDuration (utils/duration.ts), which
+ * rounds and leaves the minutes out from ten hours on. The minutes after an
+ * hour always take two digits, so the times of a column line up.
  * @param seconds - Total seconds
  * @returns Formatted flight time
  */
 export function formatFlightTime(seconds: number): string {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
-  return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+  return hours
+    ? `${hours} h ${String(minutes).padStart(2, "0")} min`
+    : `${minutes} min`;
 }

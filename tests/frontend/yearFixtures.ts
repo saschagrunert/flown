@@ -8,6 +8,7 @@ import { handleRequest } from "../../flown/frontend/services/yearWorker";
 import type { YearWorkerLike } from "../../flown/frontend/services/yearDecoder";
 import type {
   YearRequest,
+  SignOfLife,
   YearResponse,
 } from "../../flown/frontend/services/yearWorker";
 import type {
@@ -58,7 +59,7 @@ export class FakeYearWorker {
   }
 
   /** Send the page an answer of the test's own making */
-  say(response: YearResponse): void {
+  say(response: YearResponse | SignOfLife): void {
     this.emit("message", { data: response });
   }
 

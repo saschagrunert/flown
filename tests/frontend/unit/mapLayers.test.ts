@@ -148,7 +148,7 @@ describe("layer handles", () => {
 
     expect(map.source(MAP_SOURCES.heatLines).spec).toMatchObject({
       type: "geojson",
-      tolerance: 0.25,
+      tolerance: 0.05,
       maxzoom: 14,
     });
     for (const id of [MAP_LAYERS.heatLinesGlow, MAP_LAYERS.heatLinesCore]) {
@@ -177,20 +177,20 @@ describe("layer handles", () => {
     );
   });
 
-  it("cut the translucent colour lines square and keep the ends of a selection round", () => {
+  it("draw the runs of the colour lines opaque and with round ends", () => {
     const map = createMockApp().map!;
 
-    // A flight is a line per run of one colour: round caps overlapped where
-    // one run meets the next, a brighter bead on a translucent line
-    for (const id of [MAP_LAYERS.pathsAltitude, MAP_LAYERS.pathsAirspeed]) {
-      expect(map.layer(id).layout["line-cap"]).toBe("butt");
-      expect(map.layer(id).layout["line-join"]).toBe("round");
-    }
+    // A flight is a line per run of one colour: cut square they left a gap at
+    // every bend, and round ends overlap unseen as long as they are opaque
     for (const id of [
+      MAP_LAYERS.pathsAltitude,
+      MAP_LAYERS.pathsAirspeed,
       MAP_LAYERS.pathsAltitudeSelected,
       MAP_LAYERS.pathsAirspeedSelected,
     ]) {
       expect(map.layer(id).layout["line-cap"]).toBe("round");
+      expect(map.layer(id).layout["line-join"]).toBe("round");
+      expect(map.layer(id).paint["line-opacity"]).toBe(1);
     }
   });
 

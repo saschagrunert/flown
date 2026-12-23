@@ -101,6 +101,8 @@ class TileSource(Protocol):
     A source that also has a ``ground_dir`` (a ``Path``, or None for none)
     keeps the ground sampled under each path there, which the next build
     reads rather than sampling it again (see ``sample_path_elevations``).
+    One with a ``write_error`` (a string, or None for none) could not keep a
+    tile it was asked for, for that reason.
     """
 
     def pixels(
@@ -434,17 +436,19 @@ def sample_path_elevations(
             len(kept),
             time.monotonic() - started,
         )
+    reason = getattr(source, "write_error", None) or "offline?"
     if missing and required:
         raise TerrainUnavailableError(
-            f"{missing} of {tiles} elevation tile(s) are unavailable, and "
-            f"{REQUIRE_TERRAIN_ENV}=1 requires every one"
+            f"{missing} of {tiles} elevation tile(s) are unavailable ({reason}), "
+            f"and {REQUIRE_TERRAIN_ENV}=1 requires every one"
         )
     if missing:
         logger.warning(
-            "Terrain: %d of %d elevation tile(s) are unavailable (offline?); "
+            "Terrain: %d of %d elevation tile(s) are unavailable (%s); "
             "%d flight(s) keep the ground between their airfields",
             missing,
             tiles,
+            reason,
             uncovered,
         )
     return by_path

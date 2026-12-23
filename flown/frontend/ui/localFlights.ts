@@ -103,7 +103,7 @@ import {
   storageMessage,
   tooLargeMessage,
   unreadableMessage,
-  UNSUPPORTED_FILES_MESSAGE,
+  unsupportedMessage,
 } from "./localMessages";
 
 /**
@@ -443,6 +443,15 @@ export class LocalFlights {
       { capture: true, signal },
     );
     window.addEventListener("resize", () => this.place(), listen);
+    // The left column slides beside the statistics rail as it opens: placed
+    // again at the end of that, as the search is (see locationSearch.ts)
+    document.getElementById("left-buttons")?.addEventListener(
+      "transitionend",
+      (event) => {
+        if (event.target === event.currentTarget) this.place();
+      },
+      listen,
+    );
     app.store.subscribe(
       "statsPanelVisible",
       () => requestAnimationFrame(() => this.place()),
@@ -834,7 +843,7 @@ export class LocalFlights {
     if (cancelled()) return false;
     this.clearAlert();
     const files: StoredFileWithBytes[] = [];
-    let refused = 0;
+    const refused: string[] = [];
     const unreadable: string[] = [];
     const oversized: string[] = [];
     const duplicates = new Set<string>();
@@ -869,7 +878,8 @@ export class LocalFlights {
     for (const file of found) {
       // The AppleDouble files of macOS, which the site build leaves out too
       if (APPLE_DOUBLE.test(file.name)) continue;
-      if (!ACCEPTED.test(file.name) && file.name !== AIRCRAFT_FILE) refused++;
+      if (!ACCEPTED.test(file.name) && file.name !== AIRCRAFT_FILE)
+        refused.push(file.name);
       else if (file.size > MAX_FILE_BYTES) oversized.push(file.name);
       else if (file.name === AIRCRAFT_FILE) {
         // One of those kept, of the same bytes, stays as it is
@@ -886,7 +896,7 @@ export class LocalFlights {
     }
     if (cancelled()) return false;
     const problems = [
-      ...(refused ? [UNSUPPORTED_FILES_MESSAGE] : []),
+      ...(refused.length ? [unsupportedMessage(refused)] : []),
       ...(oversized.length ? [oversizedMessage(oversized)] : []),
       ...(duplicates.size ? [duplicateMessage([...duplicates])] : []),
     ];

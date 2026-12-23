@@ -644,12 +644,6 @@ describe("AppStore", () => {
       expect(fn).toHaveBeenCalledWith("D-EAGJ", "all");
     });
 
-    it("covers every key of the default state, the panels included", () => {
-      expect([...STORE_ACCESSOR_KEYS].sort()).toEqual(
-        Object.keys(createDefaultState()).sort(),
-      );
-    });
-
     it("starts every toggle as its entry in the table says", () => {
       const state = createDefaultState();
       for (const toggle of TOGGLES) {

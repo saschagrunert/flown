@@ -6,6 +6,8 @@ extend-exclude = [
   "package-lock.json",
   # Vendored OurAirports rows: IATA codes such as MUC and BRE are not words
   "tests/fixtures/*.csv",
+  # The model names written by hand next to the flights, names all of them
+  "aircraft.json",
 ]
 
 [default.extend-words]

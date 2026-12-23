@@ -296,11 +296,13 @@ function sharesFiles(): boolean {
 
 /**
  * Hand the exported image to the user: the native share sheet on mobile
- * devices that support file sharing, a download otherwise.
+ * devices that support file sharing, a download otherwise. `title` is what
+ * an app that takes it may write next to the image.
  */
 async function deliverImage(
   dataUrl: string,
   filename: string,
+  title: string,
 ): Promise<DeliveryOutcome> {
   const blob = dataUrlToBlob(dataUrl);
 
@@ -308,7 +310,7 @@ async function deliverImage(
     const file = new File([blob], filename, { type: blob.type });
     if (navigator.canShare({ files: [file] })) {
       try {
-        await navigator.share({ files: [file], title: document.title });
+        await navigator.share({ files: [file], title });
         return "shared";
       } catch (error) {
         if (isAbortError(error)) return "cancelled";
@@ -394,7 +396,8 @@ export async function exportImage(
   // posted right after a flight would give its time of day away
   const filename = "flown_" + app.store.get("selectedYear") + ".jpg";
 
-  const outcome = await deliverImage(dataUrl, filename);
+  // Of the page, which names a flight selected alone: the image shows it
+  const outcome = await deliverImage(dataUrl, filename, document.title);
   if (outcome === "shared") {
     showToast("Map shared", "info");
   } else if (outcome === "downloaded") {
@@ -436,6 +439,7 @@ export async function exportPoster(
     (tile) => ({
       label: tile.querySelector(".stat-label")!.textContent,
       value: figureText(tile.querySelector(".stat-value")!),
+      alt: tile.querySelector(".stat-alt")?.textContent,
     }),
   );
   const image = new Image();
@@ -468,22 +472,29 @@ export async function exportPoster(
     960,
   );
   ctx.textAlign = "left";
-  figures.forEach(({ label, value }, i) => {
+  figures.forEach(({ label, value, alt }, i) => {
     const x = 60 + (i % 2) * 500,
-      y = 995 + Math.floor(i / 2) * 126;
+      y = 982 + Math.floor(i / 2) * 134;
     ctx.fillStyle = "#f2f7ff";
     ctx.font = "600 56px Inter, sans-serif";
     ctx.fillText(value, x, y, 460);
     ctx.font = "500 23px Inter, sans-serif";
     ctx.fillStyle = "#90d5ff";
     ctx.fillText(label.toUpperCase(), x, y + 34, 460);
+    if (alt) ctx.fillText(alt, x, y + 61, 460);
   });
-  await deliverImage(
+  const outcome = await deliverImage(
     canvas.toDataURL("image/jpeg", 0.95),
     // Flights of the visitor's own can name an aircraft anything
     "flown_" +
       year +
       (aircraft && "_" + aircraft.replace(/[^A-Za-z0-9-]+/g, "-")) +
       "_poster.jpg",
+    // Not that of the page, which names a flight that is still selected
+    // under Wrapped: the poster is of the year
+    title + " · " + app.pathSelection.siteTitle,
   );
+  if (outcome !== "cancelled") {
+    showToast(outcome === "shared" ? "Poster shared" : "Poster saved");
+  }
 }

@@ -15,7 +15,6 @@ import { cellKey, columnWidth, rowDegrees } from "./grid";
 import { KNOTS_TO_METRES_PER_SECOND } from "../utils/constants";
 import { toLngLat, type LngLatTuple } from "../utils/mapHelpers";
 import { appendCurve, flatCurves } from "./curves";
-import type { SmoothedFlights } from "./smoothing";
 import { segmentDistance } from "./statistics";
 
 /**
@@ -200,25 +199,41 @@ export function heatLineFeatures(
   weigh: SegmentWeight = heatWeight,
   tone: (seconds: number) => number = (seconds) => seconds,
 ): GeoJSON.FeatureCollection<GeoJSON.LineString, { heat: number }> {
-  return heatLinesAlong(flatCurves(segments), segments, keep, weigh, tone);
+  const curves = flatCurves(segments);
+  return heatLinesAlong(
+    (line, index) => appendCurve(line, curves, index),
+    segments,
+    keep,
+    weigh,
+    tone,
+  );
 }
 
 /**
- * heatLineFeatures along `curves`, the curves of `segments` (see
- * flatCurves). The year worker works the lines out along the flights it
- * holds (see heatLinesSource in services/flightLines.ts), which leaves them
- * out of what a first visit downloads and off the main thread.
+ * Segments by their place in a dataset: an array of them, or the columns
+ * the year worker holds (services/flightLines.ts)
+ */
+export interface SegmentList {
+  readonly length: number;
+  at(index: number): PathSegment | undefined;
+}
+
+/**
+ * heatLineFeatures along the curves of `segments`, which `append` carries a
+ * line on along, as appendCurve does. The year worker works the lines out
+ * along the flights it holds (see heatLinesSource in
+ * services/flightLines.ts), which leaves them out of what a first visit
+ * downloads and off the main thread.
  */
 export function heatLinesAlong(
-  curves: SmoothedFlights,
-  segments: readonly PathSegment[],
+  append: (line: LngLatTuple[], index: number) => void,
+  segments: SegmentList,
   keep: (pathId: number) => boolean,
   weigh: SegmentWeight,
   tone: (seconds: number) => number,
 ): GeoJSON.FeatureCollection<GeoJSON.LineString, { heat: number }> {
-  const kept: PathSegment[] = [];
   /** Where each kept segment is in `segments`, and so on its curve */
-  const keptIndex: number[] = [];
+  const kept: number[] = [];
   const cells = new Map<number, number>();
   const addTo = ([lat, lng]: [number, number], seconds: number): void => {
     const row = rowOf(lat);
@@ -226,17 +241,19 @@ export function heatLinesAlong(
     cells.set(key, (cells.get(key) ?? 0) + seconds);
   };
 
-  segments.forEach((segment, index) => {
-    if (!keep(segment.path_id)) return;
-    const seconds = weigh(segment, segments[index + 1]);
+  let next = segments.at(0);
+  for (let index = 0; next; index++) {
+    const segment = next;
+    next = segments.at(index + 1);
+    if (!keep(segment.path_id)) continue;
+    const seconds = weigh(segment, next);
     // No heat, no line: what only the flights in the air leave out is not
     // drawn, as the heatmap leaves out its point
-    if (!(seconds > 0)) return;
+    if (!(seconds > 0)) continue;
     addTo(segment.coords[0], seconds / 2);
     addTo(segment.coords[1], seconds / 2);
-    kept.push(segment);
-    keptIndex.push(index);
-  });
+    kept.push(index);
+  }
 
   // The heat of every kept segment, as a power of two, and whether it
   // carries on the one before (same flight, no gap in the log)
@@ -244,9 +261,10 @@ export function heatLinesAlong(
   const joins = new Uint8Array(kept.length);
   // The end of one segment is the start of the next: look it up once
   let lastEndSeconds = 0;
-  kept.forEach((segment, index) => {
+  let last: PathSegment | undefined;
+  kept.forEach((at, index) => {
+    const segment = segments.at(at)!;
     const [start, end] = segment.coords;
-    const last = index > 0 ? kept[index - 1]! : null;
     const lastEnd = last?.coords[1];
     const carriesOn =
       last?.path_id === segment.path_id &&
@@ -257,6 +275,7 @@ export function heatLinesAlong(
       ? lastEndSeconds
       : secondsAround(cells, start);
     lastEndSeconds = secondsAround(cells, end);
+    last = segment;
     heats[index] = Math.log2(
       Math.max(tone(Math.min(startSeconds, lastEndSeconds)), MIN_SECONDS),
     );
@@ -278,14 +297,14 @@ export function heatLinesAlong(
     line = [];
   };
 
-  kept.forEach((segment, index) => {
+  kept.forEach((at, index) => {
     const step = Math.round(smoothed[index]!);
     if (!joins[index] || step !== lineStep) {
       flush();
-      line.push(toLngLat(segment.coords[0]));
+      line.push(toLngLat(segments.at(at)!.coords[0]));
       lineStep = step;
     }
-    appendCurve(line, curves, keptIndex[index]!);
+    append(line, at);
   });
   flush();
 

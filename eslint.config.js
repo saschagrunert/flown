@@ -152,10 +152,12 @@ export default defineConfig(
     },
   },
   {
-    // Published as it is, and run by the page
-    files: ["flown/static/start.js"],
+    // Run by the page as they are: published, and written into the link
+    // preview pages
+    files: ["flown/static/start.js", "flown/templates/forward.js"],
     languageOptions: {
       globals: {
+        URLSearchParams: "readonly",
         document: "readonly",
         location: "readonly",
         window: "readonly",

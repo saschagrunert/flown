@@ -69,7 +69,7 @@ def _named(
         TrackPoint(*end, 100.0, None),
     ]
     planned: list[PathMetadata] = [{**metadata, "start_point": [*start, 100.0]}]
-    published_airports([path], planned, [0])
+    published_airports([path], planned, [0], 0, [None])
     info = build_path_info(path, planned[0], 0, 2025)
     return info.get("start_airport"), info.get("end_airport")
 
@@ -163,7 +163,7 @@ class TestBuildPathInfo:
             _metadata({"airport_name": name, "start_point": [*path[0][:3]]})
             for name in ("EDZZ Old field - EDDF", "EDZZ - EDDF")
         ]
-        published_airports([path, path], metadata, [0, 1])
+        published_airports([path, path], metadata, [0, 1], 0, [None, None])
         for index in (0, 1):
             info = build_path_info(path, metadata[index], index, 2025)
             assert info.get("start_airport") == "EDZZ Old field"
@@ -213,7 +213,9 @@ class TestBuildPathInfo:
         )
         _, paths, metadata = parse_kml_coordinates(str(kml))
 
-        export_airports_data(published_airports(paths, metadata, [0]), str(tmp_path))
+        export_airports_data(
+            published_airports(paths, metadata, [0], 0, [None]), str(tmp_path)
+        )
         info = build_path_info(paths[0], metadata[0], 0, 2025)
         airports = parse_data(tmp_path / "airports.json")["airports"]
         names = [airport["name"] for airport in airports]
@@ -239,7 +241,7 @@ class TestBuildPathInfo:
             encoding="utf-8",
         )
         _, paths, metadata = parse_kml_coordinates(str(kml))
-        airports = published_airports(paths, metadata, [0])
+        airports = published_airports(paths, metadata, [0], 0, [None])
 
         info = build_path_info(paths[0], metadata[0], 0, 2025)
         export_airports_data(airports, str(tmp_path))
@@ -576,14 +578,13 @@ class TestAltitudeGlitchRuns:
         assert ratio < LINEAR_GROWTH
 
     def test_a_run_back_across_the_line_is_none(self):
-        """A jump up and one down again, with the fixes between them back
-        below the line from the one before to the one after: what the two
-        jumps hold is the flight, not a glitch off it."""
-        glitch = [2000.0] * 3 + [1750.0, 1500, 1250, 1000] + [1000.0] * 3
-        glitch += [1000.0 + 250 * i for i in range(1, 6)]
-        altitudes, times = _glitch([1000.0] * 10, glitch, [1500.0] * 10)
+        """A jump up and one more up, with the fixes between them down across
+        the line from the one before to the one after, at 20 ft a second:
+        what the two jumps hold is the flight, not a glitch off it."""
+        descent = [1800.0] * 4 + [1700.0 - 100 * i for i in range(12)] + [600.0] * 4
+        altitudes, times = _glitch([1000.0] * 10, descent, [1000.0] * 10)
 
-        assert altitude_spikes(altitudes, times) == altitude_spikes(altitudes)
+        assert not any(altitude_spikes(altitudes, times))
 
     def test_a_track_under_one_time_is_read_by_the_median(self):
         """A few fixes of a flight from 1,500 ft up to 3,500 ft and back, all

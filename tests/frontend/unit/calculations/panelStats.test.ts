@@ -422,7 +422,7 @@ describe("panel statistics", () => {
       // each, at their own speeds
       expect(stats.avg_groundspeed_knots).toBeCloseTo(121, 0);
       expect(stats.total_flight_time_seconds).toBe(9000);
-      expect(stats.total_flight_time_str).toBe("2h 30m");
+      expect(stats.total_flight_time_str).toBe("2 h 30 min");
       // 5 segments plus the end point of each of the 4 paths they belong to
       expect(stats.total_points).toBe(9);
     });
@@ -509,7 +509,7 @@ describe("panel statistics", () => {
         ]),
       );
       expect(byRegistration).toEqual({
-        constructor: [5400, "1h 30m"],
+        constructor: [5400, "1 h 30 min"],
         "D-EAGJ": [0, undefined],
       });
     });
@@ -612,14 +612,14 @@ describe("panel statistics", () => {
           groundspeed_knots: 100,
           time: 100,
         },
-        // 1450 ft AGL -> cruise, same 100 ft bucket
+        // 1440 ft AGL -> cruise, same 100 ft bin
         {
           path_id: 1,
           coords: [
             [50.1, 8.0],
             [50.2, 8.0],
           ],
-          altitude_ft: 1950,
+          altitude_ft: 1940,
           groundspeed_knots: 100,
           time: 200,
         },
@@ -630,9 +630,10 @@ describe("panel statistics", () => {
       });
 
       expect(stats.cruise_speed_knots).toBeCloseTo(100, 6);
-      expect(stats.most_common_cruise_altitude_ft).toBe(1400);
+      // Above sea level, like the highest altitude
+      expect(stats.most_common_cruise_altitude_ft).toBe(1900);
       expect(stats.most_common_cruise_altitude_m).toBeCloseTo(
-        1400 * FEET_TO_METERS,
+        1900 * FEET_TO_METERS,
         6,
       );
       // No terrain in the export: measured above the flight's own field
@@ -666,9 +667,44 @@ describe("panel statistics", () => {
         ],
       });
 
-      // 400 ft above the ridge is no cruise; 1,500 ft above the valley is
-      expect(stats.most_common_cruise_altitude_ft).toBe(1500);
+      // 400 ft above the ridge is no cruise, though it lasted longer than
+      // the one 1,500 ft above the valley
+      expect(stats.most_common_cruise_altitude_ft).toBe(3000);
       expect(stats.cruise_height_above_terrain).toBe(true);
+    });
+
+    it("names the altitude a flight over hills held the longest (regression)", () => {
+      // A climb logged ten times as densely as the cruise at 9,400 ft, and
+      // the cruise over ground that is never the same: counted by row and
+      // by height above the ground, the climb through 1,500 ft won
+      const seg = (
+        altitudeFt: number,
+        groundFt: number,
+        lat: number,
+        length: number,
+      ): PathSegment => ({
+        path_id: 1,
+        coords: [
+          [lat, 8.0],
+          [lat + length, 8.0],
+        ],
+        altitude_ft: altitudeFt,
+        groundspeed_knots: 100,
+        ground_ft: groundFt,
+      });
+      const stats = calculateFilteredStatistics({
+        pathInfo: [{ id: 1 }],
+        segments: [
+          ...Array.from({ length: 20 }, (_, i) =>
+            seg(1500, 0, 50 + i * 0.001, 0.001),
+          ),
+          ...Array.from({ length: 10 }, (_, i) =>
+            seg(9400, i * 700, 50.1 + i * 0.01, 0.01),
+          ),
+        ],
+      });
+
+      expect(stats.most_common_cruise_altitude_ft).toBe(9400);
     });
 
     it("says so when some flight had no terrain to measure from", () => {
@@ -678,7 +714,7 @@ describe("panel statistics", () => {
           [lat, 8.0],
           [lat + 0.1, 8.0],
         ] as PathSegment["coords"],
-        altitude_ft: groundFt === undefined ? 3000 : 3000 + groundFt,
+        altitude_ft: 3000,
         groundspeed_knots: 100,
         ground_ft: groundFt,
       });

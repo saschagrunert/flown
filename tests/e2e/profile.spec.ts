@@ -114,6 +114,62 @@ test.describe("Flight profile", () => {
       .toBe(true);
   });
 
+  /**
+   * How far the line stands under the name of the flight over it, in pixels:
+   * less than none where the line runs through the name, null where the
+   * chart leaves the name out
+   */
+  function roomUnderName(page: Page): Promise<number | null> {
+    return page.locator("#flight-profile").evaluate((profile) => {
+      const name = profile.querySelector(".profile-leg")!;
+      if (!name.checkVisibility()) return null;
+      const text = document.createRange();
+      text.selectNodeContents(name);
+      const line = profile.querySelector(".profile-line")!;
+      return (
+        line.getBoundingClientRect().top - text.getBoundingClientRect().bottom
+      );
+    });
+  }
+
+  test("the line keeps clear of the name of the flight, however low the chart", async ({
+    page,
+  }) => {
+    const upright = { width: 390, height: 844 };
+    const sideways = { width: 640, height: 360 };
+    const zoomed = { width: 320, height: 256 };
+    await page.setViewportSize(upright);
+    await selectPathForReplay(page);
+    const profile = page.locator("#flight-profile");
+    await expect(profile).toBeVisible();
+
+    /** The name stands over the line, or is left out for the chart's label */
+    async function expectName(shown: boolean): Promise<void> {
+      const room = expect.poll(() => roomUnderName(page));
+      if (shown) await room.toBeGreaterThanOrEqual(-0.5);
+      else await room.toBeNull();
+      await expect(profile.getByRole("img")).toHaveAccessibleName(/ → /);
+    }
+    await expectName(true);
+    await page.setViewportSize(sideways);
+    await expectName(true);
+    // A page at 400 %, which lowers every chart
+    await page.setViewportSize(zoomed);
+    await expectName(false);
+
+    await page.setViewportSize(upright);
+    await page.evaluate(() => window.mapApp!.toggleReplay());
+    await expect(page.locator("#replay-controls #flight-profile")).toBeVisible({
+      timeout: 10000,
+    });
+    await expectName(true);
+    // The chart of the replay is lower on a phone held sideways
+    await page.setViewportSize(sideways);
+    await expectName(false);
+    await page.setViewportSize(zoomed);
+    await expectName(false);
+  });
+
   test("draws two selected flights one after another, and opens their replay there", async ({
     page,
   }) => {

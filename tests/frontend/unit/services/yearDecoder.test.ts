@@ -212,6 +212,23 @@ describe("createYearDecoder", () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
+    it("waits for a worker that says it is at work on a long answer", async () => {
+      vi.useFakeTimers();
+      worker.answers = false;
+      const decoder = createYearDecoder({ createWorker, timeoutMs: 1000 });
+      const owed = decoder.decode(yearBytes(year));
+
+      for (let i = 0; i < 3; i++) {
+        await vi.advanceTimersByTimeAsync(900);
+        worker.say({ busy: true });
+      }
+      expect(worker.terminate).not.toHaveBeenCalled();
+      worker.answer(worker.requests[0]!);
+
+      await expect(owed).resolves.toEqual(expanded);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it("gives up on a queue when no answer comes for the whole wait", async () => {
       vi.useFakeTimers();
       worker.answers = false;

@@ -6,7 +6,13 @@
  * layer added meanwhile and keeps that one, which left the map without a
  * flight. The page errors every spec watches for cover the rest.
  */
-import { test, expect, type Page } from "./fixtures";
+import {
+  BASE_STYLE_LABELS,
+  test,
+  expect,
+  holdBaseStyle,
+  type Page,
+} from "./fixtures";
 import { gotoApp, waitForPathData } from "./helpers";
 import { getOrientation } from "./map";
 
@@ -89,4 +95,28 @@ test.describe("a lost WebGL context", () => {
       .poll(async () => (await getOrientation(page)).projection, RESTORED)
       .toBe("globe");
   });
+});
+
+test("a base style that arrives while the WebGL context is lost keeps the flights", async ({
+  page,
+}) => {
+  const release = await holdBaseStyle(page);
+  await gotoApp(page);
+  await waitForPathData(page);
+  const before = await layers(page);
+  const restore = await loseContext(page);
+
+  const answered = page.waitForResponse(/style\.json/);
+  release();
+  await (await answered).finished();
+  // For the page to take the answer in as well
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(await layers(page)).toEqual([]);
+  await restore();
+
+  // It took the place of the style the map was to restore, and every flight
+  // was gone until a reload
+  await expect
+    .poll(() => layers(page), RESTORED)
+    .toEqual(expect.arrayContaining([...before, BASE_STYLE_LABELS]));
 });

@@ -5,12 +5,13 @@
 # weekly run only repeats the security and secrets jobs, so a new advisory
 # for a pinned dependency or a leaked secret shows up without a push (and in
 # the security job fails on a dated entry of pyproject.toml that is due for
-# removal), runs the real build of Your flights, which needs Pyodide from
-# its CDN (the pyodide job, which a push to main or a pull request runs too
-# when it changes the job's inputs), and draws new examples for the property
-# tests (the properties job); a manual run does the last two as well. The
-# checks job at the end is the one status a ruleset on main requires (see
-# there).
+# removal, on an image whose tag has moved and on a missed release of
+# Python or Node.js), runs the real build of Your flights, which needs
+# Pyodide from its CDN (the pyodide job, which a push to main or a pull
+# request runs too when it changes the job's inputs), and draws new examples
+# for the property tests (the properties job); a manual run does the last
+# two as well. The checks job at the end is the one status a ruleset on main
+# requires (see there).
 #
 # Every job that runs Python installs from uv.lock with `uv sync --locked`,
 # which fails when the lock no longer matches pyproject.toml instead of
@@ -69,11 +70,39 @@ jobs:
     permissions:
       contents: read
       actions: read
+    env:
+      # What the change is made to: the head of the base branch in a pull
+      # request, what main had before in a push. What fails with the
+      # calendar rather than with a commit, a tag its registry moves or an
+      # advisory for a pinned action, fails here only where the change
+      # touches it: anywhere else it would hold back every pull request and
+      # every deployment. The security job, which gates nothing, reports it.
+      # A push of several commits at once, as the rebase merge of a pull
+      # request makes, fetches the commit in a step of its own; only where
+      # that fails do these checks fail as if everything had changed.
+      BASE: ${{ github.event_name == 'push' && !github.event.created && github.event.before || 'HEAD^1' }}
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # With the first parent of the commit, see BASE
+          fetch-depth: 2
           persist-credentials: false
+      # Two commits deep the checkout has it after a push of one commit only,
+      # see BASE. With the token for this one fetch, as a private copy needs
+      # it. A commit the remote no longer has, after a forced push, fails
+      # nothing here.
+      - name: Fetch the commit the push is made to
+        if: github.event_name == 'push' && !github.event.created
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git cat-file -e "$BASE^{commit}" 2>/dev/null; then exit 0; fi
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git fetch --quiet --no-tags --depth=1 origin "$BASE" ||
+            echo "::warning::$BASE could not be fetched, so the pins and the workflows are checked as if everything had changed"
       - name: Set up Python, uv and Node.js
         uses: ./.github/actions/setup-toolchain
         with:
@@ -98,10 +127,11 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: typos
       # With the digest of each image's tag, asked of its registry; a
-      # registry that cannot be reached is a warning, not a failure
+      # registry that cannot be reached is a warning, not a failure, and so
+      # is a tag that moved under an image BASE names already
       - name: Check the pins and versions that have to agree
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: python scripts/check_pins.py --online
+        run: python scripts/check_pins.py --online --base "$BASE"
       - name: Check Python formatting
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: ruff format --check .
@@ -135,25 +165,32 @@ jobs:
       # the like. zizmor comes with the dev extra in uv.lock.
       # With the job's token it also runs its online audits (impostor
       # commits, actions with known advisories, a pin whose comment names
-      # another version); `make lint` runs them when GH_TOKEN is set.
+      # another version) where .github changed from BASE; `make lint` runs
+      # them when GH_TOKEN is set.
       - name: Audit the workflows
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: zizmor --min-severity medium .github
+        run: |
+          args=(--min-severity medium)
+          if git diff --quiet "$BASE" HEAD -- .github; then args+=(--no-online-audits); fi
+          zizmor "${args[@]}" .github
       # The file checks of the pre-commit hooks, which ran nowhere else here:
       # pre-commit-hooks comes with the dev extra in uv.lock, so they are the
       # release the hooks run. Over every tracked text file (git grep -I
       # leaves out the binary ones), the flights of data/ left out of the
       # fixers as in .pre-commit-config.yaml, and those of FLOWN_INPUT_DIR
-      # (see the top) with them. A fixer that changes a file fails, and
-      # names it. Outside a merge check-merge-conflict checks nothing unless
-      # told to assume one.
+      # (see the top) with them, their aircraft.json included: Prettier
+      # (.prettierignore) and typos leave that one out as well, since the
+      # layout of a file written by hand must not keep the flights from
+      # being published. A fixer that changes a file fails, and names it.
+      # Outside a merge check-merge-conflict checks nothing unless told to
+      # assume one.
       - name: Check the ends of files, trailing whitespace, conflict markers, TOML and YAML
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: |
           status=0
-          git grep -Izl -e '' -- ':(exclude)data/' ':(exclude,glob,icase)**/*.km[lz]' > "$RUNNER_TEMP/text-files"
+          git grep -Izl -e '' -- ':(exclude)data/' ':(exclude,glob,icase)**/*.km[lz]' ':(exclude,glob)**/aircraft.json' > "$RUNNER_TEMP/text-files"
           xargs -0 end-of-file-fixer < "$RUNNER_TEMP/text-files" || status=1
           xargs -0 trailing-whitespace-fixer --markdown-linebreak-ext=md < "$RUNNER_TEMP/text-files" || status=1
           git grep -Izl -e '' | xargs -0 check-merge-conflict --assume-in-merge || status=1
@@ -218,10 +255,14 @@ jobs:
           fi
           shas=("$HEAD_SHA" "$BASE_SHA")
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          # A history squashed to one commit is all in the checkout, and git
+          # refuses to unshallow it
+          unshallow=()
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then unshallow=(--unshallow); fi
           GIT_CONFIG_COUNT=1 \
             GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
-            git fetch --quiet --no-tags --unshallow origin "${shas[@]}"
+            git fetch --quiet --no-tags "${unshallow[@]}" origin "${shas[@]}"
           if [ -n "$checked" ] && [ "$checked" != "$BASE_SHA" ] &&
             git merge-base --is-ancestor "$checked" "$BASE_SHA" 2>/dev/null; then
             echo "::notice::checking from $checked, the last commit of main whose run ended"
@@ -239,7 +280,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - *checkout
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Python, Node.js, the dependencies, the bundles and the caches of the
       # OurAirports database and the elevation tiles
       - name: Set up the site build
@@ -275,10 +319,47 @@ jobs:
         run: pytest -n auto --durations=15 --cov --cov-report=xml:coverage/coverage.xml --cov-report=term
         env:
           FLOWN_OWN_FLIGHTS: ${{ vars.FLOWN_OWN_FLIGHTS }}
-      - name: Upload coverage to Codecov
+      - name: Upload the coverage reports for the coverage job
         if: github.actor != 'dependabot[bot]'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: |
+            coverage/coverage.xml
+            coverage/coverage-final.json
+          if-no-files-found: error
+          retention-days: 3
+
+  # Sends the coverage of the unit job to Codecov. A job of its own, so the
+  # uploader and the token run beside nothing but the two reports. The
+  # action is a wrapper: without `binary` it downloads and runs the newest
+  # release of the uploader, with a signing key fetched along with it, which
+  # nothing here pins. uv.lock pins this one with its hashes, and
+  # --no-build takes its wheels alone. It gates nothing (checks leaves it
+  # out). Skipped where the unit job is.
+  coverage:
+    needs: unit
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - name: Set up Python, uv and Node.js
+        uses: ./.github/actions/setup-toolchain
+        with:
+          python: "true"
+          npm-cache: "false"
+      - name: Install the uploader
+        run: uv sync --locked --no-build --only-group codecov
+      - name: Download the coverage reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage
+          path: coverage
+      - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
+          binary: .venv/bin/codecovcli
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage/coverage.xml,./coverage/coverage-final.json
           fail_ci_if_error: false
@@ -489,20 +570,21 @@ jobs:
       # already held back.
       #
       # Software WebGL runs one browser per core of the 4-vCPU runner. The
-      # desktop project is split into three shards, the mobile project into
-      # two, on runners of their own. Playwright splits a project by the
-      # number of tests, not their time: with two even mobile shards the
-      # second needed about 315 s of tests against 150 to 220 s of the
-      # first (the phone's state.spec.ts tests take 30 to 44 s each). The
-      # webkit project, once 6.7 minutes in one job, ran in two shards of 83
-      # to 124 s and 122 to 163 s of tests after its desktop specs moved to
-      # webkit-desktop: two runners of the 20 the account runs at once for
-      # 3.5 to 4.8 minutes of tests, so it is one job again, about as long
-      # as the longest desktop and mobile shards. The desktop and mobile
+      # desktop project is split into three shards, the mobile and webkit
+      # projects into two each, on runners of their own. Playwright splits a
+      # project by the number of tests, not their time: with two even mobile
+      # shards the second needed about 315 s of tests against 150 to 220 s
+      # of the first (the phone's state.spec.ts tests take 30 to 44 s each).
+      # The webkit project was one job for a while, as long as that took
+      # about as long as the longest other shard, to save one of the 20
+      # runners the account has at once. Its suite has grown since: in five
+      # runs of late December 2026 it took 309 to 478 s of tests, and four
+      # of them waited for it at the end, by up to 130 s. It runs the specs
+      # of the mobile project, so it is split with the same weights. The
       # shards are weighted (PWTEST_SHARD_WEIGHTS, the share of the tests
       # each shard gets, in file order; whole numbers, Playwright reads them
-      # with parseInt, so "0.85" would be 0 and leave a shard empty). The last
-      # desktop shard always drew the slow specs state, selection and
+      # with parseInt, so "0.85" would be 0 and leave a shard empty). The
+      # last desktop shard always drew the slow specs state, selection and
       # wrapped-export, 955 s of tests against 681 s of the first. Three
       # even mobile shards ran 130, 140 and 202 s of tests; weighted 3:2,
       # the durations of two runs put the two shards at 225 to 235 s each,
@@ -566,8 +648,14 @@ jobs:
             shard: 2/2
             shard-weights: *mobile-weights
           # The phone interface in Safari's engine
-          - name: webkit
+          - name: webkit-1
             project: webkit
+            shard: 1/2
+            shard-weights: *mobile-weights
+          - name: webkit-2
+            project: webkit
+            shard: 2/2
+            shard-weights: *mobile-weights
           # Turning, the globe, the replay and the error-free interactions
           # in Safari's engine
           - name: webkit-desktop
@@ -901,13 +989,24 @@ jobs:
           npm audit --json --package-lock-only --prefix "$base" > "$base/audit.json" || true
           npm audit --json --package-lock-only > "$RUNNER_TEMP/npm-audit.json" || true
           python scripts/new_advisories.py npm "$base/audit.json" "$RUNNER_TEMP/npm-audit.json"
+      # The online audits of the workflows, which the lint job runs only for
+      # a change of .github (see there). Not in a pull request, which would
+      # be red for an advisory its base has as well.
+      - name: Audit the workflows
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --min-severity medium .github
       # An exclude-newer-package entry goes stale on a day of the calendar,
       # so the lint job only warns about it: as an error there it stopped
       # every merge and deployment from that day on. Here it fails, where it
-      # gates nothing and is seen.
-      - name: Check for exclude-newer-package entries due for removal
+      # gates nothing and is seen. So does an image whose tag its registry
+      # has moved to another build (--online without --base), and a release
+      # of Python or Node.js nobody took: both are pinned by hand and no
+      # audit above reads them (--releases).
+      - name: Check for pins that have fallen behind
         if: ${{ !cancelled() && github.event_name == 'schedule' }}
-        run: python scripts/check_pins.py --strict-dates
+        run: python scripts/check_pins.py --strict-dates --online --releases
 
   # The scan for secrets, which checks requires: a commit that carries one
   # must not merge, and must not be published. A job of its own rather than
@@ -1156,7 +1255,8 @@ jobs:
   # Not the security job, for the reason publishing does not wait for it
   # (below): a new advisory would hold back every pull request, the flights
   # among them; the secrets job, which scans the commits, is in. Nor the
-  # pyodide job, which depends on Pyodide's CDN. A job may be skipped only
+  # pyodide job, which depends on Pyodide's CDN, nor the coverage job,
+  # which depends on Codecov. A job may be skipped only
   # where its own condition skips it on purpose, Dependabot's own pushes to
   # a Playwright branch (see the top), and the e2e jobs in a copy of the
   # repository whose data/ holds flights of its own (FLOWN_OWN_FLIGHTS);
@@ -1201,7 +1301,8 @@ jobs:
   # Publishing waits for every test job, through the one job that checks
   # them all. The security and pyodide jobs are not gates: a new advisory
   # for a test dependency or an outage of Pyodide's CDN must not hold back
-  # new flights, and the weekly run reports either anyway. Whether they
+  # new flights, and the weekly run reports either anyway. Nor is the
+  # coverage job, which only reports. Whether they
   # passed is up to checks alone: without a status function in its condition
   # GitHub skips a job as soon as one anywhere up the chain was skipped, and
   # a copy with FLOWN_OWN_FLIGHTS, whose e2e jobs are, published nothing. So
@@ -1285,11 +1386,16 @@ jobs:
           FLOWN_REQUIRE_TERRAIN: "1"
           FLOWN_STABLE_MTIMES: "1"
           FLOWN_SITE_URL: ${{ steps.pages.outputs.base_url }}
+          # Empty unless the repository sets it: the site is called Flown then
+          FLOWN_SITE_TITLE: ${{ vars.FLOWN_SITE_TITLE }}
           CARTO_API_KEY: ${{ secrets.CARTO_API_KEY }}
+      # Three days, as in the e2e-sites job, and not the action's one: a
+      # re-run of a failed deploy does not run this job again
       - name: Upload the site
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
+          retention-days: 3
 
   deploy:
     needs:

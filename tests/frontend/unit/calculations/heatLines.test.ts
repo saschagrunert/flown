@@ -7,6 +7,7 @@ import {
   segmentSeconds,
 } from "../../../../flown/frontend/calculations/heatLines";
 import {
+  appendCurve,
   flatCurves,
   FLAT_TURN_STEP_DEG,
 } from "../../../../flown/frontend/calculations/curves";
@@ -337,14 +338,19 @@ describe("heatLinesAlong", () => {
     const weigh = (segment: PathSegment, next: PathSegment | undefined) =>
       heatWeight(segment, next) / 2;
     const tone = (seconds: number): number => seconds / 2;
-    // The year decoder is handed the curves the page keeps, and works out
-    // none of its own
+    // The year worker brings the curves it keeps of its flights
     const curves = smoothFlights(segments, () => 0, {
       turnStepDeg: FLAT_TURN_STEP_DEG,
     });
 
     expect(
-      heatLinesAlong(curves, segments, (id) => id === 1, weigh, tone),
+      heatLinesAlong(
+        (line, index) => appendCurve(line, curves, index),
+        segments,
+        (id) => id === 1,
+        weigh,
+        tone,
+      ),
     ).toEqual(heatLineFeatures(segments, (id) => id === 1, weigh, tone));
     expect(curves).not.toBe(flatCurves(segments));
   });

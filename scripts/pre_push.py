@@ -48,12 +48,22 @@ real date is not even committed.
 """
 
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 from itertools import pairwise
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+
+# Before anything below is evaluated: a commit outside the virtual
+# environment runs this with whatever `python` is, and an older one fails
+# in the middle of flown with an error that says nothing of the reason.
+if sys.version_info < (3, 14):  # noqa: UP036
+    sys.exit(
+        "Cannot check the KML files for real dates: needs Python 3.14 or newer, "
+        f"this is {sys.version.split()[0]}. Activate the virtual environment."
+    )
 
 ROOT = Path(__file__).resolve().parent.parent
 # Every KML file, wherever it is and however its extension is spelled, and
@@ -506,22 +516,79 @@ def _refuse_dated_commits(
     return refused
 
 
+def _rewrite_commands(names: list[str]) -> str:
+    """The commands that rewrite the files ``names``, a line for each directory.
+
+    A bare `make obfuscate` rewrites data/ and leaves the flights of a copy,
+    which are elsewhere, as they are.
+    """
+    top = PurePosixPath()
+    directories = {PurePosixPath(name).parent for name in names}
+    below = directories - {top}
+    lines = []
+    for directory in sorted(below):
+        if below.intersection(directory.parents):
+            continue
+        quoted = shlex.quote(str(directory))
+        # The Makefile takes no name that needs quotes
+        command = (
+            f"make obfuscate INPUT_DIR={quoted}"
+            if quoted == str(directory)
+            else f"python -m flown.obfuscate {quoted}"
+        )
+        lines.append(f"  {command} && git add {quoted}")
+    if top in directories:
+        # Its directory is the whole checkout, the raw flights of the tests
+        # and any original kept in it among them
+        lines.append("  (move a file at the top into a directory of its own first)")
+    return "\n".join(lines)
+
+
+def _history_command(
+    repo: Path, exclude: list[str], shas: list[str], refused: list[str]
+) -> str:
+    """The command that takes the commits ``refused`` out of the push.
+
+    ``exclude`` and ``shas`` are those of ``commits_to_check``.
+    """
+    if refused == shas:
+        return "git commit --amend"
+    if len(shas) != 1 or not exclude:
+        return "git commit --amend for the last one, git rebase -i for an earlier one"
+    try:
+        # The last commit the remote has as well: the tip of its branch
+        # may be ahead, and a new commit on that would undo what it added
+        remote = _text(_git(repo, "rev-parse", *exclude[1:])).split()
+        base = _text(_git(repo, "merge-base", shas[0], *remote)).strip()
+        short = _text(_git(repo, "rev-parse", "--short", base)).strip()
+    except subprocess.CalledProcessError:
+        # Nothing in common with the remote
+        return "git rebase -i --root"
+    return f"git reset --soft {short} && git commit -s"
+
+
 def _refuse_dated(
     repo: Path, exclude: list[str], shas: list[str], hint: str, warned: list[str]
 ) -> bool:
     """``_refuse_dated_commits``, with what may be a date put in ``warned``."""
-    found = False
+    refused: list[str] = []
+    names: list[str] = []
     commits = commits_to_check(repo, exclude, shas)
     for commit, _ in commits:
-        for line in _lines(violations_in(repo, commit, warned), f"{commit[:7]} "):
-            found = True
+        violations = violations_in(repo, commit, warned)
+        for line in _lines(violations, f"{commit[:7]} "):
             _report(line)
-    if found:
-        print(
+        if violations:
+            refused.append(commit)
+            names.extend(violations)
+    if refused:
+        _report(
             "\nPush refused: the commits above carry real flight dates, and the\n"
-            "repository is public. Run `make obfuscate`, then rewrite the\n"
-            f"commits (amend or rebase) so none of them holds the originals.{hint}",
-            file=sys.stderr,
+            "repository is public. Rewrite the files, and by hand what this leaves:\n"
+            f"{_rewrite_commands(names)}\n"
+            "Then rewrite the commits, as one more that fixes the files leaves the\n"
+            "originals in the one before:\n"
+            f"  {_history_command(repo, exclude, shas, refused)}{hint}"
         )
         return True
     messages = dated_messages(commits)
@@ -576,12 +643,11 @@ def check_files(names: list[str]) -> int:
     for line in _lines(violations):
         _report(line)
     if violations:
-        print(
+        _report(
             "\nCommit refused: the files above carry real flight dates, and the\n"
-            "repository is public. Run `python -m flown.obfuscate DIRECTORY`\n"
-            "(`make obfuscate INPUT_DIR=DIRECTORY`) to rewrite the timestamps,\n"
-            "dates and names it knows; remove the rest by hand.",
-            file=sys.stderr,
+            "repository is public. Rewrite the timestamps, dates and names the\n"
+            "tool knows, and remove the rest by hand:\n"
+            f"{_rewrite_commands(list(violations))}"
         )
     _report_warnings(_lines(warnings))
     return 1 if violations else 0

@@ -9,6 +9,8 @@ import {
 } from "../../../../flown/frontend/ui/replayButton";
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { MapApp } from "../../../../flown/frontend/mapApp";
+import { runAction } from "../../../../flown/frontend/ui/actions";
+import type { WrappedManager } from "../../../../flown/frontend/ui/wrappedManager";
 import {
   cartoTransformRequest,
   BASE_STYLE_RETRY_MS,
@@ -1059,7 +1061,12 @@ describe("MapApp controls and map", () => {
       // the airport markers' sizes and the band of the aviation chart,
       // which the heat dims for
       const types = ["moveend", "zoomend", "click", "error", "rotate", "pitch"];
-      const listened: Record<string, number> = { moveend: 3, zoomend: 2 };
+      // "error" the log, and what is said of the layers whose tiles fail
+      const listened: Record<string, number> = {
+        moveend: 3,
+        zoomend: 2,
+        error: 4,
+      };
       for (const type of types) {
         expect(map.listenerCount(type)).toBe(listened[type] ?? 1);
       }
@@ -1143,8 +1150,7 @@ describe("MapApp controls and map", () => {
       app.destroy();
       deliver();
       // The click is let go of once its load has settled
-      const pending = app as unknown as { pendingReplayToggle: unknown };
-      await vi.waitFor(() => expect(pending.pendingReplayToggle).toBeNull());
+      await vi.waitFor(() => expect(app.pendingToggles.size).toBe(0));
 
       expect(m.mockReplayManagerInstance.toggleReplay).not.toHaveBeenCalled();
       expect(app.replayManager).toBeUndefined();
@@ -1211,6 +1217,168 @@ describe("MapApp controls and map", () => {
       );
       await Promise.resolve();
       expect(m.toggleReplayAll).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["toggleReplayAll", "toggleHotspotTour"] as const)(
+      "does not run %s over the search opened while the bundle loads",
+      async (name) => {
+        await initializeApp(app);
+        const { deliver } = await holdNextLoad(loadFeatures);
+        m[name].mockClear();
+        const search = document.createElement("button");
+        search.dataset["action"] = "toggleSearch";
+        document.body.append(search);
+
+        app[name]();
+        search.setAttribute("aria-expanded", "true");
+        deliver();
+        await vi.waitFor(() => expect(app.pendingToggles.size).toBe(0));
+
+        expect(m[name]).not.toHaveBeenCalled();
+        // The control is ready for the next press
+        app[name]();
+        await vi.waitFor(() => expect(m[name]).toHaveBeenCalledOnce());
+        search.remove();
+      },
+    );
+
+    it.each(["toggleReplayAll", "toggleHotspotTour"] as const)(
+      "runs %s beside the statistics opened while the bundle loads",
+      async (name) => {
+        await initializeApp(app);
+        const { deliver } = await holdNextLoad(loadFeatures);
+        m[name].mockClear();
+        const stats = document.createElement("button");
+        stats.dataset["action"] = "toggleStats";
+        document.body.append(stats);
+
+        app[name]();
+        stats.setAttribute("aria-expanded", "true");
+        deliver();
+
+        await vi.waitFor(() => expect(m[name]).toHaveBeenCalledOnce());
+        stats.remove();
+      },
+    );
+
+    it.each([
+      // The replay closes the sheet as it starts (MobileBar.followEdge)
+      ["runs Replay all over the Filter sheet a filter", true, "filter", 1],
+      // It would go from under a finger that is about to pick
+      ["leaves the Filter sheet open that no filter", false, "filter", 0],
+      ["leaves another sheet open after a filter", true, "layers", 0],
+    ])("%s was picked in", async (_, picked, tab, times) => {
+      await initializeApp(app);
+      const { deliver } = await holdNextLoad(loadFeatures);
+      m.toggleReplayAll.mockClear();
+      m.mockFilterManagerInstance.laterSwitch.mockReturnValueOnce(() =>
+        Promise.resolve(picked),
+      );
+      app.mobileBar = {
+        currentTab: () => tab,
+        refreshSheet: vi.fn(),
+        destroy: vi.fn(),
+      } as unknown as NonNullable<typeof app.mobileBar>;
+
+      app.toggleReplayAll();
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<div id="mobile-sheet" role="dialog" aria-modal="true"></div>',
+      );
+      deliver();
+      await vi.waitFor(() => expect(app.pendingToggles.size).toBe(0));
+
+      expect(m.toggleReplayAll).toHaveBeenCalledTimes(times);
+      document.getElementById("mobile-sheet")!.remove();
+    });
+
+    it("runs the last of two modes pressed while the bundle loads", async () => {
+      await initializeApp(app);
+      const replayAll = document.createElement("button");
+      replayAll.dataset["action"] = "toggleReplayAll";
+      document.body.append(replayAll);
+      const first = await holdNextLoad(loadFeatures);
+      m.toggleHotspotTour.mockClear();
+      m.toggleReplayAll.mockClear();
+
+      app.toggleHotspotTour();
+      const second = await holdNextLoad(loadFeatures);
+      app.toggleReplayAll();
+      first.deliver();
+      second.deliver();
+
+      await vi.waitFor(() => expect(m.toggleReplayAll).toHaveBeenCalledOnce());
+      expect(m.toggleHotspotTour).not.toHaveBeenCalled();
+      replayAll.remove();
+    });
+
+    it("opens Wrapped pressed after a mode whose code comes first", async () => {
+      await initializeApp(app);
+      const wrapped = document.createElement("button");
+      wrapped.dataset["action"] = "showWrapped";
+      document.body.append(wrapped);
+      const replay = await holdNextLoad(loadFeatures);
+      m.toggleReplayAll.mockClear();
+      let deliver!: () => void;
+      const showWrapped = vi.fn();
+      vi.spyOn(app, "loadWrapped").mockReturnValueOnce(
+        new Promise((resolve) => {
+          deliver = () => resolve({ showWrapped } as unknown as WrappedManager);
+        }),
+      );
+
+      app.toggleReplayAll();
+      expect(runAction(app, "showWrapped")).toBe(true);
+      replay.deliver();
+      await vi.waitFor(() =>
+        expect(app.pendingToggles.has("toggleReplayAll")).toBe(false),
+      );
+      expect(m.toggleReplayAll).not.toHaveBeenCalled();
+
+      deliver();
+      await vi.waitFor(() => expect(showWrapped).toHaveBeenCalledOnce());
+      expect(app.pendingToggles.size).toBe(0);
+      wrapped.remove();
+    });
+
+    it("starts a mode pressed before a Wrapped that did not load", async () => {
+      await initializeApp(app);
+      const wrapped = document.createElement("button");
+      wrapped.dataset["action"] = "showWrapped";
+      document.body.append(wrapped);
+      const replay = await holdNextLoad(loadFeatures);
+      m.toggleReplayAll.mockClear();
+      vi.spyOn(app, "loadWrapped").mockRejectedValueOnce(new Error("offline"));
+
+      app.toggleReplayAll();
+      expect(runAction(app, "showWrapped")).toBe(true);
+      await vi.waitFor(() =>
+        expect([...app.pendingToggles]).toEqual(["toggleReplayAll"]),
+      );
+      replay.deliver();
+
+      await vi.waitFor(() => expect(m.toggleReplayAll).toHaveBeenCalledOnce());
+      wrapped.remove();
+    });
+
+    it("runs a mode once the year picked since its press is there", async () => {
+      await initializeApp(app);
+      let settle!: () => void;
+      m.mockFilterManagerInstance.laterSwitch.mockReturnValueOnce(
+        () =>
+          new Promise((resolve) => {
+            settle = () => resolve(true);
+          }),
+      );
+      m.toggleReplayAll.mockClear();
+
+      app.toggleReplayAll();
+      await vi.waitFor(() => expect(settle).toBeDefined());
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(m.toggleReplayAll).not.toHaveBeenCalled();
+
+      settle();
+      await vi.waitFor(() => expect(m.toggleReplayAll).toHaveBeenCalledOnce());
     });
 
     it("opens the cross-section once for quick clicks while the bundle loads", async () => {
@@ -2250,19 +2418,19 @@ describe("MapApp controls and map", () => {
       }
     });
 
-    it("lets MapLibre simplify the paths the way the app used to", async () => {
+    it("keeps the short runs of the paths, which MapLibre drops below its tolerance", async () => {
       await initializeApp(app);
 
       for (const id of ["paths-altitude", "paths-altitude-selected"]) {
         expect(mockMap(app).source(id).spec).toMatchObject({
-          tolerance: 0.25,
+          tolerance: 0.05,
           maxzoom: 14,
         });
       }
       expect(mockMap(app).layer("paths-altitude").paint).toEqual({
         "line-color": ["get", "color"],
         "line-width": 4,
-        "line-opacity": 0.85,
+        "line-opacity": 1,
       });
       expect(mockMap(app).layer("paths-altitude-selected").paint).toMatchObject(
         { "line-width": 6, "line-opacity": 1 },
@@ -2499,6 +2667,35 @@ describe("MapApp controls and map", () => {
         // Nothing was added by hand, and nothing was reported
         expect(map.addLayer).not.toHaveBeenCalled();
         expect(logError).not.toHaveBeenCalled();
+      });
+
+      it("waits for a map that has lost its WebGL context", async () => {
+        let answer!: () => void;
+        fetchBaseStyle.mockReturnValue(
+          new Promise((resolve) => {
+            answer = () => resolve(styleResponse(BASE_STYLE));
+          }),
+        );
+        await initializeApp(app);
+        const map = mockMap(app);
+        map.emit("webglcontextlost");
+        answer();
+        await new Promise((resolve) => setTimeout(resolve));
+        // It has no layers to carry over, and would keep this style instead
+        // of the one it is to restore
+        expect(map.setStyle).not.toHaveBeenCalled();
+
+        map.emit("webglcontextrestored");
+        expect(map.setStyle).not.toHaveBeenCalled();
+        map.emit("style.load");
+        await vi.waitFor(() => expect(map.setStyle).toHaveBeenCalledOnce());
+
+        // Not once more after the next loss
+        map.emit("webglcontextlost");
+        map.emit("webglcontextrestored");
+        map.emit("style.load");
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(map.setStyle).toHaveBeenCalledOnce();
       });
 
       it("does not hold the start-up back while it never answers", async () => {

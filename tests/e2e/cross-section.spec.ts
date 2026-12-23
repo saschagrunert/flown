@@ -169,3 +169,145 @@ test.describe("Cross-section", () => {
       .toBe(false);
   });
 });
+
+test("an Escape in a select of the cross-section keeps its line in the phone layout", async ({
+  page,
+}) => {
+  // A narrow window with a keyboard, where the browser's Back closes the
+  // tool and takes every Escape the page does not prevent
+  await page.setViewportSize({ width: 700, height: 900 });
+  await gotoApp(page);
+  const [lat, lon] = (await findSegmentFarFromAirports(page))!.coord as [
+    number,
+    number,
+  ];
+  await page.evaluate(
+    ([lat, lon]) => {
+      const app = window.mapApp!;
+      app.crossSectionLine = `${lat - 0.05},${lon},${lat + 0.05},${lon}`;
+      app.toggleCrossSection();
+    },
+    [lat, lon] as const,
+  );
+  const panel = page.locator("#cross-section");
+  await expect(panel.locator(".section-plot")).toBeVisible();
+  const line = await page.evaluate(() => window.mapApp!.crossSectionLine);
+
+  const width = panel.locator("select").first();
+  await width.focus();
+  await page.keyboard.press("Escape");
+  // A key that closes the tool does so before the next one is handled
+  await page.keyboard.press("Tab");
+  await expect(panel).toBeVisible();
+  await expect(panel.locator("select").last()).toBeFocused();
+  expect(await page.evaluate(() => window.mapApp!.crossSectionLine)).toBe(line);
+
+  // Off its fields, Escape still closes the tool
+  await panel.getByRole("button", { name: "Draw a new line" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+});
+
+test("its controls stay in the window at 400% zoom @desktop", async ({
+  page,
+}) => {
+  // A window of 1280 x 1024 at 400%, the size of the WCAG's reflow
+  await page.setViewportSize({ width: 320, height: 256 });
+  await gotoApp(page);
+  const line = (await findSegmentFarFromAirports(page))!.coord;
+  await page.evaluate(([lat, lon]) => {
+    const app = window.mapApp!;
+    app.crossSectionLine = `${lat! - 0.05},${lon},${lat! + 0.05},${lon}`;
+    app.toggleCrossSection();
+  }, line);
+  const panel = page.locator("#cross-section");
+  const plot = panel.locator(".section-plot");
+  await expect(plot).toBeVisible();
+
+  // The wrapped row made the panel taller than the room above the bar, and
+  // all of it but the close button ran off the top of the window
+  const controls = panel.locator(".section-bar select, .section-bar button");
+  await expect(controls).toHaveCount(4);
+  for (const size of [
+    { width: 320, height: 256 },
+    { width: 320, height: 290 },
+    { width: 480, height: 270 },
+  ]) {
+    await page.setViewportSize(size);
+    for (const control of await controls.all()) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+      await control.click({ trial: true });
+    }
+  }
+
+  // The rest of the panel scrolls into it
+  await page.setViewportSize({ width: 320, height: 256 });
+  await panel.locator(".profile-axis").scrollIntoViewIfNeeded();
+  await expect(plot).toBeInViewport({ ratio: 1 });
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+
+  // Back to its controls from the keyboard, each in sight as it is focused
+  await controls.first().focus();
+  for (const control of await controls.all()) {
+    await expect(control).toBeFocused();
+    await expect(control).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Tab");
+  }
+});
+
+test.describe("Cross-section on a tablet", () => {
+  test.use({ hasTouch: true });
+
+  test("its controls fit into the panel beside the statistics @desktop", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await gotoApp(page);
+    const line = (await findSegmentFarFromAirports(page))!.coord;
+    await page.evaluate(([lat, lon]) => {
+      const app = window.mapApp!;
+      app.statsPanelVisible = true;
+      app.crossSectionLine = `${lat! - 0.05},${lon},${lat! + 0.05},${lon}`;
+      app.toggleCrossSection();
+    }, line);
+    const panel = page.locator("#cross-section");
+    await expect(panel.locator(".section-plot")).toBeVisible();
+
+    // The row hung out over the panel's right edge, and its last button lay
+    // under the empty part of the column beside it
+    for (const size of [
+      { width: 768, height: 1024 },
+      { width: 820, height: 1180 },
+      { width: 1024, height: 768 },
+    ]) {
+      await page.setViewportSize(size);
+      const row = panel.locator(".section-bar");
+      expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+        0,
+      );
+    }
+    await panel.getByRole("button", { name: "Close" }).tap();
+    await expect(panel).toBeHidden();
+  });
+
+  test("the empty part of a column leaves a press to the map @desktop", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await gotoApp(page);
+    await page.evaluate(() => {
+      window.mapApp!.statsPanelVisible = true;
+    });
+    await expect(page.locator("#stats-rail")).toBeVisible();
+    const column = (await page.locator("#right-buttons").boundingBox())!;
+    const layers = (await page.locator("#layers-disclosure").boundingBox())!;
+    // Beside the icons, which are narrower than the filters above them
+    expect(layers.x - column.x).toBeGreaterThan(40);
+    expect(
+      await page.evaluate(
+        ([x, y]) => !!document.elementFromPoint(x!, y!)?.closest("#map"),
+        [column.x + 20, layers.y + 10],
+      ),
+    ).toBe(true);
+  });
+});

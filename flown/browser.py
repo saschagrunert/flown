@@ -45,6 +45,8 @@ from .validation import find_kml_files
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
+    from .pipeline import SkippedFile
+
 __all__ = [
     "MAX_INPUT_BYTES",
     "MAX_KML_BYTES",
@@ -191,7 +193,7 @@ DEGRADED: dict[str, tuple[str, str]] = {
             "without their runways"
         ),
     ),
-    "Terrain: %d of %d elevation tile(s) are unavailable (offline?); "
+    "Terrain: %d of %d elevation tile(s) are unavailable (%s); "
     "%d flight(s) keep the ground between their airfields": (
         "terrain",
         (
@@ -200,22 +202,104 @@ DEGRADED: dict[str, tuple[str, str]] = {
         ),
     ),
 }
-# The warnings whose own words speak of a site that is published, which a
-# visitor would read as their files leaving the browser, by the line each is
-# logged with: what the page says instead, with the same arguments
+# The warning of a KMZ of which only one of its KML files is read
+_KMZ_WITH_MORE = (
+    "%s: the KMZ archive holds %d more KML file(s) than %r, "
+    "which are not read; unzip it and pass them as files"
+)
+# The warnings whose own words are for the command line, or for whoever
+# knows how a KML file is made, or speak of a site that is published, which a
+# visitor would read as their files leaving the browser. By the line each is
+# logged with: what the page says instead, {0} being its first argument
 REWORDED: dict[str, str] = {
     "Ignoring the registration %s in %s: it starts with no ICAO "
     "nationality mark (D-EHYL, OE-AKI, N12345), and the site would publish it": (
-        "%s in %s starts with no ICAO nationality mark (D-EHYL, OE-AKI, "
+        "{0} in {1} starts with no ICAO nationality mark (D-EHYL, OE-AKI, "
         "N12345), so the flight has no registration"
     ),
     "Ignoring the aircraft type %r in %s: it names a day, a week or an "
     "hour, which the site would publish": (
-        "%r in %s names a day, a week or an hour, so the flight has no aircraft type"
+        "{0} in {1} names a day, a week or an hour, so the flight has no aircraft type"
     ),
     "Ignoring the aircraft type %r in %s: it is no type designator "
     "(DA40, C172), and the site would publish it": (
-        "%r in %s is no aircraft type (DA40, C172), so the flight has none"
+        "{0} in {1} is no aircraft type (DA40, C172), so the flight has none"
+    ),
+    "Ignoring extra filename parts in %s (expected N_REGISTRATION_TYPE)": (
+        "The name of {0} goes on after the aircraft type, and the rest is ignored"
+    ),
+    "%d file(s) name no aircraft (%s): their flights belong to none; "
+    "name them N_REGISTRATION_TYPE.kml, such as 1_DEHYL_DA40.kml": (
+        "No aircraft in the name of {1}: rename a file like 1_DEHYL_DA40.kml to "
+        "give its flights one"
+    ),
+    "Excluding path without a determinable year: %s (%s)": (
+        "A flight in {0} has no date and was left out, as its year is unknown"
+    ),
+    _KMZ_WITH_MORE: (
+        "{0} holds more KML files than {2}, the only one read; unzip it and add "
+        "them one by one"
+    ),
+    "%s: %d gx:Track element(s) on the ground ignored: no flight next to "
+    "them tells their altitude": (
+        "{0}: a track on the ground with no flight next to it was left out"
+    ),
+    "%s: %d gx:coord element(s) outside of gx:Track were ignored": (
+        "{0}: positions outside of its track were left out"
+    ),
+    "%s: gx:Track has %d <when> but %d <gx:coord> elements; pairing them by position": (
+        "{0}: its track has {1} times for {2} positions, so some may be off"
+    ),
+    "%s: gx:Track with altitudeMode %s ignored: its altitudes are not "
+    "above sea level": "{0}: a track without heights above sea level was left out",
+    "%s: LineString with altitudeMode %s ignored: its altitudes "
+    "are not above sea level": (
+        "{0}: a line without heights above sea level was left out"
+    ),
+    "%s: %d line(s) without usable altitudes were ignored": (
+        "{0}: a line without heights, such as a planned route, was left out"
+    ),
+    "%s: %d line(s) without times next to a timed track ignored (a "
+    "planned route, not a recording)": (
+        "{0}: a line without times next to the recorded track was left out, as "
+        "a planned route"
+    ),
+    "%s: %d <coordinates> outside of a LineString or Point (such as a "
+    "Polygon) ignored": "{0}: an area on the map is no flight and was left out",
+    "%s: damaged, the points after it may be missing (%s)": (
+        "{0} is damaged, and the end of its flight may be missing"
+    ),
+    "Terrain: the elevation tiles could not be decoded (%s); %d "
+    "flight(s) keep the ground between their airfields": (
+        "The ground under some of your flights could not be read: the 3D view "
+        "draws it as a straight line between their airfields"
+    ),
+}
+# Why a file was left out, by the reason the build gives (SkippedFile), as
+# REWORDED: what the page says under the file's name
+REASONS: dict[str, str] = {
+    "no valid coordinates (no LineString, gx:Track or Point with one)": (
+        "it holds no track, only an area or nothing at all"
+    ),
+    "no track of two or more valid points (waypoints are none)": (
+        "it holds places, not a recorded flight"
+    ),
+    "no track of two or more points with altitudes above sea level "
+    "(a 2D line, such as a route plan, and a clampToGround or "
+    "relativeToGround track have none)": (
+        "its line has no heights above sea level, as in a route plan"
+    ),
+    "no track with a determinable year": "it holds no date, so its year is unknown",
+    "every track with a year stays on one spot": "its track stays on one spot",
+    "XML parsing error: %s": "it is no KML file, or a damaged one",
+    "not a KML file: its root element is <%s>": "it is a {0} file named as a KML file",
+    "KMZ archive holds another archive (%s); unzip it and pass the KML file "
+    "instead": "it holds another archive ({0}); unzip it and add the KML file in it",
+    "Not a valid KMZ archive: %s": "it is no KMZ file, or a damaged one",
+    "The KMZ archive uses a compression this tool cannot read, unzip it "
+    "first: %s": "its compression cannot be read here; unzip it first",
+    "The KML file in the archive is encrypted, unzip it first: %s": (
+        "it needs a password; unzip it first"
     ),
 }
 # Warnings of the command line's that say nothing in the page: of the names
@@ -235,8 +319,8 @@ UNSAID = frozenset(
             "names no airport (see doc/privacy.md)"
         ),
         (
-            "Publishing %d airport name(s) that may hold a date in a language "
-            "the date checks do not know: %s. Rename a placemark whose name "
+            "Publishing %d airport name(s) that may hold a date, which the "
+            "date checks cannot tell: %s. Rename a placemark whose name "
             "holds one (see doc/privacy.md)"
         ),
         "✗ Failed to download the %s: %s",
@@ -246,8 +330,50 @@ UNSAID = frozenset(
         "✗ The %s download has only %d rows, expected at least %d",
         "✗ The downloaded %s is empty or invalid",
         "No airport database: the landings are not counted",
+        # Of a file left out, whose reason says it (REASONS)
+        (
+            "%s: No valid coordinates found (unexpected structure or coordinate "
+            "format; run with --debug for details)"
+        ),
     }
 )
+
+
+# The warnings kept for a file that was left out, whose reason does not say
+# them: the flight may be in a file of the archive that was not read, where
+# the reason only speaks of the one that was
+KEPT_OF_LEFT_OUT = frozenset({_KMZ_WITH_MORE})
+
+
+def _line(template: str) -> re.Pattern[str]:
+    """What a line logged from ``template`` looks like, a group an argument.
+
+    The lines are told by their text, not by the template of the record: the
+    warnings of a parse the cache holds are logged again as they were written
+    (``parser.load_cached_entry``), so the second build of a file has no
+    template of them.
+    """
+    return re.compile(
+        "(.+?)".join(map(re.escape, re.split("%[sdr]", template))), re.DOTALL
+    )
+
+
+_WARNING_LINES = {
+    _line(template): template for template in (*UNSAID, *DEGRADED, *REWORDED)
+}
+_REASON_LINES = {_line(template): said for template, said in REASONS.items()}
+
+
+def _reason(entry: SkippedFile, prefix: str) -> str:
+    """Why a file was left out, in the page's words.
+
+    Without the directory the files were written into, as the warnings are said.
+    """
+    reason = entry.reason.replace(prefix, "")
+    for line, said in _REASON_LINES.items():
+        if match := line.fullmatch(reason):
+            return said.format(*match.groups())
+    return reason
 
 
 class _Relay(logging.Handler):
@@ -255,13 +381,10 @@ class _Relay(logging.Handler):
 
     A line of ``PHASES`` is reported as its step; a warning is kept, without
     the directory the files were written into, for the page to show once the
-    build is done (``warnings``), in the page's words where ``DEGRADED`` or
-    ``REWORDED`` has them, and what the build went without in ``degraded``.
-    Up to ``MAX_WARNINGS`` of them, and those of ``DEGRADED`` whenever they
-    come (the ground's is logged late, after the warnings of every file);
-    the others are counted, and the count said last. Errors are not: a build
-    that fails raises, and a file it skips is named with its reason (see
-    ``build``).
+    build is done, in the page's words where ``DEGRADED`` or ``REWORDED`` has
+    them, and what the build went without in ``degraded``. Errors are not: a
+    build that fails raises, and a file it skips is named with its reason
+    (see ``build``).
     """
 
     #: What the page says of the runways missing (DEGRADED)
@@ -272,53 +395,70 @@ class _Relay(logging.Handler):
         self._report = report
         self._prefix = input_dir.rstrip("/") + "/"
         self._phase: str | None = None
-        self.warnings: list[str] = []
         self.degraded: set[str] = set()
-        # The warnings past MAX_WARNINGS, which are only counted
-        self._unsaid: set[str] = set()
+        # The warnings, with the arguments of their lines: the file they are
+        # of among them. Without them where it does not matter whether that
+        # file is left out
+        self._warnings: dict[str, tuple[str, ...]] = {}
 
     def emit(self, record: logging.LogRecord) -> None:
         with contextlib.suppress(Exception):
             if record.levelno == logging.WARNING:
-                template = str(record.msg)
-                if template in UNSAID:
-                    return
-                missing, said = DEGRADED.get(template, (None, None))
-                if missing:
-                    self.degraded.add(missing)
-                if template in REWORDED:
-                    message = REWORDED[template] % (record.args or ())
-                else:
-                    message = said or record.getMessage()
-                message = message.replace(self._prefix, "").strip()
-                if message in self.warnings:
-                    return
-                if said or len(self.warnings) < MAX_WARNINGS:
-                    self.warnings.append(message)
-                else:
-                    self._unsaid.add(message)
+                self._warn(record.getMessage().replace(self._prefix, "").strip())
                 return
             phase = PHASES.get(str(record.msg))
             if phase is not None and phase != self._phase:
                 self._phase = phase
                 self._report("info", phase)
 
-    def outcome(self) -> dict[str, list[str]]:
+    def _warn(self, message: str) -> None:
+        arguments: tuple[str, ...] = ()
+        for line, template in _WARNING_LINES.items():
+            if (match := line.fullmatch(message)) is None:
+                continue
+            if template in UNSAID:
+                return
+            if template in DEGRADED:
+                missing, message = DEGRADED[template]
+                self.degraded.add(missing)
+            else:
+                message = REWORDED[template].format(*match.groups())
+                if template not in KEPT_OF_LEFT_OUT:
+                    arguments = match.groups()
+            break
+        self._warnings.setdefault(message, arguments)
+
+    def outcome(self, left_out: Iterable[str] = ()) -> dict[str, list[str]]:
         """The warnings and what the build went without, as ``build`` answers.
+
+        Not the warnings of the files ``left_out``, whose reasons say the
+        same, but for those of ``KEPT_OF_LEFT_OUT``.
+        Up to ``MAX_WARNINGS`` of them, and those of ``DEGRADED`` whenever they
+        come (the ground's is logged late, after the warnings of every file);
+        the others are counted, and the count said last.
 
         Without the airports no landing is counted at all: that the runways
         are missing too says nothing more, and seemed to say that some were.
         """
         degraded = set(self.degraded)
-        warnings = self.warnings
+        without = {said for _, said in DEGRADED.values()}
         if "airports" in degraded and "runways" in degraded:
             degraded.discard("runways")
-            warnings = [w for w in warnings if w != self.RUNWAYS_SAID]
-        if unsaid := len(self._unsaid):
-            warnings = [
-                *warnings,
-                f"{unsaid} more warning{'' if unsaid == 1 else 's'} not shown",
-            ]
+            self._warnings.pop(self.RUNWAYS_SAID, None)
+        skipped = set(left_out)
+        warnings: list[str] = []
+        unsaid = 0
+        for message, arguments in self._warnings.items():
+            if not skipped.isdisjoint(arguments):
+                continue
+            if message in without or len(warnings) < MAX_WARNINGS:
+                warnings.append(message)
+            else:
+                unsaid += 1
+        if unsaid:
+            warnings.append(
+                f"{unsaid} more warning{'' if unsaid == 1 else 's'} not shown"
+            )
         return {"warnings": warnings, "degraded": sorted(degraded)}
 
 
@@ -562,7 +702,11 @@ def build(
     """
     from .airport_lookup import retry_missing_databases  # noqa: PLC0415
     from .parser_cache import prune_cache_entries_except  # noqa: PLC0415
-    from .pipeline import export_flight_data  # noqa: PLC0415
+    from .pipeline import (  # noqa: PLC0415
+        SkippedFile,
+        UnusableInputsError,
+        export_flight_data,
+    )
     from .workers import configure_workers  # noqa: PLC0415
 
     install_network()
@@ -602,8 +746,15 @@ def build(
         # Said as what it is, for the page to start a runtime of its own
         if not isinstance(e, MemoryError) and _out_of_memory(e):
             raise MemoryError from e
-        # The page says it: without the directory the files were written
-        # into, as the warnings and the files skipped are said
+        # The page says it: in the words, and without the directory the files
+        # were written into, as the warnings and the files skipped are said
+        if isinstance(e, UnusableInputsError):
+            e.args = UnusableInputsError(
+                [
+                    SkippedFile(entry.kml_file, _reason(entry, prefix))
+                    for entry in e.left_out
+                ]
+            ).args
         if isinstance(e, FlownError) and e.args and isinstance(e.args[0], str):
             e.args = (e.args[0].replace(prefix, ""), *e.args[1:])
         raise
@@ -623,13 +774,11 @@ def build(
         "skipped": [
             {
                 "file": Path(entry.kml_file).name,
-                # Without the directory the files were written into, as
-                # the warnings are said
-                "reason": entry.reason.replace(prefix, ""),
+                "reason": _reason(entry, prefix),
             }
             for entry in result.skipped
         ],
-        **relay.outcome(),
+        **relay.outcome(Path(entry.kml_file).name for entry in result.skipped),
     }
 
 

@@ -42,6 +42,10 @@ __all__ = [
 # seconds and more in data/ came out at 0.5 to 1.0 times it, but for those of
 # three flights with a disturbed receiver, which went up to 3.7 times
 CATCH_UP_SPEED_MARGIN = 1.2
+# A segment that was measured is a catch-up only when it goes this far (km):
+# the steps of a coarse position are often as fast, but hardly change the
+# average over the window
+_MEASURED_CATCH_UP_KM = 0.5
 # How long a position error with one way slow enough to be measured lasts at
 # most (see _undoes_a_move). In data/ no catch-up reads as one within this
 # time; one does within two minutes, on a circuit
@@ -77,7 +81,7 @@ class SegmentSpeed:
     and the window count with its own, unless the two together are faster
     than any aircraft (a position jump among the short segments). So is its
     part of the way a logger that had stalled caught up on afterwards (see
-    ``_hand_back_catch_ups``).
+    ``_hand_back_catch_ups``), below 0 where that takes some of its own.
     """
 
     timestamp: float | None
@@ -334,6 +338,12 @@ def _hand_back_catch_ups(path: FlightPath, segment_speeds: list[SegmentSpeed]) -
     a long time) and the catch-up is none, so the window held the time
     without the distance: a steady flight at 100 kt read as 70.
 
+    Others write them in one segment of up to half a minute, slow enough to
+    be a measurement, and the window that holds it without the stall read as
+    150. A segment of ``_MEASURED_CATCH_UP_KM`` or more that is faster than
+    the limit below is no measurement either, if it can be handed back and
+    is no gap in the recording.
+
     A run of timed segments that are no measurement is one catch-up. Its
     distance and time, less what the next measured segment carries, go with
     the segments before it, as far back as those were flown at less than
@@ -349,13 +359,19 @@ def _hand_back_catch_ups(path: FlightPath, segment_speeds: list[SegmentSpeed]) -
     Neither does a run reach across a gap in the recording (see
     ``outlasts_the_window``) or segments without times.
     """
+    # As measured, before the first of them is handed back
+    fastest = _fastest_knots(segment_speeds)
+    for segment in segment_speeds:
+        if (
+            (segment.speed or 0.0) > _limit_knots(fastest)
+            and segment.distance + segment.carried_distance >= _MEASURED_CATCH_UP_KM
+            and not outlasts_the_window(segment)
+        ):
+            # It keeps its speed until it is handed back
+            segment.valid = False
     runs = _unmeasured_runs(path, segment_speeds)
     if not runs:
         return
-    # As measured, before the first of them is handed back
-    limit = min(
-        CATCH_UP_SPEED_MARGIN * _fastest_knots(segment_speeds), MAX_GROUNDSPEED_KNOTS
-    )
     moving_from = _moving_from(path, segment_speeds, runs)
     errors = _position_errors(path, runs)
     # The measured segments so far, the last one on top
@@ -366,29 +382,69 @@ def _hand_back_catch_ups(path: FlightPath, segment_speeds: list[SegmentSpeed]) -
             if not _is_timed(segment) or outlasts_the_window(segment):
                 stretches.clear()
             elif segment.valid:
-                stretches.append(
-                    _Stretch(
-                        [segment],
-                        segment.distance + segment.carried_distance,
-                        segment.time_delta + segment.carried_time,
-                    )
-                )
+                stretches.append(_stretch_of(segment))
         done = run.end
+        handed_back = False
         if run.end in errors or run.start <= moving_from:
             stretches.clear()
         else:
-            _hand_back(stretches, run.distance, run.time, limit)
+            handed_back = _hand_back(stretches, run.distance, run.time, fastest)
+        for segment in segment_speeds[run.start : run.end]:
+            if handed_back:
+                segment.speed = None
+            elif segment.speed is not None:
+                segment.valid = True
+                stretches.append(_stretch_of(segment))
+
+
+def _stretch_of(segment: SegmentSpeed) -> _Stretch:
+    return _Stretch(
+        [segment],
+        segment.distance + segment.carried_distance,
+        segment.time_delta + segment.carried_time,
+    )
+
+
+def _limit_knots(fastest: float) -> float:
+    """The most a catch-up may come to in a flight measured at ``fastest``."""
+    return min(CATCH_UP_SPEED_MARGIN * fastest, MAX_GROUNDSPEED_KNOTS)
+
+
+def _disturbed_before(
+    stretches: list[_Stretch], distance: float, time: float, fastest: float
+) -> int:
+    """How many more of the last ``stretches`` a catch-up goes with.
+
+    One that comes out faster than the ``fastest`` the flight was measured
+    at caught up on more than the stall: the receiver was behind already
+    where it wrote a few fixes between two of them. With those the two come
+    to no more than that within ``SPEED_WINDOW_SECONDS``, or this says none.
+    """
+    count = 0
+    for stretch in reversed(stretches):
+        if _knots(distance, time) <= fastest:
+            break
+        distance += stretch.distance
+        time += stretch.time
+        count += 1
+        if time > SPEED_WINDOW_SECONDS:
+            return 0
+    return count if _knots(distance, time) <= fastest else 0
 
 
 def _hand_back(
-    stretches: list[_Stretch], distance: float, time: float, limit: float
-) -> None:
+    stretches: list[_Stretch], distance: float, time: float, fastest: float
+) -> bool:
     """Put one catch-up together with the last of the ``stretches``.
 
     Their segments share its time by their own, and its distance so that they
-    come to one groundspeed, which is at most the ``limit``. One that is
+    come to one groundspeed, which is at most ``_limit_knots``. One that is
     faster on its own already gets none: with a share by time, a segment
-    that had moved while the others stood ended far above the limit.
+    that had moved while the others stood ended far above the limit. Only
+    where the receiver was disturbed for longer (see ``_disturbed_before``)
+    do all of them get the one groundspeed.
+
+    False when there is nothing to put it together with, or it is too fast.
     """
     segments: list[SegmentSpeed] = []
     total_distance, total_time = distance, time
@@ -400,17 +456,32 @@ def _hand_back(
         total_distance += stretch.distance
         total_time += stretch.time
     if not segments:
-        return
-    if _knots(total_distance, total_time) > limit:
+        return False
+    disturbed = (
+        _disturbed_before(stretches, total_distance, total_time, fastest)
+        if distance >= _MEASURED_CATCH_UP_KM
+        else 0
+    )
+    for _ in range(disturbed):
+        stretch = stretches.pop()
+        segments += stretch.segments
+        total_distance += stretch.distance
+        total_time += stretch.time
+    if _knots(total_distance, total_time) > _limit_knots(fastest):
         stretches.clear()
-        return
+        return False
     for segment in segments:
         share = (segment.time_delta + segment.carried_time) / (total_time - time)
         segment.carried_time += time * share
+        if disturbed:
+            segment.carried_distance = total_distance * share - segment.distance
         segment.speed = _knots(
             segment.distance + segment.carried_distance,
             segment.time_delta + segment.carried_time,
         )
+    stretches.append(_Stretch(segments, total_distance, total_time))
+    if disturbed:
+        return True
     # The slowest first, until the next one is faster than those before it
     # with all of the distance
     segments.sort(key=lambda segment: segment.speed or 0.0)
@@ -426,7 +497,7 @@ def _hand_back(
         share = (segment.time_delta + segment.carried_time) / shared_time
         segment.carried_distance = shared_distance * share - segment.distance
         segment.speed = _knots(shared_distance, shared_time)
-    stretches.append(_Stretch(segments, total_distance, total_time))
+    return True
 
 
 def _fastest_knots(segment_speeds: list[SegmentSpeed]) -> float:

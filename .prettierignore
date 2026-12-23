@@ -1,0 +1,4 @@
+# The model names a pilot writes by hand, in data/ or a directory of their
+# own (doc/hosting.md): its layout must not keep the flights from being
+# published. The build reports one that is no valid JSON.
+aircraft.json

@@ -62,7 +62,6 @@ type FunFactStats = Pick<
   | "total_altitude_gain_ft"
   | "total_flight_time_seconds"
   | "cruise_speed_knots"
-  | "cruise_height_above_terrain"
   | "longest_flight_nm"
   | "max_altitude_ft"
   | "most_common_cruise_altitude_ft"
@@ -71,17 +70,25 @@ type FunFactStats = Pick<
 
 /**
  * Well-known city pairs used to put the longest flight into perspective.
- * Distances are approximate great-circle distances in nautical miles.
+ * Distances are approximate great-circle distances in nautical miles, close
+ * enough together below 700 nm that few flights there go without one.
  */
 export const REFERENCE_DISTANCES: ReadonlyArray<{
   nm: number;
   label: string;
 }> = [
   { nm: 83, label: "Frankfurt to Stuttgart" },
+  { nm: 103, label: "Stuttgart to Munich" },
+  { nm: 118, label: "Zurich to Milan" },
   { nm: 138, label: "Hamburg to Berlin" },
   { nm: 185, label: "London to Paris" },
+  { nm: 229, label: "Frankfurt to Berlin" },
   { nm: 274, label: "Berlin to Munich" },
+  { nm: 330, label: "Hamburg to Munich" },
+  { nm: 376, label: "Munich to Rome" },
+  { nm: 419, label: "London to Zurich" },
   { nm: 475, label: "Paris to Berlin" },
+  { nm: 569, label: "Paris to Madrid" },
   { nm: 620, label: "New York to Chicago" },
   { nm: 776, label: "London to Rome" },
   { nm: 1250, label: "Lisbon to Berlin" },
@@ -89,8 +96,11 @@ export const REFERENCE_DISTANCES: ReadonlyArray<{
   { nm: 3010, label: "London to New York" },
 ];
 
-/** Only compare when the reference is reasonably close to the actual value */
-const REFERENCE_TOLERANCE = 0.25;
+/**
+ * How far off the reference may be, of the flight's own distance: "about as
+ * far" was 170 km out at a quarter, which a reader who knows the cities sees
+ */
+const REFERENCE_TOLERANCE = 0.1;
 
 /**
  * Find the reference distance closest to the given distance, or null when
@@ -158,7 +168,8 @@ function periodPhrase(year: string): string {
 }
 
 /**
- * Generate fun facts from year statistics
+ * Generate fun facts from year statistics. They speak of the flights and not
+ * to a pilot, as most who read them on a published site are not theirs.
  * @param yearStats - The Wrapped summary of the selected year and aircraft
  * @param filteredStats - The statistics of the same selection
  * @param year - The selected year, or "all"
@@ -195,7 +206,7 @@ export function generateFunFacts(
     const ratio = (distanceNm / earthCircumferenceNm).toFixed(1);
     facts.push({
       icon: "earth",
-      text: markup`You flew <strong>${ratio}x</strong> around the Earth!`,
+      text: markup`As far as <strong>${ratio}x</strong> around the Earth!`,
       category: "distance",
       priority: 10,
     });
@@ -230,7 +241,7 @@ export function generateFunFacts(
     } else {
       facts.push({
         icon: "aircraft",
-        text: markup`<strong>${registration}</strong> took you on ${flights} flight${plural}${inModel}.`,
+        text: markup`<strong>${registration}</strong>: ${flights} flight${plural}${inModel}.`,
         category: "aircraft",
         priority: 7,
       });
@@ -238,14 +249,14 @@ export function generateFunFacts(
   } else if (numAircraft === 2) {
     facts.push({
       icon: "aircraft",
-      text: markup`You flew <strong>${numAircraft} different aircraft</strong> ${period}.`,
+      text: markup`<strong>${numAircraft} different aircraft</strong> flown ${period}.`,
       category: "aircraft",
       priority: 7,
     });
   } else if (numAircraft >= 3) {
     facts.push({
       icon: "aircraft",
-      text: markup`Aircraft explorer! You flew <strong>${numAircraft} different aircraft</strong>.`,
+      text: markup`Aircraft explorer! <strong>${numAircraft} different aircraft</strong> flown.`,
       category: "aircraft",
       priority: 8,
     });
@@ -258,21 +269,21 @@ export function generateFunFacts(
   if (numCountries >= 3) {
     facts.push({
       icon: "globe",
-      text: markup`You flew to airports in <strong>${numCountries} countries</strong>.`,
+      text: markup`Airports in <strong>${numCountries} countries</strong>.`,
       category: "countries",
       priority: 9,
     });
   } else if (numCountries === 2) {
     facts.push({
       icon: "globe",
-      text: markup`You crossed borders, visiting <strong>2 countries</strong>.`,
+      text: markup`Across the border: airports in <strong>2 countries</strong>.`,
       category: "countries",
       priority: 7,
     });
   }
 
   // Average distance per flight. Of a single flight it is the distance on
-  // the card above, and so is its longest journey.
+  // the card above, and so is its longest flight.
   const several = yearStats.total_flights > 1;
   const average =
     several && distanceNm > 0
@@ -285,7 +296,7 @@ export function generateFunFacts(
     facts.push({
       icon: "speed",
       text: average
-        ? markup`${speed}, averaging ${average} per trip.`
+        ? markup`${speed}, averaging ${average} per flight.`
         : markup`${speed}.`,
       category: "distance",
       priority: 8,
@@ -293,14 +304,15 @@ export function generateFunFacts(
   } else if (average) {
     facts.push({
       icon: "ruler",
-      text: markup`Averaging ${average} per trip.`,
+      text: markup`Averaging ${average} per flight.`,
       category: "distance",
       priority: 8,
     });
   }
 
   if (filteredStats) {
-    // Longest journey fact
+    // Longest flight fact. The distance is that of the track, which may
+    // end where it began, so "as far as" rather than the distance between.
     if (
       several &&
       filteredStats.longest_flight_nm &&
@@ -309,38 +321,30 @@ export function generateFunFacts(
       const longestNm = filteredStats.longest_flight_nm;
       const reference = findClosestReferenceDistance(longestNm);
       const comparison = reference
-        ? `, about the distance from ${reference.label}`
+        ? `, about as far as from ${reference.label}`
         : "";
       facts.push({
         icon: "milestone",
-        text: markup`Your longest journey: <strong>${formatNumber(longestNm, 1)} nm</strong>${comparison}.`,
+        text: markup`Longest flight: <strong>${formatNumber(longestNm, 1)} nm</strong>${comparison}.`,
         category: "distance",
         priority: 8,
       });
     }
 
-    // Altitude facts
-    if (filteredStats.total_altitude_gain_ft) {
-      const totalGainFt = filteredStats.total_altitude_gain_ft;
+    // One fact of the climb: in feet, and in Everests once it is that high
+    const climbFt = filteredStats.total_altitude_gain_ft;
+    if (climbFt) {
+      const everests = climbFt / 29029;
+      const times =
+        everests > 1
+          ? markup`, <strong>${everests.toFixed(1)} times</strong> the height of Mount Everest`
+          : "";
       facts.push({
         icon: "climb",
-        text: markup`Total elevation gain: <strong>${formatNumber(totalGainFt)} ft</strong>.`,
+        text: markup`Climbed <strong>${formatNumber(climbFt)} ft</strong> ${period}${times}.`,
         category: "altitude",
-        priority: 8,
+        priority: times ? 9 : 8,
       });
-
-      const everestFt = 29029;
-      if (filteredStats.total_altitude_gain_ft > everestFt) {
-        const ratio = (
-          filteredStats.total_altitude_gain_ft / everestFt
-        ).toFixed(1);
-        facts.push({
-          icon: "altitude",
-          text: markup`You climbed <strong>${ratio}x</strong> Mount Everest in altitude!`,
-          category: "altitude",
-          priority: 9,
-        });
-      }
     }
 
     // Most common cruise altitude
@@ -350,14 +354,9 @@ export function generateFunFacts(
     ) {
       const cruiseAltFt = filteredStats.most_common_cruise_altitude_ft;
       const cruiseAltM = filteredStats.most_common_cruise_altitude_m;
-      // Above the field where a flight had no terrain in the export
-      const reference =
-        filteredStats.cruise_height_above_terrain === false
-          ? "above the field"
-          : "AGL";
       facts.push({
         icon: "ruler",
-        text: markup`Most common cruise: <strong>${formatNumber(cruiseAltFt)} ft</strong> ${reference} (<strong>${formatNumber(cruiseAltM)} m</strong>).`,
+        text: markup`Most common cruise: <strong>${formatNumber(cruiseAltFt)} ft</strong> (<strong>${formatNumber(cruiseAltM)} m</strong>) above sea level.`,
         category: "altitude",
         priority: 7,
       });

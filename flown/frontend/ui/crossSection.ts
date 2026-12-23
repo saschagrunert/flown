@@ -137,6 +137,10 @@ function toolOf(app: MapApp): CrossSectionTool {
   return featurePart(app, "crossSection", () => createTool(app));
 }
 
+/** Whether the page is pinched larger (followPageZoom in ui/appChrome.ts) */
+const pageZoomed = (): boolean =>
+  document.body.classList.contains("page-zoomed");
+
 /** Where the drawing of a line is */
 type Phase = "closed" | "placing" | "shown";
 
@@ -464,7 +468,8 @@ function createTool(app: MapApp): CrossSectionTool {
     const target = map();
     if (!target) return;
     target.getContainer().classList.remove("is-drawing-section");
-    if (panned) target.dragPan.enable();
+    // Not on a page pinched larger, which has the drag until it is back
+    if (panned && !pageZoomed()) target.dragPan.enable();
     if (zoomedOnDouble) target.doubleClickZoom.enable();
   };
 
@@ -492,7 +497,8 @@ function createTool(app: MapApp): CrossSectionTool {
   const startPlacing = (): void => {
     const target = map();
     if (target && phase !== "placing") {
-      panned = target.dragPan.isEnabled();
+      // Off for as long as the page is pinched larger, it is on after
+      panned = target.dragPan.isEnabled() || pageZoomed();
       target.dragPan.disable();
       // Two taps that place A and B would zoom the map in. The double tap
       // has no event to prevent (see keepMarkerTapsFromZoom), and switched
@@ -600,6 +606,17 @@ function createTool(app: MapApp): CrossSectionTool {
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (
+      phase !== "closed" &&
+      event.key === "Escape" &&
+      (event.target === widthSelect || event.target === referenceSelect)
+    ) {
+      // In a select of the panel it is the select's. Prevented, or the
+      // browser's CloseWatcher, which closes the tool on Back in the phone
+      // layout (watchBack in ui/mobileSheet.ts), takes it as well.
+      event.preventDefault();
+      return;
+    }
     // An Escape in a popup or on an airport's marker closes the popup, one
     // in a text field or a select is the field's; one on an end of the line
     // is the tool's

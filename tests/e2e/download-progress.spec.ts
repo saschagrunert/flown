@@ -101,7 +101,7 @@ test("the indicator fills while the year file arrives", async ({
   await expect(indicator).toBeHidden();
   await expect(bar).not.toHaveAttribute("aria-valuenow");
   await expect(bar).toHaveAttribute("hidden", "");
-  // The preload and the loader's fetch are still one request
+  // The page's early request and the loader's are still one
   expect(served).toBe(1);
   const segments = await page.evaluate(
     () => window.mapApp!.currentData?.path_segments.length ?? 0,
