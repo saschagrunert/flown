@@ -101,7 +101,7 @@ test.describe("Mobile breakpoint", () => {
     // Wrapped hides the control chrome for as long as it is showing, so
     // the columns are already display:none when the bar leaves
     await page.locator("#mobile-tab-wrapped").click();
-    await expect(page.locator("#wrapped-modal")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("#wrapped-modal")).toBeVisible();
 
     await resizeTo(page, DESKTOP);
 
@@ -115,7 +115,7 @@ test.describe("Mobile breakpoint", () => {
     page,
   }) => {
     await page.locator("#wrapped-btn").click();
-    await expect(page.locator("#wrapped-modal")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("#wrapped-modal")).toBeVisible();
 
     // The bar mounts while the chrome is already hidden by Wrapped
     await resizeTo(page, PHONE);

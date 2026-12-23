@@ -466,7 +466,7 @@ export async function openWrapped(page: Page): Promise<Locator> {
   const mobile = await usesMobileBar(page);
   await page.locator(mobile ? "#mobile-tab-wrapped" : "#wrapped-btn").click();
   const modal = page.locator("#wrapped-modal");
-  await expect(modal).toBeVisible({ timeout: 5000 });
+  await expect(modal).toBeVisible();
   await waitForWrappedCards(page);
   return modal;
 }

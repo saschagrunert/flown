@@ -226,7 +226,7 @@ test.describe("Wrapped and Export", () => {
     await wrappedBtn.press("Enter");
 
     const wrappedModal = page.locator("#wrapped-modal");
-    await expect(wrappedModal).toBeVisible({ timeout: 5000 });
+    await expect(wrappedModal).toBeVisible();
     await expect(wrappedModal.locator(".close-btn")).toBeFocused();
     await expect(page.locator("#left-buttons")).toHaveAttribute("inert", "");
     await expect(page.locator("#right-buttons")).toHaveAttribute("inert", "");
@@ -343,7 +343,7 @@ test.describe("Wrapped and Export", () => {
     await page.reload();
     await waitForAppReady(page);
     const modal = page.locator("#wrapped-modal");
-    await expect(modal).toBeVisible({ timeout: 5000 });
+    await expect(modal).toBeVisible();
     await modal.locator(".close-btn").click();
     await expect(modal).toBeHidden();
 
@@ -447,7 +447,7 @@ test.describe("Wrapped and Export", () => {
     await fakeHtmlToImage(page);
 
     const downloadPromise = page.waitForEvent("download", {
-      timeout: 10000,
+      timeout: 15000,
     });
     await page.locator("#export-btn").click();
 
@@ -542,7 +542,7 @@ test.describe("Wrapped and Export", () => {
     // the next export asks for the module under another one
     await page.unroute("**/html-to-image*");
     await fakeHtmlToImage(page);
-    const downloadPromise = page.waitForEvent("download", { timeout: 10000 });
+    const downloadPromise = page.waitForEvent("download", { timeout: 15000 });
     await page.locator("#export-btn").click();
 
     await downloadPromise;

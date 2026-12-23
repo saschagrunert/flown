@@ -196,7 +196,7 @@ test.describe("Filters and Statistics", () => {
       };
       await expect(page.locator("#stats-rail")).toBeVisible();
       // At rest it keeps the room of its pan (POPUP_PAN_PADDING_PX)
-      await expect.poll(room, { timeout: 10000 }).toBeGreaterThan(45);
+      await expect.poll(room, { timeout: 15000 }).toBeGreaterThan(45);
       await expect
         .poll(() => page.evaluate(() => window.mapApp!.map!.isMoving()))
         .toBe(false);
@@ -244,7 +244,7 @@ test.describe("Filters and Statistics", () => {
           const box = (await popup.boundingBox())!;
           return box.x - column.x - column.width;
         },
-        { timeout: 10000 },
+        { timeout: 15000 },
       )
       .toBeGreaterThan(45);
   });

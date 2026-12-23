@@ -50,6 +50,11 @@ function siteServer(site: Site) {
 export default defineConfig<object, SiteOptions>({
   testDir: "tests/e2e",
   timeout: 30000,
+  // What an expectation waits for comes at once on a desktop. A browser that
+  // draws in software beside three others got to it after more than the
+  // default 5 s, in another test each time, and each held back a deploy. One
+  // that never comes still fails, 10 s later.
+  expect: { timeout: isCI ? 15000 : 5000 },
   fullyParallel: true,
   forbidOnly: isCI,
   // A test that only passes on its retry is still a failure, not a green
