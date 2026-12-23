@@ -21,7 +21,7 @@ import {
   whenMapComplete,
 } from "../utils/mapHelpers";
 import { withTimeout } from "../utils/withTimeout";
-import { MAP_SOURCES } from "../utils/constants";
+import { MAP_BACKGROUND, MAP_SOURCES } from "../utils/constants";
 import { showToast } from "../utils/toast";
 import { EXPORT_UNAVAILABLE_MESSAGE, isAbortError } from "./uiToggles";
 
@@ -366,6 +366,10 @@ export async function exportImage(
     // The canvas is the map's CSS size times this; the clone keeps the
     // map's own layout
     pixelRatio: scale,
+    // The clone copies the computed inset too, which beside the statistics
+    // panel starts the map a panel in: cut off on the right, and empty on
+    // the left. `left` alone would lose to the copied inset-inline.
+    style: { inset: "0" },
     // html-to-image resolves font URLs through a base element, which
     // the site's content security policy blocks.
     skipFonts: true,
@@ -398,6 +402,16 @@ export async function exportImage(
   }
 }
 
+/**
+ * The text of a figure of the cards, whose units have their gap from the
+ * number as a margin, which the text alone lost ("122kt")
+ */
+function figureText(figure: Element): string {
+  const copy = figure.cloneNode(true) as Element;
+  for (const unit of copy.querySelectorAll(".stat-unit")) unit.before(" ");
+  return copy.textContent;
+}
+
 /** Save the year and the current Wrapped map together. Read the rendered
  * figures so untimed flights and all-years summaries match the dialog. */
 export async function exportPoster(
@@ -410,12 +424,16 @@ export async function exportPoster(
   await waitForExport(app, map, tapped, signal);
   if (signal.aborted) return;
   const year = app.selectedYear;
-  const title = document.getElementById("wrapped-year")?.textContent ?? year;
+  // The figures are of one aircraft's flights while one is selected
+  const aircraft = app.selectedAircraft === "all" ? "" : app.selectedAircraft;
+  const title =
+    (document.getElementById("wrapped-year")?.textContent ?? year) +
+    (aircraft && " · " + aircraft);
   const figures = Array.from(
     document.querySelectorAll("#wrapped-stats .stat-card"),
     (tile) => ({
       label: tile.querySelector(".stat-label")!.textContent,
-      value: tile.querySelector(".stat-value")!.textContent,
+      value: figureText(tile.querySelector(".stat-value")!),
     }),
   );
   const image = new Image();
@@ -426,7 +444,7 @@ export async function exportPoster(
   canvas.width = 1080;
   canvas.height = 1350;
   const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#0b111a";
+  ctx.fillStyle = MAP_BACKGROUND;
   ctx.fillRect(0, 0, 1080, 1350);
   ctx.fillStyle = "#77cdff";
   ctx.font = "600 36px Inter, sans-serif";
@@ -460,6 +478,10 @@ export async function exportPoster(
   });
   await deliverImage(
     canvas.toDataURL("image/jpeg", 0.95),
-    "flown_" + year + "_poster.jpg",
+    // Flights of the visitor's own can name an aircraft anything
+    "flown_" +
+      year +
+      (aircraft && "_" + aircraft.replace(/[^A-Za-z0-9-]+/g, "-")) +
+      "_poster.jpg",
   );
 }

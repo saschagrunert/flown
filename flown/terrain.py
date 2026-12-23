@@ -83,6 +83,10 @@ REQUIRE_TERRAIN_ENV = "FLOWN_REQUIRE_TERRAIN"
 # (calculations/groundProfile.ts), which this mirrors
 TAXI_KNOTS = 40
 TAXI_MIN_FIXES = 3
+# A row further than this above or below the one at the end of the path is
+# not on the field any more: the stretches the flights of data/ taxied span
+# up to 300 ft, with the drift of a receiver that has not settled yet
+TAXI_MAX_RANGE_FT = 300
 
 
 class TileSource(Protocol):
@@ -478,7 +482,9 @@ def _field_offset_ft(
     row without a time: its speed is the average of a line without times
     (``calculate_fallback_groundspeed``), the same for every row, and a
     flight of circuits whose average was below ``TAXI_KNOTS`` taxied all
-    of its way at the median of its altitudes.
+    of its way at the median of its altitudes. And so does a row more than
+    ``TAXI_MAX_RANGE_FT`` above or below the first: a paramotor or a balloon
+    never flies as fast as ``TAXI_KNOTS``, and taxied its cruise as well.
     """
     taxiing = _taxiing(rows, order)
     if not taxiing:
@@ -496,6 +502,11 @@ def _taxiing(rows: Sequence[SegmentRow], order: Iterable[int]) -> list[int]:
     for index in order:
         row = rows[index]
         if len(row) <= TIME or not 0 < row[SPEED] < TAXI_KNOTS:
+            break
+        if (
+            taxiing
+            and abs(row[ALTITUDE] - rows[taxiing[0]][ALTITUDE]) > TAXI_MAX_RANGE_FT
+        ):
             break
         taxiing.append(index)
     return taxiing if len(taxiing) >= TAXI_MIN_FIXES else []

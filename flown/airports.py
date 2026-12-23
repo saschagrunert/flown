@@ -34,6 +34,7 @@ from .airport_lookup import (
 from .constants import (
     AIRPORT_DISTANCE_THRESHOLD_KM,
     AIRPORT_GRID_SIZE_DEGREES,
+    AIRPORT_MAX_FLOWN_KM,
     LANDING_FALLBACK_ALTITUDE_M,
     LANDING_MAX_ALTITUDE_M,
     LANDING_STOP_KNOTS,
@@ -43,10 +44,14 @@ from .constants import (
     PATH_SAMPLE_MIN_SIZE,
 )
 from .date_tokens import strip_dates
-from .geometry import KM_PER_DEGREE, haversine_distance, window_knots
+from .export_pipeline import without_altitude_spikes
+from .geometry import KM_PER_DEGREE, flight_span, haversine_distance, window_knots
 from .logger import logger
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from .landings import FlightLandings
     from .types import FlightPath, FlightPathGroup, PathMetadata
 
 __all__ = [
@@ -433,10 +438,91 @@ class _Entry(NamedTuple):
     is_at_path_end: bool
 
 
+class _Misplaced:
+    """The airports whose flights were never near them, to warn of them.
+
+    Kept until every path is looked at: a file gets one warning.
+    """
+
+    def __init__(
+        self,
+        trim_metres: float,
+        landings: Sequence[FlightLandings | None] | None = None,
+    ) -> None:
+        self._max_km = AIRPORT_MAX_FLOWN_KM + trim_metres / 1000
+        self._landings = landings
+        self._by_file: dict[str, list[str]] = {}
+
+    def left_out(
+        self,
+        index: int,
+        path: FlightPath,
+        metadata: PathMetadata,
+        name: str,
+        is_at_path_end: bool,
+    ) -> bool:
+        """Whether an end of ``path`` is too far from ``name`` to be its airport.
+
+        A logger that ran on a drive to the field or home from it started or
+        stopped elsewhere, so an end of the recording that is too far away
+        does not settle it. The airport stays when the landings of the path
+        at ``index`` put the first takeoff or the last full stop there. They
+        come first, as they know the fields: by the times alone a drive over
+        a hill on a fast road looks like the takeoff or the landing. Where
+        they do not have it (a field without runways in the list, a landing
+        the logger missed), it is where the flight began or ended by the
+        times (``geometry.flight_span``, of the altitudes without their
+        glitches, which hide a landing roll), and the end of the recording
+        where those do not tell. Any fix near the airport would not do: a
+        round trip that was cut short has those of its start, but no full
+        stop. Never for an airport whose place the database does not know.
+        """
+        code = airport_icao_code(_airport_at(name, is_at_path_end))
+        coords = lookup_airport_coordinates(code) if code else None
+        if coords is None:
+            return False
+        end = path[-1 if is_at_path_end else 0]
+        km = haversine_distance(end.lat, end.lon, coords[0], coords[1])
+        if km > self._max_km:
+            if self._landed_at(index, is_at_path_end) == code:
+                return False
+            flown = flight_span(without_altitude_spikes(path))[is_at_path_end]
+            if flown is not None:
+                end = path[flown]
+                km = haversine_distance(end.lat, end.lon, coords[0], coords[1])
+        if km <= self._max_km:
+            return False
+        airport = extract_airport_name(name, is_at_path_end) or code
+        source = metadata.get("source") or metadata.get("filename") or ""
+        self._by_file.setdefault(source, []).append(
+            f"no arrival at {airport}, the flight ends {km:.0f} km from it"
+            if is_at_path_end
+            else f"no departure from {airport}, the flight starts {km:.0f} km from it"
+        )
+        return True
+
+    def _landed_at(self, index: int, is_at_path_end: bool) -> str | None:
+        """The field the landings of a path found at one of its ends."""
+        found = self._landings[index] if self._landings is not None else None
+        if found is None:
+            return None
+        return found.arrival if is_at_path_end else found.departure
+
+    def warn(self) -> None:
+        """Name every file with such an airport, once."""
+        for source, found in self._by_file.items():
+            logger.warning(
+                "%s: %s (a recording cut short, or a wrong name?)",
+                source,
+                "; ".join(found),
+            )
+
+
 def _add_departures(
     entries: list[_Entry],
     all_path_metadata: list[PathMetadata],
     all_path_groups: FlightPathGroup,
+    misplaced: _Misplaced,
 ) -> None:
     """Register the start point every path reported in its metadata.
 
@@ -457,7 +543,8 @@ def _add_departures(
     them one airport to it. Only a code the airport database knows names
     one, or a name that is nothing but a code ("EDXX"; see
     ``known_icao_codes``): "SOLO flight" is free text, and so is "EDXX
-    Home strip".
+    Home strip". Nor does an airport the flight never started near (see
+    ``_Misplaced``).
     """
     for idx, metadata in enumerate(all_path_metadata):
         start_point = metadata["start_point"]
@@ -488,6 +575,8 @@ def _add_departures(
         if is_mid_flight_start(path, start_alt, reference):
             logger.debug("Skipping mid-flight start '%s'", airport_name)
             continue
+        if misplaced.left_out(idx, path, metadata, name, False):
+            continue
 
         entries.append(_Entry(start_lat, start_lon, name, idx, False))
 
@@ -515,6 +604,7 @@ def _add_arrivals(
     entries: list[_Entry],
     all_path_metadata: list[PathMetadata],
     all_path_groups: FlightPathGroup,
+    misplaced: _Misplaced,
 ) -> None:
     """Register the end point of every path with an arrival airport.
 
@@ -522,7 +612,8 @@ def _add_arrivals(
     name, the field of the last full-stop landing (see ``route_airports``):
     only they say which airport the end belongs to. The arrival is only
     registered when the path actually ends in a landing, under the arrival
-    airport's own name.
+    airport's own name, and near that airport (see ``_Misplaced``): over low
+    ground the cruise of a recording cut short is as low as a landing.
     """
     for idx, path in enumerate(all_path_groups):
         if len(path) <= 1 or idx >= len(all_path_metadata):
@@ -539,9 +630,10 @@ def _add_arrivals(
 
         elevation = airport_elevation(end_airport, True)
         reference = reference_altitude(path, elevation)
-        if is_valid_landing(path, end.alt, reference) or (
-            elevation is None and _slow_arrival(path)
-        ):
+        if (
+            is_valid_landing(path, end.alt, reference)
+            or (elevation is None and _slow_arrival(path))
+        ) and not misplaced.left_out(idx, path, metadata, end_airport, True):
             entries.append(_Entry(end.lat, end.lon, end_airport, idx, True))
             logger.debug(
                 "Processed arrival airport for '%s' at %sm altitude",
@@ -555,6 +647,8 @@ def deduplicate_airports(
     all_path_groups: FlightPathGroup,
     *,
     endpoints: dict[tuple[int, bool], str] | None = None,
+    trim_metres: float = 0,
+    landings: Sequence[FlightLandings | None] | None = None,
 ) -> list[AirportData]:
     """Deduplicate airports by location using spatial grid indexing.
 
@@ -566,10 +660,16 @@ def deduplicate_airports(
     whichever came first in the input; the airports are then returned in
     the order the input first mentions them. When supplied, ``endpoints``
     records the marker name at each accepted (path index, is arrival).
+    ``trim_metres`` is what ``--trim-ends`` left out around both ends of the
+    paths, which may start and end as much further from their airports.
+    ``landings`` are those of the paths, in their order, where they are known:
+    they tell the airports of a flight whose logger ran on a drive as well.
     """
     entries: list[_Entry] = []
-    _add_departures(entries, all_path_metadata, all_path_groups)
-    _add_arrivals(entries, all_path_metadata, all_path_groups)
+    misplaced = _Misplaced(trim_metres, landings)
+    _add_departures(entries, all_path_metadata, all_path_groups, misplaced)
+    _add_arrivals(entries, all_path_metadata, all_path_groups, misplaced)
+    misplaced.warn()
 
     def has_code(entry: _Entry) -> bool:
         return (

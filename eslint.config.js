@@ -112,6 +112,28 @@ export default defineConfig(
     },
   },
   {
+    // The layers below the interface do not import it, not even its types:
+    // one such import tied the store and everything that reads it to every
+    // manager, and a value import could pull interface code into the
+    // workers. The entry points of the lazy bundles, whose types
+    // services/featureLoader.ts names, are not matched.
+    files: ["flown/frontend/{calculations,utils,state,services}/**/*.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "(^|/)(ui/|mapApp$)",
+              message:
+                "ui/ and mapApp.ts import this layer, not the other way round; shared types go into types.ts.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["**/*.test.ts", "tests/**/*.ts"],
     rules: {
       // Allow unbound methods in tests (common pattern with mocks/spies)
@@ -126,6 +148,17 @@ export default defineConfig(
         console: "readonly",
         process: "readonly",
         URL: "readonly",
+      },
+    },
+  },
+  {
+    // Published as it is, and run by the page
+    files: ["flown/static/start.js"],
+    languageOptions: {
+      globals: {
+        document: "readonly",
+        location: "readonly",
+        window: "readonly",
       },
     },
   },

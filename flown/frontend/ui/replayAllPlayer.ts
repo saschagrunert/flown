@@ -125,8 +125,9 @@ const LASTING_FADE_S = 1e9;
 
 /**
  * Plays every flight of a run at once, or one after another, on the map of
- * `app`. It needs no panel and changes no state of the app, so another
- * part of it (Wrapped's intro) can play it under its own camera;
+ * `app`. It needs no panel and changes no state of the app, but for the
+ * heading its orbit notes (ReplayState.bearingBefore), so another part of
+ * it (Wrapped's intro) can play it under its own camera;
  * ReplayAllControls is the one that makes it a replay of the map.
  */
 export class ReplayAllPlayer {
@@ -140,8 +141,8 @@ export class ReplayAllPlayer {
   private lasting = false;
   /** Whether the clock runs */
   playing = false;
-  /** Whether the camera turns round the middle of the map while it plays */
-  orbit = false;
+  /** Whether the camera turns round the middle of the map (see orbit) */
+  private orbiting = false;
   /** Told on every frame the clock moved, and as it starts, stops or pauses */
   onChange: (() => void) | null = null;
   /**
@@ -227,8 +228,23 @@ export class ReplayAllPlayer {
     // A destroyed app leaves the map as it is, but no frame runs on for it
     signal.addEventListener("abort", () => {
       this.pause();
+      this.halt();
       this.following?.abort();
     });
+  }
+
+  /**
+   * Whether the camera turns round the middle of the map, also while the
+   * clock is paused or has come to the end, with the whole heat on show
+   */
+  get orbit(): boolean {
+    return this.orbiting;
+  }
+
+  set orbit(on: boolean) {
+    this.orbiting = on;
+    // Off, the next frame lets the camera rest (see tick)
+    if (on && this.active) this.schedule();
   }
 
   /** Whether its shaders did not work in the map's context */
@@ -381,25 +397,37 @@ export class ReplayAllPlayer {
     if (!this.active || this.playing) return;
     if (this.time >= this.end()) this.time = 0;
     this.playing = true;
-    this.lastFrame = null;
-    this.frame = requestAnimationFrame(this.tick);
+    this.schedule();
     this.onChange?.();
   }
 
-  /** Hold the clock where it is */
+  /** Hold the clock where it is; an orbit goes on */
   pause(): void {
     if (!this.playing) return;
     this.playing = false;
+    if (!this.orbiting) this.halt();
+    this.onChange?.();
+  }
+
+  /** Start the frames, unless they run already */
+  private schedule(): void {
+    if (this.frame !== null) return;
+    this.lastFrame = null;
+    this.frame = requestAnimationFrame(this.tick);
+  }
+
+  /** End the frames, and let the camera rest */
+  private halt(): void {
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.frame = null;
     this.rest();
-    this.onChange?.();
   }
 
   /** Take the run off the map, and let go of its points */
   stop(): void {
     const wasActive = this.active;
     this.pause();
+    this.halt();
     this.following?.abort();
     this.following = null;
     this.keep = null;
@@ -485,40 +513,49 @@ export class ReplayAllPlayer {
   private readonly tick = (now: number): void => {
     this.frame = null;
     const map = this.app.map;
-    if (!this.playing || !map) return;
-    if (!this.orbit) this.rest();
+    if (!map) return;
+    if (!this.orbiting) this.rest();
+    const played = this.playing;
+    if (!played && !this.orbiting) return;
     const step =
       this.lastFrame === null
         ? 0
         : Math.min(Math.max(now - this.lastFrame, 0) / 1000, MAX_FRAME_S);
     this.lastFrame = now;
-    const before = this.time;
-    this.time += step * this.speed;
-    this.landedFrom(before);
-    // Played to the end once the last trail has faded (see end)
-    const end = this.end();
-    if (this.time >= end) {
-      this.time = end;
-      this.playing = false;
+    if (played) {
+      const before = this.time;
+      this.time += step * this.speed;
+      this.landedFrom(before);
+      // Played to the end once the last trail has faded (see end)
+      const end = this.end();
+      if (this.time >= end) {
+        this.time = end;
+        this.playing = false;
+      }
     }
     // Not while the camera moves: a jump would end the fit's animation, or
     // turn the map under a finger; nor on a map without its WebGL context
     if (
-      this.orbit &&
+      this.orbiting &&
       step > 0 &&
       !prefersReducedMotion() &&
       !map.isMoving() &&
       !hasLostContext(map)
     ) {
+      const bearing = map.getBearing();
+      this.app.replayState.bearingBefore ??= bearing;
       map.jumpTo(
-        { bearing: map.getBearing() + ORBIT_DEG_PER_S * step },
+        { bearing: bearing + ORBIT_DEG_PER_S * step },
         REPLAY_CAMERA_MOVE,
       );
       this.orbited = true;
     }
+    if (this.playing || this.orbiting) {
+      this.frame = requestAnimationFrame(this.tick);
+    } else this.rest();
+    // The jump of the orbit draws the map by itself
+    if (!played) return;
     map.triggerRepaint();
-    if (this.playing) this.frame = requestAnimationFrame(this.tick);
-    else this.rest();
     this.onChange?.();
   };
 

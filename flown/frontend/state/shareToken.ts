@@ -268,23 +268,50 @@ function readSelection(input: BitReader): number[] {
   return ids;
 }
 
-export function unpack(token: string): URLSearchParams {
+/** A year of the token, or "all" */
+function readYear(input: BitReader): string {
+  return input.bit() ? "all" : String(input.uint(YEAR_BITS));
+}
+
+/** The characters of a token after its version and its check, which it passes */
+function tokenBody(token: string): string {
   const version = BASE64URL.indexOf(token.charAt(0));
-  let body = token.slice(1);
-  if (version === FORMAT_VERSION) {
-    const check = body.slice(0, CHECK_CHARS);
-    body = body.slice(CHECK_CHARS);
-    if (check !== checksum(body)) fail();
-  } else if (version !== 0) {
+  const body = token.slice(1);
+  if (version === 0) return body;
+  const rest = body.slice(CHECK_CHARS);
+  if (
+    version !== FORMAT_VERSION ||
+    checksum(rest) !== body.slice(0, CHECK_CHARS)
+  )
     fail();
+  return rest;
+}
+
+/**
+ * The year of a link's token, the first of its fields, or null for a token
+ * without one or that is not one. All that yearPreload.ts reads of it: the
+ * script goes ahead of the app, and has no room for the rest.
+ */
+export function shareTokenYear(token: string): string | null {
+  if (token.length > MAX_SHARE_TOKEN_LENGTH) return null;
+  try {
+    const input = new BitReader(tokenBody(token));
+    const dated = input.bit();
+    input.uint(FIELDS.length - 1 + FLAGS.length);
+    return dated ? readYear(input) : null;
+  } catch {
+    return null;
   }
-  const input = new BitReader(body);
+}
+
+export function unpack(token: string): URLSearchParams {
+  const input = new BitReader(tokenBody(token));
   const present = new Set(FIELDS.filter(() => input.bit()));
   const flags = FLAGS.filter(() => input.bit());
 
   const params = new URLSearchParams();
   if (present.has("y")) {
-    params.set("y", input.bit() ? "all" : String(input.uint(YEAR_BITS)));
+    params.set("y", readYear(input));
   }
   if (present.has("a")) params.set("a", readText(input));
   if (present.has("v")) {

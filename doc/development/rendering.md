@@ -10,7 +10,8 @@ it up, is in [Heat](heat.md).
 
 What moves the map during a replay is in `ui/replayCamera.ts`, apart from the
 renderer that draws the trail. By default the camera only pans once the airplane
-nears the edge of the map, as a critically damped spring (`dampStep` in
+nears the edge of the map above the replay panel (`ui/visibleMap.ts`), until it
+is back in the middle of that part, as a critically damped spring (`dampStep` in
 `ui/chaseCamera.ts`) moved by one `jumpTo` a frame: an `easeTo` asked for on
 every frame starts from rest on every frame and stutters. Auto-zoom zooms out
 when the pan cannot keep up. MapLibre ends every `jumpTo` with `moveend` (and
@@ -22,6 +23,13 @@ events itself, untagged, once a frame passes without a jump, every
 `CAMERA_REST_MS` (1 s) while it keeps moving, as a chase does, and as a chase
 gives the map back, before the view from before it eases in.
 
+What centres on the airplane (auto-zoom, a drag of the slider, the zoom out)
+aims at that same middle, by an offset of the move (`ReplayCamera.aimBelow`)
+rather than the map's padding, which would stay and shift the user's own moves.
+The fit to the whole flight leaves more room above the panel than the margin the
+follow starts at, so an overview stays still; `ReplayManager.layOutAgain` fits
+it anew after a `resize` of the map that still shows it.
+
 ### Chase view
 
 The chase view (`ui/chaseCamera.ts`) drives bearing, pitch, zoom and centre on
@@ -32,11 +40,12 @@ airplane's height as the ribbons draw it (`elevation` in the camera options,
 with `setCenterClampedToGround(false)` while it chases), so the zoom is the
 camera's distance to the airplane and does not change over a valley or a ridge.
 The airplane sits at `CHASE_SCREEN_Y` (0.6) of the height between the top of the
-map and the replay panel; that height is measured again after a `resize` of the
-map or a change of the panel's size (a `ResizeObserver`), not on every frame.
-MapLibre's `project` knows no height but the ground's, so the airplane marker,
-upright (`pitchAlignment: "viewport"`) while chasing, is placed by the camera's
-own projection (`projectRelative`), which matches MapLibre's to a pixel.
+map and the replay panel, which the follow above goes by as well; that height is
+measured again after a `resize` of the map or a change of the panel's size (a
+`ResizeObserver`), not on every frame. MapLibre's `project` knows no height but
+the ground's, so the airplane marker, upright (`pitchAlignment: "viewport"`)
+while chasing, is placed by the camera's own projection (`projectRelative`),
+which matches MapLibre's to a pixel.
 
 The bearing follows the smoothed heading with a time constant of three seconds
 of the flight, held between 0.2 and 1 s of the replay, led by the turn rate (at

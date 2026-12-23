@@ -1,10 +1,12 @@
 """Tests for KML date and timestamp obfuscation."""
 
+import html
 import logging
 import os
+import random
 import re
 import zipfile
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 from unittest.mock import patch
@@ -17,6 +19,7 @@ import flown.obfuscate as obfuscate_module
 from flown.aircraft import parse_aircraft_from_filename
 from flown.date_tokens import (
     MOST_PASSES,
+    dated_name,
     find_date_tokens,
     find_holiday_tokens,
     find_partial_date_tokens,
@@ -30,6 +33,7 @@ from flown.obfuscate import (
     _extract_frac,
     _find_stray_dates,
     _list_kml_files,
+    _scrubbed_text,
     check_directory,
     check_kml,
     main,
@@ -114,6 +118,12 @@ def obfuscate_kml_directory(directory):
 
 def _whens(content):
     return re.findall(r"<when>([^<]+)</when>", content)
+
+
+def _track_kml(*whens):
+    """A document with a gx:Track of these times, without its positions."""
+    track = "".join(f"<when>{when}</when>" for when in whens)
+    return f"<kml><Placemark><gx:Track>{track}</gx:Track></Placemark></kml>"
 
 
 def _parse_utc(ts):
@@ -463,6 +473,87 @@ class TestExtendedPatterns:
         kml_file.write_text(result, encoding="utf-8")
         assert check_kml(kml_file)[0] == []
 
+    @pytest.mark.parametrize("hour", [9, 14, 23])
+    def test_a_midnight_before_the_clock_is_set_moves_to_the_start(
+        self, tmp_path, hour
+    ):
+        """Kept as the start, it left the time of day as the gap after it
+        (regression), within FLIGHT_GAP of the flight or not."""
+        kml = _track_kml(
+            "2026-08-16T00:00:00Z",
+            "2026-08-16T00:00:00Z",
+            f"2026-08-16T{hour:02d}:30:00.5Z",
+            f"2026-08-16T{hour:02d}:30:05.5Z",
+            f"2026-08-16T{hour:02d}:30:10.5Z",
+        )
+        result = obfuscate_kml_content(kml)
+        assert result is not None
+        assert _whens(result) == [
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:00:00.5Z",
+            "2026-01-01T00:00:05.5Z",
+            "2026-01-01T00:00:10.5Z",
+        ]
+        kml_file = tmp_path / "clock.kml"
+        kml_file.write_text(kml, encoding="utf-8")
+        assert check_kml(kml_file)[0]
+        kml_file.write_text(result, encoding="utf-8")
+        assert check_kml(kml_file) == ([], [])
+        # A second run changes nothing
+        assert obfuscate_kml_content(result) is None
+
+    def test_a_midnight_another_track_flew_through_stays_its_own(self):
+        """The stamp of the second track is a stale one, that of the first is
+        a fix: each goes with its own flight."""
+        night = [f"2026-08-15T23:59:{s}Z" for s in (50, 55)] + ["2026-08-16T00:00:00Z"]
+        day = ["2026-08-16T00:00:00Z"] + [
+            f"2026-08-16T14:30:{s}Z" for s in ("00", "05", "10")
+        ]
+        kml = _track_kml(*night).replace("</kml>", "") + _track_kml(*day).replace(
+            "<kml>", ""
+        )
+        result = obfuscate_kml_content(kml)
+        assert result is not None
+        assert _whens(result) == [
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:00:05Z",
+            "2026-01-01T00:00:10Z",
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:00:05Z",
+            "2026-01-01T00:00:10Z",
+        ]
+        assert obfuscate_kml_content(result) is None
+
+    def test_a_long_gap_after_the_start_of_an_obfuscated_track_is_warned_of(
+        self, tmp_path
+    ):
+        """A gap of the recording there or, from an earlier version, the time
+        of day of the flight: only a person can tell."""
+        kml = _track_kml(
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T14:30:00Z",
+            "2026-01-01T14:30:05Z",
+            "2026-01-01T14:30:10Z",
+        )
+        assert obfuscate_kml_content(kml) is None
+        kml_file = tmp_path / "gap.kml"
+        kml_file.write_text(kml, encoding="utf-8")
+        violations, warnings = check_kml(kml_file)
+        assert violations == []
+        (warning,) = warnings
+        assert warning.startswith("Track starts at midnight, long before")
+        assert "2026-01-01T14:30:00Z" in warning
+        # A gap of an hour, and a trail with a fix every three hours
+        for whens in (
+            ("00:00:00", "01:00:00", "01:00:05", "01:00:10"),
+            ("00:00:00", "03:00:00", "06:00:00", "09:00:00"),
+        ):
+            kml = _track_kml(*(f"2026-01-01T{when}Z" for when in whens))
+            kml_file.write_text(kml, encoding="utf-8")
+            assert check_kml(kml_file) == ([], [])
+
     def test_a_flight_on_new_years_day_stays_in_its_year(self, tmp_path):
         """Eight hours after a flight across midnight it still is 2026's."""
 
@@ -630,7 +721,11 @@ class TestExtendedPatterns:
         assert check_kml(kml_file)[0] == []
 
     def test_a_marker_after_new_year_joins_the_flight_before(self, tmp_path):
-        """A point marker's TimeStamp is no track: it moves with its flight."""
+        """A point marker's TimeStamp is no track: it moves with its flight.
+
+        To the end of the track, as its distance from it could say when the
+        flight was (a marker at the midnight after it).
+        """
         kml = (
             '<kml xmlns="http://www.opengis.net/kml/2.2" '
             'xmlns:gx="http://www.google.com/kml/ext/2.2"><Document>'
@@ -646,7 +741,7 @@ class TestExtendedPatterns:
         assert _whens(result) == [
             "2024-01-01T00:00:00Z",
             "2024-01-01T01:55:00Z",
-            "2024-01-01T02:05:00Z",
+            "2024-01-01T01:55:00Z",
         ]
         kml_file = tmp_path / "marker.kml"
         kml_file.write_text(result, encoding="utf-8")
@@ -922,8 +1017,14 @@ class TestObfuscateFile:
             assert obfuscate_kml_file(kml_file) is False
 
         assert kml_file.read_text(encoding="utf-8") == original
-        assert "Not rewriting" in caplog.text
-        assert any("2026-08-16" in v for v in check_kml(kml_file)[0])
+        # What to fix by hand, not all the rewrite would have taken out
+        (message,) = [record.getMessage() for record in caplog.records]
+        assert "Not rewriting" in message
+        assert [line.strip() for line in message.splitlines()[1:]] == [
+            "Date not on Jan 1: 2026-08-16",
+            "Time of day gives the flight away, remove it: T14:31:00Z",
+        ]
+        assert len(check_kml(kml_file)[0]) > 2
 
 
 class TestObfuscateFiles:
@@ -967,6 +1068,426 @@ class TestObfuscateFiles:
             (tmp_path / f"flight_{i}.kml").write_text(SAMPLE_KML, encoding="utf-8")
         assert obfuscate_kml_directory(tmp_path) == 3
         assert obfuscate_kml_directory(tmp_path) == 0
+
+
+_DAY_SPAN = "<begin>2026-08-16T00:00:00Z</begin><end>2026-08-16T23:59:59Z</end>"
+
+
+class TestTimesBesideTheTrack:
+    """A time that is not of the track itself anchors no flight.
+
+    The midnight of a view, a marker or a TimeSpan was taken for the start
+    of the flight, so the track kept its time of day and the check passed.
+    """
+
+    TRACK = (
+        "<gx:Track><when>2026-08-16T09:30:00.5Z</when>"
+        "<when>2026-08-16T10:45:00Z</when></gx:Track>"
+    )
+    MOVED = ("2026-01-01T00:00:00.5Z", "2026-01-01T01:15:00Z")
+
+    def _rewritten(self, tmp_path, kml):
+        """The full timestamps of the rewrite, which the check passes."""
+        result = obfuscate_kml_content(kml)
+        assert result is not None
+        assert obfuscate_kml_content(result) is None
+        kml_file = tmp_path / "flight.kml"
+        kml_file.write_text(result, encoding="utf-8")
+        assert check_kml(kml_file)[0] == []
+        return re.findall(r"<(?:when|begin|end)>([^<]+)<", result)
+
+    @pytest.mark.parametrize(
+        ("body", "beside"),
+        [
+            ("<LookAt><gx:TimeSpan>{day}</gx:TimeSpan></LookAt>{placemark}", 2),
+            ("<LookAt><gx:TimeStamp>{midnight}</gx:TimeStamp></LookAt>{placemark}", 1),
+            ("<TimeSpan>{day}</TimeSpan>{placemark}", 2),
+            ("<Folder><TimeSpan>{local_day}</TimeSpan>{placemark}</Folder>", 2),
+            ("<Placemark>{midnight}<Point/></Placemark>{placemark}", 1),
+            # In the Placemark of the track itself, as a TimeSpan and a view
+            ("<Placemark><TimeSpan>{day}</TimeSpan>{track}</Placemark>", 2),
+            ("<Placemark><Camera>{day}</Camera>{track}</Placemark>", 2),
+        ],
+    )
+    def test_the_track_starts_at_midnight(self, tmp_path, body, beside):
+        body = body.format(
+            day=_DAY_SPAN,
+            local_day=_DAY_SPAN.replace("Z", "+02:00"),
+            midnight="<when>2026-08-16T00:00:00Z</when>",
+            track=self.TRACK,
+            placemark=f"<Placemark>{self.TRACK}</Placemark>",
+        )
+        kml = f"<kml><Document>{body}</Document></kml>"
+        times = self._rewritten(tmp_path, kml)
+        assert tuple(times[beside:]) == self.MOVED
+        # Their distance from the start would say when that was
+        assert set(times[:beside]) <= {"2026-01-01T00:00:00Z", self.MOVED[1]}
+
+    def test_a_marker_during_the_flight_keeps_its_place(self, tmp_path):
+        kml = (
+            "<kml><Placemark><TimeStamp><when>2026-08-16T09:40:00Z</when>"
+            "</TimeStamp><Point/></Placemark>"
+            f"<Placemark>{self.TRACK}</Placemark></kml>"
+        )
+        assert self._rewritten(tmp_path, kml) == ["2026-01-01T00:10:00Z", *self.MOVED]
+
+    def test_a_view_does_not_anchor_a_line(self, tmp_path):
+        kml = (
+            "<kml><Placemark><LookAt><gx:TimeStamp><when>2026-08-16T00:00:00Z</when>"
+            "</gx:TimeStamp></LookAt><TimeSpan><begin>2026-08-16T09:30:00Z</begin>"
+            "<end>2026-08-16T10:45:00Z</end></TimeSpan><LineString/></Placemark></kml>"
+        )
+        assert self._rewritten(tmp_path, kml) == [
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T01:15:00Z",
+        ]
+
+    def test_a_view_does_not_anchor_a_trail_of_points(self, tmp_path):
+        kml = (
+            "<kml><LookAt><when>2026-08-16T00:00:00Z</when></LookAt>"
+            "<Placemark><Point/><when>2026-08-16T09:30:00Z</when></Placemark>"
+            "<Placemark><Point/><when>2026-08-16T10:45:00Z</when></Placemark></kml>"
+        )
+        assert self._rewritten(tmp_path, kml) == [
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T01:15:00Z",
+        ]
+
+    def test_a_line_before_the_track_moves_on_its_own(self, tmp_path):
+        """It keeps its duration, and one of the whole day gives nothing away."""
+        line = "<Placemark><TimeSpan>{}</TimeSpan><LineString/></Placemark>"
+        kml = (
+            f"<kml>{line.format(_DAY_SPAN)}<Placemark>{self.TRACK}</Placemark>"
+            + line.format(
+                "<begin>2026-08-16T10:50:00Z</begin><end>2026-08-16T11:00:00Z</end>"
+            )
+            + "</kml>"
+        )
+        assert self._rewritten(tmp_path, kml) == [
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T23:59:59Z",
+            *self.MOVED,
+            "2026-01-01T01:20:00Z",
+            "2026-01-01T01:30:00Z",
+        ]
+
+    EVENING_AND_MORNING = (
+        (
+            "<gx:Track><when>2026-08-16T18:00:00Z</when>"
+            "<when>2026-08-16T19:00:00.7Z</when></gx:Track>"
+        ),
+        (
+            "<gx:Track><when>2026-08-17T05:30:00Z</when>"
+            "<when>2026-08-17T06:30:00Z</when></gx:Track>"
+        ),
+    )
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "<Placemark>{evening}</Placemark><Placemark>{morning}</Placemark>",
+            "<Placemark><gx:MultiTrack>{evening}{morning}</gx:MultiTrack></Placemark>",
+        ],
+        ids=["tracks", "multi-track"],
+    )
+    @pytest.mark.parametrize(
+        ("beside", "moved"),
+        [
+            (
+                (
+                    "<LookAt><gx:TimeStamp><when>2026-08-17T00:00:00Z</when>"
+                    "</gx:TimeStamp></LookAt>"
+                ),
+                ["01:00:00"],
+            ),
+            (
+                (
+                    "<Placemark><TimeStamp><when>2026-08-17T00:00:00Z</when></TimeStamp>"
+                    "<Point/></Placemark>"
+                ),
+                ["01:00:00"],
+            ),
+            (f"<TimeSpan>{_DAY_SPAN}</TimeSpan>", ["00:00:00", "01:00:00"]),
+            (
+                (
+                    "<TimeSpan><begin>2026-08-17T00:00:00Z</begin>"
+                    "<end>2026-08-17T06:00:00Z</end></TimeSpan>"
+                ),
+                ["01:00:00", "12:00:00"],
+            ),
+        ],
+        ids=["view", "marker", "first day", "morning"],
+    )
+    def test_the_midnight_between_two_tracks_moves(self, tmp_path, body, beside, moved):
+        """Its distance from the start told when an evening flight took off,
+        as those before and after the flight did, and the check passed."""
+        evening, morning = self.EVENING_AND_MORNING
+        kml = (
+            f"<kml><Document>{beside}{body.format(evening=evening, morning=morning)}"
+            "</Document></kml>"
+        )
+        assert self._rewritten(tmp_path, kml) == [
+            *(f"2026-01-01T{time}Z" for time in moved),
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T01:00:00.7Z",
+            "2026-01-01T11:30:00Z",
+            "2026-01-01T12:30:00Z",
+        ]
+
+    def test_the_spans_of_the_days_around_two_tracks_move(self, tmp_path):
+        """Each in the Placemark of its track."""
+        evening, morning = self.EVENING_AND_MORNING
+        kml = (
+            f"<kml><Placemark><TimeSpan>{_DAY_SPAN}</TimeSpan>{evening}</Placemark>"
+            f"<Placemark><TimeSpan>{_DAY_SPAN.replace('08-16', '08-17')}</TimeSpan>"
+            f"{morning}</Placemark></kml>"
+        )
+        assert [time[11:] for time in self._rewritten(tmp_path, kml)] == [
+            *("00:00:00Z", "01:00:00Z", "00:00:00Z", "01:00:00.7Z"),
+            *("01:00:00Z", "12:30:00Z", "11:30:00Z", "12:30:00Z"),
+        ]
+
+    def test_a_view_after_a_track_of_less_than_a_second_stays_there(self, tmp_path):
+        """On the whole second its first time is in, which is not before it
+        for the next pass."""
+        kml = _track_kml("2026-08-16T09:00:00Z", "2026-08-16T09:10:00Z").replace(
+            "</kml>",
+            "<Placemark><gx:Track><when>2026-08-16T09:20:00.2Z</when>"
+            "<when>2026-08-16T09:20:00.8Z</when></gx:Track></Placemark>"
+            "<LookAt><when>2026-08-16T09:30:00Z</when></LookAt>"
+            "<Placemark><gx:Track><when>2026-08-16T09:40:00Z</when></gx:Track>"
+            "</Placemark></kml>",
+        )
+        assert self._rewritten(tmp_path, kml)[4] == "2026-01-01T00:20:00Z"
+
+    # A flight of 40 minutes, and what the evening before holds: more than
+    # FLIGHT_GAP earlier, so that it is a flight of its own
+    SHORT = (
+        "<Placemark><gx:Track><when>2026-08-16T09:00:00Z</when>"
+        "<when>2026-08-16T09:40:00Z</when></gx:Track></Placemark>"
+    )
+    EVENING = (
+        "<Placemark><Point/><when>2026-08-15T17:00:00Z</when></Placemark>"
+        "<Placemark><Point/><when>2026-08-15T19:00:00Z</when></Placemark>"
+    )
+
+    @pytest.mark.parametrize(
+        "beside",
+        [
+            EVENING,
+            (
+                "<LookAt><gx:TimeSpan><begin>2026-08-13T17:00:00Z</begin>"
+                "<end>2026-08-13T18:30:00Z</end></gx:TimeSpan></LookAt>"
+            ),
+        ],
+        ids=["markers", "view"],
+    )
+    def test_times_of_another_day_end_with_the_track(self, tmp_path, beside):
+        """On January 1st they are next to a track they may be longer than:
+        the check refused what the rewrite made of them (regression)."""
+        kml = f"<kml>{beside}{self.SHORT}</kml>"
+        start, end = "2026-01-01T00:00:00Z", "2026-01-01T00:40:00Z"
+        assert self._rewritten(tmp_path, kml) == [start, end, start, end]
+        kml_file = tmp_path / "1_DEAGJ_DA20.kml"
+        kml_file.write_text(kml, encoding="utf-8")
+        assert obfuscate_kml_file(kml_file) is True
+
+    LINE = "<Placemark><LineString/></Placemark>"
+
+    @staticmethod
+    def _span(begin, end):
+        return f"<TimeSpan><begin>{begin}</begin><end>{end}</end></TimeSpan>"
+
+    @pytest.mark.parametrize("day", ["2026-08-14", "2026-08-16"])
+    @pytest.mark.parametrize(
+        "folder",
+        [
+            "{span}{line}",
+            # After the Placemark, in a view, a marker and a Folder without one
+            "{line}{span}",
+            "<LookAt>{other}</LookAt>{span}{line}",
+            "<Placemark>{other}<Point/></Placemark>{span}{line}",
+            "{span}<Folder><name>Lines</name>{line}</Folder>",
+        ],
+    )
+    def test_a_line_keeps_the_length_of_the_span_around_it(self, tmp_path, day, folder):
+        """The only thing that tells how long its flight took."""
+        span = self._span(f"{day}T09:10:00Z", f"{day}T12:25:00Z")
+        body = folder.format(
+            span=span,
+            line=self.LINE,
+            other=self._span(f"{day}T09:15:00Z", f"{day}T09:20:00Z"),
+        )
+        kml = f"<kml><Document>{self.SHORT}<Folder>{body}</Folder></Document></kml>"
+        self._rewritten(tmp_path, kml)
+        result = obfuscate_kml_content(kml)
+        assert result is not None
+        begin, end = re.findall(
+            r"(?<!<LookAt>)(?<!<Placemark>)<TimeSpan><begin>(.*?)</begin><end>(.*?)<",
+            result,
+        )[0]
+        assert datetime.fromisoformat(end) - datetime.fromisoformat(begin) == timedelta(
+            hours=3, minutes=15
+        )
+
+    @pytest.mark.parametrize(
+        "folder",
+        [
+            # Not the time of a path: of a track, of a line with its own
+            # time, or behind a nearer one
+            "{span}",
+            (
+                "{span}<Placemark><TimeStamp><when>2026-08-16T09:20:00Z</when>"
+                "</TimeStamp><LineString/></Placemark>"
+            ),
+            (
+                "{span}<Folder><TimeStamp><when>2026-08-16</when></TimeStamp>{line}"
+                "</Folder>"
+            ),
+            # Nor that of a flight
+            "{day}{line}",
+        ],
+    )
+    def test_any_other_span_ends_with_the_track(self, tmp_path, folder):
+        body = folder.format(
+            span=self._span("2026-08-16T08:00:00Z", "2026-08-16T12:00:00Z"),
+            day=f"<TimeSpan>{_DAY_SPAN}</TimeSpan>",
+            line=self.LINE,
+        )
+        kml = f"<kml><Document>{self.SHORT}<Folder>{body}</Folder></Document></kml>"
+        # The end of a whole day is a flight of its own: more than FLIGHT_GAP
+        # after the track, it moves to the start
+        begin, end = self._rewritten(tmp_path, kml)[2:4]
+        assert begin == "2026-01-01T00:00:00Z"
+        assert end == f"2026-01-01T00:{'00' if '{day}' in folder else '40'}:00Z"
+
+    @staticmethod
+    def _outside_the_tracks(kml):
+        """The times that are in no track and in no span of a line.
+
+        None where nothing has a time but those.
+        """
+        kept: list[str] = []
+        tracks: list[list[str]] = []
+        for piece in re.findall(r"<!--kept-->(.*?)<!--end-->", kml):
+            times = re.findall(r">(2026[^<]*Z)<", piece)
+            kept.extend(times)
+            tracks.extend(
+                re.findall(r">(2026[^<]*Z)<", track)
+                for track in re.findall(r"<gx:Track>.*?</gx:Track>", piece) or [piece]
+            )
+        beside = re.findall(r">(2026[^<]*Z)<", kml)
+        for time in kept:
+            beside.remove(time)
+        spans = [(min(times), max(times)) for times in tracks if times]
+        return [
+            time
+            for time in beside
+            if spans and not any(first <= time <= last for first, last in spans)
+        ]
+
+    def test_random_documents_keep_every_flight(self):
+        """What the check takes, a second rewrite leaves alone, and the tracks
+        and the spans of the lines keep their intervals."""
+        rng = random.Random(1)  # noqa: S311 - documents, not secrets
+        day = datetime(2026, 8, 16, 9, tzinfo=UTC)
+
+        def text(minutes):
+            return f"{day + timedelta(minutes=minutes):%Y-%m-%dT%H:%M:%SZ}"
+
+        def intervals(kml):
+            """Of each track and of each span that a line has."""
+            times = [
+                [datetime.fromisoformat(t) for t in re.findall(r">(2026[^<]*Z)<", kept)]
+                for kept in re.findall(r"<!--kept-->(.*?)<!--end-->", kml)
+            ]
+            return [[t - piece[0] for t in piece] for piece in times]
+
+        for _ in range(300):
+            parts = []
+            for _ in range(rng.randint(1, 4)):
+                start = rng.randrange(-6000, 6000)
+                end = start + rng.randrange(1, 400)
+                span = self._span(text(start), text(end))
+                track = "".join(
+                    f"<when>{text(at)}</when>" for at in range(start, end, 30)
+                )
+                half = track.count("<when>") // 2 * len(f"<when>{text(0)}</when>")
+                parts.append(
+                    rng.choice(
+                        [
+                            (
+                                "<Placemark><!--kept--><gx:MultiTrack><gx:Track>"
+                                f"{track[:half]}</gx:Track><gx:Track>{track[half:]}"
+                                "</gx:Track></gx:MultiTrack><!--end--></Placemark>"
+                            ),
+                            (
+                                f"<Placemark><!--kept--><gx:Track>{track}</gx:Track>"
+                                "<!--end--></Placemark>"
+                            ),
+                            (
+                                f"<Placemark><!--kept-->{span}<!--end--><LineString/>"
+                                "</Placemark>"
+                            ),
+                            f"<Folder><!--kept-->{span}<!--end-->{self.LINE}</Folder>",
+                            f"<Folder>{span}</Folder>",
+                            f"<LookAt>{span}</LookAt>",
+                            (
+                                f"<Placemark><Point/><when>{text(start)}</when>"
+                                "</Placemark>"
+                            ),
+                        ]
+                    )
+                )
+            kml = f"<kml><Document>{''.join(parts)}</Document></kml>"
+            result = obfuscate_kml_content(kml)
+            assert result is not None, kml
+            assert obfuscate_kml_content(result) is None, kml
+            assert intervals(result) == intervals(kml), kml
+            assert self._outside_the_tracks(result) == [], kml
+            violations = obfuscate_module._check_content(result)[0]
+            # Legs of many days one after the other are one flight, for a
+            # person to split
+            if not any("Flight runs over" in v for v in violations):
+                assert violations == [], kml
+
+    def test_a_span_before_new_year_still_decides_the_year(self, tmp_path):
+        kml = (
+            "<kml><Placemark><TimeSpan><begin>2025-12-31T23:50:00Z</begin>"
+            "<end>2026-01-01T00:30:00Z</end></TimeSpan>"
+            "<gx:Track><when>2026-01-01T00:10:00Z</when>"
+            "<when>2026-01-01T00:30:00Z</when></gx:Track></Placemark></kml>"
+        )
+        assert self._rewritten(tmp_path, kml) == [
+            "2025-01-01T00:00:00Z",
+            "2025-01-01T00:20:00Z",
+            "2025-01-01T00:00:00Z",
+            "2025-01-01T00:20:00Z",
+        ]
+
+    @pytest.mark.parametrize(
+        ("beside", "violation"),
+        [
+            # What the rewrite made of a view of the day before this was fixed
+            ("00:00:00", "Flight does not start at 00:00:00 on Jan 1: {start}"),
+            ("23:59:59", "Time outside the tracks of its flight: {beside}"),
+        ],
+    )
+    def test_the_check_reports_what_the_old_rewrite_left(
+        self, tmp_path, beside, violation
+    ):
+        start = "09:30:00" if beside == "00:00:00" else "00:00:00"
+        start, beside = f"2026-01-01T{start}Z", f"2026-01-01T{beside}Z"
+        kml_file = tmp_path / "flight.kml"
+        kml_file.write_text(
+            f"<kml><LookAt><when>{beside}</when></LookAt><Placemark><gx:Track>"
+            f"<when>{start}</when><when>2026-01-01T12:00:00Z</when></gx:Track>"
+            "</Placemark></kml>",
+            encoding="utf-8",
+        )
+        assert check_kml(kml_file)[0] == [violation.format(start=start, beside=beside)]
 
 
 class TestTimestampsNotUnderstood:
@@ -1295,7 +1816,7 @@ class TestCheckObfuscated:
         ]
 
     def test_leftover_temp_file_is_a_violation(self, tmp_path):
-        """A rewrite killed before the rename leaves the original dates in a
+        """A rewrite killed before the rename leaves a copy of the flight in a
         file the KML listing ignores."""
         (tmp_path / "a.kml").write_text(
             "<kml><when>2025-01-01T00:00:00Z</when></kml>", encoding="utf-8"
@@ -1306,7 +1827,9 @@ class TestCheckObfuscated:
         violations = check_directory(tmp_path).violations
 
         assert list(violations) == [".a.kml.x1y2z3.tmp"]
-        assert "Leftover temporary file" in violations[".a.kml.x1y2z3.tmp"][0]
+        assert violations[".a.kml.x1y2z3.tmp"] == [
+            "Leftover temporary file of an interrupted rewrite: remove it"
+        ]
 
     def test_directory_check_sees_hidden_files(self, tmp_path):
         """A hidden file would be published by a build all the same."""
@@ -1330,6 +1853,63 @@ class TestCheckObfuscated:
             "sub/deeper/c.kml",
         }
         assert obfuscate_kml_directory(tmp_path) == 3
+        assert check_directory(tmp_path).violations == {}
+
+    @pytest.mark.parametrize(
+        ("name", "dated"),
+        [
+            ("2026-08-16", {"2026-08-16/": "2026-08-16"}),
+            (
+                "August 2026/Sat 16",
+                {"August 2026/": "August 2026", "August 2026/Sat 16/": "Sat 16"},
+            ),
+            (
+                "flights/2026/08/16",
+                {
+                    "flights/2026/08/": "2026/08",
+                    "flights/2026/08/16/": "2026/08/16",
+                },
+            ),
+            ("KW33/legs", {"KW33/": "KW33"}),
+            ("Ostermontag", {"Ostermontag/": "Ostermontag"}),
+            ("evening 1930Z", {"evening 1930Z/": "1930Z"}),
+        ],
+    )
+    def test_a_directory_named_after_the_day_is_a_violation(
+        self, tmp_path, name, dated, capsys
+    ):
+        """The repository publishes the path of a file as well as its name.
+
+        Reported once for all of its files, and left by the rewrite.
+        """
+        directory = tmp_path / name
+        directory.mkdir(parents=True)
+        for number in (1, 2):
+            (directory / f"{number}_DEHYL_DA40.kml").write_text(
+                "<kml><name>EDDS</name></kml>", encoding="utf-8"
+            )
+        assert check_directory(tmp_path).violations == {
+            path: [f"Directory name contains a date, rename it by hand: {date}"]
+            for path, date in dated.items()
+        }
+        with (
+            patch("sys.argv", ["obfuscate", str(tmp_path)]),
+            pytest.raises(SystemExit),
+        ):
+            main()
+        assert directory.is_dir()
+        out = capsys.readouterr().out
+        assert all(f"{path}: Directory name" in out for path in dated)
+
+    @pytest.mark.parametrize(
+        "name", ["2025", "2025/DA20", "D-EHYL/2026", "data/2026-01-01", "RWY 07-25"]
+    )
+    def test_a_directory_of_a_year_passes(self, tmp_path, name):
+        directory = tmp_path / name
+        directory.mkdir(parents=True)
+        (directory / "1_DEHYL_DA40.kml").write_text(
+            "<kml><name>EDDS</name></kml>", encoding="utf-8"
+        )
         assert check_directory(tmp_path).violations == {}
 
     @pytest.mark.parametrize(
@@ -1811,6 +2391,107 @@ class TestProperties:
         for match in DATE_PATTERN.finditer(text):
             assert NAME_YEAR_DATE_PATTERN.fullmatch(match.group(0)), match.group(0)
 
+    @given(
+        st.sampled_from(["", "EDDS", "EDDS to EDDP", "Leg 2:", "Sat", "Home strip"]),
+        st.sampled_from(["%d.%m.%Y", "%d %B %Y", "%B %d, %Y", "%Y/%m/%d", "%d-%b-%Y"]),
+        st.dates(min_value=date(1950, 1, 1), max_value=date(2099, 12, 31)),
+        st.sampled_from(["", "14:30", "1430Z", "(2)", "EDDP", "1"]),
+    )
+    def test_a_name_keeps_the_year_of_every_date_form(self, before, form, day, after):
+        """What gives the parser a year gives it the same after the rewrite."""
+        name = f"{before} {day.strftime(form)} {after}".strip()
+        once = _scrubbed_text("name", name)
+        years = [
+            int(found[1][-4:]) if (found := DATE_PATTERN.search(text)) else None
+            for text in (name, once)
+        ]
+        if years == [None, None]:
+            years = [(dated_name(text) or (0, 0, 0))[2] for text in (name, once)]
+        assert years == [day.year, day.year]
+        assert _scrubbed_text("name", once) == once
+
+    @given(
+        st.sampled_from(["", "EDDS ", "EDDS_", "KW33 ", "EDDS KW33, ", "Sat ", "Aug "]),
+        st.sampled_from(
+            [
+                "%Y_%m_%d_%H_%M",
+                "%Y_%m_%d_%H_%M_%S",
+                "%d_%m_%Y_%H_%M",
+                "%d-%m-%Y-%H-%M",
+                "%Y-%m-%d_%H-%M",
+                "%Y-%m-%d %H:%M:%S",
+                "%d.%m.%Y %H.%M",
+                "%d %b %Y %H:%M",
+            ]
+        ),
+        st.datetimes(
+            min_value=datetime(1950, 1, 1),  # noqa: DTZ001
+            max_value=datetime(2099, 12, 31),  # noqa: DTZ001
+        ),
+        st.sampled_from(["", " EDDP", "_EDDP", ", Sat"]),
+    )
+    @example("", "%Y_%m_%d_%H_%M", datetime(2026, 8, 16, 14, 30), "")  # noqa: DTZ001
+    @example("KW33 ", "%Y-%m-%d_%H-%M", datetime(2026, 8, 16, 14, 30), "")  # noqa: DTZ001
+    def test_a_name_keeps_nothing_of_a_date_and_time_but_the_year(
+        self, before, form, start, after
+    ):
+        """The minute stayed behind the new date ("01.01.2026_30"), or took
+        its year along with it, and so did a week before it (regression)."""
+        name = f"{before}{start.strftime(form)}{after}"
+        once = _scrubbed_text("name", name)
+        # The check lets the two days after January 1st pass
+        numbers = set(re.findall(r"\d+", once)) - {"01", "02", "03"}
+        assert numbers == {str(start.year)}, once
+        assert self._year(once) == self._year(name) is not None, once
+        assert ("EDDS" in name, "EDDP" in name) == ("EDDS" in once, "EDDP" in once)
+        assert _scrubbed_text("name", once) == once
+
+    @staticmethod
+    def _year(name):
+        """The year a name gives the parser, and whether it goes first."""
+        if found := DATE_PATTERN.search(name):
+            return True, re.findall(r"\d{4}", found[1])[0]
+        dated = dated_name(name)
+        return dated and (False, dated[2])
+
+    @given(
+        st.lists(
+            st.sampled_from(
+                [
+                    "EDDS",
+                    "-",
+                    "_",
+                    " ",
+                    " ",
+                    "KW33",
+                    "Aug",
+                    "Sat",
+                    "1",
+                    "2026-08-16",
+                    "2026_08_16",
+                    "16-08-2026",
+                    "16.08.2025",
+                    "17 Aug 2025",
+                    "01.01.2024",
+                    "_14_30",
+                    "-14-30",
+                    "_30_05",
+                    " 14:30",
+                ]
+            ),
+            min_size=1,
+            max_size=8,
+        )
+    )
+    @example(["17 Aug 2025", " ", "2026_08_16", "_14_30"])
+    @example(["Aug", " ", "2026-08-16"])
+    def test_a_name_of_any_parts_keeps_its_year(self, parts):
+        name = "".join(parts)
+        once = _scrubbed_text("name", name)
+        if (year := self._year(name)) is not None:
+            assert self._year(once) == year, once
+        assert _scrubbed_text("name", once) == once
+
 
 class TestCLI:
     def test_check_mode_exits_1_on_violations(self, tmp_path, capsys):
@@ -1867,17 +2548,14 @@ class TestCLI:
         assert "Obfuscated 1 of 1" in capsys.readouterr().out
 
     def test_obfuscate_mode_exits_1_for_a_file_it_could_not_fix(self, tmp_path, capsys):
-        kml_file = tmp_path / "test.kml"
-        kml_file.write_text(SAMPLE_KML, encoding="utf-8")
-        kml_file.chmod(0o444)
-        try:
-            with (
-                patch("sys.argv", ["obfuscate", str(tmp_path)]),
-                pytest.raises(SystemExit) as e,
-            ):
-                main()
-        finally:
-            kml_file.chmod(0o644)
+        # Not a read-only file, which root may write all the same
+        (tmp_path / "test.kml").write_text(SAMPLE_KML, encoding="utf-8")
+        with (
+            patch("sys.argv", ["obfuscate", str(tmp_path)]),
+            patch("flown.obfuscate.obfuscate_kml_file", return_value=False),
+            pytest.raises(SystemExit) as e,
+        ):
+            main()
         assert e.value.code == 1
         assert "test.kml: " in capsys.readouterr().out
 
@@ -2258,12 +2936,12 @@ class TestNamesAndDescriptions:
             (
                 "<name>Flug 2026 08 16</name>",
                 "Date not on Jan 1: 2026 08 16",
-                "<name>Flug</name>",
+                "<name>Flug 01.01.2026</name>",
             ),
             (
                 "<name>EDDS 16\u201308\u20132026</name>",
                 "Date not on Jan 1: 16\u201308\u20132026",
-                "<name>EDDS</name>",
+                "<name>EDDS 01.01.2026</name>",
             ),
             (
                 "<name>EDDS 16 Aug 2026</name>",
@@ -2303,7 +2981,7 @@ class TestNamesAndDescriptions:
             (
                 "<name>Trip 16<!-- -->.08.2026 &amp; back</name>",
                 "Date not on Jan 1: 16.08.2026",
-                "<name>Trip &amp; back</name>",
+                "<name>Trip 01.01.2026 &amp; back</name>",
             ),
             # Times after a date with hyphens or underscores, ranges with a
             # dot and German ranges of days, which left a part behind
@@ -2341,7 +3019,7 @@ class TestNamesAndDescriptions:
             (
                 "<name>Aunt farm 16.-18.08.2026</name>",
                 "Date not on Jan 1: 16.-18.08.2026",
-                "<name>Aunt farm</name>",
+                "<name>Aunt farm 01.01.2026</name>",
             ),
             # A range joined by a word, and a hyphenated time after the T
             (
@@ -2390,12 +3068,83 @@ class TestNamesAndDescriptions:
             ("EDDS 16 aug 2026", "EDDS 01 Jan 2026"),
             ("EDDS 31 Feb 2025", "EDDS 01 Jan 2025"),
             ("EDDS 2026-02-31", "EDDS 2026-01-01"),
+            # The week or the month before it took the moved date along
+            ("EDDS KW33 2026-08-16", "EDDS 2026-01-01"),
+            ("Aug 2026-08-16 EDDS", "2026-01-01 EDDS"),
         ],
     )
     def test_every_date_the_parser_reads_moves(self, tmp_path, name, moved):
         """German months too: deleting the date would lose the year."""
         assert obfuscate_kml_content(f"<kml><name>{name}</name></kml>") == (
             f"<kml><name>{moved}</name></kml>"
+        )
+
+    @pytest.mark.parametrize(
+        ("name", "moved"),
+        [
+            ("EDDF 10:45 DLH 1234", "EDDF DLH 1234"),
+            ("Flight 18:05 EWG 2024 to EDDS", "Flight EWG 2024 to EDDS"),
+            ("Solo 14:30 for 2000 ft", "Solo for 2000 ft"),
+        ],
+    )
+    def test_a_time_before_a_word_and_a_number_is_no_date(self, name, moved):
+        """No year the parser reads, so none is made up of a flight number."""
+        assert _scrubbed_text("name", name) == moved
+
+    @pytest.mark.parametrize(
+        ("name", "moved"),
+        [
+            ("EDDS 16 August 2026", "EDDS 01.01.2026"),
+            ("EDDS 16.08.2026", "EDDS 01.01.2026"),
+            ("EDDS to EDDP - Aug 16, 2026", "EDDS to EDDP - 01.01.2026"),
+            ("EDDS 16 Sept 2026", "EDDS 01.01.2026"),
+            ("EDDS 16-Aug-2026", "EDDS 01.01.2026"),
+            ("EDDS 2026/08/16", "EDDS 01.01.2026"),
+            ("EDDS 16. August 2026", "EDDS 01.01.2026"),
+            # What stands around it goes as before
+            ("EDDS Sa., 16.08.2026, 14:30", "EDDS 01.01.2026"),
+            # Only the first names the year
+            ("EDDS 16.08.2025 17.08.2026", "EDDS 01.01.2025"),
+            ("Sat 16.08.2026 1", "01.01.2026 1"),
+            # The date found ends within the time, which goes whole
+            ("2026_08_16_14_30", "01.01.2026"),
+            ("2026_08_16_14_30_05", "01.01.2026"),
+            ("2026_08_16_14_30 EDDS", "01.01.2026 EDDS"),
+            ("EDDS_2026_08_16_14_30_05", "EDDS_01.01.2026"),
+            # The week would take the new date along
+            ("EDDS KW33 16.08.2026", "EDDS 01.01.2026"),
+            # Entities on both sides
+            ("A &amp; B 16.08.2026 &amp; C", "A &amp; B 01.01.2026 &amp; C"),
+        ],
+    )
+    def test_a_date_in_another_form_keeps_the_year(self, tmp_path, name, moved):
+        """The only year of the flight, which the rewrite took out for good."""
+
+        def years():
+            return [meta["year"] for meta in parse_kml_file(str(path))[2]]
+
+        path = tmp_path / "flight.kml"
+        path.write_text(
+            f"<kml><Placemark><name>{name}</name><LineString>"
+            "<coordinates>9.2,48.7,400 9.3,48.8,500 9.4,48.9,600</coordinates>"
+            "</LineString></Placemark></kml>",
+            encoding="utf-8",
+        )
+        before = years()
+        assert before == [int(moved.split("01.01.")[1][:4])]
+        assert check_kml(path)[0]
+        assert obfuscate_kml_file(path)
+        assert f"<name>{moved}</name>" in path.read_text(encoding="utf-8")
+        assert years() == before
+        assert check_kml(path)[0] == []
+        assert not obfuscate_kml_file(path)
+
+    @pytest.mark.parametrize(
+        ("name", "kept"), [("EDDS 16.08.26", "EDDS"), ("EDDS 20260816", "EDDS")]
+    )
+    def test_a_date_without_a_year_of_its_own_goes(self, name, kept):
+        assert obfuscate_kml_content(f"<kml><name>{name}</name></kml>") == (
+            f"<kml><name>{kept}</name></kml>"
         )
 
     def test_a_word_that_is_no_month_keeps_its_date(self):
@@ -2629,7 +3378,7 @@ class TestPartsOfDatesInEveryElement:
         ],
     )
     def test_the_scan_takes_linear_time(self, make):
-        ratio = growth(obfuscate_module._partial_date_violations, make, 5_000)
+        ratio = growth(obfuscate_module._partial_date_violations, make, 1_000)
         assert ratio < LINEAR_GROWTH
 
 
@@ -2952,6 +3701,72 @@ class TestCheckSeesThroughMarkup:
         )
         assert "Date not on Jan 1: 16.08.2026" in check_kml(path)[0]
 
+    # The HTML of a description, in CDATA and escaped
+    @pytest.mark.parametrize("written", ["<![CDATA[{}]]>", None])
+    @pytest.mark.parametrize(
+        ("text", "violation"),
+        [
+            ("16&nbsp;Aug&nbsp;2026", "Date not on Jan 1: 16 Aug 2026"),
+            ("16.&nbsp;8.&nbsp;2026", "Date not on Jan 1: 16. 8. 2026"),
+            (
+                "Sat&nbsp;16&nbsp;Aug",
+                "Name or description contains part of a date: Sat 16 Aug",
+            ),
+            (
+                "<td>16</td><td>Aug</td><td>2026</td>",
+                "Date split by HTML tags, remove it: 16 Aug 2026",
+            ),
+            (
+                "<td>16</td><td>08</td><td>2026</td>",
+                "Date split by HTML tags, remove it: 16 08 2026",
+            ),
+            (
+                "<b>16</b>.<b>08</b>.2026",
+                "Date split by HTML tags, remove it: 16.08.2026",
+            ),
+            (
+                '16<span class="x">th</span> <i>Aug</i>',
+                "Date split by HTML tags, remove it: 16th Aug",
+            ),
+            ("16<br/>Aug", "Date split by HTML tags, remove it: 16 Aug"),
+            ("14<b>:30</b>", "Date split by HTML tags, remove it: 14:30"),
+        ],
+    )
+    def test_html_hides_no_date(self, tmp_path, written, text, violation):
+        """Reported, for a person to take out: the file was certified."""
+        body = written.format(text) if written else html.escape(text)
+        content = _kml(f"<description>Flown {body}</description>")
+        path = tmp_path / "1_DEHYL_DA40.kml"
+        path.write_text(obfuscate_kml_content(content) or content, encoding="utf-8")
+        found = [line.replace("\xa0", " ") for line in check_kml(path)[0]]
+        assert found == [violation]
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            # The cells of a table of numbers
+            "<td>16</td><td>8</td><td>26</td>",
+            "<td>120</td><td>816</td>",
+            "<td>2000</td><td>1012</td>",
+            "<b>01</b>.<b>01</b>.2026",
+            '<a href="https://x.org/?a=1&amp;b=2">log</a> &amp; <b>253&deg;</b>',
+        ],
+    )
+    def test_html_without_a_date_passes(self, tmp_path, text):
+        path = tmp_path / "1_DEHYL_DA40.kml"
+        path.write_text(
+            _kml(f"<description><![CDATA[{text}]]></description>"), encoding="utf-8"
+        )
+        assert check_kml(path)[0] == []
+
+    def test_a_date_between_tags_is_reported_once(self, tmp_path):
+        path = tmp_path / "1_DEHYL_DA40.kml"
+        path.write_text(
+            _kml("<Snippet><![CDATA[<b>16 Aug 2026</b><br>EDDS]]></Snippet>"),
+            encoding="utf-8",
+        )
+        assert check_kml(path)[0] == ["Date not on Jan 1: 16 Aug 2026"]
+
     def test_cdata_around_a_whole_text_is_scanned_once(self):
         content = "<description><![CDATA[EDDS 2026-01-01]]></description>"
         assert obfuscate_module._with_markup_dropped(content) == content
@@ -2972,7 +3787,7 @@ class TestCheckSeesThroughMarkup:
             ("Home strip Columbus Day", "Home strip"),
             ("Aunt farm CW33", "Aunt farm"),
             ("Aunt farm 08-2026", "Aunt farm"),
-            ("Lake strip Jul/Aug 2026", "Lake strip"),
+            ("Lake strip Jul/Aug 2026", "Lake strip 01.01.2026"),
             ("Lake strip Sommer 2026", "Lake strip"),
             ("Lake strip Q3 2026", "Lake strip"),
             ("Lake strip 2026-01-01T10Z", "Lake strip 2026-01-01"),

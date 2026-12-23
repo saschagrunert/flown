@@ -4,6 +4,7 @@
  * the attributes and uniforms they read.
  */
 import { CLOUD_POINT_FLOATS } from "../calculations/heatCloud";
+import { CRUISE_SPEED_MS } from "../calculations/heatLines";
 
 /**
  * By map zoom: the blur of a stretch at the middle of the map, in CSS
@@ -97,14 +98,14 @@ export const CLOUD_GROUND_SLACK_FT = 30;
 const CLOUD_GROUND_PULL = 12;
 
 /**
- * The groundspeed of a cruise, in metres per second (100 kt). The heat of
- * a lone track flown at it is 1 at its middle (times the gain of
- * CLOUD_STOPS); one flown slower, a
- * circuit, a climb or the taxiing, glows brighter, as the heatmap does
- * where more fixes lie, for the time spent there, and where flights
+ * The groundspeed of a cruise, in metres per second (100 kt), the one a
+ * stretch without times counts as flown at. The heat of a lone track flown
+ * at it is 1 at its middle (times the gain of CLOUD_STOPS); one flown
+ * slower, a circuit, a climb or the taxiing, glows brighter, as the heatmap
+ * does where more fixes lie, for the time spent there, and where flights
  * overlap their heat adds up.
  */
-export const CLOUD_REFERENCE_SPEED_MS = 51.4;
+export const CLOUD_REFERENCE_SPEED_MS = CRUISE_SPEED_MS;
 
 /**
  * How fast each colour channel fills with heat: a pixel of heat `h` is
@@ -379,6 +380,10 @@ float marked(float glow, vec2 p, vec2 dir, float across, float t, float sigma, f
  *   wedge far longer than the stretch, all of it lit with the heat of that
  *   stretch: those meet the next straight across (`bend`), as the heat of
  *   a short stretch is a soft point anyway.
+ * - Where the track turns back on itself the bisector runs along it and
+ *   ends no glow: a streak ran on past the turn to a straight cut. From a
+ *   turn of about 106 degrees the joins go over to straight across, and
+ *   are that from about 157 (0.6 and 0.2, the cosines of half of it).
  * - The quad reaches past each end by the reach of the glow, and as far
  *   again as the bisector slants away from the end at that distance
  *   across; the shadow's only by its reach (CLOUD_SHADOW_REACH).
@@ -496,8 +501,8 @@ void main() {
     if (c.w > near) joinB = unit(dir + unit(onScreen(c) - pb, dir), dir);
   }
   float bend = smoothstep(0.5, 2.0, length_px / min(sigmas.x, sigmas.y));
-  joinA = unit(mix(dir, joinA, bend), dir);
-  joinB = unit(mix(dir, joinB, bend), dir);
+  joinA = unit(mix(dir, joinA, bend * smoothstep(0.2, 0.6, dot(joinA, dir))), dir);
+  joinB = unit(mix(dir, joinB, bend * smoothstep(0.2, 0.6, dot(joinB, dir))), dir);
   bool atEnd = a_corner.x > 0.0;
   float sigma = atEnd ? sigmas.y : sigmas.x;
   float w = atEnd ? b.w : a.w;

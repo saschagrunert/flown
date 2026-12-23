@@ -85,7 +85,8 @@ export function followStatsPanel(app: MapApp): void {
   // tab (see setupStatsRail). The bar steps aside for a replay and the
   // hotspot tour, which hide the sheet and take Escape. Not an Escape for
   // a popup, a marker's open popup or the readout of the cloud, which
-  // close first, nor one that empties the search of the flights. Nor while
+  // close first, nor one in the search of the flights, which empties it (and
+  // is taken there once it is empty, see ui/flightList.ts). Nor while
   // a sheet of the bar is open over it, which Escape closes alone: one
   // press closed both. Nor one in Your flights or the search over it,
   // which close first.

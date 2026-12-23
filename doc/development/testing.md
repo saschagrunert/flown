@@ -236,8 +236,10 @@ as `make build`: the frontend bundle, then `python -m flown "$FLOWN_INPUT_DIR"`
 (`data/` unless the repository variable names another directory), with the
 airport database and the ground of every flight required
 (`FLOWN_REQUIRE_AIRPORT_DB`, `FLOWN_REQUIRE_TERRAIN`), stable modification times
-(`FLOWN_STABLE_MTIMES`) and the site's address for the link previews
-(`FLOWN_SITE_URL`). See
+(`FLOWN_STABLE_MTIMES`), the site's address for the link previews
+(`FLOWN_SITE_URL`) and the options of the repository variable `FLOWN_ARGS`, none
+unless a copy sets it (see
+[Hosting](../hosting.md#keeping-it-out-of-search-engines)). See
 [Repository rules](../../CONTRIBUTING.md#repository-rules) for what is not
 committed. The `checks` job is the one status a merge needs (the ruleset on
 `main` requires it, see

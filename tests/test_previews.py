@@ -17,6 +17,7 @@ from lxml import html as lxml_html
 
 import flown.workers as workers_module
 from flown import previews
+from flown.pipeline import published_airports
 from flown.previews import (
     PREVIEW_HEIGHT,
     PREVIEW_WIDTH,
@@ -31,7 +32,7 @@ from flown.previews import (
     track_of,
     write_previews,
 )
-from flown.types import TrackPoint
+from flown.types import PathMetadata, TrackPoint
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -656,13 +657,13 @@ def _write(
     paths=None,
     metadata=None,
     ids=None,
-    airport_names=frozenset({"EDAQ Halle-Oppin", "EDDC Dresden"}),
 ):
     paths = paths or [_circuit(), _cross_country()]
     metadata = metadata or [
         {
             "year": 2025,
             "airport_name": "EDAQ Halle-Oppin",
+            "airport_markers": ("EDAQ Halle-Oppin", None),
             "start_point": [51.55, 12.05, 90.0],
             "aircraft_registration": "D-EAGJ",
             "aircraft_type": "DA20",
@@ -670,18 +671,12 @@ def _write(
         {
             "year": 2026,
             "airport_name": "EDAQ Halle-Oppin - EDDC Dresden",
+            "airport_markers": ("EDAQ Halle-Oppin", "EDDC Dresden"),
             "start_point": [51.55, 12.05, 90.0],
         },
     ]
     ids = ids if ids is not None else {0: 411100833082, 1: 36}
-    write_previews(
-        tmp_path,
-        paths,
-        metadata,
-        ids,
-        airport_names,
-        site_url,
-    )
+    write_previews(tmp_path, paths, metadata, ids, site_url)
     return sorted(
         path.relative_to(tmp_path).as_posix()
         for path in tmp_path.rglob("*")
@@ -779,19 +774,13 @@ class TestWritePreviews:
             {
                 "year": 2025,
                 "airport_name": f"{start} - EDDC Dresden",
+                # The start is a marker of the site, so the title names it
+                "airport_markers": (start, "EDDC Dresden"),
                 "start_point": [51.55, 12.05, 90.0],
                 "aircraft_registration": "D-<b>",
             }
         ]
-        # The start is a marker of the site, so the title names it
-        _write(
-            tmp_path,
-            SITE,
-            [_circuit()],
-            metadata,
-            {0: 1},
-            airport_names={start, "EDDC Dresden"},
-        )
+        _write(tmp_path, SITE, [_circuit()], metadata, {0: 1})
 
         page = (tmp_path / "f" / "1.html").read_text()
         assert "<script" not in page
@@ -811,7 +800,7 @@ class TestWritePreviews:
 
     @pytest.mark.usefixtures("fake_images")
     def test_no_date_finer_than_the_year(self, tmp_path):
-        metadata = [
+        metadata: list[PathMetadata] = [
             {
                 "year": 2025,
                 "airport_name": "EDAQ Halle-Oppin 2025-03-15",
@@ -820,8 +809,10 @@ class TestWritePreviews:
                 "timestamp": "2025-03-15T10:00:00Z",
             }
         ]
+        published_airports([_circuit()], metadata, [0])
         _write(tmp_path, SITE, [_circuit()], metadata, {0: 1})
 
+        assert "EDAQ Halle-Oppin" in (tmp_path / "f" / "1.html").read_text()
         for name in ("f/1.html", "y/2025.html"):
             page = (tmp_path / name).read_text()
             assert "03-15" not in page

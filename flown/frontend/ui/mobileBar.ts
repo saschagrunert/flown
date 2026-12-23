@@ -21,7 +21,12 @@
  * a desktop whose window stays out of that layout.
  */
 import type { MapApp } from "../mapApp";
-import { MobileSheet, type SheetRow, type SheetSwitchRow } from "./mobileSheet";
+import {
+  MobileSheet,
+  watchBack,
+  type SheetRow,
+  type SheetSwitchRow,
+} from "./mobileSheet";
 import { icon, type IconName } from "../utils/icons";
 import {
   followPhoneLayout,
@@ -45,6 +50,8 @@ import {
 } from "./actions";
 import { focusStatsRail } from "./appChrome";
 import { SHARE_UNAVAILABLE_MESSAGE } from "../state/localFlags";
+import { logError } from "../utils/logger";
+import { showToast } from "../utils/toast";
 import { trustedHtml } from "../utils/trustedHtml";
 
 /** The id of the sheet, which the tabs that open it name before it exists */
@@ -67,6 +74,7 @@ const SHEET_KEYS = [
   "selectedAircraft",
   "currentData",
   "hasTimingData",
+  "aviationInView",
 ] as const;
 
 /** A toggle's switch in a sheet: when it is unavailable, and what says why */
@@ -74,7 +82,7 @@ type SwitchState = Pick<SheetSwitchRow, "isDisabled" | "hint">;
 
 /** What the switches of the toggles have beyond their entry in the table */
 function switchStates(
-  app: Pick<MapApp, "hasTimingData" | "selectedPathIds">,
+  app: Pick<MapApp, "hasTimingData" | "selectedPathIds" | "uiToggles">,
 ): Partial<Record<ToggleKey, SwitchState>> {
   return {
     // Read from the store rather than off the desktop button, which is a
@@ -83,6 +91,7 @@ function switchStates(
       isDisabled: () => !app.hasTimingData,
       hint: () => (app.hasTimingData ? null : NO_TIMING_MESSAGE),
     },
+    aviationVisible: { hint: () => app.uiToggles.aviationHint() },
     isolateSelection: {
       isDisabled: () => app.selectedPathIds.size === 0,
       hint: () =>
@@ -147,6 +156,8 @@ export class MobileBar {
    */
   private unsubscribeEdge: (() => void) | null = null;
   private openTab: TabId | null = null;
+  /** Set while Back closes the statistics sheet (syncStatsBack) */
+  private unwatchStats: (() => void) | null = null;
   /** Follows the height of the statistics sheet (syncMapInert) */
   private sheetHeight: ResizeObserver | null = null;
 
@@ -324,6 +335,7 @@ export class MobileBar {
    * on out of reach.
    */
   private syncMapInert(): void {
+    this.syncStatsBack();
     const map = document.getElementById("map");
     const rail = document.getElementById("stats-rail");
     if (!map || !rail) return;
@@ -337,6 +349,21 @@ export class MobileBar {
     if (map.hasAttribute("inert") !== covered) {
       map.toggleAttribute("inert", covered);
     }
+  }
+
+  /**
+   * Have Back close the statistics sheet like the others while it is what
+   * the page shows: neither under Wrapped, nor unseen under a replay
+   */
+  private syncStatsBack(): void {
+    const { app } = this;
+    const open =
+      this.isVisible() && app.statsPanelVisible && !app.wrappedVisible;
+    if (open === !!this.unwatchStats) return;
+    this.unwatchStats?.();
+    this.unwatchStats = open
+      ? watchBack(() => (app.statsPanelVisible = false))
+      : null;
   }
 
   /**
@@ -434,20 +461,31 @@ export class MobileBar {
 
   /** Open the sheet of tab `id` */
   private openSheet(id: "layers" | "filter" | "more"): void {
-    this.openTab = id;
+    // The tab counts as open once its sheet is: after a failure on the way
+    // the next tap tries again, where it used to close what never opened
+    this.openTab = null;
     const sheet = this.sheet;
-    // Its rows as they are now, read anew at every opening
-    const [title, rows] =
-      id === "layers"
-        ? ["Layers", this.toggleRows("layers")]
-        : id === "filter"
-          ? ["Filter", this.filterRows()]
-          : ["More", this.moreRows()];
     sheet.clearCloseCallback();
-    sheet.openWith(title, rows, () => {
-      this.openTab = null;
-      this.syncTabs();
-    });
+    try {
+      // Its rows as they are now, read anew at every opening
+      const [title, rows] =
+        id === "layers"
+          ? ["Layers", this.toggleRows("layers")]
+          : id === "filter"
+            ? ["Filter", this.filterRows()]
+            : ["More", this.moreRows()];
+      sheet.openWith(title, rows, () => {
+        this.openTab = null;
+        this.syncTabs();
+      });
+      this.openTab = id;
+    } catch (error) {
+      // A phone has no console to look at
+      logError(`Could not open the ${id} sheet:`, error);
+      showToast(`This menu could not be opened: ${String(error)}`, "error");
+      return;
+    }
+    this.app.mapOrientation.dropTip();
   }
 
   private closeSheet(returnFocus?: boolean): void {
@@ -631,7 +669,7 @@ export class MobileBar {
         label: shareLinkLabel(),
         // Dimmed with the reason while the page shows the visitor's flights,
         // which a link cannot carry, as Copy link in the columns is
-        // (ui/localFlights.ts); a tap still says so
+        // (ui/localStart.ts); a tap still says so
         hint: () =>
           app.config.localFlights ? SHARE_UNAVAILABLE_MESSAGE : null,
         isDisabled: () => !!app.config.localFlights,

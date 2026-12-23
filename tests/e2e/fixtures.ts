@@ -24,6 +24,7 @@
 import { crc32, deflateSync } from "node:zlib";
 import { test as base, expect } from "@playwright/test";
 import type { BrowserContext, Page, Route } from "@playwright/test";
+import { describePageError } from "./page-error";
 import { checkSite } from "./site-check";
 import type { SiteOptions } from "./sites";
 
@@ -377,9 +378,7 @@ export const test = base.extend<
   pageErrors: [
     async ({ page }, use, testInfo) => {
       const errors: string[] = [];
-      page.on("pageerror", (error) =>
-        errors.push(error.stack ?? `${error.name}: ${error.message}`),
-      );
+      page.on("pageerror", (error) => errors.push(describePageError(error)));
       await use();
       if (testInfo.status === testInfo.expectedStatus) {
         expect(errors, "the page threw an error that nothing caught").toEqual(

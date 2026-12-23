@@ -180,6 +180,122 @@ test.describe("the lazy bundles", () => {
     expect(requested[1]).not.toBe(requested[0]);
   });
 
+  test("show on the control that its code is on its way @desktop", async ({
+    page,
+  }) => {
+    await gotoApp(page);
+    await waitForAppReady(page);
+    let deliver = (): void => {};
+    const held = new Promise<void>((resolve) => (deliver = resolve));
+    await page.route(`**/${WRAPPED}*`, async (route) => {
+      await held;
+      await route.continue();
+    });
+
+    // The button looked dead for as long as the bundle took
+    await page.locator("#wrapped-btn").click();
+    await expect(page.locator("#wrapped-btn")).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    await expect(page.locator("#toast-status")).toHaveText("Loading Wrapped…");
+
+    deliver();
+    await expect(page.locator("#wrapped-modal")).toBeVisible();
+    await expect(page.locator("[aria-busy]")).toHaveCount(0);
+  });
+
+  test("bring Wrapped over the cross-section of a link that opens meanwhile @desktop", async ({
+    page,
+  }) => {
+    let deliver = (): void => {};
+    const held = new Promise<void>((resolve) => (deliver = resolve));
+    await page.route(`**/${WRAPPED}*`, async (route) => {
+      await held;
+      await route.continue();
+    });
+    let open = (): void => {};
+    const later = new Promise<void>((resolve) => (open = resolve));
+    await page.route(`**/${FEATURES}*`, async (route) => {
+      await later;
+      await route.continue();
+    });
+    await gotoApp(page, "/?x=51.55,11.9,51.6,12.3");
+    await waitForAppReady(page);
+
+    await page.locator("#wrapped-btn").click();
+    open();
+    await expect(page.locator("#cross-section-btn")).toHaveClass(/\bactive\b/);
+    deliver();
+    await expect(page.locator("#wrapped-modal")).toBeVisible();
+  });
+
+  test("bring Wrapped over the search pressed before it @desktop", async ({
+    page,
+  }) => {
+    let deliver = (): void => {};
+    const held = new Promise<void>((resolve) => (deliver = resolve));
+    await page.route(`**/${WRAPPED}*`, async (route) => {
+      await held;
+      await route.continue();
+    });
+    let open = (): void => {};
+    const later = new Promise<void>((resolve) => (open = resolve));
+    await page.route("**/search.bundle.js*", async (route) => {
+      await later;
+      await route.continue();
+    });
+    await gotoApp(page);
+    await waitForAppReady(page);
+
+    // The search opens while Wrapped's code comes, which was taken for the
+    // press after Wrapped's: nothing opened, and nothing said why
+    await page.locator("#search-btn").click();
+    await page.locator("#wrapped-btn").click();
+    open();
+    await expect(page.locator("#search-btn")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    deliver();
+    await expect(page.locator("#wrapped-modal")).toBeVisible();
+  });
+
+  test("offer the reload when a deploy left one that cannot run @desktop", async ({
+    page,
+  }) => {
+    await gotoApp(page);
+    await waitForAppReady(page);
+    // The host has another build by now, whose bundles name the exports of
+    // the page's shared.bundle.js by letters that stand for others there
+    await page.route("**/mapApp.bundle.js", (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        body: '/* flown build 000000000000 */\nimport"./shared.bundle.js";',
+      }),
+    );
+    let requests = 0;
+    await page.route(`**/${FEATURES}*`, (route) => {
+      requests++;
+      return route.fulfill({
+        contentType: "text/javascript",
+        body: "undefined.map();",
+      });
+    });
+
+    await page.locator("#replay-all-btn").click();
+    // The same message again replaces the one that fades out
+    await expect(toastMessage(page, "The site was updated")).toHaveCount(1);
+    await expect(
+      toastMessage(page, "its code could not be loaded"),
+    ).toHaveCount(0);
+
+    // Known from then on, without another try
+    await page.locator("#replay-all-btn").click();
+    await expect(toastMessage(page, "The site was updated")).toHaveCount(1);
+    expect(requests).toBe(1);
+  });
+
   test("bring Wrapped's stylesheet, and neither panel shows before", async ({
     page,
   }) => {

@@ -67,7 +67,10 @@ export function listFlights(
 
   // MapLibre closes a popup on a click, never on a key
   container.onkeydown = (event) => {
-    if (event.key === "Escape") popup.remove();
+    if (event.key !== "Escape") return;
+    // Not for what else is open as well (watchBack in ui/mobileSheet.ts)
+    event.preventDefault();
+    popup.remove();
   };
 
   const byId = datasetIndex(data).pathInfoById;

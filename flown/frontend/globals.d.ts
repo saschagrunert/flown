@@ -11,8 +11,21 @@ declare global {
    */
   var __BUILD__: string | undefined;
 
+  /** Android's Back, for what is open on the page (watchBack) */
+  interface CloseWatcher {
+    onclose: (() => void) | null;
+    destroy(): void;
+  }
+
   interface Window {
-    mapApp?: MapApp;
+    /**
+     * There from the moment the app's module starts it (startApp), without a
+     * value until the app is made; start.js asks for the key
+     */
+    mapApp?: MapApp | undefined;
+
+    /** Not in every browser, nor in TypeScript's own types */
+    CloseWatcher?: new () => CloseWatcher;
 
     // Map configuration
     MAP_CONFIG?: MapConfig;

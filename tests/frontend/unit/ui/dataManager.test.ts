@@ -1118,6 +1118,28 @@ describe("DataManager", () => {
       expect(heatSource().setData).toHaveBeenCalledOnce();
     });
 
+    it("draws every flight in Wrapped, whose cards describe them all, and the shared ones after it", async () => {
+      publish(baseData());
+      mockApp.store.batch(() => {
+        mockApp.selectedPathIds = new Set([2]);
+        mockApp.isolateSelection = true;
+      });
+      await answered();
+      expect(drawnHeatPoints()).toEqual([[10.0, 52.0]]);
+
+      mockApp.wrappedVisible = true;
+      await answered();
+      expect(drawnHeatPoints()).toEqual(HEAT_POINTS);
+
+      mockApp.wrappedVisible = false;
+      await answered();
+      expect(drawnHeatPoints()).toEqual([[10.0, 52.0]]);
+      // The tour of share mode is of the shared flights
+      mockApp.tourView = {} as NonNullable<MockApp["tourView"]>;
+      await answered();
+      expect(drawnHeatPoints()).toEqual([[10.0, 52.0]]);
+    });
+
     it("isolates only the selected paths the aircraft filter keeps (regression)", async () => {
       // Path 1 is D-ABCD, path 2 is D-EFGH: the colour layers draw only
       // path 2, so the heatmap must not draw path 1 beside it

@@ -36,7 +36,7 @@
  */
 import { Marker } from "../utils/maplibre";
 import type { MapApp } from "../mapApp";
-import type { KMLDataset, PathSegment } from "../types";
+import type { Airport, KMLDataset, PathSegment } from "../types";
 import type { ReplayManager } from "./replayManager";
 import type { ReplayState } from "./replayState";
 import { segmentsForPathIds } from "../calculations/statistics";
@@ -61,6 +61,7 @@ import { legAt, prepareReplaySegments } from "../features/replay";
 import { siteData } from "../state/siteData";
 import { domCache } from "../utils/domCache";
 import { formatDuration } from "../utils/duration";
+import { followHeight } from "../utils/followHeight";
 import { formatNumber } from "../utils/formatters";
 import { DAY_MAX_FLIGHTS } from "../utils/constants";
 import { pluralFlights } from "../utils/htmlGenerators";
@@ -72,6 +73,7 @@ import { storedFlag, storeFlag } from "../utils/storedFlag";
 import { showToast } from "../utils/toast";
 import { crossSectionOpen, followCrossSection } from "./crossSection";
 import { heldReason } from "./heldControls";
+import { featurePart } from "./lazyBundles";
 import { element, shape } from "./crossSectionElements";
 import { heightUnit } from "./crossSectionText";
 
@@ -227,6 +229,12 @@ function drawChart(
   return { x0, x1, y0, y1 };
 }
 
+/** The profile of an app, as the rest of it reaches it (featurePart) */
+export interface ProfileStrip {
+  /** Draw it again if what it is made of changed: the airports came late */
+  refresh(): void;
+}
+
 /** A drag on the chart, from the press to the release */
 interface Drag {
   startX: number;
@@ -293,6 +301,11 @@ export function followFlightProfile(app: MapApp): HTMLElement {
    */
   let drawnFor = "";
   let data: KMLDataset | null = null;
+  /**
+   * The airports it was drawn with, whose fields its figures leave out:
+   * airports.json that loads late brings new ones
+   */
+  let airports: readonly Airport[] | null = null;
   let pathIds: number[] = [];
   /** The flights of a profile of several, none for one (joinProfiles) */
   let legs: ProfileLeg[] = [];
@@ -439,8 +452,8 @@ export function followFlightProfile(app: MapApp): HTMLElement {
   };
 
   /**
-   * Build the profile again when the flights or the dataset changed: the
-   * selected flights the filter shows, as Replay plays them
+   * Build the profile again when the flights, the dataset or the airports
+   * changed: the selected flights the filter shows, as Replay plays them
    * (MapApp.canReplay); share mode keeps the ones a filter hides
    */
   const refresh = (): void => {
@@ -450,11 +463,16 @@ export function followFlightProfile(app: MapApp): HTMLElement {
       current && selected.size <= DAY_MAX_FLIGHTS
         ? flightOrder(current.path_info, selected)
         : [];
-    if (ids.join() !== drawnFor || current !== data) {
+    if (
+      ids.join() !== drawnFor ||
+      current !== data ||
+      siteData.airports !== airports
+    ) {
       drawnFor = ids.join();
       data = current;
+      airports = siteData.airports;
       const byId = current && datasetIndex(current).pathInfoById;
-      const fields = (siteData.airports ?? []).map((airport): Coordinate => [
+      const fields = (airports ?? []).map((airport): Coordinate => [
         airport.lat,
         airport.lon,
       ]);
@@ -473,6 +491,9 @@ export function followFlightProfile(app: MapApp): HTMLElement {
       legs = joined?.legs ?? [];
       profile = joined ?? parts[0]?.part ?? null;
       draw();
+      // Drawing took the replay's cursor off, and a paused replay has no
+      // next frame to put it back
+      if (replaying()) followReplay(app.replayState);
     }
     sync();
   };
@@ -549,6 +570,8 @@ export function followFlightProfile(app: MapApp): HTMLElement {
       legs.length ? legs.findIndex(({ last }) => point.index <= last) : 0,
     );
     if (!run && legs.length) return;
+    // A replay that plays waits where a drag holds it, until it lets go
+    if (drag) manager.hold();
     manager.seekReplay(
       String(
         run
@@ -587,9 +610,14 @@ export function followFlightProfile(app: MapApp): HTMLElement {
       seekWith(manager, point);
       return;
     }
-    const seeking = profile;
+    // For the same flights then, whose points are the same if the airports
+    // came meanwhile and the profile was built again
+    const seeking = drawnFor;
+    const of = data;
     void app.loadReplay().then((loaded) => {
-      if (loaded && profile === seeking) seekWith(loaded, point);
+      if (loaded && drawnFor === seeking && data === of) {
+        seekWith(loaded, point);
+      }
     });
   };
 
@@ -608,6 +636,7 @@ export function followFlightProfile(app: MapApp): HTMLElement {
     window.removeEventListener("pointermove", dragTo);
     window.removeEventListener("pointerup", endDrag);
     window.removeEventListener("pointercancel", endDrag);
+    if (drag) app.replayManager?.letGo();
     drag = null;
   };
 
@@ -668,22 +697,7 @@ export function followFlightProfile(app: MapApp): HTMLElement {
     lifetime,
   );
 
-  const resized =
-    typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(() => {
-          const height = root.offsetHeight;
-          // A frame later, as the replay panel's (followPanelHeight)
-          if (height > 0) {
-            requestAnimationFrame(() =>
-              document.documentElement.style.setProperty(
-                PROFILE_HEIGHT_VAR,
-                `${height}px`,
-              ),
-            );
-          }
-        });
-  resized?.observe(root);
+  followHeight(root, PROFILE_HEIGHT_VAR, app.signal);
 
   const store = app.store;
   store.subscribeKeys(
@@ -712,7 +726,6 @@ export function followFlightProfile(app: MapApp): HTMLElement {
     "abort",
     () => {
       stopDragging();
-      resized?.disconnect();
       marker?.remove();
       pathHover.onHover = null;
       app.replayManager?.followTime(null);
@@ -724,6 +737,7 @@ export function followFlightProfile(app: MapApp): HTMLElement {
     { once: true },
   );
   refresh();
+  featurePart(app, "flightProfile", () => ({ refresh }));
   // A replay may be running already: the bundle was fetched for it
   if (replaying()) place();
   return root;

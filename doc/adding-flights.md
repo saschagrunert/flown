@@ -1,8 +1,20 @@
 # Adding flights
 
 This is the workflow for this repository, whose flights live in `data/` and
-whose site is published from it. With your own fork or a local directory the
-steps are the same; only the last one (publishing) depends on GitHub Pages.
+whose site is published from it. A fork keeps its flights in a directory of its
+own, `flights/` (see [Hosting](hosting.md#your-own-site-on-github-pages)), and
+so does a clone that only builds a site locally: every `data/` below means that
+directory then. The `make` targets work on `data/` unless told otherwise, so
+name yours once in every new shell, before the first of them:
+
+```bash
+export INPUT_DIR=flights
+```
+
+or add `INPUT_DIR=flights` to each command (`make obfuscate INPUT_DIR=flights`).
+Without it `make check-obfuscation` passes without having looked at your files.
+The commands below that do not go through `make` name the directory themselves,
+with the form for `flights/` next to them.
 
 ## 1. Export the flight
 
@@ -25,9 +37,10 @@ Rename a SkyDemon export to `N_REGISTRATION_TYPE.kml` and copy it into `data/`:
 
 - `N` is the next free flight number: one more than the highest number already
   in `data/` and its subdirectories
-  (`ls -R data | grep -E '^[0-9]+_' | sort -n | tail -n 1`; the `grep` leaves
-  out Charterware files, whose names start with a year). The numbers keep the
-  flights in chronological order, and the files are processed in that order.
+  (`ls -R data | grep -E '^[0-9]+_' | sort -n | tail -n 1`, with `ls -R flights`
+  for your own; the `grep` leaves out Charterware files, whose names start with
+  a year), or 1 for the first flight. The numbers keep the flights in
+  chronological order, and the files are processed in that order.
 - `REGISTRATION` is the registration without its hyphen (`DEHYL` for `D-EHYL`).
   It must start with an ICAO nationality mark (`D`, `OE`, `N`); anything else
   there (`ANNA`) is dropped with a warning.
@@ -45,7 +58,8 @@ name. The full rules are in
 
 The registration in the file name decides which aircraft a flight belongs to.
 For a registration that has not flown before, add it with its full model name to
-`data/aircraft.json`, written with the hyphen:
+`data/aircraft.json` (`flights/aircraft.json` for your own flights, a new file
+at first), written with the hyphen:
 
 ```json
 {
@@ -61,9 +75,13 @@ type from the file name instead of a model name (see
 ## 4. Obfuscate the new files
 
 ```bash
-make obfuscate          # python -m flown.obfuscate data
-make check-obfuscation  # every file in data/ passes
+make obfuscate          # rewrites the files in INPUT_DIR (data/ when unset)
+make check-obfuscation  # every file in INPUT_DIR passes
 ```
+
+`make check-obfuscation` looks at `INPUT_DIR` and the fixture flights of the
+visual snapshots, and at no other directory: the count it prints for yours has
+to match the files you have there.
 
 The published site never carries a date finer than the year, whatever the KML
 files hold. The files in `data/` are committed to a public repository, though,
@@ -86,7 +104,7 @@ does the same as part of a build. See [Privacy](privacy.md) for what is kept.
 ## 5. Build and preview the site
 
 ```bash
-make build        # builds the container image and generates docs/ from data/
+make build        # builds the container image and generates docs/ from INPUT_DIR
 make serve        # http://127.0.0.1:8000/
 ```
 
@@ -96,14 +114,16 @@ Without podman or docker, build from the checkout instead, with Python 3.14 and
 ```bash
 uv sync --locked && source .venv/bin/activate   # the Python dependencies, once
 npm ci && npm run build
-python -m flown data --output-dir docs
+python -m flown data --output-dir docs          # your own: flights in place of data
 python -m http.server 8000 --bind 127.0.0.1 -d docs
 ```
 
 `uv sync --locked` installs the runtime dependencies `uv.lock` pins into `.venv`
-(the setup there adds the test and development tools). Without uv,
-`pip install .` in a virtual environment of your own installs them from the
-ranges of `pyproject.toml` (see [Python usage](usage.md#python-usage)).
+(the setup there adds the test and development tools). If it finds no
+interpreter for the Python release of `.python-version`, update uv or run
+`uv sync --locked --python 3.14`. Without uv, `pip install .` in a virtual
+environment of your own installs them from the ranges of `pyproject.toml` (see
+[Python usage](usage.md#python-usage)).
 
 A local build has no tile API key unless you pass one (see
 [With an API key](usage.md#with-an-api-key-optional)). The base map loads
@@ -111,9 +131,10 @@ without one today, and the flights do not depend on it.
 
 ## 6. Check the result
 
-`python -m flown --list data` is the quick way to see that a flight is in: it
-prints a line for every flight with its year, aircraft and airports, and says
-why the site would leave any of them out, without building anything.
+`python -m flown --list data` (`python -m flown --list flights` for your own) is
+the quick way to see that a flight is in: it prints a line for every flight with
+its year, aircraft and airports, and says why the site would leave any of them
+out, without building anything.
 
 In the build output (on a terminal; where the output goes to a file or a pipe,
 as with `make build` and in CI, `✓` is written `[ok]` and `⚠` is written `[!]`):
@@ -138,16 +159,16 @@ On the map:
 ## 7. Commit and publish
 
 ```bash
-git add data/
+git add data/        # your own: git add flights/
 git commit -s -m "chore: add a flight"
 ```
 
 `git add data/` picks up renamed files and `aircraft.json` as well, and the
-originals the renames removed. Write the commit message, and the name of a
-branch you push it to, without a date, a time of day or a weekday: the pre-push
-hook refuses one that dates the flights it adds (a branch name only when the
-commits pushed to that branch add flights), and warns when a push adds the
-flights of one trip, which it dates (see
+originals the renames removed. Write the commit message, the name of a branch
+you push it to and the message of a tag without a date, a time of day or a
+weekday: the pre-push hook refuses one that dates the flights it adds (a branch
+name or a tag only when the commits pushed with it add flights), and warns when
+a push adds the flights of one trip, which it dates (see
 [Privacy](privacy.md#what-the-site-carries)). Install the hooks once: with the
 pre-commit hooks (see [CONTRIBUTING.md](../CONTRIBUTING.md)) the commit fails
 while a KML file it stages is not obfuscated, in `data/` or anywhere else, and
@@ -160,7 +181,8 @@ the push, when the real dates are already public.
 
 Open a pull request or push to `main`. On `main`, the `test` workflow runs every
 test job against the new data, including the obfuscation check; once they pass,
-its `site` job builds the site from `data/` with the tile API key from the
+its `site` job builds the site from `data/`, or on a fork from the directory the
+repository variable `FLOWN_INPUT_DIR` names, with the tile API key from the
 repository secrets and its `deploy` job publishes it to GitHub Pages. Nothing
 generated is committed: the local `docs/` stays out of git. A pull request runs
 the same tests but publishes nothing. To publish the site anywhere else, see

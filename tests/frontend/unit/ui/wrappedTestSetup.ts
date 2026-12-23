@@ -43,6 +43,7 @@ export function mountWrappedDom(): void {
       <div id="wrapped-content">
         <div id="wrapped-title"></div>
         <div id="wrapped-year"></div>
+        <div id="wrapped-aircraft" hidden></div>
         <div id="wrapped-stats"></div>
         <button id="wrapped-more-btn">More below</button>
         <section id="wrapped-card-facts">
@@ -60,6 +61,7 @@ export function mountWrappedDom(): void {
           <div id="wrapped-intro-title">
             <span id="wrapped-intro-heading"></span>
             <span id="wrapped-intro-year"></span>
+            <span id="wrapped-intro-aircraft" hidden></span>
           </div>
         </div>
       </div>

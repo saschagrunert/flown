@@ -3,6 +3,7 @@
  */
 import type { MapApp } from "../mapApp";
 import type { StoreState } from "../state/store";
+import { emphasis } from "../calculations/datasetIndex";
 import {
   applyLegendVisibility,
   applyToggleButtonState,
@@ -33,21 +34,35 @@ const LAYER_KEYS: readonly (keyof StoreState)[] = [
   "replayActive",
   "selectedPathIds",
   "heatCloud",
+  "wrappedVisible",
+  "tourView",
 ];
 
 /**
  * Whether the selected flights are drawn as lines over the heatmap (see
  * ui/selectionHighlight.ts): while there are any and nothing else draws
- * them. A colour layer draws them on its own, and a replay its route.
+ * them. A colour layer draws them on its own, and a replay its route, and
+ * Wrapped and the hotspot tour stress no selection (see emphasis).
  * Share mode does not matter: it narrows the heatmap, the lines still say
  * which flights are the selected ones.
  */
 export function highlightsSelection(app: MapApp): boolean {
   return (
-    app.selectedPathIds.size > 0 &&
+    emphasis(app).selected.size > 0 &&
     !app.altitudeVisible &&
     !app.airspeedVisible &&
     !app.replayActive
+  );
+}
+
+/**
+ * Whether the heat is on the map: while its switch is on, and in Wrapped
+ * also without a colour layer, whose cards stood beside an empty map
+ */
+export function showsHeat(app: MapApp): boolean {
+  return (
+    app.heatmapVisible ||
+    (app.wrappedVisible && !app.altitudeVisible && !app.airspeedVisible)
   );
 }
 
@@ -121,7 +136,7 @@ export function altitudeColours(app: MapApp): boolean {
 export function followLayerVisibility(app: MapApp): void {
   const apply = (): void => {
     const replay = app.replayActive;
-    const heatmap = app.heatmapVisible && !replay;
+    const heatmap = showsHeat(app) && !replay;
     const flat = heatmap && !app.heatCloud;
     if (flat !== app.heatmapLayer.isVisible()) {
       if (flat) app.dataManager.showHeatmap();
@@ -145,7 +160,7 @@ export function followLayerVisibility(app: MapApp): void {
     if (button) {
       applyToggleButtonState(
         button,
-        heatmap || (app.heatCloud && app.heatmapVisible),
+        app.heatmapVisible && (!replay || app.heatCloud),
       );
     }
     const altitude = altitudeColours(app);
@@ -177,7 +192,7 @@ export function followLayerVisibility(app: MapApp): void {
       try {
         map.setGlobalStateProperty(
           HEAT_SHOWN_STATE,
-          app.heatmapVisible && !app.replayActive && !dimsHeatmapAtAnyZoom(app),
+          showsHeat(app) && !app.replayActive && !dimsHeatmapAtAnyZoom(app),
         );
         map.setGlobalStateProperty(AVIATION_SHOWN_STATE, app.aviationVisible);
       } catch {

@@ -216,23 +216,66 @@ export function calculateAltitudeStats(
 }
 
 /**
- * Calculate groundspeed statistics from segments
+ * Calculate groundspeed statistics from segments.
+ *
+ * The average is the distance over the time, standing with the engine
+ * running included, so that it agrees with the distance and the flight time
+ * beside it. A mean of the segments did not: they last from none to several
+ * minutes, and a long stand is one of them. A flight without times takes
+ * the time each segment needs at its speed.
+ *
+ * Of a flight with times only the distance its time covers counts, from the
+ * first segment with a time to the last logged end: a logger whose clock was
+ * set in the air leaves the segments before without one, and a last segment
+ * that took too long has no end (see export_pipeline.py). With their
+ * distance the average came out above the highest speed. Segments without a
+ * time between two with one lie within the span, and count.
  * @param segments - Array of segment objects
+ * @param secondsByPath - Flight seconds of each path with times
  * @returns Speed statistics in knots
  */
-export function calculateSpeedStats(segments: PathSegment[]): SpeedStats {
-  let count = 0;
-  let sum = 0;
+export function calculateSpeedStats(
+  segments: PathSegment[],
+  secondsByPath: Map<number, number>,
+): SpeedStats {
   let max = 0;
+  let distanceKm = 0;
+  let hours = 0;
+  // By path, the distance flown since the last segment that started at a
+  // known time: counted once a later time tells that the span goes past it
+  const sinceTime = new Map<number, number>();
+  for (const seconds of secondsByPath.values()) hours += seconds / 3600;
   for (const segment of segments) {
-    const speed = segment.groundspeed_knots;
-    if (speed === undefined || speed <= 0) continue;
-    count += 1;
-    sum += speed;
+    const speed = segment.groundspeed_knots > 0 ? segment.groundspeed_knots : 0;
     if (speed > max) max = speed;
+    const { path_id: id, time, end_time: end } = segment;
+    const timed = (secondsByPath.get(id) ?? 0) > 0;
+    if (!timed && speed === 0) continue;
+    const distance = segmentDistance(segment);
+    if (!timed) {
+      distanceKm += distance;
+      hours += distance / NAUTICAL_MILES_TO_KM / speed;
+      continue;
+    }
+    let open = sinceTime.get(id);
+    if (time !== undefined) {
+      distanceKm += open ?? 0;
+      open = 0;
+    }
+    // Before the first time
+    if (open === undefined) continue;
+    open += distance;
+    if (end !== undefined) {
+      distanceKm += open;
+      open = 0;
+    }
+    sinceTime.set(id, open);
   }
 
-  return count === 0 ? { max: 0, avg: 0 } : { max, avg: sum / count };
+  return {
+    max,
+    avg: hours > 0 ? distanceKm / NAUTICAL_MILES_TO_KM / hours : 0,
+  };
 }
 
 /**
@@ -355,7 +398,7 @@ function* statisticsSteps(
   yield;
   const altitudeStats = calculateAltitudeStats(filteredSegments, filteredPaths);
   yield;
-  const speedStats = calculateSpeedStats(filteredSegments);
+  const speedStats = calculateSpeedStats(filteredSegments, secondsByPath);
   yield;
   const longestFlight = calculateLongestFlight(filteredSegments);
   yield;

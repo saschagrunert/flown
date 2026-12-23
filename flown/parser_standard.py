@@ -37,11 +37,22 @@ JOIN_MAX_GAP_SECONDS = 30 * 60
 # A line whose last point is this close above its lowest one (metres), after
 # it was this much higher (metres), came down to land; so did one whose last
 # GROUND_FIXES points stand within GROUND_SPREAD_KM of each other: at a
-# standstill, or rolling slower than any aircraft flies
+# standstill, or rolling slower than any aircraft flies. The standstill only
+# ends a line that has flown: every one before the takeoff stands or taxis.
 GROUND_MARGIN_M = 30.0
 GROUND_CLIMB_M = 150.0
 GROUND_FIXES = 3
 GROUND_SPREAD_KM = 0.015
+# A line has flown once its heights are this far apart (metres), or once it is
+# longer than an aircraft taxis, for one whose altitudes are all the same.
+# Not once it is that far from its start: circuits never are
+FLOWN_HEIGHT_M = 50.0
+TAXI_MAX_KM = 5.0
+# The points of a line its length is measured over, about: over all of them,
+# the jitter of a receiver parked for an hour adds up to kilometres, and at
+# every join of a line written fix by fix it would take the square of its
+# number of points
+_LENGTH_SAMPLES = 50
 
 
 def process_standard_coordinates(
@@ -162,22 +173,17 @@ def _height_range(path: FlightPath) -> tuple[float, float]:
     return min(altitudes, default=inf), max(altitudes, default=-inf)
 
 
-def _ends_on_ground(path: FlightPath, heights: tuple[float, float]) -> bool:
-    """Whether a line ends on the ground: the flight it holds has landed.
-
-    A line has no speeds, so the ground is told by the altitudes and the
-    spacing of its points: it came back down to the lowest point of a line
-    that had climbed well above it, or its last points stand still. A track
-    split in flight ends at the height it was flying at, and moving.
-    """
+def _comes_down(path: FlightPath, heights: tuple[float, float]) -> bool:
     lowest, highest = heights
     last = path[-1].alt
-    if (
+    return (
         last is not None
         and last - lowest <= GROUND_MARGIN_M
         and highest - last >= GROUND_CLIMB_M
-    ):
-        return True
+    )
+
+
+def _stands_still(path: FlightPath) -> bool:
     if len(path) < GROUND_FIXES:
         return False
     end = path[-1]
@@ -187,13 +193,57 @@ def _ends_on_ground(path: FlightPath, heights: tuple[float, float]) -> bool:
     )
 
 
+def _longer_than_a_taxi(path: FlightPath) -> bool:
+    sampled = path[:: max(1, len(path) // _LENGTH_SAMPLES)]
+    return _path_distance_km(sampled) > TAXI_MAX_KM
+
+
+def _ends_on_ground(path: FlightPath, heights: tuple[float, float]) -> bool:
+    """Whether a line ends on the ground: the flight it holds has landed.
+
+    A line has no speeds, so the ground is told by the altitudes and the
+    spacing of its points: it came back down to the lowest point of a line
+    that had climbed well above it, or it has flown and its last points
+    stand still. A track split in flight ends at the height it was flying
+    at, and moving; one split while parked or taxiing before the takeoff
+    stands still as well, but holds no flight yet that could have landed.
+    """
+    return _comes_down(path, heights) or (
+        _stands_still(path)
+        and (heights[1] - heights[0] >= FLOWN_HEIGHT_M or _longer_than_a_taxi(path))
+    )
+
+
 def _starts_on_ground(path: FlightPath) -> bool:
     """Whether a line starts on the ground, as the next flight does.
 
     ``_ends_on_ground`` the other way round: it climbs well above where it
-    starts, or its first points stand still.
+    starts, or its first points stand still, whether or not it flies later.
     """
-    return _ends_on_ground(path[::-1], _height_range(path))
+    backwards = path[::-1]
+    return _comes_down(backwards, _height_range(path)) or _stands_still(backwards)
+
+
+def _only_ends_a_flight(path: FlightPath) -> bool:
+    """Whether a line never climbs: the rest of a landing, or a taxi.
+
+    One that is longer than an aircraft taxis at one height is a flight
+    whose altitudes say nothing, circuits around the field as well.
+    """
+    lowest, highest = inf, -inf
+    for point in path:
+        if point.alt is None:
+            continue
+        lowest = min(lowest, point.alt)
+        highest = max(highest, point.alt)
+        if point.alt - lowest >= FLOWN_HEIGHT_M:
+            return False
+    return highest - lowest >= FLOWN_HEIGHT_M or not _longer_than_a_taxi(path)
+
+
+def _repeats_the_end(before: FlightPath, after: FlightPath) -> bool:
+    end, start = before[-1], after[0]
+    return (end.lat, end.lon, end.alt) == (start.lat, start.lon, start.alt)
 
 
 def _continues(
@@ -231,7 +281,23 @@ def _continues(
     distance_km = haversine_distance(end.lat, end.lon, start.lat, start.lon)
     if distance_km > JOIN_DISTANCE_KM and (not timed or _starts_on_ground(after)):
         return False
-    repeated = (end.lat, end.lon, end.alt) == (start.lat, start.lon, start.alt)
+    repeated = _repeats_the_end(before, after)
+    return _follows(before_meta, after_meta, distance_km, repeated, timed)
+
+
+def _follows(
+    before_meta: PathMetadata,
+    after_meta: PathMetadata,
+    distance_km: float,
+    repeated: bool,
+    timed: bool,
+) -> bool:
+    """Whether a line follows in time on one that ends ``distance_km`` away.
+
+    See ``_continues``, whose rule this is; ``repeated`` says that the line
+    starts at the very point where the other ended. Both have the same name.
+    """
+    name = before_meta.get("airport_name")
     span = (before_meta.get("timestamp"), before_meta.get("end_timestamp"))
     after_span = (after_meta.get("timestamp"), after_meta.get("end_timestamp"))
     if span[0] and span == after_span and not timed:
@@ -251,6 +317,58 @@ def _continues(
     )
 
 
+def _append_line(
+    before: FlightPath,
+    before_meta: PathMetadata,
+    after: FlightPath,
+    after_meta: PathMetadata,
+) -> FlightPath:
+    """Append a line to the one it continues, and return the points added."""
+    shared = (before[-1].lat, before[-1].lon) == (after[0].lat, after[0].lon)
+    added = after[1:] if shared else after
+    before.extend(added)
+    if (after_meta.get("timestamp"), after_meta.get("end_timestamp")) != (
+        before_meta.get("timestamp"),
+        before_meta.get("end_timestamp"),
+    ):
+        before_meta["end_timestamp"] = (
+            after_meta.get("end_timestamp")
+            or after_meta.get("timestamp")
+            or before_meta.get("end_timestamp")
+        )
+    return added
+
+
+def _join_landings(
+    paths: FlightPathGroup, metadata: list[PathMetadata], timed: bool
+) -> tuple[FlightPathGroup, list[PathMetadata]]:
+    """Give the flights the end of their landing back.
+
+    A flight ends for ``_ends_on_ground`` as soon as it is down to
+    ``GROUND_MARGIN_M`` above its lowest point. Where a track is written fix
+    by fix, that is on final, and the pieces after it, down to the parking
+    position, were a flight of their own. A line that only ends a flight
+    (see ``_only_ends_a_flight``) goes to the one before it, at whose very
+    last point it starts, by the rule of the names and times in
+    ``_continues``. The next flight climbs, and stays one.
+    """
+    kept_paths: FlightPathGroup = []
+    kept_metadata: list[PathMetadata] = []
+    for path, meta in zip(paths, metadata, strict=True):
+        if (
+            kept_paths
+            and kept_metadata[-1].get("airport_name") == meta.get("airport_name")
+            and _repeats_the_end(kept_paths[-1], path)
+            and _follows(kept_metadata[-1], meta, 0.0, True, timed)
+            and _only_ends_a_flight(path)
+        ):
+            _append_line(kept_paths[-1], kept_metadata[-1], path, meta)
+            continue
+        kept_paths.append(path)
+        kept_metadata.append(meta)
+    return kept_paths, kept_metadata
+
+
 def join_split_lines(
     paths: FlightPathGroup, metadata: list[PathMetadata], *, timed: bool = False
 ) -> tuple[FlightPathGroup, list[PathMetadata]]:
@@ -261,7 +379,8 @@ def join_split_lines(
     for flights of their own, every piece had a departure (and for a route
     name an arrival) at a point of the flight where nobody landed. A line
     that continues the one before (see ``_continues``) is appended to it,
-    without the point they share; the flight ends when the last piece does.
+    without the point they share; the flight ends when the last piece does
+    (see ``_join_landings`` for the pieces after it came down).
     The tracks of gx:Track placemarks are split the same way, and joined
     with ``timed`` (see ``_continues``).
     """
@@ -276,26 +395,14 @@ def join_split_lines(
         if joined_paths and _continues(
             joined_paths[-1], joined_metadata[-1], path, meta, heights, timed
         ):
-            last = joined_paths[-1]
-            shared = (last[-1].lat, last[-1].lon) == (path[0].lat, path[0].lon)
-            added = path[1:] if shared else path
-            last.extend(added)
+            added = _append_line(joined_paths[-1], joined_metadata[-1], path, meta)
             low, high = _height_range(added)
             heights = min(heights[0], low), max(heights[1], high)
-            previous = joined_metadata[-1]
-            if (meta.get("timestamp"), meta.get("end_timestamp")) != (
-                previous.get("timestamp"),
-                previous.get("end_timestamp"),
-            ):
-                previous["end_timestamp"] = (
-                    meta.get("end_timestamp")
-                    or meta.get("timestamp")
-                    or previous.get("end_timestamp")
-                )
             continue
         heights = _height_range(path)
         joined_paths.append(list(path))
         joined_metadata.append(meta)
+    joined_paths, joined_metadata = _join_landings(joined_paths, joined_metadata, timed)
     if len(joined_paths) < len(paths):
         logger.debug(
             "Joined %d line(s) that continue the one before",

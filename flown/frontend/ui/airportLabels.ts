@@ -48,7 +48,7 @@ import {
   MAP_SOURCES,
 } from "../utils/constants";
 import { isPhoneLayout } from "../utils/device";
-import { isBehindGlobe, unwrapLng } from "../utils/mapHelpers";
+import { hasLostContext, isBehindGlobe, unwrapLng } from "../utils/mapHelpers";
 import {
   AIRPORT_MARKER_CLASS,
   setAirportTarget,
@@ -549,6 +549,9 @@ export class AirportCodes {
 
   private place(settle: boolean): void {
     const { map } = this.host;
+    // Without its WebGL context the map draws nothing to place the codes
+    // in; AirportManager has them placed once it is restored
+    if (hasLostContext(map)) return;
     const container = map.getContainer();
     const zoom = map.getZoom();
     const ranked = this.host.ranked();

@@ -151,6 +151,7 @@ describe("ReplayManager playback", () => {
       expect(mockApp.map!.easeTo).toHaveBeenLastCalledWith({
         center: [16.0, 48.0],
         zoom: AUTO_ZOOM_FOLLOW,
+        offset: [0, 0],
         duration: 500,
         animate: true,
       });
@@ -209,7 +210,7 @@ describe("ReplayManager playback", () => {
         ],
         {
           bearing: 0,
-          padding: 50,
+          padding: { top: 80, right: 48, bottom: 75, left: 48 },
           maxZoom: AUTO_ZOOM_FOLLOW,
           duration: 1000,
           animate: true,
@@ -577,6 +578,72 @@ describe("ReplayManager playback", () => {
       replayManager.seekReplay("Infinity");
 
       expect(replayManager.state.currentTime).toBe(42);
+    });
+  });
+
+  describe("a pointer on the timeline", () => {
+    const press = (type: string, target: EventTarget): void => {
+      target.dispatchEvent(new PointerEvent(type, { button: 0 }));
+    };
+
+    beforeEach(() => {
+      replayManager.state.speed = 10;
+      replayManager.playReplay();
+      vi.advanceTimersByTime(200);
+      expect(replayManager.state.currentTime).toBeGreaterThan(0);
+    });
+
+    it("holds the replay where it is until it lets go", () => {
+      press("pointerdown", el("replay-slider"));
+      replayManager.seekReplay("60");
+      vi.advanceTimersByTime(1000);
+
+      expect(replayManager.state.currentTime).toBe(60);
+      expect((el("replay-slider") as HTMLInputElement).value).toBe("60");
+      // It is still playing, and its Pause stays where it is
+      expect(replayManager.state.playing).toBe(true);
+      expect(el("replay-pause-btn").hidden).toBe(false);
+
+      press("pointerup", window);
+      vi.advanceTimersByTime(1000);
+
+      // Without the time it was held for
+      expect(replayManager.state.currentTime).toBeGreaterThan(65);
+      expect(replayManager.state.currentTime).toBeLessThan(75);
+    });
+
+    it("finishes a replay dragged to its end only once it lets go", () => {
+      press("pointerdown", el("replay-slider"));
+      replayManager.seekReplay(String(replayManager.state.maxTime));
+      vi.advanceTimersByTime(1000);
+      expect(replayManager.state.playing).toBe(true);
+
+      press("pointercancel", window);
+      vi.advanceTimersByTime(50);
+
+      expect(replayManager.state.playing).toBe(false);
+      expect(liveRegionText()).toBe("Replay finished");
+    });
+
+    it("does not hold on after the replay was paused under it", () => {
+      press("pointerdown", el("replay-slider"));
+      replayManager.pauseReplay();
+      replayManager.playReplay();
+      const before = replayManager.state.currentTime;
+      vi.advanceTimersByTime(200);
+
+      expect(replayManager.state.currentTime).toBeGreaterThan(before);
+      press("pointerup", window);
+    });
+
+    it("plays on under another button of the mouse", () => {
+      const before = replayManager.state.currentTime;
+      el("replay-slider").dispatchEvent(
+        new PointerEvent("pointerdown", { button: 2 }),
+      );
+      vi.advanceTimersByTime(200);
+
+      expect(replayManager.state.currentTime).toBeGreaterThan(before);
     });
   });
 

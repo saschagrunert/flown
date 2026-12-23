@@ -2,6 +2,7 @@
 
 import logging
 import pickle
+import signal
 import subprocess
 import sys
 import zipfile
@@ -266,6 +267,10 @@ def _double(value):
     return value * 2
 
 
+def _sigint_handler():
+    return signal.getsignal(signal.SIGINT)
+
+
 def _broken_future(*_args, **_kwargs):
     future: Future[int] = Future()
     future.set_exception(BrokenProcessPool("a worker died"))
@@ -336,6 +341,38 @@ class TestWorkerPool:
             future = pool.submit(int, "not a number")
             with pytest.raises(ValueError, match="not a number"):
                 future.result()
+
+    def test_an_interrupt_cancels_the_pending_tasks(self):
+        """Ctrl-C parsed every file still in the queue before the run ended."""
+        pool_class = MagicMock()
+        with (
+            patch.object(workers_module, "ProcessPoolExecutor", pool_class),
+            pytest.raises(KeyboardInterrupt),
+            workers_module.WorkerPool(2, "testing"),
+        ):
+            raise KeyboardInterrupt
+        pool_class.return_value.shutdown.assert_called_once_with(
+            wait=True, cancel_futures=True
+        )
+
+    def test_a_pool_left_without_an_error_finishes_its_tasks(self):
+        pool_class = MagicMock()
+        with (
+            patch.object(workers_module, "ProcessPoolExecutor", pool_class),
+            workers_module.WorkerPool(2, "testing"),
+        ):
+            pass
+        pool_class.return_value.shutdown.assert_called_once_with(
+            wait=True, cancel_futures=False
+        )
+
+    def test_the_workers_leave_an_interrupt_to_the_parent(self):
+        """One interrupted with the lock of the result queue held up the
+        others for good."""
+        before = _sigint_handler()
+        with workers_module.WorkerPool(1, "testing", (logging.INFO,)) as pool:
+            assert pool.submit(_sigint_handler).result() == signal.SIG_IGN
+        assert _sigint_handler() == before
 
     def test_the_workers_get_the_initializer(self):
         pool_class = MagicMock()

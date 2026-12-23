@@ -104,6 +104,10 @@ export class LngLat {
     return [this.lng, this.lat];
   }
 
+  toString(): string {
+    return `LngLat(${this.lng}, ${this.lat})`;
+  }
+
   wrap(): LngLat {
     const lng = ((((this.lng + 180) % 360) + 360) % 360) - 180;
     return new LngLat(lng === -180 ? 180 : lng, this.lat);
@@ -344,6 +348,7 @@ export class Map
       | "setProjection"
       | "fitBounds"
       | "cameraForBounds"
+      | "getPadding"
       | "setPadding"
       | "jumpTo"
       | "easeTo"
@@ -813,6 +818,7 @@ export class Map
 
   /** The padding of the view, which does not move the fake's camera */
   padding: maplibregl.PaddingOptions = { top: 0, right: 0, bottom: 0, left: 0 };
+  getPadding = vi.fn(() => this.padding);
   setPadding = vi.fn((padding: maplibregl.PaddingOptions) => {
     this.padding = padding;
     return this;

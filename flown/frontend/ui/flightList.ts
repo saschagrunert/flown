@@ -336,6 +336,24 @@ export class FlightList {
       this.search?.addEventListener("input", () => this.writeRows(), {
         signal,
       });
+      // An Escape empties the field, here since not every WebKit does it. On
+      // a phone it ends there: with nothing left to empty it went on to the
+      // browser's CloseWatcher (watchBack in ui/mobileSheet.ts), which closed
+      // the sheet around the field. Beside the map no watcher is open, and
+      // the Escape stays the page's. One that ends an input method's
+      // composition is neither.
+      this.search?.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.key !== "Escape" || event.isComposing) return;
+          if (this.search?.value) {
+            this.search.value = "";
+            this.writeRows();
+          }
+          if (app.mobileBar?.isVisible()) event.preventDefault();
+        },
+        { signal },
+      );
       this.panel
         .querySelector("thead")
         ?.addEventListener("click", (event) => this.onHeaderClick(event), {

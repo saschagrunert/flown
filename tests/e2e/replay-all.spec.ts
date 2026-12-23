@@ -12,6 +12,7 @@ import {
   gotoApp,
   openMobileSheet,
   toastMessage,
+  toggleStatsPanel,
 } from "./helpers";
 
 const CLOCK = /^\d+:\d{2} into every flight$/;
@@ -214,6 +215,44 @@ test.describe("Replay all flights", () => {
 
     await expect(orbit).toHaveAttribute("aria-pressed", "false");
     await expect(toastMessage(page, "reduced motion")).toBeVisible();
+  });
+});
+
+test.describe("Replay all flights on a tablet held upright", () => {
+  test.use({ hasTouch: true });
+
+  test("the panel beside the statistics keeps to two rows, and the GitHub link steps aside", async ({
+    page,
+  }) => {
+    // The slider at its full width left the close button alone on a third
+    // row up to 860 px, and the panel lay over the link up to 1216 px
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await gotoApp(page);
+    await toggleStatsPanel(page);
+    await page.locator("#replay-all-btn").click();
+    const panel = page.locator("#replay-all-controls");
+    await expect(panel).toBeVisible({ timeout: 10000 });
+
+    for (const width of [768, 820, 860, 875, 1160]) {
+      await page.setViewportSize({ width, height: 1024 });
+      const middles = await panel
+        .locator("> button, > select, > input")
+        .evaluateAll((controls) =>
+          controls.map((control) => {
+            const box = control.getBoundingClientRect();
+            return Math.round(box.top + box.height / 2);
+          }),
+        );
+      expect(middles).toHaveLength(5);
+      const rows = middles.filter(
+        (y, i) => !middles.slice(0, i).some((other) => Math.abs(other - y) < 9),
+      );
+      expect(rows.length, `rows at ${width} px`).toBeLessThanOrEqual(2);
+      await expect(page.locator("#github-footer")).toBeHidden();
+    }
+
+    await page.locator("#replay-all-close-btn").click();
+    await expect(page.locator("#github-footer")).toBeVisible();
   });
 });
 

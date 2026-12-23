@@ -49,6 +49,7 @@ import {
   Star,
   Trophy,
   Upload,
+  Wrench,
   X,
   ZoomIn,
   type IconNode,
@@ -94,6 +95,7 @@ export type IconName =
   | "ruler"
   | "reset"
   | "search"
+  | "tools"
   | "upload";
 
 /**
@@ -159,6 +161,7 @@ const NODES: Record<Exclude<IconName, keyof typeof OWN_PATHS>, IconNode> = {
   ruler: Ruler,
   reset: RotateCcw,
   search: Search,
+  tools: Wrench,
   upload: Upload,
 };
 

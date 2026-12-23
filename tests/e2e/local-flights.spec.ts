@@ -249,7 +249,7 @@ test.describe("Your flights", () => {
     const removeAll = page.getByRole("button", { name: "Remove all" });
     await removeAll.click();
     await expect(removeAll).toHaveText("Remove all files?");
-    // The ask lasts 4 s, which a slow phone's run can take to get to the
+    // The ask lasts 15 s, which a slow phone's run can take to get to the
     // second press: in the page, asked again first where it ran out
     await switched(page, () =>
       removeAll.evaluate((button: HTMLElement) => {
@@ -287,6 +287,47 @@ test.describe("Your flights", () => {
     await expect(status(page)).toHaveText(
       "Your files are removed from this browser",
     );
+  });
+
+  test("lists many files in rows of their own, in a short window too", async ({
+    page,
+  }) => {
+    await gotoApp(page);
+    await openPanel(page);
+    // The phone's shortcuts, whose ends stuck out from behind the panel
+    await expect(page.locator("#phone-brand:visible")).toHaveCount(0);
+    await expect(page.locator("#phone-share:visible")).toHaveCount(0);
+    await switched(page, () =>
+      dropFiles(
+        page,
+        Array.from({ length: 10 }, (_, i) => `${i + 1}_DEAGJ_DA20.kml`),
+      ),
+    );
+    const list = panel(page).locator(".local-flights-files");
+    await expect(list.locator("li")).toHaveCount(10);
+
+    // The lower edge of every Remove is its own, not the next row's, which
+    // a tap there removed instead
+    const taken = await list.evaluate((list) =>
+      Array.from(list.querySelectorAll("[data-remove]"), (button) => {
+        button.scrollIntoView({ block: "center" });
+        const box = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.bottom - 3,
+        );
+        return hit?.closest("[data-remove]") === button;
+      }),
+    );
+    expect(taken).toEqual(Array.from({ length: 10 }, () => true));
+
+    // The list keeps its height where the panel is taller than the window,
+    // which then scrolls as a whole
+    const width = page.viewportSize()!.width;
+    await page.setViewportSize({ width, height: 500 });
+    await expect
+      .poll(async () => (await list.boundingBox())!.height)
+      .toBeGreaterThan(100);
   });
 
   test("refuses a file that is no KML", async ({ page }) => {

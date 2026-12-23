@@ -6,9 +6,10 @@
  * shared links (state/shareTokenPack.ts) for Copy link, which every page
  * fetches once it has a moment (initMapApp) and pointing at a share
  * control fetches ahead of the press (prepareOnIntent); the reading of a
- * token is the first visit's; and the flight list of an airport's popup
+ * token is the first visit's; the flight list of an airport's popup
  * (ui/airportFlights.ts), which a popup opened before the bundle came
- * waits for (AirportManager.listPopupFlights). The list is drawn by
+ * waits for (AirportManager.listPopupFlights); and what a click on a flight
+ * says that cannot be picked (ui/pickingHint.ts). The list is drawn by
  * extras.css, which services/featureLoader.ts fetches with the bundle; the
  * rest draws nothing. The bundle is there once both have come, so a
  * stylesheet that does not come takes all of it away, as a bundle that
@@ -25,6 +26,7 @@ import "./mapApp";
 export { exportImage, exportPoster } from "./ui/mapExport";
 export { packShareToken } from "./state/shareTokenPack";
 export { listFlights } from "./ui/airportFlights";
+export { hintAtPicking } from "./ui/pickingHint";
 
 /**
  * The build this bundle belongs to, which the app compares with its own

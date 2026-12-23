@@ -16,7 +16,7 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import { corridorOutline, lineFrame } from "../calculations/crossSection";
 import { MAP_LAYERS } from "../utils/constants";
 import type { Coordinate } from "../utils/geometry";
-import { cssVar, toLngLat } from "../utils/mapHelpers";
+import { cssVar, hasLostContext, toLngLat } from "../utils/mapHelpers";
 
 /** The source of the corridor on the map, and its layers */
 export const CROSS_SECTION_SOURCE = "cross-section";
@@ -63,8 +63,13 @@ export const corridorData = (
   return { type: "FeatureCollection", features };
 };
 
-/** Add the source and the layers of the corridor where they are missing */
+/**
+ * Add the source and the layers of the corridor where they are missing; not
+ * to a map without its WebGL context, which would start an empty style for
+ * them in place of the one to be restored (see hasLostContext)
+ */
 export const addLayers = (target: MapLibreMap): void => {
+  if (hasLostContext(target)) return;
   if (!target.getSource(CROSS_SECTION_SOURCE)) {
     target.addSource(CROSS_SECTION_SOURCE, {
       type: "geojson",

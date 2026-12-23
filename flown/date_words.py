@@ -4,6 +4,12 @@ month. Their patterns, and what keeps a word that looks like one out, are
 date_tokens'.
 """
 
+from typing import TYPE_CHECKING
+from unicodedata import combining, normalize
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
 __all__ = [
     "GERMAN_MONTHS",
     "HOLIDAYS_ENGLISH",
@@ -13,6 +19,8 @@ __all__ = [
     "MONTHS_LONG",
     "MONTHS_SHORT",
     "NO_MONTH_WORDS",
+    "POSSIBLE_MONTHS",
+    "POSSIBLE_MONTHS_WITH_A_YEAR",
     "ROMAN_MONTHS",
     "SEASONS",
     "WEEKDAYS_ENGLISH",
@@ -375,6 +383,79 @@ WITH_A_DAY_AND_YEAR_MONTHS = {
     "out": 10,
     "pro": 12,
 }
+
+# The month names of further languages, which no date is taken out for: the
+# check and the build only warn of one next to a day or a year (see
+# date_tokens.find_possible_date_tokens). As named, as a date has them and
+# as a month of a year, with the letters without their accents added below.
+# Not those that MONTHS_DAY_FIRST has in the same letters (the mai of
+# Romanian, the listopada of Croatian, the marta of Latvian), and none that
+# is only told from a name or a word by its accents.
+_POSSIBLE_MONTH_NAMES = (
+    # Croatian
+    "siječanj siječnja siječnju veljača veljače veljači ožujak ožujka ožujku",
+    "travanj travnja travnju svibanj svibnja svibnju lipanj lipnja lipnju",
+    "srpanj srpnja srpnju kolovoz kolovoza kolovozu rujan rujna rujnu",
+    "studeni studenog studenoga studenom prosinac prosinca prosincu",
+    # Serbian, in both alphabets
+    "januara januaru februara februaru mart martu septembar oktobar",
+    "novembar decembar",
+    "јануар јануара јануару фебруар фебруара фебруару марту април априла",
+    "априлу мај маја мају јун јуна јуну јул јула јулу августу септембар",
+    "септембра септембру октобар октобра октобру новембар новембра новембру",
+    "децембар децембра децембру",
+    # Romanian
+    "ianuarie februarie martie aprilie iunie iulie septembrie octombrie",
+    "noiembrie decembrie",
+    # Turkish
+    "şubat mart nisan mayıs haziran temmuz ağustos eylül ekim kasım aralık",  # noqa: RUF001
+    # Greek, also abbreviated
+    "ιανουάριος ιανουαρίου ιανουάριο φεβρουάριος φεβρουαρίου φεβρουάριο",
+    "φεβ μάρτιος μαρτίου μάρτιο μαρ απρίλιος απριλίου απρίλιο απρ μάιος μαΐου",
+    "μάιο ιούνιος ιουνίου ιούνιο ιούλιος ιουλίου ιούλιο ιουλ αύγουστος",
+    "αυγούστου αύγουστο σεπτέμβριος σεπτεμβρίου σεπτέμβριο σεπ οκτώβριος",
+    "οκτωβρίου οκτώβριο οκτ νοέμβριος νοεμβρίου νοέμβριο νοε δεκέμβριος",
+    "δεκεμβρίου δεκέμβριο δεκ",
+    "ιαν ιουν αυγ",  # noqa: RUF001
+    # Ukrainian
+    "січень січня січні лютий лютого лютому березень березня березні квітень",
+    "квітня квітні травень травня травні червень червня червні липень липня",
+    "липні серпень серпня серпні вересень вересня вересні жовтень жовтня",
+    "жовтні листопад листопада листопаді грудень грудня грудні",
+    # Lithuanian
+    "sausis sausio sausį vasaris vasario vasarį kovas kovo kovą balandis",
+    "balandžio balandį gegužė gegužės gegužę birželis birželio birželį liepos",
+    "rugpjūtis rugpjūčio rugpjūtį rugsėjis rugsėjo rugsėjį spalis spalio",
+    "spalį lapkritis lapkričio lapkritį gruodis gruodžio gruodį",
+    # Latvian
+    "janvāris janvāra janvārī februāris februāra februārī aprīlis aprīļa",
+    "aprīlī maijs maija maijā jūnijs jūnija jūnijā jūlijs jūlija jūlijā",
+    "augusts augustā septembris septembrī oktobris oktobrī novembris",
+    "novembrī decembris decembrī",
+    # Estonian
+    "jaanuar jaanuari jaanuaris veebruar veebruari veebruaris märts märtsi",
+    "märtsis aprill aprilli aprillis juuni juunis juuli juulis augustis",
+    "septembris oktoober oktoobri oktoobris novembris detsember detsembri",
+    "detsembris",
+)
+# ... and those that are a word or a place as well (the Turkish for a hearth,
+# a linden and a village in Latvia), which only count with a year
+_POSSIBLE_MONTH_NAMES_WITH_A_YEAR = ("ocak liepa liepą",)
+
+
+def _with_and_without_accents(names: Iterable[str]) -> frozenset[str]:
+    """The words of ``names``, and each without its accents ("agustos")."""
+    words = " ".join(names)
+    # The dotless i of Turkish is a letter of its own
+    bare = normalize("NFD", words.replace("\u0131", "i"))
+    bare = "".join(char for char in bare if not combining(char))
+    return frozenset(words.split()) | frozenset(bare.split())
+
+
+POSSIBLE_MONTHS = _with_and_without_accents(_POSSIBLE_MONTH_NAMES)
+POSSIBLE_MONTHS_WITH_A_YEAR = _with_and_without_accents(
+    _POSSIBLE_MONTH_NAMES_WITH_A_YEAR
+)
 
 # The months in Roman numerals (see date_tokens._ROMAN_DATE)
 ROMAN_MONTHS = (

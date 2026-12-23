@@ -282,10 +282,12 @@ interface MockManagers {
   toggleCrossSection: Mock;
   toggleHotspotTour: Mock;
   toggleSearch: Mock;
+  pendingToggles: Set<string>;
   toggleLocalFlights: Mock;
   resetView: Mock;
   syncResetButton: Mock;
   isReset: Mock;
+  isStartView: Mock;
   canResetView: Mock;
   loadReplay: Mock;
   loadWrapped: Mock;
@@ -297,6 +299,8 @@ interface MockManagers {
     pauseReplay: Mock;
     stopReplay: Mock;
     seekReplay: Mock;
+    hold: Mock;
+    letGo: Mock;
     changeReplaySpeed: Mock;
     toggleAutoZoom: Mock;
     toggleChase: Mock;
@@ -410,6 +414,8 @@ function createMockManagers(): MockManagers {
     pauseReplay: vi.fn(),
     stopReplay: vi.fn(),
     seekReplay: vi.fn(),
+    hold: vi.fn(),
+    letGo: vi.fn(),
     changeReplaySpeed: vi.fn(),
     toggleAutoZoom: vi.fn(),
     toggleChase: vi.fn(),
@@ -546,11 +552,13 @@ function createMockManagers(): MockManagers {
     toggleCrossSection: vi.fn(),
     toggleHotspotTour: vi.fn(),
     toggleSearch: vi.fn(),
+    pendingToggles: new Set(),
     toggleLocalFlights: vi.fn(),
     resetView: vi.fn(() => Promise.resolve()),
     syncResetButton: vi.fn(),
     // Something to reset unless a test says otherwise
     isReset: vi.fn(() => false),
+    isStartView: vi.fn(() => false),
     canResetView: vi.fn(function (this: MockApp) {
       return !this.isInitializing && !this.isReset();
     }),
@@ -674,6 +682,7 @@ function buildMockApp(
     savedState: null,
     restoredYearFromState: false,
     defaultYear: "all",
+    yearStandsIn: false,
     mobileBar: null,
     ...mockManagers,
     ...other,
@@ -785,6 +794,36 @@ export function asMapApp(app: MockApp): MapApp {
  */
 export function isHeld(control: Element | null): boolean {
   return !!control?.matches(':disabled, [aria-disabled="true"]');
+}
+
+/**
+ * Stand in for the browser's CloseWatcher, which jsdom has not. `press` is
+ * Android's Back: it closes what was watched last, and says whether there
+ * was anything, or the page would have been left. Taken back by
+ * vi.unstubAllGlobals.
+ */
+export function stubCloseWatcher(): { press: () => boolean } {
+  const open: CloseWatcher[] = [];
+  vi.stubGlobal(
+    "CloseWatcher",
+    class implements CloseWatcher {
+      onclose: (() => void) | null = null;
+      constructor() {
+        open.push(this);
+      }
+      destroy(): void {
+        const at = open.indexOf(this);
+        if (at >= 0) open.splice(at, 1);
+      }
+    },
+  );
+  return {
+    press: () => {
+      const last = open.pop();
+      last?.onclose?.();
+      return !!last;
+    },
+  };
 }
 
 /**

@@ -17,12 +17,14 @@ month 2024-03,
 the ISO week 2024-W11 and 2024W11 and 2024/W11, a calendar week with its
 year (KW11 2024, CW11 2024, Week 11 2024, Wk 11 2024, W11 2024, Woche 11
 2024, semaine 11 2024), the ordinal date 2024-074 and the year first with
-spaces (2024 03 14). An en dash, a minus sign or a Unicode hyphen may stand
-for the hyphen, a Unicode slash for the slash, and the fullwidth forms for
-the digits and the rest; a character that shows nothing (a zero-width
-space) does not split a date. With a month name: "14 Mar 2024", "14th March
-2024", "the 14th of March 2024", "14-MAR-2024", "14/Mar/2024", "March 14,
-2024", "Mar/14/2024", "Mar14_2024", "2024/Mar/14" and "March 2024", a range
+spaces (2024 03 14), and the year next to the month and day in one
+(2024-0314, 2024_1403, 1403 2024). An en dash, a minus sign or a Unicode
+hyphen may stand for the hyphen, a Unicode slash for the slash, and the
+fullwidth forms for the digits and the rest; a character that shows nothing
+(a zero-width space) does not split a date. With a month name:
+"14 Mar 2024", "14th March 2024", "the 14th of March 2024", "14-MAR-2024",
+"14/Mar/2024", "March 14, 2024", "Mar/14/2024", "Mar14_2024",
+"2024/Mar/14" and "March 2024", a range
 of days or months ("14-16 Mar 2024", "Mar 14-16, 2024", "Feb/Mar 2024")
 whole, with a two-digit year "14 Mar 24", "14-MAR-24", "14MAR24" and "Mar
 '24", and in German, day first: "14. März 2024", "14.Mrz.2024", "14-Okt-2024" and "Mai
@@ -38,15 +40,16 @@ see date_words). With the month in Roman numerals: "14.III.2024", "14. III.
 "sobota") gives the day away as well (``find_weekday_tokens``), and so do
 a holiday ("Christmas Eve", "Ostermontag", ``find_holiday_tokens``) and a
 Unix time (``epoch_spans``). A day, a word and a year in a language none
-of that knows may be a date (``find_possible_date_tokens``), which the check
-leaves to a person.
+of that knows may be a date, and so may a month name of some more languages
+next to a day or a year ("16. kolovoza", "Ağustos 2026",
+``find_possible_date_tokens``), which the check leaves to a person.
 
 Names lose more than that (``strip_dates``): a day and month without the
 year ("16 Aug", "16. Mai", "augusztus 16.", "16.08.", "16. 8.", "26.08",
 "16.8", "16/08", "16-08", "16_08", "16-8", "16 8 26", "8月16日", "Okt 3",
 "16.III.", "16-III", "16 III") and a
 calendar week without it ("KW33", "KW-33", "KW33/26", "KW 33-34", "CW33",
-"Week 33", "Wk 33", "Woche 33", "33. KW", "33. týden"), which the year of
+"Week 33", "Wk 33", "Woche 33", "vecka 33", "33. KW", "33. týden"), which the year of
 the flight completes, six digits that are a date ("260816", "log_260816",
 "260816-1430"), a month and year ("03/2026", "03.2026", "2026/03",
 "08-2026", "2026_08", "2026.08", "VII/2026"), an ordinal date ("2026.228",
@@ -67,7 +70,8 @@ bis 15.45 Uhr" whole), with the zone, the fraction or the offset after it
 "14:30:00.5Z", "14:30 +02:00", "1430+0200"). The common zones count, not
 every one there is. "14.30" alone stays: it is a
 decimal as often ("fuel 14.30"), and only goes with a zone, the local time
-or the hours ("14.30Z", "14.30L", "14.30 hrs"). The obfuscator's check
+or the hours ("14.30Z", "14.30L", "14.30 hrs"), or after a word of the clock
+("kl. 14.30", "um 14.30", "kl 1430"). The obfuscator's check
 reports the times of day, the weekdays and the holidays anywhere
 (``find_time_tokens``), and in the text of every element and in the file
 names the parts of a date as well (``find_partial_date_tokens``): the year
@@ -100,6 +104,8 @@ from .date_words import (
     MONTHS_LONG,
     MONTHS_SHORT,
     NO_MONTH_WORDS,
+    POSSIBLE_MONTHS,
+    POSSIBLE_MONTHS_WITH_A_YEAR,
     ROMAN_MONTHS,
     SEASONS,
     WEEKDAY_ABBREVIATIONS,
@@ -112,7 +118,7 @@ from .date_words import (
     WITH_A_DAY_AND_YEAR_MONTHS,
     WITH_A_DAY_MONTHS,
 )
-from .helpers import CODE_SEPARATOR, ROUTE_SEPARATOR
+from .helpers import CODE_SEPARATOR, DATE_PATTERN, ROUTE_SEPARATOR
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -124,6 +130,7 @@ __all__ = [
     "MOST_PASSES",
     "any_month_number",
     "charterware_datetime",
+    "dated_name",
     "epoch_is_obfuscated",
     "epoch_spans",
     "find_date_tokens",
@@ -134,6 +141,7 @@ __all__ = [
     "find_time_tokens",
     "find_times_after_jan_first",
     "find_weekday_tokens",
+    "merged_spans",
     "month_number",
     "near_jan_first",
     "stray_date_spans",
@@ -184,10 +192,14 @@ _DAYS_AFTER_JAN_1 = "|".join(f"{day:02d}" for day in range(1, MAX_DAYS_AFTER_JAN
 # and "Kalenderwoche 33", the English "CW33", "Week 33" and "Wk 33" (Dutch
 # as well), and the week of French, Spanish and Portuguese, Italian, Polish,
 # Czech, Slovak and Slovenian ("semaine 33", "semana 33", "settimana 33",
-# "tydzień 33", "týden 33", "týždeň 33", "teden 33")
+# "tydzień 33", "týden 33", "týždeň 33", "teden 33"), and of Swedish,
+# Danish, Norwegian and Finnish ("vecka 33", "uge 33", "uke 33", "viikko
+# 33", "viikolla 33", "vko 33"). The last of them in lowercase, or with a
+# capital as the first word: "VKO 06" is a runway of Moscow Vnukovo.
 _WEEK_WORD = (
     r"(?:(?i:[KC]W)[\s_-]?|(?i:week|wk\.?|kalenderwoche|woche|semaine|semana|settimana"
-    r"|tydzie[nń]|t[yý]den|t[yý][zž]de[nň]|teden|hét)\s*)"
+    r"|tydzie[nń]|t[yý]den|t[yý][zž]de[nň]|teden|hét|veckan?|ugen?|uken?"
+    r"|viikko|viikolla)\s*|[Vv]ko\.?\s*)"
 )
 # A day and a month of the numeric shapes, and a week of the year
 _DAY = r"(?:0?[1-9]|[12]\d|3[01])"
@@ -198,6 +210,9 @@ _DAY_2 = r"(?:0[1-9]|[12]\d|3[01])"
 _MONTH_2 = r"(?:0[1-9]|1[0-2])"
 # A time of day of four digits, or six with the seconds: 1430, 143015
 _HHMM = r"(?:[01]\d|2[0-3])[0-5]\d(?:[0-5]\d)?"
+# No unit after a number, which makes it an amount ("2026 0930 ft")
+_UNIT_AFTER = r"(?![\s_]*(?i:ft|feet|m|hpa|mb|kg|lbs?|nm|km|kts?)(?![^\W\d_]))"
+_NO_UNIT_AFTER = re.compile(_UNIT_AFTER)
 # What stands between the day and the month of a date written with spaces
 _SPACED = r"(?:\s+(?:[./_-]\s*)?|[./_-]\s+)"
 # Any other mark a date may be written with: a comma, a semicolon, a colon, a
@@ -407,6 +422,19 @@ def _numeric_patterns(skip_near_jan_first: bool) -> tuple[re.Pattern[str], ...]:
             + unless(r"0?1(?!\d)")
             + rf"{_WEEK}[\s/._-]*(?:19|20)\d{{2}}(?!\d|[.,]\d)"
         ),
+        # The "v. 33 2026" and "2026 v. 33" of Swedish: "v" is a version as
+        # often, so only with its dot and next to a year, and before the
+        # week only with its two digits
+        re.compile(
+            r"(?<![^\W_])[Vv]\.\s?"
+            + unless(r"0?1(?!\d)")
+            + rf"{_WEEK}[\s,/-]+(?:19|20)\d{{2}}(?!\d|[.,]\d)"
+        ),
+        re.compile(
+            r"(?<![\d.])(?:19|20)\d{2}[\s,/-]+[Vv]\.\s?"
+            + unless(r"01(?!\d)")
+            + r"(?:0[1-9]|[1-4]\d|5[0-3])(?!\w|[.,]\d)"
+        ),
         re.compile(
             r"(?<!\d)\d{4}-"
             + unless(rf"0(?:{days})(?!\d)")
@@ -532,15 +560,13 @@ _MONTHS_AFTER = (
     rf"(?P<range_months_after>(?:{_MONTH_JOIN}(?:{_MONTH_NAME_RE}|{_DAY_FIRST_MONTH_RE})"
     rf"(?![^\W\d_])){{0,3}})"
 )
-# A two-digit year with an apostrophe, "Aug '26", but no decade ("Dec
-# '80s"). "May '68" goes as well: it could be a flight of 1968 or 2068 as
-# "Aug '98" one of 1998.
-_APOSTROPHE_YEAR = (
-    r"\s*['\u2018\u2019](?P<year5>\d{2})(?![\d'\u2018\u2019]|s(?![^\W\d_]))"
-)
+# A two-digit year with an apostrophe, "Aug '26", also after the dot of an
+# abbreviation ("Aug. '26"), but no decade ("Dec '80s"). "May '68" goes as
+# well: it could be a flight of 1968 or 2068 as "Aug '98" one of 1998.
+_APOSTROPHE_YEAR = r"\.?\s*['\u2018\u2019]\d{2}(?![\d'\u2018\u2019]|s(?![^\W\d_]))"
 _TEXT_MONTH = re.compile(
     rf"{_DAY_START}{_DAYS_BEFORE}(?P<day1>{_DAY_RE}){_SEP_RE}*{_OF_RE}"
-    rf"(?P<month1>{_MONTH_RE}){_SEP_RE}*(?P<year1>{_YEAR_RE})(?!\d)|"
+    rf"(?P<month1>{_MONTH_RE})(?:{_SEP_RE}*(?P<year1>{_YEAR_RE})(?!\d)|{_APOSTROPHE_YEAR})|"
     rf"(?<![A-Za-z])(?P<month2>{_MONTH_RE}){_SEP_RE}*{_THE_RE}(?P<day2>{_DAY_RE})"
     rf"{_DAYS_AFTER}{_SEP_RE}*(?P<year2>{_YEAR_RE})(?!\d)|"
     # ... and "Aug2026" as "2026Aug" below
@@ -611,8 +637,8 @@ _MONTH_FIRST_DAY = rf"(?P<day2>{_DAY})(?!\d)(?:\.|{_HUNGARIAN_DAY_ENDING})?"
 _SHORT_MONTH_FIRST = _names_re(["okt", "dez", "mär", "märz", "maerz", "mrz", "jän"])
 _TEXT_MONTH_DAY_FIRST = re.compile(
     rf"{_DAY_FIRST_DAY_START}{_DAYS_BEFORE}(?P<day1>{_DAY_FIRST_DAY}){_SEP_RE}*{_DE}"
-    rf"(?P<month1>{_WITH_A_DAY_AND_YEAR_MONTH}){_SEP_RE}*{_BEFORE_A_YEAR}"
-    rf"(?P<year1>{_YEAR_RE})(?!\d){_YEAR_WORD}|"
+    rf"(?P<month1>{_WITH_A_DAY_AND_YEAR_MONTH})(?:{_SEP_RE}*{_BEFORE_A_YEAR}"
+    rf"(?P<year1>{_YEAR_RE})(?!\d){_YEAR_WORD}|{_APOSTROPHE_YEAR})|"
     rf"(?<![^\W\d_])(?P<month2>{_DAY_FIRST_MONTH})\s+{_MONTH_FIRST_DAY},?\s+"
     rf"(?P<year2>{_YEAR_RE})(?!\d)|"
     rf"(?<![^\W\d_]){_MONTHS_BEFORE}(?P<month3>{_DAY_FIRST_MONTH})"
@@ -976,18 +1002,45 @@ _TIME_OF_DAY_WORDS = re.compile(
     r"(?:[01]\d|2[0-3])\s?h)"
     r"(?![^\W_])"
 )
+# The words that make the number after them a time: the "kl." of Swedish,
+# Danish and Norwegian, the "klo" of Finnish and the "um" of German. In
+# lowercase, or with a capital as the first word: "KL 1430" is a flight of
+# KLM.
+_CLOCK_WORD = r"(?:[Kk]lo?\.?|[Kk]lockan|[Kk]lokken|[Uu]m)"
+# ... before a time with a dot or with nothing in it, "kl. 1430", "kl 14.30",
+# "klo 9.30" and "um 14.30", with the end of a range ("kl. 14.30-15.45"). An
+# "um" is an "about" or a "by" as often, so not with an amount after the
+# number ("um 14.30 Euro", "um 1430 ft"), and only from the hour 4 on where
+# it has one digit, as in "9h30". A year goes as well ("um 1930").
+_AMOUNT_AFTER = (
+    r"(?!\s*(?:[€$£%°]|(?i:eur|euros?|chf|franken|dollars?|usd|cents?|prozent"
+    r"|liter|l|grad|fu(?:ß|ss)|meter|kilometer|kn|knoten|kilo|min(?:uten)?|stunden)"
+    r"(?![^\W\d_])))"
+)
+_CLOCK_WORD_TIME = re.compile(
+    r"(?<![^\W_])(?:"
+    r"(?:[Kk]lo?\.?|[Kk]lockan|[Kk]lokken)\s*(?:[01]?\d\.|2[0-3]\.|[01]\d|2[0-3])"
+    r"|[Uu]m\s+(?:[4-9]\.|(?:[01]\d|2[0-3])\.?)(?=[0-5]\d"
+    + _AMOUNT_AFTER
+    + rf"))[0-5]\d(?:{_TIME_JOIN}(?:[01]?\d|2[0-3])[.:]?[0-5]\d)?(?!\d|[.:]\d)"
+    + _UNIT_AFTER
+)
+# ... and right before any other time, which it goes with ("kl. 14:30", "um 14
+# Uhr", "klo 1430Z")
+_CLOCK_WORD_BEFORE = re.compile(rf"(?<![^\W_]){_CLOCK_WORD}\s*\Z")
+_CLOCK_WORD_LENGTH = 12
 # A calendar week without the year, "KW33", "KW-33", "KW_33", "CW33", "Week
 # 33" and "Wk 33", which the year of the flight completes ("Week 3" of a
 # course goes as well), with a range of weeks or a two-digit year after it
 # ("KW 33-34", "KW33/26"), and the order with the number first of German,
-# Czech, Slovak, Polish, Slovenian and Hungarian, "33. KW", "33. Woche", "33.
-# týden" and "33. hét" (only with the dot: "50 KW" is the power of an
-# engine). "W33" alone stays: it is the code of an airport in the US as
-# often.
+# Czech, Slovak, Polish, Slovenian, Hungarian, Danish, Norwegian and
+# Finnish, "33. KW", "33. Woche", "33. týden", "33. hét" and "33. uge" (only
+# with the dot: "50 KW" is the power of an engine). "W33" alone stays: it is
+# the code of an airport in the US as often.
 _WEEK_ONLY = re.compile(
     rf"(?<![A-Za-z\d]){_WEEK_WORD}{_WEEK}(?:\s?[/&+-]\s?\d{{1,2}}(?!\d))?(?![\w])|"
     rf"(?<![\w.]){_WEEK}\.\s?(?:KW|(?i:kalenderwoche|woche|h[ée]t|t[yý]den"
-    r"|t[yý][zž]de[nň]|tydzie[nń]|teden))(?![^\W\d_])"
+    r"|t[yý][zž]de[nň]|tydzie[nń]|teden|uge|uke|viikko))(?![^\W\d_])"
 )
 # Some of the weeks are airports in the US as well, by their code in
 # OurAirports or the code a GPS knows them by (KW05 is Gettysburg): those
@@ -1417,12 +1470,24 @@ def _with_time_after(text: str, spans: list[tuple[int, int]]) -> list[tuple[int,
 
 
 def _time_spans(text: str) -> list[tuple[int, int]]:
-    """The times of day of a text, wherever they stand."""
-    return [
-        match.span()
-        for pattern in (_TIME_OF_DAY, _TIME_OF_DAY_WORDS, _COMPACT_TIME)
-        for match in pattern.finditer(text)
-    ]
+    """The times of day of a text, wherever they stand.
+
+    Each with the clock word before it ("kl. 14:30"), and none that is only a
+    part of another ("um 14.30" of "um 14.30 Uhr").
+    """
+    spans = []
+    for pattern in (_TIME_OF_DAY, _TIME_OF_DAY_WORDS, _COMPACT_TIME, _CLOCK_WORD_TIME):
+        for match in pattern.finditer(text):
+            start, end = match.span()
+            word = _CLOCK_WORD_BEFORE.search(
+                text, max(0, start - _CLOCK_WORD_LENGTH), start
+            )
+            spans.append((word.start() if word else start, end))
+    whole: list[tuple[int, int]] = []
+    for start, end in sorted(set(spans), key=lambda span: (span[0], -span[1])):
+        if not whole or end > whole[-1][1]:
+            whole.append((start, end))
+    return whole
 
 
 def _weekday_start_before(text: str, start: int) -> int:
@@ -1572,8 +1637,84 @@ def _roman_month_number(name: str) -> int | None:
     return _ROMAN_MONTH_NUMBERS.get(name)
 
 
-def _date_spans(text: str) -> list[tuple[int, int]]:
-    """The dates of ``find_date_tokens`` in a text, January 1st included."""
+# A year next to a compact day and month, either way round: "2026-0816",
+# "2026_0816", "2026 0816", "2026/1608", "1608-2026" and "0816 2026", with no
+# digit around them; with a dot between them it is a decimal as often, so
+# "2026.0816" counts only as a part of a date (see _partial_date_spans). A
+# year last goes after no letter, and a year first after no letter alone:
+# "N1012" and "N2026" are registrations. A letter after the year first makes
+# it something else (the color of a style, "1899-0816AB"), but for the T of a
+# time.
+_COMPACT_DAY = rf"(?P<day>{_MONTH_2}{_DAY_2}|{_DAY_2}{_MONTH_2})"
+_COMPACT_DAY_AND_YEAR = re.compile(
+    rf"(?<![^\W_])(?<!\d\.){_COMPACT_DAY}(?P<sep>[-_ ./])(?P<year>{_YEAR_RE})"
+    r"(?!\d|[.,]\d)"
+)
+_YEAR_AND_COMPACT_DAY = re.compile(
+    rf"(?<![\d.])(?<!(?<![A-Za-z\d])[A-Z])(?P<year>{_YEAR_RE})(?P<sep>[-_ ./])"
+    rf"{_COMPACT_DAY}(?!\d|[.,]\d|(?!T\d)[^\W\d_])"
+)
+
+
+def _compact_day_spans(
+    text: str, skip_near_jan_first: bool, *, dotted: bool = False
+) -> list[tuple[int, int]]:
+    """The years next to a compact day and month (``_COMPACT_DAY``).
+
+    Not where the year is that of another date and the four digits are the
+    time after it ("16 Aug 2026 1012", "Q3 2026 1012"), nor where they stand
+    after an aircraft type (see _TYPE_DATE), nor where they are a
+    time or a height with its mark ("2026 1012Z", "2000 1012 ft"), nor two
+    years that go up ("2010-2012"): a range of years, although "2008-2026"
+    may be August 20th as well.
+    """
+    matches = [
+        match
+        for pattern in (_COMPACT_DAY_AND_YEAR, _YEAR_AND_COMPACT_DAY)
+        for match in pattern.finditer(text)
+        if (match["sep"] == ".") is dotted
+    ]
+    if not matches:
+        return []
+    # The characters that belong to another date
+    taken = bytearray(len(text))
+    for low, high in (
+        _written_date_spans(text)
+        + _month_year_spans(text)
+        + _season_spans(text)
+        + _type_date_spans(text)
+        + [match.span() for match in _ROMAN_MONTH_YEAR.finditer(text)]
+    ):
+        taken[low:high] = b"\1" * (high - low)
+    versions = _version_word_ends(text) if dotted else frozenset()
+    spans = []
+    for match in matches:
+        start, end = match.span()
+        year_first = match.start("year") == start
+        first, last = match["year"], match["day"]
+        if not year_first:
+            first, last = last, first
+        if (
+            start in versions
+            or any(taken[start:end])
+            or _COMPACT_TIME.match(text, end - len(last))
+            or not _NO_UNIT_AFTER.match(text, end)
+            or (match["day"][:2] in ("19", "20") and first < last)
+        ):
+            continue
+        # A time after the year is the date's, and no second date
+        taken[start:end] = b"\1" * (end - start)
+        month, day = int(match["day"][:2]), int(match["day"][2:])
+        if skip_near_jan_first and (
+            near_jan_first(month, day) if year_first else month == day == 1
+        ):
+            continue
+        spans.append((start, end))
+    return spans
+
+
+def _written_date_spans(text: str) -> list[tuple[int, int]]:
+    """The dates of ``_date_spans`` but those of ``_compact_day_spans``."""
     spans = [
         match.span() for pattern in _NUMERIC_ALL for match in pattern.finditer(text)
     ]
@@ -1584,6 +1725,11 @@ def _date_spans(text: str) -> list[tuple[int, int]]:
     spans.extend(_text_month_spans(_ROMAN_DATE, text, False, _roman_month_number))
     spans.extend(match.span() for match in _FLIGHT_PLAN_DATE.finditer(text))
     return spans
+
+
+def _date_spans(text: str) -> list[tuple[int, int]]:
+    """The dates of ``find_date_tokens`` in a text, January 1st included."""
+    return _written_date_spans(text) + _compact_day_spans(text, False)
 
 
 def _full_date_spans(text: str, skip_near_jan_first: bool) -> list[tuple[int, int]]:
@@ -1606,6 +1752,7 @@ def _full_date_spans(text: str, skip_near_jan_first: bool) -> list[tuple[int, in
         if not skip_near_jan_first
         or not near_jan_first(int(match["month"]), int(match["day"]))
     )
+    spans.extend(_compact_day_spans(text, skip_near_jan_first))
     return spans
 
 
@@ -1620,6 +1767,41 @@ def find_date_tokens(text: str, *, skip_near_jan_first: bool = False) -> list[st
     return [
         source[start:end] for start, end in _full_date_spans(plain, skip_near_jan_first)
     ]
+
+
+# A year of four digits that stands on its own in a date
+_OWN_YEAR = re.compile(rf"(?<!\d){_YEAR_RE}(?!\d)")
+
+
+def dated_name(name: str) -> tuple[int, int, int] | None:
+    """The first date of a name in any other form than ``DATE_PATTERN``'s.
+
+    Its start, its end and its year, None without one: "16 August 2026",
+    "16.08.2026", "Aug 16, 2026" and the others of ``find_date_tokens`` that
+    write the year out. A year of two digits ("16.08.26") or one in a row of
+    digits ("20260816") is as often no year at all. The parser takes the year
+    of a flight from it when nothing else gives one, and the obfuscator
+    moves it to January 1st, both through this. None as well for a name with
+    a date of ``DATE_PATTERN``, which the parser reads in its place.
+    """
+    if DATE_PATTERN.search(name):
+        return None
+    plain, positions = _plain(name)
+    first: tuple[int, int] | None = None
+    for start, end in sorted(_date_spans(plain)):
+        if first is not None and start < first[1]:
+            # Two patterns read one date, a part of it or more of it
+            first = (first[0], max(first[1], end))
+        elif first is None and _OWN_YEAR.search(plain, start, end):
+            first = (start, end)
+    if first is None:
+        return None
+    start, end = first
+    year = _OWN_YEAR.search(plain, start, end)
+    assert year is not None  # noqa: S101 - searched above
+    if positions is not None:
+        start, end = positions[start], positions[end]
+    return start, end, int(year[0])
 
 
 def _numbers(text: str) -> list[int]:
@@ -1714,9 +1896,17 @@ def _partial_date_spans(
                 skip_near_jan_first and _partial_near_jan_first(kind, rest[start:end])
             )
         )
+    spans.extend(_compact_day_spans(rest, skip_near_jan_first, dotted=True))
     # Last, where none of the others stands: the "Sat 16" of "Sat 16 Aug" is
-    # the date's, which goes with its weekday
-    spans.extend(_weekday_day_spans(_blank(rest, spans)))
+    # the date's, which goes with its weekday. Nor over one: the "Sat" and the
+    # "1" of "Sat 16 Aug 2026 1" are no "Sat 1", which took the year between
+    # them along.
+    blanked = _blank(rest, spans)
+    spans.extend(
+        (start, end)
+        for start, end in _weekday_day_spans(blanked)
+        if blanked[start:end] == text[start:end]
+    )
     return spans
 
 
@@ -1883,8 +2073,6 @@ def find_weekday_tokens(text: str) -> list[str]:
 # in a name of the obfuscator's own ("1_DEHYL_2026-01-01").
 # An airport code: IATA has three letters, ICAO four
 _CODE_LETTERS = 4
-_UNIT_AFTER = r"(?![\s_]*(?i:ft|feet|m|hpa|mb|kg|lbs?|nm|km|kts?)(?![^\W\d_]))"
-_NO_UNIT_AFTER = re.compile(_UNIT_AFTER)
 _POSSIBLE_DATE = re.compile(
     r"(?<![^\W_])(?:0?[1-9]|[12]\d|3[01])[\s_.-]*(?P<word>[^\W\d_]{3,})"
     rf"[\s_.,-]*(?:19|20)\d{{2}}(?![^\W_]){_UNIT_AFTER}"
@@ -1892,16 +2080,71 @@ _POSSIBLE_DATE = re.compile(
 
 
 _JAN_FIRST_AFTER = re.compile(r"[-_.]01[-_.]01(?!\d)")
+# A day alone, or a year alone, next to a month name of POSSIBLE_MONTHS is
+# enough to warn of ("16. kolovoza", "Ağustos 2026", "2026 m. rugpjūčio 16"):
+# the site publishes the year of every flight, which completes the first.
+# Any other word there is a count or a place far more often ("Day 2
+# Stuttgart"). What stands before the name, read in a window that holds the
+# longest of it, and what stands after.
+_LETTERS = re.compile(r"[^\W\d_]+")
+_MONTH_JOINT = r"[\s_./-]{0,3}"
+_YEAR_OF_A_MONTH = r"(?:19|20)\d{2}"
+_BEFORE_POSSIBLE_MONTH = re.compile(
+    rf"(?<![^\W_])(?<!\d[.,])(?:(?P<year>{_YEAR_OF_A_MONTH})(?:\s?m\.)?{_MONTH_JOINT})?"
+    rf"(?:(?P<day>{_DAY}){_MONTH_JOINT})?\Z"
+)
+_BEFORE_POSSIBLE_MONTH_WINDOW = 16
+_AFTER_POSSIBLE_MONTH = re.compile(
+    rf"(?:{_MONTH_JOINT}(?P<day>{_DAY})(?![^\W_]){_UNIT_AFTER})?"
+    rf"(?:,?{_MONTH_JOINT}(?P<year>{_YEAR_OF_A_MONTH})(?![^\W_]){_UNIT_AFTER})?"
+)
+
+
+def _possible_month_spans(plain: str) -> list[tuple[int, int, int]]:
+    """The month names of POSSIBLE_MONTHS next to a day or a year, with it.
+
+    Where each starts, where the name in it starts and where each ends.
+    """
+    spans = []
+    for match in _LETTERS.finditer(plain):
+        # A capital İ is an i with a dot of its own in lower case
+        word = match.group(0).lower().replace("\u0307", "")
+        with_a_year = word in POSSIBLE_MONTHS_WITH_A_YEAR
+        if not with_a_year and word not in POSSIBLE_MONTHS:
+            continue
+        # Without its accents one may be a month the patterns know, which
+        # report a date of their own
+        if any_month_number(word) is not None:
+            continue
+        start, end = match.span()
+        before = _BEFORE_POSSIBLE_MONTH.search(
+            plain, max(0, start - _BEFORE_POSSIBLE_MONTH_WINDOW), start
+        )
+        after = _AFTER_POSSIBLE_MONTH.match(plain, end)
+        around = [found for found in (before, after) if found is not None]
+        if any(found["year"] for found in around) or (
+            not with_a_year and any(found["day"] for found in around)
+        ):
+            spans.append(
+                (
+                    before.start() if before else start,
+                    start,
+                    after.end() if after else end,
+                )
+            )
+    return spans
 
 
 def find_possible_date_tokens(text: str) -> list[str]:
     """What may be a date in a language the patterns do not know.
 
-    A day, a word and a year ("16 setyembre 2026"), see _POSSIBLE_DATE.
+    A day, a word and a year ("16 setyembre 2026", see _POSSIBLE_DATE), and a
+    month name of POSSIBLE_MONTHS next to a day or a year ("16. kolovoza",
+    "Ağustos 2026").
     """
     plain = _plain(text)[0]
-    return [
-        match.group(0)
+    spans = [
+        match.span()
         for match in _POSSIBLE_DATE.finditer(plain)
         if match["word"].lower() not in NO_MONTH_WORDS
         and not (
@@ -1914,6 +2157,14 @@ def find_possible_date_tokens(text: str) -> list[str]:
         and any_month_number(match["word"]) is None
         and match["word"] not in _ROMAN_MONTH_NUMBERS
     ]
+    found = list(spans)
+    starts = [start for start, _ in spans]
+    for start, month, end in _possible_month_spans(plain):
+        # Not the date found already that the month is in
+        index = bisect_right(starts, month) - 1
+        if index < 0 or spans[index][1] <= month:
+            found.append((start, end))
+    return [plain[start:end] for start, end in sorted(found)]
 
 
 # The short name a glider's flight recorder gives an IGC file, which a file
@@ -2054,7 +2305,7 @@ def _tidy(text: str) -> str:
 _JOINT = re.compile(r"[ \t\r\n,;:/|_-]*")
 
 
-def _merged(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+def merged_spans(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
     """Spans sorted and joined where only separators stand between them."""
     merged: list[tuple[int, int]] = []
     for start, end in sorted(span for span in spans if span[1] > span[0]):
@@ -2094,7 +2345,7 @@ def without_spans(text: str, spans: list[tuple[int, int]]) -> str:
         return text
     kept = ""
     position = 0
-    for span_start, span_end in _merged(text, spans):
+    for span_start, span_end in merged_spans(text, spans):
         if span_end <= position:
             continue
         head = text[position : max(span_start, position)]

@@ -320,7 +320,7 @@ class TestTrimPathEndsOnTheFlight:
         recorder.go(30, 60).go(300, 90, 100.0, 1000.0).go(600, 100, 1000.0)
         recorder.go(300, 90, 1000.0, 100.0).go(20, 50).go(120, 10)
 
-        start, _ = geometry_module._flight_span(recorder.fixes)
+        start, _ = geometry_module.flight_span(recorder.fixes)
 
         assert start is not None
         assert start >= rolled - 20
@@ -333,8 +333,8 @@ class TestTrimPathEndsOnTheFlight:
         _, groups, _ = parse_kml_coordinates(str(DATA_DIR / "91_DELGD_C182.kml"))
         path = groups[0]
 
-        assert geometry_module._flight_span(path)[1] is None
-        _, landing = geometry_module._flight_span(without_altitude_spikes(path))
+        assert geometry_module.flight_span(path)[1] is None
+        _, landing = geometry_module.flight_span(without_altitude_spikes(path))
         assert landing is not None
         trimmed = trim_path_ends(path, 300, without_altitude_spikes(path))
         assert trimmed[-1] in path[: landing + 1]

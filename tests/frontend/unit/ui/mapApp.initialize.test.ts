@@ -7,9 +7,11 @@ import {
   MAP_STALL_MESSAGE,
   MAP_STALL_MS,
   MapApp,
+} from "../../../../flown/frontend/mapApp";
+import {
   RESET_VIEW_DONE_MESSAGE,
   startViewPadding,
-} from "../../../../flown/frontend/mapApp";
+} from "../../../../flown/frontend/ui/startView";
 import { resetSafeArea } from "../../../../flown/frontend/utils/safeArea";
 import { measureSafeArea, expectGestureEndedBefore } from "../../testHelpers";
 import {
@@ -332,6 +334,79 @@ describe("MapApp.initialize", () => {
     });
   });
 
+  describe("the flights of a link without a view", () => {
+    const frameLinked = m.mockPathSelectionInstance.frameLinked;
+    beforeEach(() => {
+      frameLinked.mockClear();
+      mockStateManagerInstance.linked = true;
+    });
+
+    it("are framed once the data is in", async () => {
+      mockStateManagerInstance.loadState.mockReturnValueOnce({
+        selectedPathIds: [365],
+      });
+      await initializeApp(app);
+      expect(frameLinked).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ["the link has a centre", { center: { lat: 50, lng: 8 } }],
+      ["it has the line of a cross-section", { crossSectionLine: "50,8,51,9" }],
+    ])("are not where %s", async (_, state) => {
+      mockStateManagerInstance.loadState.mockReturnValueOnce({
+        selectedPathIds: [365],
+        ...state,
+      });
+      await initializeApp(app);
+      expect(frameLinked).not.toHaveBeenCalled();
+    });
+
+    it("are not where the last visit left them on the start view (regression)", async () => {
+      // Its state has no centre either (StateManager.forNextVisit), and the
+      // next visit was flown away from the view it had left
+      mockStateManagerInstance.linked = false;
+      mockStateManagerInstance.loadState.mockReturnValueOnce({
+        selectedPathIds: [365],
+      });
+      await initializeApp(app);
+      expect(app.selectedPathIds).toEqual(new Set([365]));
+      expect(frameLinked).not.toHaveBeenCalled();
+    });
+
+    it("are not over a load that failed, but once a later one brings them", async () => {
+      mockStateManagerInstance.loadState.mockReturnValueOnce({
+        selectedPathIds: [365],
+      });
+      await initializeApp(app, undefined, undefined, null);
+      expect(frameLinked).not.toHaveBeenCalled();
+
+      // Retry, or the browser coming back online
+      app.currentData = m.defaultData;
+      expect(frameLinked).toHaveBeenCalledOnce();
+    });
+
+    it("are not framed by a link that plays its intro, which shows them", async () => {
+      window.history.replaceState(null, "", "/?y=2025&p=a5&sv=4&i=1");
+      mockStateManagerInstance.loadState.mockReturnValueOnce({
+        selectedPathIds: [365],
+      });
+      await initializeApp(app);
+      expect(frameLinked).not.toHaveBeenCalled();
+    });
+
+    it("are not over a map the visitor moved while the data loaded", async () => {
+      mockStateManagerInstance.loadState.mockReturnValueOnce({
+        selectedPathIds: [365],
+      });
+      m.mockDataManagerInstance.loadMetadata.mockImplementationOnce(() => {
+        app.map!.jumpTo({ center: [1, 2] });
+        return Promise.resolve(null);
+      });
+      await initializeApp(app);
+      expect(frameLinked).not.toHaveBeenCalled();
+    });
+  });
+
   describe("data loading", () => {
     it("loads airports, metadata and the selected year's data in order", async () => {
       await initializeApp(app);
@@ -427,13 +502,13 @@ describe("MapApp.initialize", () => {
     });
 
     it("sets nothing up once the app is destroyed during the first load", async () => {
-      let release!: (airports: typeof defaultAirports) => void;
-      mockDataManagerInstance.loadAirports.mockReturnValueOnce(
+      let release!: (metadata: typeof defaultMetadata) => void;
+      mockDataManagerInstance.loadMetadata.mockReturnValueOnce(
         new Promise((resolve) => (release = resolve)),
       );
       const started = initializeApp(app);
       await vi.waitFor(() =>
-        expect(mockDataManagerInstance.loadAirports).toHaveBeenCalled(),
+        expect(mockDataManagerInstance.loadMetadata).toHaveBeenCalled(),
       );
       const map = mockMap(app);
       app.destroy();
@@ -441,7 +516,7 @@ describe("MapApp.initialize", () => {
         map.listenerCount(type),
       );
 
-      release(defaultAirports);
+      release(defaultMetadata);
       await started;
 
       // No handler came back that a later move would save the view through
@@ -449,6 +524,17 @@ describe("MapApp.initialize", () => {
         ["moveend", "zoomend", "click"].map((type) => map.listenerCount(type)),
       ).toEqual(counts);
       expect(app.isInitializing).toBe(true);
+    });
+
+    it("takes a move by hand for the visitor's own view, not one of the app's", async () => {
+      await initializeApp(app);
+      mockStateManagerInstance.unread = true;
+
+      mockMap(app).emit("moveend");
+      expect(mockStateManagerInstance.unread).toBe(true);
+
+      mockMap(app).emit("moveend", { originalEvent: new Event("mouseup") });
+      expect(mockStateManagerInstance.unread).toBe(false);
     });
 
     it("handles null metadata gracefully", async () => {
@@ -463,21 +549,23 @@ describe("MapApp.initialize", () => {
   });
 
   describe("without a data index", () => {
-    it("falls back to all years, says so and keeps the dropdown in step", async () => {
+    it("keeps the year of the last visit, says so and keeps the dropdown in step", async () => {
       mockStateManagerInstance.loadState.mockReturnValue({
         selectedYear: "2024",
       });
 
       await initializeApp(app, defaultAirports, null);
 
-      // The dropdown had only "All years" to show while the map loaded 2024
-      expect(app.selectedYear).toBe("all");
-      expect(yearSelect().value).toBe("all");
-      expect(toastMock.showToast).toHaveBeenCalledWith(
-        "The list of years is unavailable, showing all years",
-        "error",
+      expect(app.selectedYear).toBe("2024");
+      expect(yearSelect().value).toBe("2024");
+      await vi.waitFor(() =>
+        expect(toastMock.showToast).toHaveBeenCalledWith(
+          "The list of years is unavailable",
+          "error",
+          expect.objectContaining({ label: "Retry" }),
+        ),
       );
-      expect(mockDataManagerInstance.loadData).toHaveBeenCalledWith("all");
+      expect(mockDataManagerInstance.loadData).toHaveBeenCalledWith("2024");
     });
   });
 
@@ -715,6 +803,19 @@ describe("MapApp.initialize", () => {
       expectGestureEndedBefore(mockMap(app).stop, fitBounds);
       expect(app.map!.getBearing()).toBe(0);
       expect(app.map!.getPitch()).toBe(0);
+    });
+
+    it("closes the popups left open on the view of before", async () => {
+      await initializeApp(app);
+      switchYearsInOneBatch();
+      changeEverything();
+      mockAirportManagerInstance.closePopup.mockClear();
+      mockLayerManagerInstance.closeSegmentPopup.mockClear();
+
+      await app.resetView();
+
+      expect(mockAirportManagerInstance.closePopup).toHaveBeenCalledOnce();
+      expect(mockLayerManagerInstance.closeSegmentPopup).toHaveBeenCalledOnce();
     });
 
     it("leaves everything as it was when the year fails to load", async () => {

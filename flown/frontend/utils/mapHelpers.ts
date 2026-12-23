@@ -125,7 +125,9 @@ export function whenStyleReady(map: MapLibreMap): Promise<MapLibreMap> {
  * Run `ready` with the map once it has its sources and layers (the app's
  * `mapReady`), unless the app was destroyed by then. A map that never gets
  * ready is no business of the caller: the start-up reports it and takes
- * the app down (MapApp.initialize). What `ready` throws is logged, with
+ * the app down (MapApp.initialize). A map that has lost its WebGL context
+ * by then has no style to set anything up on, and `ready` waits, once, for
+ * it to have it back (hasLostContext). What `ready` throws is logged, with
  * `what` it was setting up: it runs in a promise nobody waits for, where
  * it would surface as an unhandled rejection without a word of where it
  * came from.
@@ -140,12 +142,17 @@ export function onMapReady(
 ): void {
   app.mapReady.then(
     (map) => {
-      if (app.signal?.aborted) return;
-      try {
-        ready(map);
-      } catch (error) {
-        logError(`${what}: the map got ready, but not for them`, error);
-      }
+      const run = (): void => {
+        if (app.signal?.aborted) return;
+        try {
+          ready(map);
+        } catch (error) {
+          logError(`${what}: the map got ready, but not for them`, error);
+        }
+      };
+      const waiting = lostContexts.get(map);
+      if (waiting) waiting.push(run);
+      else run();
     },
     () => {},
   );
@@ -174,8 +181,11 @@ export function whenContextRestored(
   });
 }
 
-/** Maps that have lost their WebGL context and not had their style back */
-const lostContexts = new WeakSet<MapLibreMap>();
+/**
+ * Maps that have lost their WebGL context and not had their style back,
+ * with what waits for it (see onMapReady)
+ */
+const lostContexts = new WeakMap<MapLibreMap, (() => void)[]>();
 
 /**
  * Follow the WebGL context of the map from now on, for hasLostContext.
@@ -183,14 +193,25 @@ const lostContexts = new WeakSet<MapLibreMap>();
  * says so before anyone else hears of it (see whenContextRestored).
  */
 export function followContextLoss(map: MapLibreMap): void {
-  map.on("webglcontextlost", () => lostContexts.add(map));
-  whenContextRestored(map, () => lostContexts.delete(map));
+  map.on("webglcontextlost", () => {
+    // Lost again before the style was back, those who wait go on waiting
+    if (!lostContexts.has(map)) lostContexts.set(map, []);
+  });
+  whenContextRestored(map, () => {
+    const waiting = lostContexts.get(map);
+    lostContexts.delete(map);
+    waiting?.forEach((run) => run());
+  });
 }
 
 /**
  * Whether the map has lost its WebGL context and has not had its style
  * back yet. MapLibre drops the style meanwhile, and most of what is asked
  * of the map throws: the replay's frames skip their work on it until then.
+ * `addSource` and `addLayer` do worse: they start an empty style, which the
+ * map then keeps instead of the one it was to restore, and every flight is
+ * gone until a reload. Whoever adds one asks here first, and again once the
+ * style is back (whenContextRestored).
  */
 export function hasLostContext(map: MapLibreMap): boolean {
   return lostContexts.has(map);
@@ -496,19 +517,27 @@ export function endGesture(map: MapLibreMap): void {
   map.stop();
 }
 
+/** The least room between a popup and the edge of a small map, in pixels */
+const POPUP_MIN_PADDING_PX = 16;
+
 /**
  * Pan the map just far enough that an open popup is inside it, `padding`
  * pixels clear of every edge. Leaflet did this by itself (autoPan); MapLibre
  * opens a popup wherever its anchor is, half outside the map if need be.
+ * Where the map has less room than that beside the popup, the popup goes to
+ * the middle, down to POPUP_MIN_PADDING_PX: a pan further sideways than it
+ * needs took the airport so near to the edge of a phone that MapLibre hung
+ * the popup on another side, off the screen.
  * A popup larger than the map is aligned at its top left, where it starts
  * to read. Where the map fills the screen, the edges are those of the safe
- * area, clear of the status bar and the home indicator. `pressed` when the
+ * area, clear of the status bar and the home indicator, and the bottom is
+ * the top of the phone's bar while that is there. `pressed` when the
  * user has just opened it (see endGesture), not as its content changes.
  */
 export function panPopupIntoView(
   map: MapLibreMap,
   popup: Popup,
-  padding = 16,
+  padding = POPUP_MIN_PADDING_PX,
   animate = true,
   pressed = false,
 ): void {
@@ -519,21 +548,30 @@ export function panPopupIntoView(
   const top = Math.max(frame.top, safe.top);
   const left = Math.max(frame.left, safe.left);
   const right = Math.min(frame.right, window.innerWidth - safe.right);
-  const bottom = Math.min(frame.bottom, window.innerHeight - safe.bottom);
+  // The bar leaves the page with a replay, and has no box in the wide layout
+  const bar = document.getElementById("mobile-bar")?.getBoundingClientRect();
+  const bottom = Math.min(
+    frame.bottom,
+    window.innerHeight - safe.bottom,
+    bar?.height ? bar.top : Infinity,
+  );
 
-  const overflow = (before: number, after: number): number => {
-    // The near edge wins when both are out, so the content's start shows
+  const overflow = (
+    near: number,
+    far: number,
+    start: number,
+    end: number,
+  ): number => {
+    const room = (end - start - (far - near)) / 2;
+    const clear = Math.min(padding, Math.max(POPUP_MIN_PADDING_PX, room));
+    const before = near - start - clear;
+    // The near edge wins when both are out, and is never pushed out by the
+    // pan for the far one, so the content's start shows
     if (before < 0) return before;
-    return after > 0 ? after : 0;
+    return Math.min(before, Math.max(0, far - end + clear));
   };
-  const dx = overflow(
-    box.left - (left + padding),
-    box.right - (right - padding),
-  );
-  const dy = overflow(
-    box.top - (top + padding),
-    box.bottom - (bottom - padding),
-  );
+  const dx = overflow(box.left, box.right, left, right);
+  const dy = overflow(box.top, box.bottom, top, bottom);
   if (dx === 0 && dy === 0) return;
   if (pressed) endGesture(map);
   if (map.getPitch() === 0 && map.getProjection()?.type !== "globe") {
@@ -594,13 +632,17 @@ const GLOBE_ROUND_TRIP_DEGREES = 0.01;
  * verdict: a place in view on the near side comes back within a hundred
  * thousandth of a degree, and of the places behind, only those within a
  * hundredth of a degree of the rim do. A place far outside the map may be
- * called behind when it is not; it is out of sight either way.
+ * called behind when it is not; it is out of sight either way. A map
+ * without its WebGL context has no projection to ask for, and draws no
+ * globe a place could be behind.
  */
 export function isBehindGlobe(
   map: MapLibreMap,
   place: { lng: number; lat: number },
 ): boolean {
-  if (map.getProjection()?.type !== "globe") return false;
+  if (hasLostContext(map) || map.getProjection()?.type !== "globe") {
+    return false;
+  }
   const back = map.unproject(map.project([place.lng, place.lat]));
   const turn = Math.abs(back.lng - place.lng) % 360;
   return (

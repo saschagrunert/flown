@@ -28,9 +28,11 @@ with it (a copy keeps its flights in a directory of its own, see
 doc/hosting.md): one that names a date or a weekday ("Add flight 16 Aug
 2026") is refused as well.
 
-So are the names of the refs pushed to: a branch named after the day of
-its flights ("flights-2026-08-16") is refused when its commits add or
-change one.
+So are the names of the refs pushed to, and the message of an annotated
+tag: a branch named after the day of its flights ("flights-2026-08-16") is
+refused when its commits add or change one. When the remote already has
+those commits, a branch or tag at one that adds or changes a flight gets a
+warning: any other commit may be tagged or branched from for its code.
 
 A push that adds the flights of one trip gets a warning, not a refusal:
 the files carry no date, but the push does, and dates the trip to about the
@@ -73,6 +75,8 @@ SAME_FIELD_KM = 3.0
 # the last tuple of a <coordinates>
 _GX_COORD = re.compile(r"<(?:[\w.-]+:)?coord>\s*(\S+)\s+(\S+)")
 _COORDINATES = re.compile(r"<(?:[\w.-]+:)?coordinates>([^<]*)<")
+# Where the signature of a signed tag starts, which ends its message
+_TAG_SIGNATURE = re.compile(r"^-----BEGIN [A-Z ]+-----$", re.MULTILINE)
 # Said by a refusal of a push to a remote the clone has no tracking branches
 # of, which counts as having only what the refs pushed to point at there
 # (see published): its first push checks history that may be public
@@ -344,6 +348,42 @@ def dated_refs(lines: list[str]) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def tag_messages(repo: Path, line: str) -> list[tuple[str, str]]:
+    """The free text of the tags a ref being pushed points at, by their names.
+
+    An annotated tag is an object of its own, which git publishes with the
+    commit: its message, and the name it was made with, which the ref may
+    not have and which the name of the ref is checked for already. The rest
+    of its header holds when it was made, which is no text of anyone's, and
+    a signature is no text either. A tag may be one of another tag.
+    """
+    fields = line.split()
+    if len(fields) != 4 or fields[1] == ZERO_SHA:
+        return []
+    found = []
+    sha = fields[1]
+    while _git(repo, "cat-file", "-t", sha).strip() == b"tag":
+        header, _, message = _text(_git(repo, "cat-file", "tag", sha)).partition("\n\n")
+        values = dict(entry.partition(" ")[::2] for entry in header.split("\n"))
+        name = values.get("tag", "")
+        text = _TAG_SIGNATURE.split(message, maxsplit=1)[0]
+        if not fields[2].endswith(f"/{name}"):
+            text = f"{name}\n\n{text}"
+        found.append((name, text))
+        sha = values["object"]
+    return found
+
+
+def dated_tags(repo: Path, line: str) -> list[str]:
+    """The dates in the messages of the tags a ref being pushed points at."""
+    return list(
+        dict.fromkeys(
+            f"tag {name} message: {token}"
+            for name, token in dated_messages(tag_messages(repo, line))
+        )
+    )
+
+
 def touches_flights(repo: Path, exclude: list[str], pushed_shas: list[str]) -> bool:
     """Whether a commit being pushed adds or changes a KML file."""
     if not pushed_shas:
@@ -547,6 +587,63 @@ def check_files(names: list[str]) -> int:
     return 1 if violations else 0
 
 
+def _refuse_dated_refs(
+    repo: Path, exclude: list[str], lines: list[str], tracked: bool
+) -> bool:
+    """Report the refs and tags that date flights; whether they refuse the push.
+
+    ``tracked`` is whether the remote has tracking branches (``_is_tracked``).
+    """
+    pushed: list[str] = []
+    published_before: list[str] = []
+    # Each ref by its own commits: a dated branch of code pushed together
+    # with flights on another branch dates none of them
+    for line in lines:
+        dated = [f"ref {ref}" for ref in dated_refs([line])] + dated_tags(repo, line)
+        if not dated:
+            continue
+        (sha,) = pushed_shas([line])
+        if touches_flights(repo, exclude, [sha]):
+            pushed.extend(dated)
+        elif changed_kml_files(repo, f"{sha}^{{commit}}"):
+            published_before.extend(dated)
+    for ref in published_before:
+        _report(f"  {ref}")
+    if published_before:
+        print(
+            "pre-push: warning: the names of the refs or the messages of the\n"
+            "tags above may date the flights that the commit they point at\n"
+            "adds or changes.",
+            file=sys.stderr,
+        )
+    for ref in pushed:
+        _report(f"  {ref}")
+    if pushed and not tracked:
+        # Every commit the remote has not been seen to have counts as
+        # pushed here, the flights of long ago among them, so a branch of
+        # code would be refused for them: a warning, not a refusal
+        print(
+            "pre-push: warning: the names of the refs or the messages of the\n"
+            "tags above may date the flights their commits add or change. The\n"
+            "clone has no tracking branches of this remote, which was never\n"
+            "fetched from, so the hook cannot tell new flights from published\n"
+            "ones; if the push adds flights, push them without the dates and\n"
+            "weekdays in the name of the branch or in the tag.",
+            file=sys.stderr,
+        )
+    elif pushed:
+        print(
+            "\nPush refused: the names of the refs or the messages of the tags\n"
+            "above date the flights their commits add or change, and the\n"
+            "repository is public. Push them to a branch or a tag\n"
+            "named without the dates and weekdays, and write the message of a\n"
+            "tag again without them (`git tag -f -a`).",
+            file=sys.stderr,
+        )
+        return True
+    return False
+
+
 def check(repo: Path, lines: list[str], remote: str = "origin") -> int:
     """Print what is wrong and return the hook's exit status."""
     tracked = _is_tracked(repo, remote)
@@ -554,37 +651,9 @@ def check(repo: Path, lines: list[str], remote: str = "origin") -> int:
     hint = "" if tracked else SKIP_HINT
     if _refuse_dated_commits(repo, exclude, pushed_shas(lines), hint):
         return 1
-    shas = pushed_shas(lines)
-    # Each ref by its own commits: a dated branch of code pushed together
-    # with flights on another branch dates none of them
-    refs = [
-        ref
-        for line in lines
-        if touches_flights(repo, exclude, pushed_shas([line]))
-        for ref in dated_refs([line])
-    ]
-    for ref in refs:
-        _report(f"  ref {ref}")
-    if refs and not tracked:
-        # Every commit the remote has not been seen to have counts as
-        # pushed here, the flights of long ago among them, so a branch of
-        # code would be refused for them: a warning, not a refusal
-        print(
-            "pre-push: warning: the names of the refs above may date the\n"
-            "flights their commits add or change. This remote was never\n"
-            "fetched from, so the hook cannot tell new flights from published\n"
-            "ones; if the push adds flights, push them to a branch named\n"
-            "without the dates and weekdays.",
-            file=sys.stderr,
-        )
-    elif refs:
-        print(
-            "\nPush refused: the names of the refs above date the flights their\n"
-            "commits add or change, and the repository is public. Push them to\n"
-            "a branch named without the dates and weekdays.",
-            file=sys.stderr,
-        )
+    if _refuse_dated_refs(repo, exclude, lines, tracked):
         return 1
+    shas = pushed_shas(lines)
     # Imported here: main() puts the checkout on the path first
     from flown.helpers import numeric_filename_key  # noqa: PLC0415
 

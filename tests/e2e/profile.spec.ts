@@ -54,9 +54,15 @@ test.describe("Flight profile", () => {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await expect(profile.locator(".profile-readout")).toContainText(" ft");
 
+    const colour = () =>
+      toggle.evaluate((element) => getComputedStyle(element).color);
+    const shown = await colour();
     await toggle.click();
     await expect(profile).toBeHidden();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // It shows which it is, also once the pointer is off it
+    await page.mouse.move(box.x + box.width / 2, box.y - 100);
+    await expect.poll(colour).not.toBe(shown);
     await toggle.click();
     await expect(profile).toBeVisible();
   });
@@ -87,7 +93,7 @@ test.describe("Flight profile", () => {
   test("beside the statistics the left column stops above the legend the profile lifts", async ({
     page,
   }) => {
-    // Below about 1156 px beside the rail the legend stands on top of the
+    // Below about 1210 px beside the rail the legend stands on top of the
     // strip, and the column's icons ran over its title and scale. The
     // selection turns the altitude on (waitForPathData), whose legend is
     // the taller one.

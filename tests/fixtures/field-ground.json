@@ -67,6 +67,27 @@
       "end": null
     },
     {
+      "name": "a slow flight leaves its field with its height",
+      "rows": [
+        [500, 3, true],
+        [500, 5, true],
+        [510, 6, true],
+        [800, 30, true],
+        [1500, 35, true],
+        [2500, 35, true],
+        [2500, 38, true],
+        [2500, 35, true],
+        [2500, 35, true],
+        [1500, 35, true],
+        [900, 30, true],
+        [600, 6, true],
+        [600, 5, true],
+        [600, 3, true]
+      ],
+      "start": 510,
+      "end": 600
+    },
+    {
       "name": "in the air at both ends",
       "rows": [
         [3000, 90, true],

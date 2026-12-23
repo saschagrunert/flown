@@ -34,12 +34,8 @@ export { followTerrain } from "./ui/terrain";
 export { followSatellite } from "./ui/satellite";
 export { followHeatCloud, prepareHeatCloud } from "./ui/heatCloud";
 export { followSelectionRibbons } from "./ui/selectionRibbons";
-export {
-  ribbonBox,
-  ribbonFeatures,
-  ribbonLiftPx,
-  viewLeaves,
-} from "./ui/pathRibbons";
+export { ribbonBox, ribbonFeatures, viewLeaves } from "./ui/pathRibbons";
+export { ribbonsNear } from "./ui/ribbonPick";
 export { followsLevel } from "./calculations/lift";
 export {
   heldGroundedFlights,

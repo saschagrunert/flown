@@ -82,7 +82,7 @@ class TestValidateKmlFile:
         path.chmod(0o000)
         try:
             if os.access(path, os.R_OK):
-                return  # running as root, permissions are not enforced
+                pytest.skip("root reads any file")
             is_valid, error = validate_kml_file(str(path))
             assert is_valid is False
             assert error is not None

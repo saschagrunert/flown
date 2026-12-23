@@ -4,8 +4,7 @@
  */
 
 import { logError } from "../utils/logger";
-import type { KMLDataset } from "../types";
-import type { TourView } from "../ui/hotspotTour";
+import type { KMLDataset, TourView } from "../types";
 import { initialToggles, TOGGLE_KEYS, type ToggleFlags } from "./toggles";
 
 export interface Range {

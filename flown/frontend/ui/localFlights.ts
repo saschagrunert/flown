@@ -6,32 +6,33 @@
  * worker running the site's own Python builds the data files of a site
  * from them (services/localBuild.ts), and those go into the storage too.
  * The page then reloads with a flag set (LOCAL_FLIGHTS_KEY), and starts
- * from that dataset instead of the site's (localStartConfig, which
- * mapApp.ts asks for at start): everything the map does, the filters, the
- * statistics, the replays and Wrapped, works on those flights as it does
- * on the site's, and nothing leaves the browser. The panel says which
- * flights are shown, and switches back to the site's without losing the
- * files; Remove all lets them go.
+ * from that dataset instead of the site's (localStartConfig in
+ * ui/localStart.ts, which mapApp.ts asks for at start): everything the map
+ * does, the filters, the statistics, the replays and Wrapped, works on
+ * those flights as it does on the site's, and nothing leaves the browser.
+ * The panel says which flights are shown, and switches back to the site's
+ * without losing the files; Remove all lets them go.
  *
- * The panel stands beside its button in the left column where the columns
- * are shown, and spans the top of the map on a phone, as the search does
+ * The panel stands beside its button where that is in the left column. In a
+ * wide window the button is in the bottom toolbar, and the panel opens at
+ * the top centre; on a phone it spans the top of the map, as the search does
  * (local.css). Files dropped anywhere on the page land here as well
- * (ui/fileDrop.ts, which is in the app and brings this bundle in).
+ * (ui/fileDropWatch.ts, which is in the app and brings this bundle in).
  */
 
-import type { MapApp, MapConfig } from "../mapApp";
+import type { MapApp } from "../mapApp";
 import { LocalBuilder, type InputFile } from "../services/localBuild";
 import {
   CACHE_BUSY_MESSAGE,
   CACHE_GONE_MESSAGE,
   FILES_CHANGED_MESSAGE,
   clearAll,
+  clearDataset,
   deleteCache,
   fileStamp,
   listFiles,
   putDataset,
   putFiles,
-  readDatasetFile,
   readFileBytes,
   readInfo,
   removeFile,
@@ -41,7 +42,6 @@ import {
   type StoredFile,
   type StoredFileWithBytes,
 } from "../services/localStore";
-import { siteData } from "../state/siteData";
 import { setUnavailable } from "../utils/buttonState";
 import { escapeHtml } from "../utils/escape";
 import { formatFileSize } from "../utils/formatters";
@@ -50,17 +50,25 @@ import { FIELDS, isPageEscape } from "../utils/mapHelpers";
 import { logError } from "../utils/logger";
 import { storedFlag, storeFlag } from "../utils/storedFlag";
 import { showToast } from "../utils/toast";
-import {
-  askReopen,
-  keyedToPage,
-  LOCAL_FLIGHTS_KEY,
-  LOCAL_STATE_KEY,
-  SHARE_UNAVAILABLE_MESSAGE,
-  takeReopen,
-} from "../state/localFlags";
+import { askReopen, LOCAL_FLIGHTS_KEY } from "../state/localFlags";
 import { trustedHtml } from "../utils/trustedHtml";
 import { droppedOf } from "./fileDropWatch";
 import { DROP_IN_WRAPPED_MESSAGE } from "./fileDrop";
+import {
+  EMPTIED_KEY,
+  forgetLocalState,
+  framed,
+  keepNoTerrain,
+  NO_TERRAIN_KEY,
+  noTerrain,
+  REMOVED_KEY,
+  showable,
+  siteBuild,
+  siteFlags,
+  STOPPED_KEY,
+  upToDate,
+} from "./localDataset";
+import { filesOf, keptAs, type Dropped } from "./localDrop";
 import {
   ACCEPTED,
   AIRCRAFT_FILE,
@@ -70,17 +78,20 @@ import {
   BUILD_AGAIN_LABEL,
   BUILDING_MESSAGE,
   BUILT_MESSAGE,
+  BUSY_LABEL,
   CANCELLED_MESSAGE,
   CONFIRM_CLEAR_LABEL,
   CONFIRM_CLEAR_MESSAGE,
   CONFIRM_LAPSED_MESSAGE,
   degradedMessage,
   duplicateMessage,
+  FLIGHTS_REMOVED_MESSAGE,
   FRAMED_MESSAGE,
-  LINK_OPENED_SITE_MESSAGE,
+  holdsFlights,
   MAX_FILE_BYTES,
   MAX_KEPT_BYTES,
   NO_FILES_MESSAGE,
+  NO_FLIGHTS_MESSAGE,
   oversizedMessage,
   READING_MESSAGE,
   READY_MESSAGE,
@@ -90,71 +101,24 @@ import {
   shownMessage,
   STORAGE_FAILED_MESSAGE,
   storageMessage,
-  TOO_LARGE_MESSAGE,
+  tooLargeMessage,
   unreadableMessage,
   UNSUPPORTED_FILES_MESSAGE,
 } from "./localMessages";
 
-/** The button in the left column, and the row of the phone's More sheet */
+/**
+ * The button: in the left column, or in the bottom toolbar of a wide window
+ * (static/styles.css); the phone's More sheet has a row for it
+ */
 export const LOCAL_BUTTON_ID = "local-flights-btn";
+/** The tab of the phone's bar whose sheet has that row (ui/mobileBar.ts) */
+const MORE_TAB_ID = "mobile-tab-more";
 export const LOCAL_PANEL_ID = "local-flights";
-/** The data directory of the dataset: what the loader asks for under it */
-export const LOCAL_DATA_DIR = "local";
 /** Pixels between the button and the panel beside it */
 const PANEL_GAP_PX = 8;
-/** Flags are optional. A stalled metadata request must not hold up a build. */
-const FLAGS_TIMEOUT_MS = 10_000;
-
 /** How a file is named for its aircraft, which the hint links to */
 const NAMING_DOCS_URL =
   "https://github.com/saschagrunert/flown/blob/main/doc/usage.md#kml-file-naming-convention";
-/** The controls that copy a link to the site (ui/uiToggles.ts, shareLink) */
-const SHARE_CONTROL_IDS = ["share-btn", "selection-link-btn"];
-
-/** Set while the visitor asked for their flights without the ground */
-export const NO_TERRAIN_KEY = keyedToPage("flown-local-no-terrain");
-/**
- * The visitor's choice of the ground where the browser would not keep it
- * (its storage full or refused): for the page's lifetime, as storeFlag says
- */
-let unkeptNoTerrain: boolean | undefined;
-
-/** Whether the flights are asked for without the ground, in any tab */
-function noTerrain(): boolean {
-  return unkeptNoTerrain ?? storedFlag(NO_TERRAIN_KEY);
-}
-
-/** Keep the choice of the ground, for every tab, or for this one alone */
-function keepNoTerrain(on: boolean): void {
-  storeFlag(NO_TERRAIN_KEY, on);
-  unkeptNoTerrain = storedFlag(NO_TERRAIN_KEY) === on ? undefined : on;
-}
-/**
- * Written by a Remove all, for the other tabs that show the flights it
- * removed (reopenAfterSwitch): they would save their view of them again
- */
-export const REMOVED_KEY = keyedToPage("flown-local-removed");
-/**
- * Written as the last file is removed, for the same tabs. Not REMOVED_KEY:
- * a panel that hears it lets go of the drops it is keeping, which that
- * removal leaves to keep their files.
- */
-export const EMPTIED_KEY = keyedToPage("flown-local-emptied");
-/**
- * Set by Stop the build, until the next build starts: the next visit opens
- * on the flights built before, rather than building the files kept again
- * on its own (localStartConfig)
- */
-/** How often a tab told its files are gone checks whether its drop is done */
-const IDLE_CHECK_MS = 1000;
-export const STOPPED_KEY = keyedToPage("flown-local-stopped");
-/**
- * The address a tab left while it showed the site's flights to build the
- * visitor's again (staleAtStart): the state in it is the page's own, which
- * a reload finds there (localStartConfig), not a link
- */
-export const REBUILT_ADDRESS_KEY = keyedToPage("flown-local-rebuilt");
-
 /**
  * How long Remove all waits for its second press (CONFIRM_CLEAR_LABEL), at
  * the least, and on while the button has the focus (askToClear): time
@@ -166,147 +130,6 @@ export const CONFIRM_CLEAR_MS = 15_000;
 const DOUBLE_CLICK_MS = 500;
 
 /**
- * Whether another page frames this one. Your flights is the one state of
- * the site such a page could act on, with clicks it lures onto the frame
- * (a meta CSP sets no frame-ancestors, and GitHub Pages sends none): a
- * Remove all of the visitor's files, a build of them. So in a frame the
- * page starts on the site's flights, and the panel does not open.
- */
-function framed(): boolean {
-  return window.parent !== window;
-}
-
-/** Set in a tab once its start said so: once a tab, not at every reload */
-const DEGRADED_SAID_KEY = keyedToPage("flown-local-degraded-said");
-
-/** What a drop hands over: files, and folders by their entries (dropped) */
-export type Dropped = FileList | readonly (File | FileSystemEntry)[];
-
-function fileOf(entry: FileSystemFileEntry): Promise<File> {
-  return new Promise((resolve, reject) => entry.file(resolve, reject));
-}
-
-/** The entries of a folder, read in the parts the browser hands out */
-async function entriesOf(
-  folder: FileSystemDirectoryEntry,
-): Promise<FileSystemEntry[]> {
-  const reader = folder.createReader();
-  const entries: FileSystemEntry[] = [];
-  for (;;) {
-    const part = await new Promise<FileSystemEntry[]>((resolve, reject) =>
-      reader.readEntries(resolve, reject),
-    );
-    if (!part.length) return entries;
-    entries.push(...part);
-  }
-}
-
-/**
- * The files before the folders: an aircraft.json in a folder comes after
- * the one around it, and wins over it (aircraftName)
- */
-const foldersLast = (
-  a: File | FileSystemEntry,
-  b: File | FileSystemEntry,
-): number =>
-  +!!(a as FileSystemEntry).isDirectory - +!!(b as FileSystemEntry).isDirectory;
-
-/**
- * The files of a drop: those dropped, and those in the folders dropped,
- * however deep, each folder's before those of the folders in it. Of a
- * folder only what the build takes: it holds other files too, which are
- * no mistake of the visitor's, and not its .git, which holds no flights
- * and thousands of objects (the site build leaves it out too,
- * validation.list_kml_files). What could not be read is named in
- * `unreadable`.
- */
-async function filesOf(
-  dropped: Dropped,
-  unreadable: string[],
-): Promise<File[]> {
-  const files: File[] = [];
-  const walk = async (entry: FileSystemEntry, top: boolean): Promise<void> => {
-    try {
-      if (entry.isDirectory) {
-        if (!top && entry.name === ".git") return;
-        const entries = await entriesOf(entry as FileSystemDirectoryEntry);
-        for (const inner of entries.sort(foldersLast)) await walk(inner, false);
-      } else if (
-        top ||
-        ACCEPTED.test(entry.name) ||
-        entry.name === AIRCRAFT_FILE
-      ) {
-        files.push(await fileOf(entry as FileSystemFileEntry));
-      }
-    } catch (error) {
-      logError(`Could not read ${entry.name}:`, error);
-      unreadable.push(entry.name);
-    }
-  };
-  for (const item of Array.from(dropped).sort(foldersLast)) {
-    if ("isDirectory" in item) await walk(item, true);
-    else files.push(item);
-  }
-  return files;
-}
-
-/**
- * The aircraft file kept that `file` is, dropped again: of the same bytes,
- * not only of the same size, which one with a model renamed has as well
- */
-async function keptAs(
-  file: File,
-  names: Iterable<string>,
-): Promise<string | undefined> {
-  try {
-    const text = await file.text();
-    for (const name of names) {
-      const kept = aircraftNumber(name) && (await readFileBytes(name));
-      if (kept && (await kept.text()) === text) return name;
-    }
-  } catch {
-    // Taken for another: one that cannot be read is said so as it is kept
-  }
-  return undefined;
-}
-
-/** The build of the page's frontend, which a dataset of another is not read by */
-const BUILD = typeof __BUILD__ === "string" ? __BUILD__ : undefined;
-
-/**
- * The build of the site: its frontend, and its generator, which covers the
- * Python that builds the dataset (MapConfig.generator). A deploy that
- * changes either builds the flights again, and fetches that Python anew.
- */
-export function siteBuild(
-  config: Pick<MapConfig, "generator">,
-): string | undefined {
-  return config.generator ? `${BUILD ?? ""}:${config.generator}` : BUILD;
-}
-
-/**
- * Whether the dataset was built from exactly the files kept, by this build
- * of the site (another's may write the year files in another format), and
- * with or without the ground as asked for now
- */
-export function upToDate(
-  info: LocalInfo | null,
-  files: StoredFile[],
-  config: Pick<MapConfig, "generator"> = window.MAP_CONFIG ?? {},
-): boolean {
-  return (
-    !!info &&
-    info.build === siteBuild(config) &&
-    info.stamp === fileStamp(files) &&
-    (info.terrain !== false) === !noTerrain()
-  );
-}
-
-function decode(bytes: ArrayBuffer): string {
-  return new TextDecoder().decode(bytes);
-}
-
-/**
  * Whether an element is rendered, and so can take focus; taken for shown
  * where the browser cannot tell (checkVisibility is recent)
  */
@@ -316,204 +139,13 @@ function rendered(element: HTMLElement): boolean {
   );
 }
 
-/** Whether the start said in this tab already what the dataset lacks */
-function saidThisTab(): boolean {
-  try {
-    if (sessionStorage.getItem(DEGRADED_SAID_KEY) === "1") return true;
-    sessionStorage.setItem(DEGRADED_SAID_KEY, "1");
-  } catch {
-    // Said at every start, then
-  }
-  return false;
-}
-
-/**
- * Whether the address holds a link: any parameter but debug, which the page
- * keeps (urlState.ts). The page writes no state there while it shows the
- * visitor's flights (ui/stateManager.ts), so a state in it is of the site's,
- * in a tab that showed the visitor's flights before as well.
- */
-function linked(): boolean {
-  for (const key of new URLSearchParams(location.search).keys()) {
-    if (key !== "debug") return true;
-  }
-  return false;
-}
-
-/**
- * Whether the address is the one the tab left as it built the visitor's
- * flights again (REBUILT_ADDRESS_KEY), which is taken: once a reload
- */
-function leftAsRebuilt(): boolean {
-  try {
-    const left = sessionStorage.getItem(REBUILT_ADDRESS_KEY);
-    sessionStorage.removeItem(REBUILT_ADDRESS_KEY);
-    return left === location.search;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Set by a start whose dataset is not of the files kept or of this deploy,
- * to what the panel says as it builds them again
- */
-let staleAtStart: string | null = null;
-/** The app the page started (reopenAfterSwitch), whose save a reload drops */
-let started: MapApp | null = null;
-/** Set by a start on a link of the site's flights, with the flag set */
-let linkedAway = false;
-
-/**
- * The configuration of a page that starts from the dataset in the
- * browser, or null when there is none (the flag is then cleared, and the
- * page starts from the site's flights as it would without it).
- *
- * Two starts go to the site's flights and keep the flag. One with a state
- * in its address (linked): a link someone copied, from before the share
- * token or from an address bar, is of the site's flights (as mapApp.ts
- * takes a shared link), and would pick its year, aircraft and ids out of
- * the visitor's. And one whose dataset another deploy of
- * the site built, which may write the year files in another format: the
- * panel opens and builds the files again (reopenAfterSwitch), rather than
- * the visitor finding the site's flights without a word.
- */
-export async function localStartConfig(
-  config: MapConfig,
-  // The page's address without a query, as the panel reloads: the state in
-  // it is of the dataset the page goes from. And without the save of that
-  // state as the page goes, which put it back for the dataset built (the
-  // app's from the start: a year file read while it starts may reload)
-  reload: () => void = () => {
-    (started ?? window.mapApp)?.stateManager?.cancelSave();
-    location.replace(location.pathname);
-  },
-): Promise<MapConfig | null> {
-  // The flag is kept for the visitor's next visit to the site itself
-  if (framed()) return null;
-  const rebuilt = leftAsRebuilt();
-  if (linked()) {
-    if (!rebuilt) {
-      linkedAway = true;
-      return null;
-    }
-    // Reloaded as it built them: the state is of the site's flights, which
-    // the page saved as well, and goes from a start on the visitor's (with
-    // ?debug, if the address had it)
-    const debug = new URLSearchParams(location.search).get("debug");
-    history.replaceState(
-      null,
-      "",
-      location.pathname +
-        (debug === null ? "" : "?debug=" + encodeURIComponent(debug)),
-    );
-  }
-  const giveUp = (): null => {
-    storeFlag(LOCAL_FLIGHTS_KEY, false);
-    return null;
-  };
-  let info: LocalInfo | null;
-  let files: StoredFile[];
-  try {
-    [info, files] = await Promise.all([readInfo(), listFiles()]);
-  } catch (error) {
-    logError("Could not read the flights kept in this browser:", error);
-    return giveUp();
-  }
-  if (!info || !files.length) {
-    // Removed in another tab, which may have shown them on and saved its
-    // view of them again (forgetLocalState)
-    try {
-      localStorage.removeItem(LOCAL_STATE_KEY);
-    } catch {
-      // Nothing was kept
-    }
-    return giveUp();
-  }
-  // Of other files than the ones kept (a file removed while the rebuild
-  // failed) as well: built again as the panel opens. Unless the visitor
-  // stopped the build of files added, whose flights it went on without:
-  // the page opens on them as it showed them after the stop, and Show my
-  // flights builds the rest (of a dataset of another deploy, which this
-  // one may not read, or of a file since removed, it does not)
-  const stopped =
-    storedFlag(STOPPED_KEY) &&
-    info.build === siteBuild(config) &&
-    info.files.every((name) => files.some((file) => file.name === name));
-  if (!stopped && !upToDate(info, files, config)) {
-    // Said to be an update of the site only where another deploy built
-    // it; otherwise a stopped build of a drop left it behind
-    staleAtStart =
-      info.build === siteBuild(config) ? BUILDING_MESSAGE : REBUILDING_MESSAGE;
-    return null;
-  }
-  const prefix = `${LOCAL_DATA_DIR}/`;
-  const bytesOf = async (url: string): Promise<ArrayBuffer> => {
-    const path = url.startsWith(prefix) ? url.slice(prefix.length) : url;
-    const [bytes, now] = await Promise.all([readDatasetFile(path), readInfo()]);
-    // Built again since the page started, which says so with a toast and
-    // goes on (LocalFlights.build): a year file of the new dataset is of
-    // other flights than the page's metadata, so the page goes to it
-    // whole rather than mix the two
-    if (now?.builtAt !== info.builtAt) {
-      reload();
-      return new Promise<never>(() => {});
-    }
-    if (!bytes) throw new Error(`Not in this browser: ${url}`);
-    return bytes;
-  };
-  return {
-    ...config,
-    bounds: info.bounds,
-    dataDir: LOCAL_DATA_DIR,
-    dataSource: {
-      fetchJson: async (url): Promise<unknown> =>
-        JSON.parse(decode(await bytesOf(url))),
-      fetchBytes: bytesOf,
-    },
-    localFlights: info,
-  };
-}
-
-/**
- * The country codes the site has a flag for (its metadata.json): the build
- * in the worker has the package, not the flags, which the page serves.
- * Those the page loaded, where it shows the site's flights; fetched as the
- * site's build otherwise.
- */
-async function siteFlags(
-  app: MapApp,
-  config: MapConfig,
-): Promise<string[] | undefined> {
-  const loaded = app.config.localFlights
-    ? undefined
-    : siteData.metadata?.available_flags;
-  if (loaded) return loaded;
-  try {
-    const build = siteBuild(config);
-    const response = await fetch(
-      `${config.dataDir}/metadata.json` +
-        (build ? `?v=${encodeURIComponent(build)}` : ""),
-      { signal: AbortSignal.timeout(FLAGS_TIMEOUT_MS) },
-    );
-    if (!response.ok) return undefined;
-    const metadata = (await response.json()) as { available_flags?: unknown };
-    const flags = metadata.available_flags;
-    return Array.isArray(flags)
-      ? flags.filter((flag): flag is string => typeof flag === "string")
-      : undefined;
-  } catch {
-    // Codes instead of flags
-    return undefined;
-  }
-}
-
 /**
  * The panel's actions, by their data-local, with their labels; which are
  * shown the panel decides as it draws (draw), from the start
  */
 const ACTIONS = {
   show: "Show my flights",
+  before: "Show the flights built before",
   again: BUILD_AGAIN_LABEL,
   cancel: "Stop the build",
   site: "Show the site's flights",
@@ -547,7 +179,9 @@ const PANEL_HTML =
   "such as 1_DEAGJ_DA20.kml " +
   `(<a href="${NAMING_DOCS_URL}" target="_blank" rel="noopener">how to ` +
   "name them</a>), and the year from the times in it; add an aircraft.json " +
-  "for the model names. Folders too, up to 200 MB in all, 32 MB a file.</p>" +
+  "for the model names. Folders too, " +
+  `up to ${MAX_KEPT_BYTES / 1024 / 1024} MB in all, ` +
+  `${MAX_FILE_BYTES / 1024 / 1024} MB a file.</p>` +
   '<ul class="local-flights-files" aria-label="Your files"></ul>' +
   '<ul class="local-flights-warnings" aria-label="What the build said" hidden></ul>' +
   '<p class="local-flights-status" role="status"></p>' +
@@ -562,6 +196,8 @@ const PANEL_HTML =
     )
     .join("") +
   "</div>" +
+  '<p class="local-flights-note" data-first>The first build is a large ' +
+  "download and can take a minute or two.</p>" +
   '<p class="local-flights-note">The files and the map built from them are ' +
   "kept in this browser's storage, and the files never leave it. The build " +
   "fetches its Python runtime from a CDN and the airport names from " +
@@ -579,6 +215,10 @@ export class LocalFlights {
   private readonly input: HTMLInputElement;
   private readonly terrainOff: HTMLInputElement;
   private readonly actions: Record<Action, HTMLButtonElement>;
+  /** What the first build takes, said until there is a dataset */
+  private readonly firstNote: HTMLElement;
+  /** The name of the button while nothing builds (setBuilding) */
+  private idleLabel = "";
   private files: StoredFile[] = [];
   private info: LocalInfo | null;
   private building = false;
@@ -660,6 +300,7 @@ export class LocalFlights {
     this.input = part("drop input");
     this.terrainOff = part("terrain input");
     this.terrainOff.checked = noTerrain();
+    this.firstNote = part("note[data-first]");
     this.actions = Object.fromEntries(
       Object.keys(ACTIONS).map((action) => [
         action,
@@ -747,6 +388,11 @@ export class LocalFlights {
     const click = (action: Action, run: (event: MouseEvent) => void): void =>
       this.actions[action].addEventListener("click", run, listen);
     click("show", () => void this.show());
+    click("before", () => {
+      // Another tab's build may have cleared it: the start would build
+      storeFlag(STOPPED_KEY, true);
+      this.switchTo(true);
+    });
     click("again", () => void this.buildAgainNow());
     click("cancel", () => this.cancel());
     click("site", () => this.switchTo(false));
@@ -841,7 +487,7 @@ export class LocalFlights {
       [
         this.opener,
         document.getElementById(LOCAL_BUTTON_ID),
-        document.getElementById("mobile-tab-more"),
+        document.getElementById(MORE_TAB_ID),
         this.app.map?.getCanvas(),
       ]
         .find((element) => element?.isConnected && rendered(element))
@@ -883,6 +529,34 @@ export class LocalFlights {
       );
       this.panel.style.setProperty("--local-top", `${Math.round(box.top)}px`);
     }
+  }
+
+  /**
+   * A build starts or ends: said on the button too, and on the phone's More
+   * tab, which are all there is to see of one once the panel closes
+   */
+  private setBuilding(building: boolean): void {
+    if (building === this.building) return;
+    this.building = building;
+    const button = document.getElementById(LOCAL_BUTTON_ID);
+    for (const host of [button, document.getElementById(MORE_TAB_ID)]) {
+      host?.querySelector(".local-flights-busy")?.remove();
+      if (!building || !host) continue;
+      const busy = document.createElement("span");
+      busy.className = "local-flights-busy";
+      // The tab's name goes on with it; the button has a label of its own
+      const text = document.createElement("span");
+      text.className = "visually-hidden";
+      text.textContent = BUSY_LABEL;
+      busy.append(text);
+      host.append(busy);
+    }
+    if (!button) return;
+    if (building) this.idleLabel = button.getAttribute("aria-label") ?? "";
+    const label = building ? BUSY_LABEL : this.idleLabel;
+    button.setAttribute("aria-label", label);
+    // Past the title a replay holds it with
+    setUnavailable(button, false, label);
   }
 
   private setButtonExpanded(expanded: boolean): void {
@@ -977,20 +651,31 @@ export class LocalFlights {
       warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join(""),
     );
     this.warnings.hidden = !warnings.length;
+    this.firstNote.hidden = !!this.info;
     const any = this.files.length > 0;
-    const { show, again, cancel, site, clear } = this.actions;
+    const flights = holdsFlights(this.files);
+    const { show, before, again, cancel, site, clear } = this.actions;
     // Show my flights: the dataset is there and the page shows the site's,
     // or the visitor's are shown but not of the files kept (a build of a
     // drop was stopped) or not the latest (one built while the panel was
     // closed, said only by a toast); a changed set of files is built again
     // as it is shown
-    show.hidden = !any || this.showsKept() || this.building;
+    show.hidden = !flights || this.showsKept() || this.building;
+    // Files added to those flights did not get built (offline, or stopped):
+    // the flights without them are still there, and Show my flights would
+    // only try the build again
+    before.hidden =
+      this.building ||
+      !storedFlag(STOPPED_KEY) ||
+      upToDate(this.info, this.files) ||
+      !showable(this.info, this.files) ||
+      local?.builtAt === this.info.builtAt;
     // A dataset built without what could not be fetched (offline), which
     // a build tries again: offered, rather than built again at every
     // start, which offline would do over and over
     const degraded =
       upToDate(this.info, this.files) && !!this.info?.degraded?.length;
-    again.hidden = !any || !degraded || this.building;
+    again.hidden = !flights || !degraded || this.building;
     again.title = degraded ? degradedMessage(this.info?.degraded ?? []) : "";
     // Not once the build is done and its dataset is being kept, which a
     // stop would no longer keep from showing
@@ -1064,7 +749,7 @@ export class LocalFlights {
   private letGo(): void {
     this.builder.destroy();
     this.run++;
-    this.building = false;
+    this.setBuilding(false);
   }
 
   /**
@@ -1086,7 +771,8 @@ export class LocalFlights {
       this.letGo();
       here = true;
     }
-    if (here && this.files.length) void this.build(BUILDING_MESSAGE, false);
+    if (here && holdsFlights(this.files))
+      void this.build(BUILDING_MESSAGE, false);
   }
 
   /**
@@ -1205,13 +891,17 @@ export class LocalFlights {
       ...(duplicates.size ? [duplicateMessage([...duplicates])] : []),
     ];
     // Count each name once, at the new size for a replacement.
-    let total = 0;
+    let keptBytes = 0;
     for (const { name, size } of known.values()) {
-      if (!taken.has(name)) total += size;
+      if (!taken.has(name)) keptBytes += size;
     }
-    for (const file of taken.values()) total += file.size;
-    if (taken.size && total > MAX_KEPT_BYTES) {
-      this.say(TOO_LARGE_MESSAGE, true);
+    let droppedBytes = 0;
+    for (const file of taken.values()) droppedBytes += file.size;
+    if (taken.size && keptBytes + droppedBytes > MAX_KEPT_BYTES) {
+      // With what else is wrong with the drop, which is made again
+      problems.unshift(tooLargeMessage(keptBytes, droppedBytes));
+      if (unreadable.length) problems.push(unreadableMessage(unreadable));
+      this.say(problems.join(". "), true);
       return false;
     }
     const replaced: string[] = [];
@@ -1270,7 +960,7 @@ export class LocalFlights {
     // A build on its way of the file is dropped at once, and let go of,
     // unless it is being kept: it would go on to the end, asking AWS for
     // the tiles under the file's flights, before the rest built again
-    this.generation++;
+    const generation = ++this.generation;
     const stopped = this.building && !this.keeping;
     if (stopped) this.letGo();
     try {
@@ -1286,8 +976,50 @@ export class LocalFlights {
       return;
     }
     await this.refresh();
-    if (this.files.length) await this.build(BUILDING_MESSAGE, false);
-    else await this.clear("last");
+    if (!holdsFlights(this.files)) await this.clear("last");
+    else if (!this.building && upToDate(this.info, this.files)) {
+      await this.showKept(generation);
+    } else await this.build(BUILDING_MESSAGE, false);
+  }
+
+  /**
+   * The files kept are those of the dataset again, as the one added since
+   * went: nothing to build. A drop that asked for the flights still gets
+   * them, but not under a replay or with the panel closed (build).
+   * `generation`: of the removal, which a later one, or a Remove all, takes
+   * over from.
+   */
+  private async showKept(generation: number): Promise<void> {
+    const overtaken = (): boolean =>
+      generation !== this.generation ||
+      this.building ||
+      this.lifetime.signal.aborted;
+    // A build that failed or was stopped may have cached the track of the
+    // file gone, with its real times, which only the next build would take
+    // out. All of the cache goes, as the page cannot tell its entries apart,
+    // and ahead of the reload below, which ends what this page can do.
+    this.builder.destroy();
+    try {
+      await deleteCache();
+    } catch (error) {
+      // Another tab holds it: it goes once that tab closes
+      logError("Could not remove the cache of the build:", error);
+    }
+    if (overtaken()) return;
+    // The reload would lose a drop still being read. One that keeps files
+    // builds them itself (add), and shows the flights then.
+    while (this.reveal && this.pendingDrops) {
+      await this.adding;
+      if (overtaken()) return;
+    }
+    if (!(await this.refresh()) || overtaken()) return;
+    if (!upToDate(this.info, this.files)) return;
+    const reveal = this.reveal && this.isOpen() && !this.app.mapHeld;
+    this.reveal = false;
+    this.buildAgain = false;
+    if (this.showsKept()) return;
+    if (reveal) this.switchTo(true);
+    else this.say(READY_MESSAGE);
   }
 
   /**
@@ -1298,7 +1030,10 @@ export class LocalFlights {
   private async show(clear = true): Promise<void> {
     if (clear) this.clearAlert();
     await this.refresh();
-    if (!this.files.length) return;
+    if (!holdsFlights(this.files)) {
+      if (this.files.length) this.say(NO_FLIGHTS_MESSAGE);
+      return;
+    }
     if (upToDate(this.info, this.files)) this.switchTo(true);
     else await this.build();
   }
@@ -1316,15 +1051,19 @@ export class LocalFlights {
 
   /**
    * Build the files kept again: the dataset is of another deploy, or of
-   * other files than those (a build of a drop stopped). One that
+   * other files than those (a build of a drop that a reload ended). One that
    * fails (offline, or no file makes a flight any more) lets the flag go,
    * so the next visit opens on the site's flights rather than trying again
-   * on every one; Show my flights tries again when asked to.
+   * on every one; Show my flights tries again when asked to. Where the
+   * dataset can be shown without the files added since, the flag stays and
+   * the next visit opens on it (STOPPED_KEY). The build of a drop may be on
+   * its way by then: it ends with a dataset of all the files, or as one
+   * that failed or was stopped, and the flag stays for either.
    */
   async rebuild(message = REBUILDING_MESSAGE): Promise<void> {
     await this.refresh();
     let generation = this.generation;
-    if (this.files.length) await this.build(message);
+    if (holdsFlights(this.files)) await this.build(message);
     // A file removed meanwhile let go of the build, and its removal builds
     // the rest (remove), or a Remove all let go of them all: what that
     // ends with decides, a stop or a failure of it as of this one
@@ -1335,9 +1074,22 @@ export class LocalFlights {
     }
     // A page torn down meanwhile let go of the build, not of the flag
     if (this.lifetime.signal.aborted) return;
-    if (!upToDate(this.info, this.files)) storeFlag(LOCAL_FLIGHTS_KEY, false);
+    if (
+      !upToDate(this.info, this.files) &&
+      !(
+        (this.building || storedFlag(STOPPED_KEY)) &&
+        showable(this.info, this.files)
+      )
+    ) {
+      storeFlag(LOCAL_FLIGHTS_KEY, false);
+    }
   }
 
+  /**
+   * `kind`: "all" for Remove all, "last" as the last KML or KMZ file went,
+   * which leaves the aircraft files kept, and "remote" for another tab's
+   * Remove all
+   */
   private async clear(kind: "all" | "last" | "remote" = "all"): Promise<void> {
     this.stopAsking();
     this.clearAlert();
@@ -1365,7 +1117,9 @@ export class LocalFlights {
       if (kind === "remote") return true;
       // Delete the parsed tracks before removing the source files.
       await deleteCache();
-      return clearAll(kind === "last");
+      if (kind === "last") return clearDataset(holdsFlights);
+      await clearAll();
+      return true;
     })();
     const settled = clearing.catch(() => undefined);
     this.clearing = settled;
@@ -1393,21 +1147,21 @@ export class LocalFlights {
         if (kind === "last") await this.adding;
         if (!(await this.refresh()) || settled !== this.clearing) return;
       } while (kind === "last" && this.pendingDrops);
-      if (this.files.length) {
-        if (kind === "remote")
-          this.say(
-            "Files remain in this browser. Use Remove all to delete them" +
-              (cancelled || "."),
-            true,
-          );
+      if (kind === "remote" && this.files.length) {
+        this.say(
+          "Files remain in this browser. Use Remove all to delete them" +
+            (cancelled || "."),
+          true,
+        );
         return;
       }
+      if (holdsFlights(this.files)) return;
     } else {
       this.files = [];
       this.info = null;
     }
     if (kind !== "remote") {
-      this.forgetLocalState();
+      forgetLocalState(this.app);
       try {
         localStorage.setItem(
           kind === "all" ? REMOVED_KEY : EMPTIED_KEY,
@@ -1421,23 +1175,10 @@ export class LocalFlights {
     // As a drop that failed is: the files dropped are not kept
     if (kind === "remote" && cancelled) {
       this.say(REMOVED_MESSAGE + cancelled, true);
-    } else this.say(REMOVED_MESSAGE);
-    if (kind !== "remote" && this.app.config.localFlights) this.switchTo(false);
-  }
-
-  /**
-   * Let go of the state saved for the visitor's flights (their view, year,
-   * aircraft and selection, see ui/stateManager.ts): it is of the dataset
-   * gone, whose next would open on it, with toasts for a year and flights
-   * it has not, and Remove all lets everything of the files go
-   */
-  private forgetLocalState(): void {
-    this.app.stateManager?.cancelSave();
-    try {
-      localStorage.removeItem(LOCAL_STATE_KEY);
-    } catch {
-      // Nothing was kept
+    } else {
+      this.say(this.files.length ? FLIGHTS_REMOVED_MESSAGE : REMOVED_MESSAGE);
     }
+    if (kind !== "remote" && this.app.config.localFlights) this.switchTo(false);
   }
 
   /** Reload the page on the dataset, or back on the site's flights */
@@ -1449,7 +1190,7 @@ export class LocalFlights {
 
   /** Show the dataset just built: the state of the last one goes */
   private showBuilt(): void {
-    this.forgetLocalState();
+    forgetLocalState(this.app);
     this.switchTo(true);
   }
 
@@ -1471,7 +1212,7 @@ export class LocalFlights {
       this.buildAgain = true;
       return;
     }
-    this.building = true;
+    this.setBuilding(true);
     this.buildAgain = false;
     storeFlag(STOPPED_KEY, false);
     const run = ++this.run;
@@ -1485,9 +1226,11 @@ export class LocalFlights {
       const refreshed = await this.refresh(run);
       if (run !== this.run) return;
       const built = this.files;
-      if (!refreshed || !built.length) {
+      if (!refreshed || !holdsFlights(built)) {
+        // No worker for aircraft files alone, which would fetch the Python
+        // runtime only to fail
         this.settle();
-        if (refreshed) this.say("");
+        if (refreshed) this.say(built.length ? NO_FLIGHTS_MESSAGE : "");
         return;
       }
       const terrain = !noTerrain();
@@ -1572,7 +1315,7 @@ export class LocalFlights {
         return;
       }
       const reveal = this.reveal || !!this.app.config.localFlights;
-      this.building = false;
+      this.setBuilding(false);
       this.reveal = false;
       // The visitor moved on while it built (the first build takes a
       // while): the page is not reloaded under a replay, the tour or
@@ -1595,7 +1338,8 @@ export class LocalFlights {
       if (run !== this.run) return;
       // Another tab let go of the cache for its Remove all: the files went
       // with it, which the list then shows too, unless that tab could not
-      // remove them (a third held them), and those kept are built again
+      // remove them (a third held them) or let go of it for one file alone
+      // (showKept), and those kept are built again
       const reason = (error as Error | null)?.message;
       const gone = reason === CACHE_GONE_MESSAGE;
       const changed = reason === FILES_CHANGED_MESSAGE;
@@ -1604,6 +1348,8 @@ export class LocalFlights {
         if (run !== this.run) return;
         if (gone && this.files.length) this.buildAgain = true;
       }
+      // As a stop does: the flights built before stay within reach
+      storeFlag(STOPPED_KEY, true);
       this.settle(generation !== this.generation);
       // Of files since removed: what it failed with is not of those kept
       if (
@@ -1637,7 +1383,7 @@ export class LocalFlights {
    * removed, whose removal builds the rest next (remove)
    */
   private settle(removed = false): void {
-    this.building = false;
+    this.setBuilding(false);
     // Kept for the build asked for meanwhile, or on its way, which goes on
     if (!this.buildAgain && !removed) this.reveal = false;
     this.render();
@@ -1645,6 +1391,11 @@ export class LocalFlights {
 }
 
 let current: LocalFlights | null = null;
+
+/** The panel, once it was opened, for the start (ui/localStart.ts) */
+export function localPanel(): LocalFlights | null {
+  return current;
+}
 
 /** Open or close the panel; `dropped` files are added as it opens */
 export function toggleLocalFlights(app: MapApp, dropped?: Dropped): void {
@@ -1669,131 +1420,4 @@ export function toggleLocalFlights(app: MapApp, dropped?: Dropped): void {
   }
   if (!current.isOpen() && app.mapHeld) return;
   current.toggle();
-}
-
-/**
- * The controls that copy a link say they cannot while the page shows the
- * visitor's flights, as an unavailable control does (dimmed, its title
- * saying why): a link would open the site's flights (ui/uiToggles.ts)
- */
-function holdShareControls(): void {
-  for (const id of SHARE_CONTROL_IDS) {
-    const control = document.getElementById(id);
-    if (control) setUnavailable(control, true, SHARE_UNAVAILABLE_MESSAGE);
-  }
-}
-
-/**
- * After the start: the panel reopened after a reload that switched the
- * flights, if it was asked for, or opened to build the files again for a
- * dataset another deploy made (localStartConfig)
- */
-export function reopenAfterSwitch(
-  app: MapApp,
-  // The page's address without the link's state: the visitor's flights
-  showMine: () => void = () => location.replace(location.pathname),
-  // The same, after another tab removed them: the site's, as the start
-  // then finds none (localStartConfig)
-  showSite: () => void = showMine,
-): void {
-  started = app;
-  // Started on the site's flights, with nothing to reopen (localStartConfig)
-  if (framed()) return;
-  if (app.config.localFlights) {
-    holdShareControls();
-    // Another tab's Remove all, or its removal of the last file: this one
-    // would save its view of the flights gone at every pan, under a key
-    // nothing removes once the page starts on the site's again
-    const leave = (): void => {
-      app.stateManager?.cancelSave();
-      try {
-        localStorage.removeItem(LOCAL_STATE_KEY);
-      } catch {
-        // Nothing was kept
-      }
-      showSite();
-    };
-    // The last file removed there while a drop here is kept or built: that
-    // build shows the files dropped, rather than a reload losing them (a
-    // Remove all cancels the drop, see clear). Once it is done, without
-    // files kept (the drop kept none, or it was a build of no drop), the
-    // flights shown are gone all the same
-    const leaveOnceIdle = async (): Promise<void> => {
-      while (current?.busy) {
-        await new Promise((resolve) => setTimeout(resolve, IDLE_CHECK_MS));
-        if (app.signal.aborted) return;
-      }
-      try {
-        if ((await listFiles()).length) return;
-      } catch {
-        return;
-      }
-      if (!app.signal.aborted) leave();
-    };
-    window.addEventListener(
-      "storage",
-      (event) => {
-        if (
-          (event.key !== REMOVED_KEY && event.key !== EMPTIED_KEY) ||
-          !event.newValue
-        ) {
-          return;
-        }
-        if (event.key === EMPTIED_KEY && current?.busy) {
-          void leaveOnceIdle();
-          return;
-        }
-        leave();
-      },
-      { signal: app.signal },
-    );
-  }
-  if (linkedAway) {
-    linkedAway = false;
-    // Said, with the way back: the flag is kept, but a visitor who
-    // followed a link of their own (an old bookmark) lost sight of theirs
-    showToast(LINK_OPENED_SITE_MESSAGE, "info", {
-      label: "Show my flights",
-      run: showMine,
-    });
-  }
-  const degraded = app.config.localFlights?.degraded;
-  if (degraded?.length && !saidThisTab()) {
-    // The connection may be back: the visitor is offered the build that
-    // gets what this one could not, once a tab; not while the map is held
-    // (Wrapped), which keeps the panel closed, and the toast stays
-    showToast(degradedMessage(degraded), "info", {
-      label: BUILD_AGAIN_LABEL,
-      run: () => {
-        if (app.mapHeld) return false;
-        if (current?.app !== app || !current.isOpen()) toggleLocalFlights(app);
-        void current?.buildAgainNow();
-        return true;
-      },
-    });
-  }
-  if (staleAtStart) {
-    const message = staleAtStart;
-    staleAtStart = null;
-    // The site's flights write their state in the address, which a reload
-    // as they show takes for the page's own (localStartConfig)
-    window.addEventListener(
-      "pagehide",
-      () => {
-        try {
-          sessionStorage.setItem(REBUILT_ADDRESS_KEY, location.search);
-        } catch {
-          // A reload then opens on the site's flights, as a link's would
-        }
-      },
-      { signal: app.signal },
-    );
-    takeReopen();
-    toggleLocalFlights(app);
-    void current?.rebuild(message);
-  } else if (takeReopen()) toggleLocalFlights(app);
-  else if (app.config.localFlights) {
-    // The button says the page shows the visitor's flights
-    document.getElementById(LOCAL_BUTTON_ID)?.classList.add("active");
-  }
 }

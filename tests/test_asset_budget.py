@@ -102,14 +102,18 @@ STYLESHEET_BUDGET_BYTES = {
 # at 1,585 B, and extras.css again at 524 B for the popup's list of flights.
 # phone.css raised to 1.75 KB for the tabs of the bar (1,685 B after), and
 # to 1.8125 KB for the toasts beside a landscape phone's sheet (1,752 B
-# before, 1,842 B after).
+# before, 1,842 B after). features.css raised to 4.25 KB for the replay panel
+# on a phone held sideways and at high zoom (3,888 B before, 4,139 B after),
+# search.css to 1.375 KB for its panel over the search button (1,274 B
+# before, 1,293 B after), and phone.css to 2.375 KB for the fade under a
+# sheet with more rows below (2,295 B after).
 STYLESHEET_GZIP_BUDGET_BYTES = {
     "styles.css": int(9.5 * 1024),
-    "features.css": int(3.875 * 1024),
+    "features.css": int(4.25 * 1024),
     "wrapped.css": int(6.125 * 1024),
-    "search.css": int(1.25 * 1024),
+    "search.css": int(1.375 * 1024),
     "local.css": int(1.5 * 1024),
-    "phone.css": int(2.25 * 1024),
+    "phone.css": int(2.375 * 1024),
     "extras.css": int(0.625 * 1024),
 }
 

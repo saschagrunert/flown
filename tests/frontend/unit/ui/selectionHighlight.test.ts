@@ -122,6 +122,23 @@ describe("selection highlight", () => {
     expect(lines()).toHaveLength(1);
   });
 
+  it.each(["wrappedVisible", "tourView"] as const)(
+    "is brought up to date as %s ends, after another selection under it",
+    (key) => {
+      select(1);
+      app.store.set(key, (key === "tourView" ? {} : true) as never);
+      select(2);
+      app.store.set(key, (key === "tourView" ? null : false) as never);
+      expect(lines()).toEqual([
+        [
+          [9, 51],
+          [9.1, 51.1],
+          [9.2, 51.2],
+        ],
+      ]);
+    },
+  );
+
   it("follows another dataset with the same selection", () => {
     select(1);
     const source = app.map!.source(MAP_SOURCES.selectionHighlight);
@@ -225,6 +242,81 @@ describe("selection highlight", () => {
     app.selectionRibbons = false;
     select(1, 2);
     expect(opacity()).toBe(0.9);
+  });
+
+  describe("the flights of a busy airport", () => {
+    const ids = Array.from({ length: 12 }, (_, index) => index + 1);
+    /** The questions to the year worker that wait for their answer */
+    let asked: { take: () => void; fail: () => void }[];
+
+    beforeEach(() => {
+      asked = [];
+      const answer = app.dataManager.askWorker.getMockImplementation() as (
+        ask: unknown,
+        take: unknown,
+      ) => void;
+      app.dataManager.askWorker.mockImplementation(
+        (ask: unknown, take: unknown, fail: () => void) => {
+          asked.push({ take: () => answer(ask, take), fail });
+        },
+      );
+      app.currentData = createDataset(
+        ids.map((id) => ({ id, year: 2025 })),
+        ids.flatMap((id) => [
+          createSegment({
+            path_id: id,
+            coords: [
+              [50, id],
+              [50.1, id],
+            ],
+          }),
+          createSegment({
+            path_id: id,
+            coords: [
+              [50.1, id],
+              [50.2, id],
+            ],
+          }),
+        ]),
+      );
+    });
+
+    it("are drawn by the year worker, one line for each", () => {
+      select(...ids.slice(0, 9));
+      expect(asked).toHaveLength(0);
+      expect(lines()).toHaveLength(9);
+
+      select(...ids.slice(1));
+      expect(asked).toHaveLength(1);
+      // Those of before stay until it answers
+      expect(lines()).toHaveLength(9);
+      asked[0]!.take();
+      expect(lines()).toEqual(
+        ids.slice(1).map((id) => [
+          [id, 50],
+          [id, 50.1],
+          [id, 50.2],
+        ]),
+      );
+    });
+
+    it("are not drawn by an answer that is late", () => {
+      select(...ids);
+      select();
+      asked[0]!.take();
+      expect(lines()).toEqual([]);
+
+      select(...ids);
+      app.selectedYear = "2024";
+      asked[1]!.take();
+      expect(lines()).toEqual([]);
+    });
+
+    it("are drawn on the page when the worker gives no answer", () => {
+      select(...ids);
+      asked[0]!.fail();
+      expect(lines()).toHaveLength(12);
+    });
   });
 
   it("draws a few flights at full strength and many at half of it", () => {

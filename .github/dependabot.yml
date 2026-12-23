@@ -252,13 +252,15 @@ updates:
       # The Python and Node.js versions follow .python-version and .nvmrc,
       # which CI uses and Dependabot does not bump; move all of them together
       # by hand (scripts/check_pins.py fails the lint job until every place
-      # agrees). Node.js down to the patch release: .nvmrc names an exact
-      # one, since the gzipped size budgets depend on the zlib it bundles.
+      # agrees). Both down to the patch release, as both files name an exact
+      # one: a Python patch release has broken a test before, and the gzipped
+      # size budgets depend on the zlib Node.js bundles.
       # Digest updates of the current tags still come through.
       - dependency-name: "library/python"
         update-types:
           - "version-update:semver-major"
           - "version-update:semver-minor"
+          - "version-update:semver-patch"
       - dependency-name: "library/node"
         update-types:
           - "version-update:semver-major"

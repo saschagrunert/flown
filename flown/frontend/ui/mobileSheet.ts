@@ -12,6 +12,7 @@
  * source of truth, and actions get nothing unless they navigate away.
  */
 import { icon, type IconName } from "../utils/icons";
+import { watchScrollEnd, type ScrollEndWatcher } from "../utils/scrollFade";
 import { trustedHtml } from "../utils/trustedHtml";
 
 /** Elements that can hold focus inside the sheet */
@@ -22,6 +23,20 @@ const FOCUSABLE_SELECTOR = [
   "a[href]",
   '[tabindex]:not([tabindex="-1"])',
 ].join(", ");
+
+/**
+ * Have Android's Back close what has just opened, as it does a sheet of an
+ * app, rather than leave the site; until the function returned is called,
+ * which every other way of closing it does. Without the browser's
+ * CloseWatcher (Safari) Back stays what it was. It takes an Escape as well,
+ * but none a key handler prevented, so one press closes one thing.
+ */
+export function watchBack(close: () => void): () => void {
+  if (!window.CloseWatcher) return () => {};
+  const watcher = new window.CloseWatcher();
+  watcher.onclose = close;
+  return () => watcher.destroy();
+}
 
 /** Gradient chips a layer row can carry */
 type SheetChip = "altitude" | "speed";
@@ -98,10 +113,13 @@ export class MobileSheet {
   private readonly id: string;
   private readonly titleEl: HTMLElement;
   private readonly rowsHost: HTMLElement;
+  /** Fades the rows while there are more below (phone.css) */
+  private readonly rowsEnd: ScrollEndWatcher;
   private readonly onKeyDown: (event: KeyboardEvent) => void;
   private rendered: RenderedRow[] = [];
   private returnFocusTo: HTMLElement | null = null;
   private closeCallback: (() => void) | null = null;
+  private unwatchBack: (() => void) | null = null;
   private open = false;
   /**
    * The drag on the title row: its pointer, where it began, its last move
@@ -171,6 +189,16 @@ export class MobileSheet {
 
     this.rowsHost = document.createElement("div");
     this.rowsHost.className = "sheet-body";
+    this.rowsEnd = watchScrollEnd(this.rowsHost);
+    // The keyboard's way to a row ends above the fade (`scroll-padding`),
+    // which WebKit leaves out as it follows the focus. Not a tap's: the row
+    // would move away under the finger.
+    this.rowsHost.addEventListener("focusin", ({ target }) => {
+      const control = target as Element;
+      if (control.matches(":focus-visible")) {
+        control.closest(".sheet-row")?.scrollIntoView({ block: "nearest" });
+      }
+    });
 
     this.root.append(titleRow, this.rowsHost);
 
@@ -185,6 +213,7 @@ export class MobileSheet {
   /** Remove both elements and drop the document listener */
   destroy(): void {
     this.close();
+    this.rowsEnd.stop();
     this.scrim.remove();
     this.root.remove();
   }
@@ -223,25 +252,31 @@ export class MobileSheet {
     this.root.classList.add("is-open");
     this.open = true;
     document.addEventListener("keydown", this.onKeyDown);
-    this.root.focus();
+    // Measured once it is shown, and from the first row: the last sheet may
+    // have been scrolled
+    this.rowsHost.scrollTop = 0;
+    this.rowsEnd.update();
+    this.unwatchBack = watchBack(() => this.close());
+    // The page never scrolls, and is not to be moved to show the sheet
+    this.root.focus({ preventScroll: true });
   }
 
   /**
    * Hide the sheet and hand focus back to whatever opened it, unless
    * `returnFocus` is false: what took the page over has it.
    *
-   * `hidden` alone does not stop the sheet taking taps: the stylesheet gives
-   * `.mobile-sheet` a `display` of its own, which beats the user agent's
-   * `[hidden]` rule, and the sheet stays hit-testable for the whole
-   * slide-out (`transition: visibility 0s linear var(--duration-base)`). A
-   * tap landing where a row used to be would then still fire that row, so
-   * the sheet is made non-interactive the moment it closes.
+   * `hidden` alone does not stop the sheet taking taps: `display` is part of
+   * the stylesheet's transition, so the sheet stays displayed, and
+   * hit-testable, for the whole slide-out. A tap landing where a row used to
+   * be would then still fire that row, so the sheet is made non-interactive
+   * the moment it closes.
    */
   close(returnFocus = true): void {
     if (!this.open) return;
     this.open = false;
     this.endDrag();
     document.removeEventListener("keydown", this.onKeyDown);
+    this.unwatchBack?.();
     this.scrim.classList.remove("is-open");
     this.root.classList.remove("is-open");
     this.scrim.hidden = true;
@@ -254,7 +289,9 @@ export class MobileSheet {
 
     const target = this.returnFocusTo;
     this.returnFocusTo = null;
-    if (returnFocus && target && document.contains(target)) target.focus();
+    if (returnFocus && target && document.contains(target)) {
+      target.focus({ preventScroll: true });
+    }
   }
 
   /** Re-read every row's state; cheap enough to call on any store change */
@@ -262,6 +299,8 @@ export class MobileSheet {
     for (const row of this.rendered) {
       this.refreshRow(row);
     }
+    // A hint that comes or goes changes the height of the rows
+    this.rowsEnd.update();
   }
 
   private refreshRow(row: RenderedRow): void {

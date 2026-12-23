@@ -191,6 +191,213 @@ class TestShortSegments:
         assert (after.carried_distance, after.carried_time) == (0.0, 0.0)
 
 
+class TestCatchUps:
+    """A logger that stalls in flight and catches up on the way in no time."""
+
+    @staticmethod
+    def _track(fixes):
+        """A track from (seconds, metres flown east) of every fix."""
+        return [
+            TrackPoint(50.0, 8.0 + metres / (111_195 * 0.642788), 500.0, 1e6 + seconds)
+            for seconds, metres in fixes
+        ]
+
+    @staticmethod
+    def _speeds(path):
+        """The groundspeed of every segment, as it is exported."""
+        segments = extract_segment_speeds(path, None)
+        window = SpeedWindow(segments)
+        return [window.groundspeed(s.timestamp or 0.0) for s in segments]
+
+    @classmethod
+    def _stalled(cls, stalls, burst):
+        """Ten minutes at 100 kt with a fix every five seconds, but for the
+        times (seconds) of ``stalls`` without a position of their own, and
+        the parts of the way the logger catches up in after them."""
+        at = 100 * 1852 / SECONDS_PER_HOUR
+        start, end = stalls[0], stalls[-1]
+        fixes = [(float(t), at * t) for t in range(0, start + 1, 5)]
+        fixes += [(t, at * start) for t in stalls[1:]]
+        fixes += [
+            (end + 0.05 * i, at * (start + (end - start) * part))
+            for i, part in enumerate(burst, start=1)
+        ]
+        fixes += [(t, at * t) for t in range(end + 5, 601, 5)]
+        return cls._track(fixes)
+
+    @pytest.mark.parametrize(
+        ("stalls", "burst"),
+        [
+            pytest.param([300, 340], [1.0], id="one jump"),
+            pytest.param([300, 340], [0.3, 0.5, 0.9, 1.0], id="a burst"),
+            pytest.param([300, 310, 316, 330, 332, 340], [1.0], id="five rows"),
+            pytest.param([300, 310, 339, 340], [0.4, 1.0], id="a short last row"),
+        ],
+    )
+    def test_a_stall_gets_the_way_caught_up_on(self, stalls, burst):
+        """The steady 100 kt went down to 67 for two minutes (regression)."""
+        speeds = self._speeds(self._stalled(stalls, burst))
+        assert speeds == [pytest.approx(100.0, abs=1.0)] * len(speeds)
+
+    def test_a_catch_up_in_two_parts_reaches_the_whole_stall(self):
+        """The logger moved half the way, stood another second and moved
+        the rest: that second alone cannot have flown it."""
+        at = 100 * 1852 / SECONDS_PER_HOUR
+        fixes = [(float(t), at * t) for t in range(0, 301, 5)]
+        fixes += [(340, at * 300), (340.05, at * 320), (341, at * 320)]
+        fixes += [(341.05, at * 341), *((t, at * t) for t in range(345, 601, 5))]
+        speeds = self._speeds(self._track(fixes))
+        assert speeds == [pytest.approx(100.0, abs=1.0)] * len(speeds)
+
+    @pytest.mark.parametrize("kilometres", [2.0, 5.0, 50.0])
+    @pytest.mark.parametrize("stalled", [0, 40])
+    def test_a_position_error_stays_out(self, kilometres, stalled):
+        """Faster than any aircraft, or than this one ever flew."""
+        at = 100 * 1852 / SECONDS_PER_HOUR
+        fixes = [(float(t), at * t) for t in range(0, 301, 5)]
+        if stalled:
+            fixes.append((300 + stalled, at * 300))
+        off = at * 300 + (at * stalled) + kilometres * 1000
+        end = 300 + stalled
+        fixes += [(end + 0.05 + t, off + at * t) for t in range(0, 301, 5)]
+        segments = extract_segment_speeds(self._track(fixes), None)
+        assert all(s.carried_distance == 0.0 for s in segments)
+        known = [speed for speed in self._speeds(self._track(fixes)) if speed]
+        assert max(known) == pytest.approx(100.0, abs=1.0)
+
+    def test_a_catch_up_goes_no_further_back_than_a_gap(self):
+        """Three minutes without a fix are in no window, and say nothing of
+        the segments before them."""
+        at = 100 * 1852 / SECONDS_PER_HOUR
+        fixes = [(float(t), at * t) for t in range(0, 301, 5)]
+        fixes += [(480, at * 300), (480.05, at * 480)]
+        fixes += [(t, at * t) for t in range(485, 781, 5)]
+        segments = extract_segment_speeds(self._track(fixes), None)
+        assert all(s.carried_distance == 0.0 for s in segments)
+
+    # Seconds and knots: parked, taxiing, climbing, cruising, taxiing
+    _PHASES = ((300, 0), (200, 10), (600, 65), (900, 120), (300, 10))
+
+    @classmethod
+    def _flight(cls, *errors, step=1):
+        """A flight with a fix every ``step`` seconds, ``errors`` of which are
+        (first second, second after the last, metres off to the side)."""
+        path = []
+        seconds, metres = 0, 0.0
+        for length, knots in cls._PHASES:
+            for _ in range(0, length, step):
+                aside = sum(off for start, end, off in errors if start <= seconds < end)
+                path.append(
+                    TrackPoint(
+                        50.0 + aside / 111_195,
+                        8.0 + metres / (111_195 * 0.642788),
+                        500.0,
+                        1e6 + seconds,
+                    )
+                )
+                metres += knots * 1852 / SECONDS_PER_HOUR * step
+                seconds += step
+        return path
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            pytest.param((900, 901, 1200), id="a single fix in the climb"),
+            pytest.param((900, 905, 4000), id="a few fixes in the climb"),
+            pytest.param((900, 905, 8000), id="a few fixes far off"),
+            pytest.param((700, 900, 4000), id="for minutes of the climb"),
+            pytest.param((400, 403, 4000), id="taxiing"),
+            pytest.param((100, 160, 2000), id="parked"),
+            pytest.param((0, 120, 4000), id="until the receiver settled"),
+            pytest.param((2100, 2105, 4000), id="after the landing"),
+        ],
+    )
+    def test_a_position_error_that_comes_back_is_not_flown(self, error):
+        """The way out and back went to whatever was slower before it: a climb
+        at 65 kt read as 155, a parked aircraft as 65 (regression)."""
+        path = self._flight(error)
+        segments = extract_segment_speeds(path, None)
+        assert sum(not s.valid for s in segments) in (1, 2)
+        assert all(s.carried_distance == 0.0 for s in segments)
+        speeds = self._speeds(path)
+        true_speeds = self._speeds(self._flight())
+        assert speeds == [pytest.approx(speed, abs=1.0) for speed in true_speeds]
+
+    @pytest.mark.parametrize("slow_way", ["out", "back"])
+    def test_an_error_with_one_way_measured_is_not_flown(self, slow_way):
+        """The receiver drifted 450 m off in 4 s, slower than 600 kt, and
+        jumped back in no time, or the other way round."""
+        fixes = [(float(t), 0.0) for t in range(0, 101, 5)]
+        # The fix a second after the jump leaves no time to have flown it
+        if slow_way == "out":
+            fixes += [(104.0, 230.0), (108.0, 450.0), (116.0, 450.0)]
+            fixes += [(116.05, 0.0), (117.0, 0.0)]
+        else:
+            fixes += [(100.05, 450.0), (101.0, 450.0), (108.0, 450.0)]
+            fixes += [(112.0, 230.0), (116.0, 0.0)]
+        fixes += [(float(t), 0.0) for t in range(120, 301, 5)]
+        # Landed: it was measured to fly before
+        at = 100 * 1852 / SECONDS_PER_HOUR
+        flown = [(t - 300.0, at * (t - 300.0)) for t in range(0, 300, 5)]
+        segments = extract_segment_speeds(self._track(flown + fixes), None)
+        assert any(not s.valid for s in segments)
+        assert all(s.carried_distance == 0.0 for s in segments)
+
+    def test_short_catch_ups_on_opposite_legs_are_both_flown(self):
+        """What a logger caught up on downwind and on final cancel each other
+        out, but neither is an error."""
+        at = 100 * 1852 / SECONDS_PER_HOUR
+        fixes = []
+        for t in range(0, 121, 5):
+            fixes.append((float(t), at * t))
+            if t in (30, 90):
+                # Three seconds without a move, and the way of them at once
+                fixes[-1] = (float(t), at * (t - 3))
+                fixes += [(t + 0.05, at * t), (t + 0.2, at * (t + 0.2))]
+        fixes = [(t, m if t < 60 else at * 120 - m) for t, m in fixes]
+        speeds = self._speeds(self._track(fixes))
+        assert speeds == [pytest.approx(100.0, abs=2.0)] * len(speeds)
+
+    def test_a_stall_that_was_not_complete_comes_to_one_speed(self):
+        """By their time alone, the row that had moved ended twice as fast as
+        the others, and than the aircraft was ever measured."""
+        at = 100 * 1852 / SECONDS_PER_HOUR
+        fixes = [(float(t), at * t) for t in range(0, 301, 5)]
+        # 40 s without a move, but for 200 m in 5 of them
+        fixes += [(320, at * 300), (325, at * 300 + 200), (340, at * 300 + 200)]
+        fixes += [(340.05, at * 340), *((t, at * t) for t in range(345, 601, 5))]
+        segments = extract_segment_speeds(self._track(fixes), None)
+        speeds = [s.speed for s in segments if s.valid]
+        assert speeds == [pytest.approx(100.0, abs=2.0)] * len(speeds)
+
+    def test_a_segment_as_fast_as_the_rest_gets_nothing(self):
+        """The catch-up reached a row that moved, on the way back to a long
+        stand: it keeps the speed it was measured at."""
+        at = 100 * 1852 / SECONDS_PER_HOUR
+        fixes = [(float(t), at * t) for t in range(0, 301, 5)]
+        start = at * 300
+        # 40 s without a move, 5 s at 80 kt, 5 s without one, then 2 km
+        fixes += [(340, start), (345, start + 206), (350, start + 206)]
+        fixes += [(350.05, start + 1206)]
+        segments = extract_segment_speeds(self._track(fixes), None)
+        stand, moved, stall = segments[-4:-1]
+        assert moved.carried_distance == 0.0
+        assert moved.speed == pytest.approx(80.0, abs=1.0)
+        assert stand.speed == pytest.approx(stall.speed)
+        assert stand.speed == pytest.approx(1000 / 45 * 3600 / 1852, abs=1.0)
+
+    def test_the_way_and_the_time_add_up(self):
+        path = self._stalled([300, 310, 316, 330, 332, 340], [0.3, 1.0])
+        segments = extract_segment_speeds(path, None)
+        measured = [s for s in segments if s.valid]
+        assert sum(s.distance + s.carried_distance for s in measured) == pytest.approx(
+            sum(s.distance for s in segments)
+        )
+        assert sum(s.time_delta + s.carried_time for s in measured) == pytest.approx(
+            600.0
+        )
+
+
 class TestSpeedWindow:
     def test_empty(self):
         window = SpeedWindow([])
@@ -331,20 +538,13 @@ def test_running_totals_match_summing_every_window(name):
 
 
 class TestCalculateFallbackGroundspeed:
-    def test_valid_data(self):
-        speed = calculate_fallback_groundspeed(10.0, 100.0, 3600.0)
+    def test_the_average_of_the_path(self):
+        speed = calculate_fallback_groundspeed(100.0, 3600.0)
         assert speed == pytest.approx(100.0 / 1.852)
 
-    @pytest.mark.parametrize(
-        "args", [(10.0, 100.0, 0.0), (10.0, 0.0, 3600.0), (10.0, 100.0, -100.0)]
-    )
+    @pytest.mark.parametrize("args", [(100.0, 0.0), (0.0, 3600.0), (100.0, -100.0)])
     def test_invalid_inputs_are_unknown(self, args):
         assert calculate_fallback_groundspeed(*args) is None
 
     def test_unrealistic_speed_is_unknown(self):
-        assert calculate_fallback_groundspeed(1000.0, 1000.0, 1.0) is None
-
-    def test_realistic_speed(self):
-        speed = calculate_fallback_groundspeed(10.0, 100.0, 1800.0)
-        assert speed is not None
-        assert 0 < speed <= MAX_GROUNDSPEED_KNOTS
+        assert calculate_fallback_groundspeed(1000.0, 1.0) is None

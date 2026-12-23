@@ -3,8 +3,14 @@
 import math
 import re
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
+
+from .constants import STALE_MIDNIGHT_GAP_INTERVALS, STALE_MIDNIGHT_GAP_SECONDS
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 __all__ = [
     "CODE_SEPARATOR",
@@ -13,11 +19,13 @@ __all__ = [
     "ROUTE_SEPARATOR",
     "calculate_duration_seconds",
     "has_nan",
+    "leading_stamps_before_gap",
     "nan_to_none",
     "normalize_timestamp_text",
     "numeric_filename_key",
     "parse_iso_timestamp",
     "parse_timestamp_epoch",
+    "stale_midnight_stamps",
 ]
 
 # A date as flight logs write it into names: "16 Aug 2026", "6 Aug 2026" or
@@ -29,13 +37,16 @@ DATE_PATTERN = re.compile(r"(?<!\d)(\d{1,2}\s+\w{3}\s+\d{4}|\d{4}-\d{2}-\d{2})")
 # which a name is split at first; else an en or em dash, an arrow ("->",
 # ">", U+2192) or a "to" in any case between spaces; and between two codes
 # any of the dashes and arrows or a slash, with or without the spaces, as
-# in "EDDF-EDDM", "EDDF->EDDM" and "EDDF/EDDM"
-PLAIN_ROUTE_SEPARATOR = r"\s+(?:-|to)\s+"
-ROUTE_SEPARATOR = r"\s+(?:->|[-\u2013\u2014>\u2192]|(?i:to))\s+"
+# in "EDDF-EDDM", "EDDF->EDDM" and "EDDF/EDDM". The spaces in front are
+# matched from the first of them only: tried from every one, a name with a
+# long run of spaces took a time that grows with the square of the run.
+PLAIN_ROUTE_SEPARATOR = r"(?<!\s)\s+(?:-|to)\s+"
+ROUTE_SEPARATOR = r"(?<!\s)\s+(?:->|[-\u2013\u2014>\u2192]|(?i:to))\s+"
 CODE_SEPARATOR = r"\s*(?:->|[-\u2013\u2014>/\u2192])\s*"
 # "2024-03-14 09:12:00": a space instead of the "T", which some tools write
 # and others read, or a lowercase "t", which RFC 3339 allows
 _LOOSE_TIMESTAMP_PATTERN = re.compile(r"^(\d{4}-\d{2}-\d{2})[ t](\d)")
+_SECONDS_PER_DAY = 24 * 60 * 60
 
 
 def normalize_timestamp_text(text: str) -> str:
@@ -97,6 +108,45 @@ def calculate_duration_seconds(
         return end - start
 
     return 0.0
+
+
+def leading_stamps_before_gap(stamps: Sequence[float], gap: float) -> int:
+    """How many equal stamps a track starts with before a gap of its clock.
+
+    ``stamps`` are the times of a track in seconds, in its order. 0 when no
+    more than ``gap`` seconds follow them, or no more than
+    ``STALE_MIDNIGHT_GAP_INTERVALS`` of the usual intervals of the rest: a
+    trail with a point every quarter of an hour has no gap there. A track
+    with a single stamp after them has no usual interval to tell it by.
+    """
+    count = next((i for i, ts in enumerate(stamps) if ts != stamps[0]), 0)
+    if not count or stamps[count] - stamps[0] <= gap:
+        return 0
+    intervals = sorted(b - a for a, b in pairwise(stamps[count:]))
+    if not intervals:
+        return 0
+    usual = intervals[len(intervals) // 2]
+    if stamps[count] - stamps[0] <= STALE_MIDNIGHT_GAP_INTERVALS * usual:
+        return 0
+    return count
+
+
+def stale_midnight_stamps(stamps: Sequence[float]) -> int:
+    """How many stamps at the start of a track are from before its clock was set.
+
+    A logger that knows the date before the time writes 00:00:00 UTC of the
+    day until then (see ``STALE_MIDNIGHT_GAP_SECONDS``): counted from there,
+    every time of the track is its time of day. Never on January 1st, where
+    the obfuscator puts the start of every flight: the gap after it is one of
+    the recording there, or cannot be told from one. The parser drops these
+    stamps, and the obfuscator moves them to the start of the flight.
+    """
+    if not stamps or stamps[0] % _SECONDS_PER_DAY:
+        return 0
+    first = datetime.fromtimestamp(stamps[0], UTC)
+    if (first.month, first.day) == (1, 1):
+        return 0
+    return leading_stamps_before_gap(stamps, STALE_MIDNIGHT_GAP_SECONDS)
 
 
 def numeric_filename_key(path: str) -> tuple[int, int, str]:

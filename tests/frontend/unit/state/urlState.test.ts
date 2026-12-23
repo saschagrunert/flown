@@ -284,7 +284,7 @@ describe("URL state management", () => {
     it("encodes path IDs in base 36 and omits an empty list", () => {
       expect(
         encodeStateToUrl({ selectedYear: "all", selectedPathIds: [1, 5, 12] }),
-      ).toBe("y=all&p=1%2C5%2Cc&sv=4");
+      ).toBe("y=all&p=1,5,c&sv=4");
       expect(
         encodeStateToUrl({ selectedYear: "all", selectedPathIds: [] }),
       ).toBe("y=all");
@@ -434,6 +434,8 @@ describe("URL state management", () => {
 
       expect(takeShareIntro()).toBe(true);
       expect(window.location.search).toBe(link);
+      // Whose flights they are stays with the history's entry for a reload
+      expect(window.history.state).toEqual({ visiting: true });
       // A reload of it plays nothing
       expect(takeShareIntro()).toBe(false);
     });
@@ -443,6 +445,7 @@ describe("URL state management", () => {
 
       expect(takeShareIntro()).toBe(false);
       expect(window.location.search).toBe("?y=2025&p=a5&sv=4");
+      expect(window.history.state).toBeNull();
     });
 
     it("is no part of the state, and never written into a link", () => {
@@ -608,7 +611,7 @@ describe("URL state management", () => {
         ],
         [
           // Slot 7 set by a release whose controls could hide
-          "y=all&a=D-EAGJ&p=a5%2C1x&sv=4&v=100100011&b=-40.3&t=35&g=1&d=1&s=1",
+          "y=all&a=D-EAGJ&p=a5,1x&sv=4&v=100100011&b=-40.3&t=35&g=1&d=1&s=1",
           {
             selectedYear: "all",
             selectedAircraft: "D-EAGJ",
@@ -654,7 +657,7 @@ describe("URL state management", () => {
       }
       // and writes the same link back, bar the retired slot
       expect(encodeStateToUrl(parseUrlParams(links[1]![0])!)).toBe(
-        "y=all&a=D-EAGJ&p=a5%2C1x&sv=4&v=100100001&b=-40.3&t=35&g=1&d=1&s=1",
+        "y=all&a=D-EAGJ&p=a5,1x&sv=4&v=100100001&b=-40.3&t=35&g=1&d=1&s=1",
       );
     });
   });
@@ -693,7 +696,7 @@ describe("URL state management", () => {
         crossSectionLine: "51.50000,12.10000,51.60000,12.30000",
       };
       const link = encodeStateToUrl(state);
-      expect(link).toBe("y=2025&x=51.50000%2C12.10000%2C51.60000%2C12.30000");
+      expect(link).toBe("y=2025&x=51.50000,12.10000,51.60000,12.30000");
       expect(parseUrlParams(link)).toEqual(state);
       expect(parseUrlParams("y=2025&x=51.5,12.1,51.6,12.3")).toEqual({
         selectedYear: "2025",

@@ -303,6 +303,38 @@ describe("UIToggles layers", () => {
   });
 
   describe("toggleAviation", () => {
+    it("says how to see the charts where they do not show", () => {
+      app.map!.jumpTo({ zoom: 5 });
+      app.aviationInView = false;
+      uiToggles.toggleAviation();
+      expect(toastMock.showToast).toHaveBeenLastCalledWith(
+        "The charts show once zoomed in",
+      );
+      // Off again there is nothing to say
+      uiToggles.toggleAviation();
+      expect(toastMock.showToast).toHaveBeenCalledOnce();
+
+      // Past the last zoom they are drawn at, zooming in would not help
+      app.map!.jumpTo({ zoom: 15 });
+      uiToggles.toggleAviation();
+      expect(toastMock.showToast).toHaveBeenLastCalledWith(
+        "The charts show once zoomed out",
+      );
+    });
+
+    it("leaves it to the row of the phone's open sheet", () => {
+      app.map!.jumpTo({ zoom: 5 });
+      app.aviationInView = false;
+      const sheetOpen = vi.fn(() => true);
+      app.mobileBar = { sheetOpen } as unknown as MockApp["mobileBar"];
+      uiToggles.toggleAviation();
+      expect(app.aviationVisible).toBe(true);
+      expect(toastMock.showToast).not.toHaveBeenCalled();
+      expect(uiToggles.aviationHint()).toBe("The charts show once zoomed in");
+      app.aviationInView = true;
+      expect(uiToggles.aviationHint()).toBeNull();
+    });
+
     it("shows the aviation layer when hidden", () => {
       uiToggles.toggleAviation();
 
