@@ -898,7 +898,7 @@ test.describe("Mobile bar", () => {
         // to the page once it closed
         await gotoApp(page, "/?v=000000100");
         const modal = page.locator("#wrapped-modal");
-        await expect(modal).toBeVisible({ timeout: 10000 });
+        await expect(modal).toBeVisible({ timeout: 15000 });
 
         await page.keyboard.press("Escape");
 

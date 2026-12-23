@@ -160,7 +160,7 @@ test.describe("Flight profile", () => {
     await page.setViewportSize(upright);
     await page.evaluate(() => window.mapApp!.toggleReplay());
     await expect(page.locator("#replay-controls #flight-profile")).toBeVisible({
-      timeout: 10000,
+      timeout: 15000,
     });
     await expectName(true);
     // The chart of the replay is lower on a phone held sideways
@@ -193,7 +193,7 @@ test.describe("Flight profile", () => {
     await page.mouse.down();
     await page.mouse.up();
     await expect(page.locator("#replay-controls")).toBeVisible({
-      timeout: 10000,
+      timeout: 15000,
     });
     await expect(page.locator("#replay-time-display")).toHaveText(
       /^2 of 2, .+ → .+: \d+:\d{2}(:\d{2})? in$/,

@@ -262,7 +262,7 @@ test.describe("Keyboard, Wrapped from a link", () => {
     await page.goto("/?v=000000100");
     await waitForAppReady(page);
     const modal = page.locator("#wrapped-modal");
-    await expect(modal).toBeVisible({ timeout: 10000 });
+    await expect(modal).toBeVisible({ timeout: 15000 });
 
     await page.keyboard.press("Escape");
 

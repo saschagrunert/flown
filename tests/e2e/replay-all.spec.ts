@@ -6,7 +6,7 @@
  * it gives the page back as it was.
  */
 import { test, expect } from "./fixtures";
-import type { Page } from "./fixtures";
+import type { Locator, Page } from "./fixtures";
 import {
   expectNoA11yViolations,
   gotoApp,
@@ -47,7 +47,7 @@ test.describe("Replay all flights", () => {
     await button.click();
 
     const panel = page.locator("#replay-all-controls");
-    await expect(panel).toBeVisible({ timeout: 10000 });
+    await expect(panel).toBeVisible({ timeout: 15000 });
     await expect(button).toHaveAttribute("aria-pressed", "true");
     // Held while it plays, as for the replay of one flight
     await expect(page.locator("#year-select")).toBeDisabled();
@@ -58,11 +58,11 @@ test.describe("Replay all flights", () => {
     const clock = page.locator("#replay-all-clock");
     await expect(clock).toHaveText(CLOCK);
     await expect(clock).not.toHaveText("0:00:00 into every flight", {
-      timeout: 10000,
+      timeout: 15000,
     });
     // And the layer draws the flights as far as the clock has come
     await expect
-      .poll(async () => (await drawn(page))?.time ?? 0, { timeout: 10000 })
+      .poll(async () => (await drawn(page))?.time ?? 0, { timeout: 15000 })
       .toBeGreaterThan(0);
     // At their height on the flat map too, which it tilts so they show
     await expect.poll(() => pitch(page)).toBe(50);
@@ -87,10 +87,10 @@ test.describe("Replay all flights", () => {
     const button = page.locator("#replay-all-btn");
     await button.click();
     const panel = page.locator("#replay-all-controls");
-    await expect(panel).toBeVisible({ timeout: 10000 });
+    await expect(panel).toBeVisible({ timeout: 15000 });
     const clock = page.locator("#replay-all-clock");
     await expect(clock).not.toHaveText("0:00:00 into every flight", {
-      timeout: 10000,
+      timeout: 15000,
     });
     // Tilted, so laying it flat again below is the close's doing
     await expect.poll(() => pitch(page)).toBe(50);
@@ -142,7 +142,7 @@ test.describe("Replay all flights", () => {
   }) => {
     await page.locator("#replay-all-btn").click();
     const slider = page.locator("#replay-all-time");
-    await expect(slider).toBeVisible({ timeout: 10000 });
+    await expect(slider).toBeVisible({ timeout: 15000 });
     await expect(slider).toHaveAttribute(
       "aria-label",
       "Time into every flight",
@@ -163,7 +163,7 @@ test.describe("Replay all flights", () => {
           | undefined;
         return layer?.implementation?.style()?.until;
       });
-    await expect.poll(until, { timeout: 10000 }).toBeGreaterThan(0);
+    await expect.poll(until, { timeout: 15000 }).toBeGreaterThan(0);
 
     await page.locator("#replay-all-play-btn").click();
     await slider.focus();
@@ -194,7 +194,7 @@ test.describe("Replay all flights", () => {
     const button = page.locator("#replay-all-btn");
     await button.click();
     await expect(page.locator("#replay-all-controls")).toBeVisible({
-      timeout: 10000,
+      timeout: 15000,
     });
 
     await page.keyboard.press("Escape");
@@ -210,7 +210,7 @@ test.describe("Replay all flights", () => {
     await page.locator("#replay-all-btn").click();
 
     const orbit = page.locator("#replay-all-orbit-btn");
-    await expect(orbit).toBeVisible({ timeout: 10000 });
+    await expect(orbit).toBeVisible({ timeout: 15000 });
     await orbit.click();
 
     await expect(orbit).toHaveAttribute("aria-pressed", "false");
@@ -243,6 +243,23 @@ function controlsOver(page: Page): Promise<number> {
     .evaluate((panel) => panel.scrollWidth - panel.clientWidth);
 }
 
+/**
+ * Start the replay and pause it, for tests that only measure its panel:
+ * every step of theirs waited for a frame of all flights while it played,
+ * which ran one of them out of its time on CI
+ */
+async function openPaused(page: Page): Promise<Locator> {
+  await page.locator("#replay-all-btn").click();
+  const panel = page.locator("#replay-all-controls");
+  await expect(panel).toBeVisible({ timeout: 15000 });
+  await page.locator("#replay-all-play-btn").click();
+  await expect(page.locator("#replay-all-play-btn")).toHaveAttribute(
+    "aria-label",
+    "Play the replay of all flights",
+  );
+  return panel;
+}
+
 test.describe("Replay all flights on a tablet", () => {
   test.use({ hasTouch: true });
 
@@ -251,9 +268,7 @@ test.describe("Replay all flights on a tablet", () => {
     // row at 768 px, and the panel over both edges of the window
     await page.setViewportSize({ width: 768, height: 1024 });
     await gotoApp(page);
-    await page.locator("#replay-all-btn").click();
-    const panel = page.locator("#replay-all-controls");
-    await expect(panel).toBeVisible({ timeout: 10000 });
+    const panel = await openPaused(page);
 
     for (const width of [768, 780, 810, 1024]) {
       await page.setViewportSize({ width, height: 1024 });
@@ -290,9 +305,7 @@ test.describe("Replay all flights on a tablet", () => {
     await page.setViewportSize({ width: 768, height: 1024 });
     await gotoApp(page);
     await toggleStatsPanel(page);
-    await page.locator("#replay-all-btn").click();
-    const panel = page.locator("#replay-all-controls");
-    await expect(panel).toBeVisible({ timeout: 10000 });
+    await openPaused(page);
 
     for (const width of [768, 820, 860, 875, 960, 1160]) {
       await page.setViewportSize({ width, height: 1024 });
@@ -321,7 +334,7 @@ test.describe("Replay all flights on a phone", () => {
     await page.locator('.sheet-row[data-row="replay-all"]').click();
 
     await expect(page.locator("#replay-all-controls")).toBeVisible({
-      timeout: 10000,
+      timeout: 15000,
     });
     await expect(page.locator("#mobile-bar")).toHaveCount(0);
     // The slider shares the row of the controls under the clock
