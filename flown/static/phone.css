@@ -98,9 +98,7 @@
 
   /* Sheet: stands above the bar so tabs stay reachable. It fades in where it
      stands, by `display` as the statistics sheet does, and only slides on
-     its way out: it used to slide in from below the bar out of
-     `visibility: hidden`, and on an iPhone the two sheets whose rows scroll
-     were reported not to show. */
+     its way out: a menu that is there at once answers the tap. */
   .mobile-sheet {
     position: fixed;
     left: 0;

@@ -591,10 +591,11 @@ export class PathSelection {
       return span;
     };
     if (changed && sharing) {
-      count.replaceChildren(word("Sharing "), flights + hiddenText);
+      count.replaceChildren(word("Sharing "), new Text(flights + hiddenText));
       if (filterWords) count.append(word(filterWords));
     } else if (changed) {
-      count.replaceChildren(text && flights, text && word(" selected", "tail"));
+      count.replaceChildren();
+      if (text) count.append(new Text(flights), word(" selected", "tail"));
     }
     chip.hidden = selected === 0;
     chip.classList.toggle("is-sharing", sharing);

@@ -377,7 +377,10 @@ export class MobileSheet {
     // label-content-name-mismatch), as Replay's "Pick flights with timing
     // data…" did as its description. Empty while it is hidden. After a
     // space, which the column of the two does not draw: without one the
-    // text of the row read "ReplayPick flights…".
+    // text of the row read "ReplayPick flights…". The space is a node of
+    // its own, as every text the page adds (tests/frontend/setup.ts):
+    // browser extensions wrap `append` for elements alone, and with a plain
+    // string one of them kept Layers and More shut in Safari on an iPhone.
     let hint: HTMLElement | null = null;
     if (spec.hint) {
       hint = document.createElement("span");
@@ -387,7 +390,7 @@ export class MobileSheet {
         spec.kind === "select" ? "aria-describedby" : "aria-labelledby",
         spec.kind === "select" ? hint.id : label.id + " " + hint.id,
       );
-      textHost.append(" ", hint);
+      textHost.append(new Text(" "), hint);
     }
 
     const control = document.createElement("span");
