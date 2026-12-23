@@ -55,10 +55,10 @@ import {
   REMOVED_MESSAGE,
   SITE_FLIGHTS_MESSAGE,
   STORAGE_FAILED_MESSAGE,
-  UNSUPPORTED_FILES_MESSAGE,
   replacedMessage,
   shownMessage,
   unreadableMessage,
+  unsupportedMessage,
 } from "../../../../flown/frontend/ui/localMessages";
 import {
   LOCAL_FLIGHTS_KEY,
@@ -568,6 +568,26 @@ describe("the panel", () => {
     expect(local.panel.classList.contains("is-anchored")).toBe(true);
   });
 
+  it("is placed again once the left column has slid beside the statistics", () => {
+    const column = document.createElement("nav");
+    column.id = "left-buttons";
+    button.before(column);
+    column.append(button);
+    const local = makePanel();
+    const box = vi.spyOn(button, "getBoundingClientRect");
+    // In the middle of the slide, then at the end of it
+    box.mockReturnValue({ top: 100, right: 300, width: 50 } as DOMRect);
+    local.open();
+    box.mockReturnValue({ top: 100, right: 553, width: 50 } as DOMRect);
+
+    // Not for the transitions of its buttons, which bubble up to it
+    button.dispatchEvent(new Event("transitionend", { bubbles: true }));
+    expect(local.panel.style.getPropertyValue("--local-left")).toBe("308px");
+
+    column.dispatchEvent(new Event("transitionend"));
+    expect(local.panel.style.getPropertyValue("--local-left")).toBe("561px");
+  });
+
   it("goes with the app", () => {
     const controller = new AbortController();
     const local = makePanel({ signal: controller.signal });
@@ -662,10 +682,22 @@ describe("adding files", () => {
 
     await local.add([file("notes.txt")]);
 
-    expect(alert().textContent).toBe(UNSUPPORTED_FILES_MESSAGE);
+    expect(alert().textContent).toBe(unsupportedMessage(["notes.txt"]));
     expect(alert().textContent).not.toBe("");
     expect(store.putFiles).not.toHaveBeenCalled();
     expect(fake.build).not.toHaveBeenCalled();
+  });
+
+  it("names the way to a KML for a log in another format and an archive", () => {
+    const only =
+      " cannot be shown: only KML and KMZ files, and an aircraft.json next to them, can";
+    expect(unsupportedMessage(["notes.txt"])).toBe("notes.txt" + only);
+    expect(unsupportedMessage(["a.txt", "track.GPX"])).toBe(
+      `a.txt, track.GPX${only}; export the flight as KML, or convert it with GPSBabel`,
+    );
+    expect(unsupportedMessage(["flights.zip"])).toBe(
+      `flights.zip${only}; unzip it first`,
+    );
   });
 
   it("keeps the accepted files, asks for persistence and builds them", async () => {
@@ -696,7 +728,7 @@ describe("adding files", () => {
     await expect(kept[0]!.bytes.text()).resolves.toBe(await dropped.text());
     expect(store.requestPersistence).toHaveBeenCalledTimes(1);
     // The refusal of the photo is still said as the build goes on
-    expect(alert().textContent).toBe(UNSUPPORTED_FILES_MESSAGE);
+    expect(alert().textContent).toBe(unsupportedMessage(["photo.jpg"]));
     expect(status().textContent).toBe(BUILDING_MESSAGE);
     expect(action("show").hidden).toBe(true);
     expect(fake.build).toHaveBeenCalledTimes(1);
@@ -1224,7 +1256,7 @@ describe("adding files", () => {
     expect(alert().textContent).toBe(
       [
         "These files come to 210 MB, more than the 200 MB kept here; choose fewer",
-        UNSUPPORTED_FILES_MESSAGE,
+        unsupportedMessage(["notes.txt"]),
         oversizedMessage(["huge.kml"]),
       ].join(". "),
     );
@@ -2512,6 +2544,25 @@ describe("a build of a file added that fails", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("says those flights are ready rather than reload under a replay", async () => {
+    store.listFiles.mockResolvedValue(BOTH);
+    store.readInfo.mockResolvedValue(INFO);
+    const local = await openPanel();
+    store.listFiles.mockResolvedValue(ADDED);
+    const adding = local.add([file("c.kml")]);
+    await settle();
+    app.replayActive = true;
+    store.listFiles.mockResolvedValue(BOTH);
+
+    panel().querySelector<HTMLElement>('[data-remove="c.kml"]')!.click();
+    await settle();
+    fake.settlers[0]!.reject(new Error("The build could not run"));
+    await adding;
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(status().textContent).toBe(READY_MESSAGE);
+  });
+
   /**
    * c.kml dropped and building, d.kml dropped and still being read, and
    * c.kml removed: `read` ends the reading, with the file or without
@@ -3644,7 +3695,7 @@ describe("toggleLocalFlights", () => {
     await settle();
 
     expect(panel().hidden).toBe(false);
-    expect(alert().textContent).toBe(UNSUPPORTED_FILES_MESSAGE);
+    expect(alert().textContent).toBe(unsupportedMessage(["notes.txt"]));
 
     // Open already: the files are added, the panel stays open
     toggleLocalFlights(asMapApp(held), dropped);

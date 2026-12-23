@@ -20,6 +20,7 @@ import {
   AIRPORT_HIDE_MARKERS_BELOW_ZOOM,
   AIRPORT_SIZE_ZOOMS,
 } from "../utils/constants";
+import { isPhoneLayout } from "../utils/device";
 import { ddToDms } from "../utils/geometry";
 import {
   AIRPORT_POPUP_ID,
@@ -196,6 +197,14 @@ export class AirportManager {
       if (!visible) this.closePopup();
       // Back on, the codes take their places, once the markers show again
       else this.codes?.schedule(true);
+    });
+
+    // The rail pushes the left column over a popup in the west of the map,
+    // which is resized once that is done (slideMapBesideRail). A phone's
+    // rail lies over the map and moves neither.
+    app.store.subscribe("statsPanelVisible", (open) => {
+      if (open && !isPhoneLayout())
+        void app.map?.once("resize", () => this.panPopupPastColumn());
     });
 
     this.popup.on("close", () => this.onPopupClosed());
@@ -401,8 +410,7 @@ export class AirportManager {
    * next one asks again.
    */
   private listPopupFlights(name: string, pressed = false): void {
-    const map = this.app.map;
-    if (!map) return;
+    if (!this.app.map) return;
     const extras = loadedExtras();
     if (!extras) {
       void loadExtras().then((loaded) => {
@@ -414,8 +422,49 @@ export class AirportManager {
     // The side the popup hangs on was chosen for the height it had before
     // the list; setting the same position chooses again
     this.popup.setLngLat(this.popup.getLngLat());
+    this.panPopup(pressed);
+  }
+
+  /**
+   * Pan the popup clear of the left column once that stands still: its slide
+   * beside the rail can end a few frames after the map's, and a popup panned
+   * past where the column was then ended up short of it, or under it
+   */
+  private panPopupPastColumn(): void {
+    // jsdom has no animations
+    const slides =
+      document.getElementById("left-buttons")?.getAnimations?.() ?? [];
+    if (!slides.length) this.panPopupAtRest();
+    else
+      void Promise.allSettled(slides.map((slide) => slide.finished)).then(() =>
+        this.panPopupAtRest(),
+      );
+  }
+
+  /**
+   * Pan the popup into view once no other move has the camera: the pan ended
+   * the flight back from the hotspot tour, which left the map wherever that
+   * had come to, and the tour's own turn over a place. So it waits for a
+   * move under way, and is left out while a mode holds the map. Nor does it
+   * take the map back from where a hand has moved it meanwhile, or from
+   * where the move it `waited` for has left the popup behind.
+   */
+  private panPopupAtRest(waited = false): void {
+    const { map, mapHeld } = this.app;
+    if (!map || mapHeld || !this.popup.isOpen()) return;
+    if (map.isMoving()) {
+      void map.once("moveend", (event: { originalEvent?: unknown }) => {
+        if (!event.originalEvent) this.panPopupAtRest(true);
+      });
+    } else if (!waited || map.getBounds().contains(this.popup.getLngLat())) {
+      this.panPopup();
+    }
+  }
+
+  /** Pan the map until the popup shows in full, if it is open */
+  private panPopup(pressed = false): void {
     panPopupIntoView(
-      map,
+      this.app.map!,
       this.popup,
       POPUP_PAN_PADDING_PX,
       !prefersReducedMotion(),

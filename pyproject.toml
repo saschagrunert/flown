@@ -64,6 +64,12 @@ dev = [
 build = [
     "setuptools>=84.1.0",
 ]
+# The uploader of the coverage reports, in a group of its own as the
+# coverage job of the test workflow alone installs it: left to itself the
+# Codecov action downloads whatever release is the newest that day
+codecov = [
+    "codecov-cli>=11.3.2",
+]
 
 [project.urls]
 Homepage = "https://github.com/saschagrunert/flown"

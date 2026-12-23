@@ -13,7 +13,9 @@ setup, the checks that run in CI and the conventions used in this repository.
   of `build.js` depend on the zlib Node.js bundles. A new release, security
   fixes of Python included, is taken by hand: write it into the file and into
   the FROM lines of its image in the `Dockerfile`, with the digest of the new
-  tag (`scripts/check_pins.py` fails the lint job until both agree). The pinned
+  tag (`scripts/check_pins.py` fails the lint job until both agree). The weekly
+  run fails once a patch release of that Python, or a security release of that
+  major version of Node.js, has been out for a week and is not taken. The pinned
   uv has to know a new Python release, or the setup below fails: move uv along
   (see [Repository rules](#repository-rules)) where
   `uv python list --only-downloads <release>` prints nothing. Python 3.14 is
@@ -140,7 +142,7 @@ here, not an oversight: adding the parentheses back is undone on the next
   requires a pull request, merged by rebase (the only merge method the
   repository allows), and the `checks` status, the last job of the `test`
   workflow, which passes only when every test job a pull request runs did, but
-  `security` and `pyodide`, which gate nothing (see
+  `security`, `pyodide` and `coverage`, which gate nothing (see
   [Testing](doc/development/testing.md#ci-and-deployment)). It blocks force
   pushes and deleting `main`, and it requires a branch to be up to date with
   `main` before it merges (strict status checks; the merge queue is not
@@ -167,8 +169,8 @@ here, not an oversight: adding the parentheses back is undone on the next
   of `flag-icons`). It is built by `npm run build` and, for the image, inside
   the Dockerfile; `make clean` removes it.
 - The Python dependencies are declared once, in `pyproject.toml` (runtime
-  dependencies plus the `test` and `dev` extras and the `build` dependency
-  group), and `uv.lock` pins all of them with their hashes. Edit
+  dependencies plus the `test` and `dev` extras and the `build` and `codecov`
+  dependency groups), and `uv.lock` pins all of them with their hashes. Edit
   `pyproject.toml`, then run `uv lock`; the CI lint job (`uv lock --check`) and
   every other job that installs from the lock (`uv sync --locked`) fail while it
   no longer matches `pyproject.toml`. Dependabot's `uv` pull requests raise a

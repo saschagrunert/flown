@@ -11,13 +11,15 @@
  * variable here as well (`followAttributionHeight`). What they follow is
  * the app's public state alone; their store subscriptions end with the
  * app's (MapApp.destroy unsubscribes them all). The page itself is scrolled
- * back after the phone's keyboard (`followKeyboard`).
+ * back after the phone's keyboard (`followKeyboard`), and one pinched larger
+ * can be pinched back on the map (`followPageZoom`).
  */
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { MapApp } from "../mapApp";
 import { followFlightOverview } from "./flightOverview";
 import { TOGGLES } from "../state/toggles";
 import { syncLegend, syncToggleButton } from "../utils/buttonState";
+import { matchesMedia } from "../utils/device";
 import { domCache } from "../utils/domCache";
 import { followHeight } from "../utils/followHeight";
 import { KEYED_FIELDS, slideMapBesideRail } from "../utils/mapHelpers";
@@ -139,9 +141,9 @@ export function setupStatsRail(app: MapApp): void {
       rail.hidden = !visible;
     }
 
-    // Both triggers are a disclosure for the rail, not a pressed toggle;
+    // The triggers are a disclosure for the rail, not a pressed toggle;
     // only the one that stays on screen carries the active treatment
-    for (const id of ["stats-btn", "stats-collapse-btn"]) {
+    for (const id of ["stats-btn", "stats-collapse-btn", "phone-summary"]) {
       domCache.get(id)?.setAttribute("aria-expanded", String(visible));
     }
     domCache.get("stats-btn")?.classList.toggle("active", visible);
@@ -306,4 +308,40 @@ export function followKeyboard(signal: AbortSignal): void {
     { signal },
   );
   viewport?.addEventListener("resize", settle, { signal });
+}
+
+/**
+ * Leave the map's drags and pinches to the browser while the page itself is
+ * pinched larger. A sheet or the statistics can be zoomed to read them, and
+ * with those closed nothing but the map may be in view, whose own gestures
+ * left no way to zoom the page back or to move to the bar. With them off the
+ * canvas lets the browser pan and pinch (its `touch-action`), the tilt
+ * included: it takes a pinch whose fingers are one above the other. The
+ * class lets a drag go through to the page (styles.css). For a finger
+ * alone: a trackpad zooms the page as well, and there the map goes on being
+ * dragged. It stops with `signal`.
+ */
+export function followPageZoom(map: MapLibreMap, signal: AbortSignal): void {
+  const viewport = window.visualViewport;
+  let zoomed = false;
+  viewport?.addEventListener(
+    "resize",
+    () => {
+      // A pinch back may end a hair beside 1
+      const now = viewport.scale > 1.01 && matchesMedia("(pointer: coarse)");
+      // Any other resize leaves them, off while a cross-section is drawn
+      if (now === zoomed) return;
+      zoomed = now;
+      document.body.classList.toggle("page-zoomed", now);
+      const set = now ? "disable" : "enable";
+      map.touchZoomRotate[set]();
+      map.touchPitch[set]();
+      // Nor does the end of the zoom give the drag back to the map while a
+      // line is drawn: the end of that does (stopPlacing in
+      // ui/crossSection.ts)
+      if (now || !map.getContainer().classList.contains("is-drawing-section"))
+        map.dragPan[set]();
+    },
+    { signal },
+  );
 }

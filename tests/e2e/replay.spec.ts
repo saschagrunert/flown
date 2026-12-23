@@ -269,8 +269,9 @@ test.describe("Replay", () => {
     await expect(page.locator("#replay-slider")).toHaveValue("0");
     await expect(page.locator("#replay-slider")).toHaveAttribute(
       "aria-valuetext",
-      // The start is written in the total's format: 0:00:00 of 3:22:57
-      /^0(:00){1,2} of \d+(:\d{2}){1,2}$/,
+      // The start is written in the total's format: 0:00:00 of 3:22:57,
+      // with what the readout shows there
+      /^0(:00){1,2} of \d+(:\d{2}){1,2}, [\d,]+ ft, \d+ kt$/,
     );
   });
 
@@ -359,7 +360,7 @@ test.describe("Replay", () => {
     await expect(page.locator("#replay-slider")).toHaveValue(String(midpoint));
     await expect(page.locator("#replay-slider")).toHaveAttribute(
       "aria-valuetext",
-      /^\d+(:\d{2}){1,2} of \d+(:\d{2}){1,2}$/,
+      /^\d+(:\d{2}){1,2} of \d+(:\d{2}){1,2}, [\d,]+ ft, \d+ kt$/,
     );
     // Drawn up to the middle, past where it was
     expect(
@@ -654,7 +655,7 @@ test.describe("Replay", () => {
     await expect(page.locator("#isolate-btn")).toBeDisabled();
     await expect(page.locator("#selection-clear-btn")).toBeDisabled();
     await expect(page.locator("#selection-chip-count")).toHaveText(
-      "1 flight selected",
+      /^.+ → .+ selected$/,
     );
     await expect(page.locator("#replay-btn")).toHaveAttribute(
       "aria-pressed",

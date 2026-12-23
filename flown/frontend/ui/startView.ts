@@ -43,8 +43,8 @@ const START_VIEW_PADDING = 48;
  * under the left column on a narrow window. The columns alone: the legend
  * and the chip come and go with the data and the selection, and counted,
  * Reset view landed on another camera than the first visit had. On a
- * phone clear as well of the bar, by its height in the stylesheet: the
- * first view is fitted before the bar is on the page.
+ * phone clear as well of the bar and the summary over it, by their heights
+ * in the stylesheet: the first view is fitted before they are on the page.
  */
 export function startViewPadding(
   container: HTMLElement,
@@ -60,9 +60,10 @@ export function startViewPadding(
   );
   if (wide)
     padding.left = padding.right = Math.max(padding.left, padding.right);
-  // --mobile-bar-h stays a plain px value: a calc() would read as 0 here
+  // Both stay plain px values: a calc() would read as 0 here
   if (isPhoneLayout())
-    padding.bottom += parseFloat(cssVar("--mobile-bar-h")) || 0;
+    for (const name of ["--mobile-bar-h", "--summary-h"])
+      padding.bottom += parseFloat(cssVar(name)) || 0;
   return padding;
 }
 

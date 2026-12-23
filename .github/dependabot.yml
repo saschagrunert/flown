@@ -91,6 +91,7 @@ updates:
           - "pre-commit-hooks"
           - "typos"
           - "pip-audit"
+          - "codecov-cli"
           - "packaging"
           - "setuptools"
       # The type stubs of lxml, bumped together with it
@@ -254,8 +255,10 @@ updates:
       # by hand (scripts/check_pins.py fails the lint job until every place
       # agrees). Both down to the patch release, as both files name an exact
       # one: a Python patch release has broken a test before, and the gzipped
-      # size budgets depend on the zlib Node.js bundles.
-      # Digest updates of the current tags still come through.
+      # size budgets depend on the zlib Node.js bundles. The weekly run fails
+      # when a release was missed (scripts/check_pins.py --releases).
+      # Digest updates of the current tags still come through, though a tag
+      # is rarely rebuilt once a newer release is out.
       - dependency-name: "library/python"
         update-types:
           - "version-update:semver-major"

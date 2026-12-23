@@ -32,7 +32,7 @@ import { flightsKey } from "../state/localFlags";
 import { knownNewAreaKm2, yearNewAreaKm2 } from "../calculations/newAreas";
 import { whenIdle } from "../utils/whenIdle";
 import { loadExtras } from "../services/featureLoader";
-import { showToast } from "../utils/toast";
+import { dismissToast, showToast } from "../utils/toast";
 import { logError } from "../utils/logger";
 import { STATS_FAILED_HTML } from "./statsManager";
 import {
@@ -68,6 +68,15 @@ const NON_INERT_IDS = new Set([
   TOAST_STATUS_ID,
   TOAST_ALERT_ID,
 ]);
+
+/** Said while a poster takes longer than SAVING_AFTER_MS to save */
+const SAVING_MESSAGE = "Saving the poster…";
+
+/**
+ * How long a poster takes before that is said (ms). Most are saved within a
+ * second, and the message that it is saved would talk over this one.
+ */
+const SAVING_AFTER_MS = 1000;
 
 /** Delay before the map is remeasured after moving back out of the dialog */
 const MAP_RESTORE_DELAY_MS = 100;
@@ -233,7 +242,8 @@ export class WrappedManager {
     });
     // A card on: the next to the top of the column. The first is taller
     // than the column where its figures need it, so a page down could stop
-    // short of the next.
+    // short of the next. The focus goes to its heading, which reads out what
+    // is there: it stayed on the button, under the dialog's header.
     const more = domCache.get("wrapped-more-btn");
     more?.addEventListener(
       "click",
@@ -241,6 +251,9 @@ export class WrappedManager {
         const column = domCache.get("wrapped-cards-column");
         const next = more.closest("section")?.nextElementSibling;
         if (!column || !next) return;
+        const heading = next.querySelector("h2");
+        if (heading) heading.tabIndex = -1;
+        heading?.focus({ preventScroll: true });
         column.scrollBy({
           top:
             next.getBoundingClientRect().top -
@@ -584,7 +597,11 @@ export class WrappedManager {
     // heading's gradient, and a drawn star beside the type read as a stray
     const year = this.app.selectedYear;
     const all = year === "all";
-    const title = all ? "Your Flight History" : "Your Year in Flight";
+    // The visitor is spoken to of their own flights alone: whoever looks at
+    // a published site is rarely its pilot
+    const title =
+      (this.app.config.localFlights ? "Your " : "") +
+      (all ? "Flight History" : "Year in Flight");
     // In the words of the year select
     const period = all ? "All years" : year;
     for (const [id, text] of [
@@ -613,6 +630,7 @@ export class WrappedManager {
     const controller = new AbortController();
     this.posterAbort = controller;
     button.disabled = true;
+    const saving = setTimeout(() => showToast(SAVING_MESSAGE), SAVING_AFTER_MS);
     try {
       const extras = await loadExtras();
       if (controller.signal.aborted) return;
@@ -623,6 +641,8 @@ export class WrappedManager {
       logError(error);
       showToast("Could not save the poster. Try again.", "error");
     } finally {
+      clearTimeout(saving);
+      dismissToast(SAVING_MESSAGE);
       this.posterAbort = null;
       button.disabled = false;
     }
@@ -643,7 +663,7 @@ export class WrappedManager {
     if (statsEl) {
       const what = this.app.selectedYear === "all" ? "flight history" : "year";
       statsEl.innerHTML = trustedHtml(
-        `<p class="stats-loading" role="status">Preparing your ${what}…</p>`,
+        `<p class="stats-loading" role="status">Preparing the ${what}…</p>`,
       );
     }
     for (const card of ["facts", "fleet", "airports"]) {

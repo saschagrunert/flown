@@ -6,6 +6,7 @@ pixels next to them. No test reaches the network: a fake HTTPS connection
 answers every request, and conftest.py makes any other download fail loudly.
 """
 
+import errno
 import http.client
 import logging
 import os
@@ -14,6 +15,7 @@ import zlib
 from array import array
 from compression import zstd
 from concurrent.futures.process import BrokenProcessPool
+from pathlib import Path
 from typing import ClassVar
 from unittest.mock import MagicMock
 
@@ -1016,6 +1018,34 @@ class TestTerrariumTiles:
         assert list(
             sample_path_elevations(paths, FlatTiles(5.0), path_contents(paths))
         ) == [1]
+
+    @pytest.mark.parametrize("required", ["0", "1"])
+    @pytest.mark.parametrize("fails", ["atomic_bytes_write", "mkdir"])
+    def test_a_cache_that_cannot_be_written_is_not_called_offline(
+        self, tmp_path, monkeypatch, caplog, required, fails
+    ):
+        """A full disk: every tile arrived, and the connection was blamed."""
+        monkeypatch.setenv(terrain_module.REQUIRE_TERRAIN_ENV, required)
+        full = MagicMock(side_effect=OSError(errno.ENOSPC, "No space left on device"))
+        if fails == "mkdir":
+            monkeypatch.setattr(Path, "mkdir", full)
+        else:
+            monkeypatch.setattr(fetch_module, fails, full)
+        tiles = TerrariumTiles(
+            tmp_path / "terrain", get=lambda _: (200, _tile_png(5.0)), workers=1
+        )
+        paths = {1: [TrackPoint(50.0, 8.0, 0.0)]}
+        reason = f"(cannot write to {tmp_path / 'terrain'}: No space left on device)"
+
+        if required == "1":
+            with pytest.raises(TerrainUnavailableError) as failure:
+                sample_path_elevations(paths, tiles, path_contents(paths))
+            assert reason in str(failure.value)
+            return
+        with caplog.at_level(logging.WARNING, logger="flown"):
+            sample_path_elevations(paths, tiles, path_contents(paths))
+        (record,) = caplog.records
+        assert reason in record.getMessage()
 
     def test_required_terrain_fails_without_a_decoder(self, tmp_path, monkeypatch):
         monkeypatch.setenv(terrain_module.REQUIRE_TERRAIN_ENV, "1")

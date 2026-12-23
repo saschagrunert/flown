@@ -1,12 +1,17 @@
 /**
  * Entry point of yearPreload.bundle.js, a classic script the page runs right
- * after map_config.js: preload the file of the year the page opens on.
+ * after map_config.js: request the file of the year the page opens on.
  *
  * The app asks for that file only once MapLibre and its own modules have
- * loaded and the map has its style, seconds later on a slow line. A preload
- * written into the page can only name the latest year, which a link or the
- * last visit may not open on: the page then downloaded a year nobody saw
- * ahead of the one it needed.
+ * loaded, seconds later on a slow line. A preload written into the page can
+ * only name the latest year, which a link or the last visit may not open on:
+ * the page then downloaded a year nobody saw ahead of the one it needed.
+ *
+ * The request is made here and left on the window (`earlyFiles`), where
+ * the loader takes it (services/dataLoader.ts). It is no
+ * `<link rel="preload">`: WebKit does not hand one that is still arriving to
+ * a later fetch of the same URL, but asks for the file again, and on the
+ * slow lines this is for the visitor paid for it twice.
  *
  * Which year that is follows StateManager.loadState, and startApp for a
  * shared link and the visitor's own flights. A guess that is wrong costs a
@@ -19,6 +24,20 @@ import { flightsKey, LOCAL_FLIGHTS_KEY, STATE_KEY } from "./state/localFlags";
 import { LINK_ORDER, shareTokenYear } from "./state/shareToken";
 import { SHARE_INTRO_PARAM, SHARE_TOKEN_PARAM } from "./state/urlState";
 import { storedFlag } from "./utils/storedFlag";
+
+/**
+ * Request `url`, for the loader to take. The browser reads the body to its
+ * end meanwhile, whether or not anybody does.
+ */
+function requestEarly(url: string): void {
+  const controller = new AbortController();
+  // High: the app asks for the file as soon as it runs. At the low priority
+  // it had before, it came after the modules, among the tiles of the map.
+  const response = fetch(url, { priority: "high", signal: controller.signal });
+  // A failure is met by the loader, which asks again
+  response.catch(() => {});
+  (window.earlyFiles ??= {})[url] = { response, controller };
+}
 
 /** The year of the state the last visit saved, if it has one */
 function savedYear(): unknown {
@@ -53,16 +72,7 @@ function preloadYear({ dataDir, years = [] }: MapConfig): void {
   // app shows in place of any other
   const named = years.filter((known) => year === "all" || year === `${known}`);
   for (const shown of named.length > 0 ? named : years.slice(-1)) {
-    const preload = document.createElement("link");
-    preload.rel = "preload";
-    preload.as = "fetch";
-    // Makes it the request the loader's fetch of the same URL is
-    preload.crossOrigin = "";
-    // Low: the page's own scripts and styles decide when the map starts,
-    // and the year file is only read once they have run
-    preload.setAttribute("fetchpriority", "low");
-    preload.href = `${dataDir}/${shown}/data.json`;
-    document.head.append(preload);
+    requestEarly(`${dataDir}/${shown}/data.json`);
   }
 }
 

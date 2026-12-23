@@ -419,65 +419,45 @@ function* statisticsSteps(
   const flightTimeStr =
     flightTime > 0 ? formatFlightTime(flightTime) : undefined;
 
-  // Cruise: the segments more than 1000 ft above the ground, each with its
-  // height above it for the altitude bins below
+  // Cruise: the segments more than 1000 ft above the ground. Each counts by
+  // the time it took, for the speed (total distance over total time) as for
+  // the altitude: segments differ in length, and a burst of short ones would
+  // outweigh the rest of the cruise.
   const heights = heightsAboveGround(filteredSegments);
-  const cruiseSegments: { segment: PathSegment; heightFt: number }[] = [];
+  let cruiseNm = 0;
+  let cruiseHours = 0;
+  // Hours by altitude in 100 ft bins: the altitudes are exported in 20 ft
+  // steps (see export_pipeline.py), finer than a cruise holds. Above sea
+  // level, which a cruise holds; its height above hills is a different one
+  // from one minute to the next.
+  const hoursByAltitudeFt = new Map<number, number>();
   let walked = 0;
   for (const segment of filteredSegments) {
     if (++walked % SEGMENTS_PER_STEP === 0) yield;
-    if (!(segment.groundspeed_knots > 0)) continue;
-    const heightFt = heights.heightFt(segment, segment.altitude_ft);
-    if (heightFt > CRUISE_ALTITUDE_THRESHOLD_FT) {
-      cruiseSegments.push({ segment, heightFt });
+    const { altitude_ft: altitudeFt, groundspeed_knots: knots } = segment;
+    if (!(knots > 0)) continue;
+    if (heights.heightFt(segment, altitudeFt) <= CRUISE_ALTITUDE_THRESHOLD_FT) {
+      continue;
     }
+    const distanceNm = segmentDistance(segment) / NAUTICAL_MILES_TO_KM;
+    const hours = distanceNm / knots;
+    cruiseNm += distanceNm;
+    cruiseHours += hours;
+    const binFt = Math.round(altitudeFt / 100) * 100;
+    hoursByAltitudeFt.set(binFt, (hoursByAltitudeFt.get(binFt) ?? 0) + hours);
   }
 
-  // Weighted by distance (total distance over total time) rather than a
-  // plain mean of the segment speeds: segments differ in length, and a
-  // mean would let a burst of short ones outweigh the rest of the cruise
-  let cruiseSpeed: number | undefined;
-  if (cruiseSegments.length > 0) {
-    let totalDistanceNm = 0;
-    let totalTimeHours = 0;
-
-    for (const { segment: seg } of cruiseSegments) {
-      const distanceKm = segmentDistance(seg);
-      if (
-        distanceKm > 0 &&
-        seg.groundspeed_knots &&
-        seg.groundspeed_knots > 0
-      ) {
-        const distanceNm = distanceKm / NAUTICAL_MILES_TO_KM;
-        const timeHours = distanceNm / seg.groundspeed_knots;
-
-        totalDistanceNm += distanceNm;
-        totalTimeHours += timeHours;
-      }
-    }
-
-    cruiseSpeed =
-      totalTimeHours > 0 ? totalDistanceNm / totalTimeHours : undefined;
-  }
-
-  // Most common cruise height, in 100 ft bins: the altitudes are exported
-  // in 20 ft steps (see export_pipeline.py), finer than a cruise holds
-  let mostCommonCruiseAltitudeFt: number | undefined;
-  let mostCommonCruiseAltitudeM: number | undefined;
-  if (cruiseSegments.length > 0) {
-    const altitudeBuckets: { [key: number]: number } = {};
-    for (const { heightFt } of cruiseSegments) {
-      const bucketFt = Math.round(heightFt / 100) * 100;
-      altitudeBuckets[bucketFt] = (altitudeBuckets[bucketFt] || 0) + 1;
-    }
-    // Most frequent bin wins; ties resolve to the lowest bin, so the figure
-    // does not move with the iteration order of the bins
-    const mostCommonBucket = Object.entries(altitudeBuckets).sort(
-      (a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]),
-    )[0];
-    if (mostCommonBucket) {
-      mostCommonCruiseAltitudeFt = Number(mostCommonBucket[0]);
-      mostCommonCruiseAltitudeM = mostCommonCruiseAltitudeFt * FEET_TO_METERS;
+  // The bin with the most time wins; ties resolve to the lowest bin, so the
+  // figure does not move with the order of the flights
+  let cruiseAltitudeFt: number | undefined;
+  let mostHours = 0;
+  for (const [binFt, hours] of hoursByAltitudeFt) {
+    if (
+      hours > mostHours ||
+      (hours === mostHours && binFt < (cruiseAltitudeFt ?? 0))
+    ) {
+      cruiseAltitudeFt = binFt;
+      mostHours = hours;
     }
   }
 
@@ -504,15 +484,16 @@ function* statisticsSteps(
     total_altitude_gain_ft: hasAltitude ? totalAltitudeGainFt : undefined,
     max_groundspeed_knots: speedStats.max,
     avg_groundspeed_knots: speedStats.avg,
-    cruise_speed_knots: cruiseSpeed,
+    cruise_speed_knots: cruiseHours > 0 ? cruiseNm / cruiseHours : undefined,
     cruise_height_above_terrain:
-      cruiseSegments.length > 0 ? heights.fromTerrain : undefined,
+      cruiseHours > 0 ? heights.fromTerrain : undefined,
     longest_flight_km: longestFlight,
     longest_flight_nm: longestFlightNm,
     total_flight_time_seconds: flightTime,
     total_flight_time_str: flightTimeStr,
-    most_common_cruise_altitude_ft: mostCommonCruiseAltitudeFt,
-    most_common_cruise_altitude_m: mostCommonCruiseAltitudeM,
+    most_common_cruise_altitude_ft: cruiseAltitudeFt,
+    most_common_cruise_altitude_m:
+      cruiseAltitudeFt && cruiseAltitudeFt * FEET_TO_METERS,
     landings: landingTotals(filteredPaths),
   };
 }

@@ -436,6 +436,92 @@ describe("fetchJson with a progress callback", () => {
   });
 });
 
+describe("a file the page has asked for already (yearPreload.ts)", () => {
+  const URL_2025 = "data/2025/data.json";
+  const fetchMock = vi.fn<typeof fetch>();
+  const text = (bytes: ArrayBuffer): string => new TextDecoder().decode(bytes);
+
+  /** Leave `response` for the loader, as the page's script does */
+  function askedEarly(response: Promise<Response>): AbortController {
+    const controller = new AbortController();
+    response.catch(() => {});
+    window.earlyFiles = { [URL_2025]: { response, controller } };
+    return controller;
+  }
+
+  beforeEach(() => {
+    fetchMock
+      .mockReset()
+      .mockImplementation(() => Promise.resolve(new Response("again")));
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    delete window.earlyFiles;
+  });
+
+  it("is taken from there, once", async () => {
+    askedEarly(Promise.resolve(new Response("early")));
+
+    expect(text(await fetchBytes(URL_2025))).toBe("early");
+    expect(fetchMock).not.toHaveBeenCalled();
+    // Its body is read: a Retry asks the server
+    expect(text(await fetchBytes(URL_2025))).toBe("again");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [
+      "did not reach the server",
+      () => Promise.reject(new TypeError("offline")),
+    ],
+    [
+      "was answered with an error",
+      () => Promise.resolve(new Response("", { status: 503 })),
+    ],
+    [
+      "broke off halfway",
+      () =>
+        Promise.resolve(
+          new Response(
+            new NodeReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new Uint8Array(5));
+                controller.error(new TypeError("connection lost"));
+              },
+            }) as ReadableStream<Uint8Array>,
+          ),
+        ),
+    ],
+  ])("is asked for again when that request %s", async (_, response) => {
+    askedEarly(response());
+
+    expect(text(await fetchBytes(URL_2025))).toBe("again");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("is given up on where it stalls, with the request", async () => {
+    vi.useFakeTimers();
+    let reject: (reason: unknown) => void = () => {};
+    const controller = askedEarly(new Promise((_, no) => (reject = no)));
+    // What the browser does to an aborted fetch
+    controller.signal.addEventListener("abort", () =>
+      reject(new DOMException("aborted", "AbortError")),
+    );
+
+    const pending = fetchBytes(URL_2025);
+    const outcome = expect(pending).rejects.toThrow(
+      "Timed out loading " + URL_2025,
+    );
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(controller.signal.aborted).toBe(true);
+    await outcome;
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("isValidYear", () => {
   it("accepts 'all' and 4-digit years in range", () => {
     expect(isValidYear("all")).toBe(true);

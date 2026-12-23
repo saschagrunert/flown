@@ -303,6 +303,17 @@ export function flightRoute(path: PathInfo): string {
 }
 
 /**
+ * How a flight on its own is named, by its route and aircraft ("EDAQ →
+ * EDDP · D-EAGJ"): in the selection chip, over its values on the map and in
+ * the tab's title. Empty for one the data lacks or knows no airport of.
+ */
+export function flightName(path: PathInfo | undefined): string {
+  if (!path?.start_airport && !path?.end_airport) return "";
+  const aircraft = path.aircraft_registration;
+  return flightRoute(path) + (aircraft ? " · " + aircraft : "");
+}
+
+/**
  * How a list names a flight: its route, aircraft, year and the `km` it
  * covered, in nautical miles. The airport popup's rows and the checkboxes
  * of both lists say it, so a row is not one of several "EDXX → EDXX"

@@ -33,6 +33,14 @@ from flown.parser_cache import (
 )
 from flown.types import PathMetadata, TrackPoint
 
+
+def save(cache_path, coordinates, paths, *args, landings=None):
+    """An entry of a parse without a landing, unless the test is about them."""
+    if landings is None:
+        landings = [None] * len(paths)
+    save_to_cache(cache_path, coordinates, paths, *args, landings=landings)
+
+
 SHARED = TrackPoint(50.0, 8.5, 300.0, 1000.5)
 COORDS = [SHARED, TrackPoint(51.0, 9.5, None, None)]
 # The path point is the very object that sits in the coordinate list, as the
@@ -103,7 +111,7 @@ class TestGetCacheKey:
             cache_dir = tmp_path / "cache" / "kml"
             cache_path, _ = get_cache_key(str(kml), cache_dir=cache_dir)
             assert cache_path is not None
-            save_to_cache(cache_path, [], [], [])
+            save(cache_path, [], [], [])
         finally:
             os.umask(previous)
         assert cache_dir.stat().st_mode & 0o777 == 0o700
@@ -173,7 +181,7 @@ class TestGetCacheKey:
         cache_dir = tmp_path / "cache"
         cache_path, _ = get_cache_key(str(kml), cache_dir=cache_dir)
         assert cache_path is not None
-        save_to_cache(cache_path, COORDS, PATHS, METADATA)
+        save(cache_path, COORDS, PATHS, METADATA)
         assert get_cache_key(str(kml), cache_dir=cache_dir) == (cache_path, True)
 
     def test_content_change_invalidates_key(self, tmp_path):
@@ -402,7 +410,7 @@ class TestPruneStaleCacheEntries:
         cache_dir = tmp_path / "cache"
         cache_dir.mkdir()
         entry = cache_dir / ("c" * 32 + self._current_suffix())
-        save_to_cache(entry, COORDS, PATHS, METADATA)
+        save(entry, COORDS, PATHS, METADATA)
         stamp = time.time() - (CACHE_MAX_AGE_DAYS + 1) * DAY
         os.utime(entry, (stamp, stamp))
 
@@ -415,7 +423,7 @@ class TestPruneStaleCacheEntries:
         cache_dir = tmp_path / "cache"
         cache_dir.mkdir()
         entry = cache_dir / ("c" * 32 + self._current_suffix())
-        save_to_cache(entry, COORDS, PATHS, METADATA)
+        save(entry, COORDS, PATHS, METADATA)
         stamp = time.time() - DAY / 2
         os.utime(entry, (stamp, stamp))
 
@@ -467,7 +475,7 @@ class TestPruneStaleCacheEntries:
 class TestSaveAndLoad:
     def test_an_entry_is_compressed(self, tmp_path):
         cache_path = tmp_path / f"entry{CACHE_SUFFIX}"
-        save_to_cache(cache_path, COORDS, [], [])
+        save(cache_path, COORDS, [], [])
 
         data = cache_path.read_bytes()
         # The magic number of a zstd frame
@@ -500,11 +508,11 @@ class TestSaveAndLoad:
 
     def test_round_trip_preserves_track_points_and_identity(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
-        save_to_cache(cache_path, COORDS, PATHS, METADATA)
+        save(cache_path, COORDS, PATHS, METADATA)
 
         loaded = load_cached_parse(cache_path)
 
-        assert loaded == (COORDS, PATHS, METADATA, [], None)
+        assert loaded == (COORDS, PATHS, METADATA, [], [None])
         coordinates, path_groups, _, _, _ = loaded
         assert all(isinstance(p, TrackPoint) for p in coordinates)
         assert coordinates[1].alt is None
@@ -520,7 +528,7 @@ class TestSaveAndLoad:
             TrackPoint(-89.99999999999999, 179.99999999999997, None, 1.5),
             TrackPoint(0.0, -0.0, -12.25, None),
         ]
-        save_to_cache(cache_path, points, [points], METADATA)
+        save(cache_path, points, [points], METADATA)
 
         loaded = load_cached_parse(cache_path)
 
@@ -531,7 +539,7 @@ class TestSaveAndLoad:
 
     def test_file_format_is_explicit(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
-        save_to_cache(cache_path, COORDS, PATHS, METADATA)
+        save(cache_path, COORDS, PATHS, METADATA)
         header, rest = _split_entry(cache_path.read_bytes())
         assert header["version"] == CACHE_FORMAT_VERSION
         assert header["points"] == 2
@@ -552,7 +560,7 @@ class TestSaveAndLoad:
     def test_path_point_outside_coordinates_is_stored_in_full(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
         extra = TrackPoint(52.0, 10.0, 100.0, None)
-        save_to_cache(cache_path, COORDS, [[SHARED, extra]], METADATA)
+        save(cache_path, COORDS, [[SHARED, extra]], METADATA)
 
         header, _ = _split_entry(cache_path.read_bytes())
         assert (header["points"], header["coordinates"]) == (3, 2)
@@ -569,7 +577,7 @@ class TestSaveAndLoad:
 
     def test_version_mismatch_is_rejected(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
-        save_to_cache(cache_path, COORDS, PATHS, METADATA)
+        save(cache_path, COORDS, PATHS, METADATA)
         self._rewrite(
             cache_path, lambda header: header.update(version=CACHE_FORMAT_VERSION - 1)
         )
@@ -577,7 +585,7 @@ class TestSaveAndLoad:
 
     def test_missing_version_is_rejected(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
-        save_to_cache(cache_path, COORDS, PATHS, METADATA)
+        save(cache_path, COORDS, PATHS, METADATA)
         self._rewrite(cache_path, lambda header: header.pop("version"))
         assert load_cached_parse(cache_path) is None
 
@@ -600,7 +608,7 @@ class TestSaveAndLoad:
 
     def test_metadata_that_is_no_list_is_rejected(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
-        save_to_cache(cache_path, COORDS, PATHS, METADATA)
+        save(cache_path, COORDS, PATHS, METADATA)
         self._rewrite(cache_path, lambda header: header.update(path_metadata={}))
         assert load_cached_parse(cache_path) is None
 
@@ -610,10 +618,10 @@ class TestSaveAndLoad:
         """The entries are little endian: a cache moved between machines."""
         native = tmp_path / "native.parse.zst"
         swapped = tmp_path / "swapped.parse.zst"
-        save_to_cache(native, COORDS, PATHS, METADATA)
+        save(native, COORDS, PATHS, METADATA)
         monkeypatch.setattr("sys.byteorder", "big")
 
-        save_to_cache(swapped, COORDS, PATHS, METADATA)
+        save(swapped, COORDS, PATHS, METADATA)
 
         assert (
             _split_entry(swapped.read_bytes())[1]
@@ -646,20 +654,20 @@ class TestSaveAndLoad:
     )
     def test_counts_that_do_not_fit_are_rejected(self, tmp_path, change):
         cache_path = tmp_path / "cache.parse.zst"
-        save_to_cache(cache_path, COORDS, PATHS, METADATA)
+        save(cache_path, COORDS, PATHS, METADATA)
         self._rewrite(cache_path, lambda header: header.update(change))
         assert load_cached_parse(cache_path) is None
 
     def test_cut_short_is_rejected(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
-        save_to_cache(cache_path, COORDS, PATHS, METADATA)
+        save(cache_path, COORDS, PATHS, METADATA)
         _, rest = _split_entry(cache_path.read_bytes())
         self._rewrite(cache_path, lambda header: None, rest[:-1])
         assert load_cached_parse(cache_path) is None
 
     def test_index_out_of_range_is_rejected(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
-        save_to_cache(cache_path, COORDS, PATHS, METADATA)
+        save(cache_path, COORDS, PATHS, METADATA)
         _, rest = _split_entry(cache_path.read_bytes())
         self._rewrite(
             cache_path, lambda header: None, rest[:64] + array("i", [7]).tobytes()
@@ -668,7 +676,7 @@ class TestSaveAndLoad:
 
     def test_a_point_without_a_position_is_rejected(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
-        save_to_cache(cache_path, COORDS, PATHS, METADATA)
+        save(cache_path, COORDS, PATHS, METADATA)
         _, rest = _split_entry(cache_path.read_bytes())
         latitudes = array("d", [math.nan, 51.0]).tobytes()
         self._rewrite(cache_path, lambda header: None, latitudes + rest[16:])
@@ -676,7 +684,7 @@ class TestSaveAndLoad:
 
     def test_paths_without_their_metadata_are_rejected(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
-        save_to_cache(cache_path, COORDS, PATHS, METADATA)
+        save(cache_path, COORDS, PATHS, METADATA)
         self._rewrite(
             cache_path,
             lambda header: header.update(path_metadata=header["path_metadata"][:-1]),
@@ -685,7 +693,7 @@ class TestSaveAndLoad:
 
     def test_metadata_that_is_no_object_is_rejected(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
-        save_to_cache(cache_path, COORDS, PATHS, METADATA)
+        save(cache_path, COORDS, PATHS, METADATA)
         self._rewrite(
             cache_path,
             lambda header: header.update(
@@ -705,7 +713,7 @@ class TestSaveAndLoad:
                 touchdowns=[("EDAQ", "09"), ("EDAQ", None)],
             )
         ]
-        save_to_cache(cache_path, COORDS, PATHS, METADATA, landings=landings)
+        save(cache_path, COORDS, PATHS, METADATA, landings=landings)
         loaded = load_cached_parse(cache_path)
         assert loaded is not None
         assert loaded.landings == landings
@@ -713,27 +721,27 @@ class TestSaveAndLoad:
         assert first is not None
         assert isinstance(first.touchdowns[0], tuple)
 
-        save_to_cache(cache_path, COORDS, PATHS, METADATA, landings=[None])
+        save(cache_path, COORDS, PATHS, METADATA, landings=[None])
         loaded = load_cached_parse(cache_path)
         assert loaded is not None
         assert loaded.landings == [None]
 
     def test_landings_of_other_paths_are_rejected(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
-        save_to_cache(cache_path, COORDS, PATHS, METADATA, landings=[None, None])
+        save(cache_path, COORDS, PATHS, METADATA, landings=[None, None])
         assert load_cached_parse(cache_path) is None
 
     def test_warnings_round_trip(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
         warnings = [(logging.WARNING, "a.kml: 2 line(s) without usable altitudes")]
-        save_to_cache(cache_path, COORDS, PATHS, METADATA, warnings)
+        save(cache_path, COORDS, PATHS, METADATA, warnings)
         loaded = load_cached_parse(cache_path)
         assert loaded is not None
         assert loaded.warnings == warnings
 
     def test_entry_without_warnings_is_rejected(self, tmp_path):
         cache_path = tmp_path / "cache.parse.zst"
-        save_to_cache(cache_path, COORDS, PATHS, METADATA)
+        save(cache_path, COORDS, PATHS, METADATA)
         self._rewrite(cache_path, lambda header: header.pop("warnings"))
         assert load_cached_parse(cache_path) is None
 
@@ -749,7 +757,7 @@ class TestSaveAndLoad:
         read_only.mkdir()
         read_only.chmod(0o555)
         try:
-            save_to_cache(read_only / "cache.parse.zst", [], [], [])
+            save(read_only / "cache.parse.zst", [], [], [])
             assert not (read_only / "cache.parse.zst").exists()
         finally:
             read_only.chmod(0o755)

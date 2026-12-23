@@ -371,6 +371,21 @@ export function drawnWorlds(map: MapLibreMap): [number, number] {
 }
 
 /**
+ * The pixels of the drawing buffer per CSS pixel of `map`, which sizes in
+ * CSS pixels are drawn by. Not getPixelRatio(): MapLibre draws a map wider
+ * or higher than its maxCanvasSize with fewer than that asks for, and on a
+ * 5K screen the glow and the trails came out a quarter too large. The width
+ * is the one MapLibre writes on the canvas, as asking for its clientWidth
+ * could lay the page out in every frame.
+ */
+export function drawnPixelRatio(
+  map: MapLibreMap,
+  gl: WebGL2RenderingContext,
+): number {
+  return gl.drawingBufferWidth / parseFloat(map.getCanvas().style.width);
+}
+
+/**
  * Set the u_depth both layers' shaders read: what the projection makes of
  * a distance from the camera (w) for the depth, the nearest a point may
  * be, and the focal length in pixels of a drawing buffer `height` high

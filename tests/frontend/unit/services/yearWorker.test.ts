@@ -220,6 +220,45 @@ describe("serveRequests", () => {
     expect(response).toEqual({ id: 2, decoded: decodeYear(year) });
     expect(transfer).toHaveLength(8);
   });
+
+  it("says that it is at work through long answers, about once a second", () => {
+    const flights = flightColumns([
+      createSegment({
+        path_id: 1,
+        coords: [
+          [50, 8],
+          [50.01, 8.01],
+        ],
+      }),
+    ]);
+    const requests: YearRequest[] = [
+      { id: 0, heat: heatColumns([[50, 8]], [1]) },
+      { id: 1, flights, heatLines: { keep: null, exposure: 1 } },
+      { id: 2, runs: flatRuns([], 1) },
+      {
+        id: 3,
+        runs: flatRuns([{ start: 0, end: 1, pathId: 1, color: "red" }], 1),
+      },
+    ];
+    const scope: YearWorkerScope = { onmessage: null, postMessage: vi.fn() };
+    serveRequests(scope);
+    // Every look at the clock finds a second gone
+    let now = 1e6;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
+
+    for (const data of requests) {
+      scope.onmessage!({ data } as MessageEvent<YearRequest>);
+    }
+
+    // Ahead of every answer with something to work through
+    const ids = vi
+      .mocked(scope.postMessage)
+      .mock.calls.map(([said]) => ("id" in said ? said.id : "busy"));
+    expect(ids.filter((id) => id !== "busy")).toEqual([0, 1, 2, 3]);
+    for (const id of [0, 1, 3]) {
+      expect(ids[ids.indexOf(id) - 1], String(id)).toBe("busy");
+    }
+  });
 });
 
 describe("the module", () => {

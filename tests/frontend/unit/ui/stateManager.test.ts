@@ -501,6 +501,20 @@ describe("StateManager", () => {
       expect(localStorage.setItem).not.toHaveBeenCalled();
     });
 
+    it("leaves it alone as the visitor looks at the statistics or Wrapped", () => {
+      mockApp.statsPanelVisible = true;
+      mockApp.flightListVisible = true;
+      mockApp.wrappedVisible = true;
+      // Wrapped's intro turns to the globe and back while it is open
+      mockApp.globeVisible = true;
+      mockApp.globeVisible = false;
+      mockApp.wrappedVisible = false;
+
+      stateManager.flush();
+
+      expect(localStorage.setItem).not.toHaveBeenCalled();
+    });
+
     it("saves from the visitor's first change on", () => {
       mockApp.heatmapVisible = false;
 

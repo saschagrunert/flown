@@ -173,6 +173,41 @@ test.describe("Appearance", () => {
     );
   });
 
+  // Both, as the map stays dark and only the panels follow the theme
+  for (const colorScheme of ["dark", "light"] as const) {
+    test(`forced colours keep the timelines and the airplane of a replay in a ${colorScheme} theme`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ forcedColors: "active", colorScheme });
+      const styleOf = (selector: string, property: string) =>
+        page
+          .locator(selector)
+          .evaluate(
+            (element, name) => getComputedStyle(element).getPropertyValue(name),
+            property,
+          );
+      /** What the system draws text in on the page */
+      const text = await styleOf("body", "color");
+      expect(text).toBe(
+        colorScheme === "dark" ? "rgb(255, 255, 255)" : "rgb(0, 0, 0)",
+      );
+
+      await activateReplay(page);
+      expect(await styleOf(".profile-cursor", "stroke")).toBe(text);
+      expect(await styleOf(".profile-line", "stroke")).toBe(text);
+      expect(await styleOf("#replay-slider", "background-color")).toBe(text);
+      // --color-text, as without forced colours: light on the dark map
+      expect(await styleOf(".replay-airplane-icon", "color")).toBe(
+        "rgb(242, 242, 242)",
+      );
+      await page.locator("#replay-exit-btn").click();
+
+      await page.locator("#replay-all-btn").click();
+      await expect(page.locator("#replay-all-time")).toBeVisible();
+      expect(await styleOf("#replay-all-time", "background-color")).toBe(text);
+    });
+  }
+
   test("the focus ring of an airport stands on a dark band", async ({
     page,
   }) => {

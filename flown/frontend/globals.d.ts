@@ -17,7 +17,16 @@ declare global {
     destroy(): void;
   }
 
+  /** A request made before the app runs, and what ends it (yearPreload.ts) */
+  interface EarlyFile {
+    response: Promise<Response>;
+    controller: AbortController;
+  }
+
   interface Window {
+    /** The requests yearPreload.ts made, by URL; the loader takes them out */
+    earlyFiles?: Record<string, EarlyFile>;
+
     /**
      * There from the moment the app's module starts it (startApp), without a
      * value until the app is made; start.js asks for the key

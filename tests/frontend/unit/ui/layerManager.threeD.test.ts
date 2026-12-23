@@ -361,8 +361,8 @@ describe("LayerManager 3D view", () => {
       await landed();
       settled();
 
-      expect(paint(RIBBONS)["fill-extrusion-opacity"]).toBe(0.85);
-      expect(paint(ALTITUDE)["line-opacity"]).toBe(0.85);
+      expect(paint(RIBBONS)["fill-extrusion-opacity"]).toBe(1);
+      expect(paint(ALTITUDE)["line-opacity"]).toBe(1);
     });
 
     it("keeps the ribbons of the selected flights off the main layer, like the lines", async () => {

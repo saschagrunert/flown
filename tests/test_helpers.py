@@ -10,6 +10,7 @@ from flown.helpers import (
     numeric_filename_key,
     parse_iso_timestamp,
     parse_timestamp_epoch,
+    stale_midnight_end,
     stale_midnight_stamps,
 )
 
@@ -170,6 +171,39 @@ class TestStaleMidnightStamps:
     def test_no_midnight(self):
         stamps = self._track(1, 3600)
         assert stale_midnight_stamps([stamps[0] + 1, *stamps[1:]]) == 0
+
+    def test_a_clock_that_ticks_from_midnight(self):
+        ticks = [self.MIDNIGHT + second for second in range(3, 23)]
+        rest = self._track(0, 3600)
+        assert stale_midnight_stamps(ticks + rest) == 20
+        # One of a later minute, and a run too long for a clock without a fix
+        assert stale_midnight_stamps([ts + 60 for ts in ticks] + rest) == 0
+        long = [self.MIDNIGHT + 60 * minute for minute in range(20)]
+        assert stale_midnight_stamps(long + self._track(0, 7200)) == 0
+
+    def test_the_midnight_of_the_zone_of_the_stamps(self):
+        stamps = [ts - 7200 for ts in self._track(1, 3600)]
+        assert stale_midnight_stamps(stamps) == 0
+        assert stale_midnight_stamps(stamps, 7200) == 1
+
+    def test_one_stamp_from_the_future_is_no_gap(self):
+        stamps = [self.MIDNIGHT + 5 * i for i in range(20)]
+        stamps[1] += 3600
+        assert stale_midnight_stamps(stamps) == 0
+
+    @pytest.mark.parametrize("end", [86399, 86400])
+    def test_the_end_of_the_day(self, end):
+        flight = self._track(0, 50_000)
+        assert stale_midnight_end([*flight, *[self.MIDNIGHT + end] * 2]) == 2
+        assert stale_midnight_end([*flight, self.MIDNIGHT + end - 60]) == 0
+        # A landing then, with no gap before it
+        landing = [self.MIDNIGHT + end - 5 * i for i in range(10, -1, -1)]
+        assert stale_midnight_end(landing) == 0
+
+    def test_the_end_of_a_day_after_an_obfuscated_start(self):
+        shift = 138 * 86400.0
+        flight = [self.MIDNIGHT + shift + 5 * i for i in range(10)]
+        assert stale_midnight_end([*flight, self.MIDNIGHT + shift + 86400]) == 0
 
     def test_january_first_is_where_the_obfuscator_starts_a_flight(self):
         shift = 138 * 86400.0

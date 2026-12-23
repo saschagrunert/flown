@@ -5,6 +5,7 @@ import os
 import re
 import zipfile
 import zlib
+from bisect import bisect_left
 from compression.zstd import ZstdError
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -12,10 +13,18 @@ from typing import TYPE_CHECKING, Any
 from lxml import etree
 
 from .aircraft import parse_aircraft_from_filename
-from .constants import KML_NAMESPACE, KML_NAMESPACES, MAX_TIMESTAMP_DISTANCE_SECONDS
+from .constants import (
+    KML_NAMESPACE,
+    KML_NAMESPACES,
+    MAX_TIMESTAMP_DISTANCE_SECONDS,
+    STALE_MIDNIGHT_GAP_SECONDS,
+)
 from .exceptions import KMLParseError
-from .helpers import parse_timestamp_epoch
-from .landings import name_airports
+from .helpers import (
+    leading_stamps_before_gap,
+    parse_timestamp_epoch,
+)
+from .landings import name_airports, path_landings
 from .logger import logger
 from .parser_cache import (
     CachedParse,
@@ -27,15 +36,16 @@ from .parser_common import (
     NON_MSL_ALTITUDE_MODES,
     altitude_mode,
     extract_placemark_metadata,
+    extract_year_from_timestamp,
     local_name,
+    parse_coordinate_point,
+    start_point,
 )
-from .parser_gx_track import process_gx_track
+from .parser_gx_track import process_gx_track, timed_path, timestamps_in_order
 from .parser_standard import process_standard_coordinates
 from .validation import MAX_KML_FILE_SIZE
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from .landings import FlightLandings
     from .parser_common import ContainerTimes
     from .types import FlightPath, FlightPathGroup, PathMetadata, PlacemarkMetadata
@@ -66,6 +76,10 @@ except ImportError:  # pragma: no cover - every Python the tests run on has it
     pass
 else:
     _DAMAGED_ARCHIVE_ERRORS += (LZMAError,)
+
+# The share of the points of a line that need a timed Point of their own before
+# the line takes their times (see _time_lines_by_points)
+_MIN_TIMED_SHARE = 0.95
 
 # What a parse returns: the flat coordinate list, the flight paths and the
 # metadata of each path
@@ -184,8 +198,10 @@ def _read_kmz(kmz_file: str) -> bytes:
                 if info.filename.lower().endswith(_NESTED_ARCHIVE_SUFFIXES)
             ]
             if nested:
+                # Quoted, here and below: the archive picks the names of its
+                # members, and one may hold control sequences of a terminal
                 raise KMLParseError(
-                    f"KMZ archive holds another archive ({nested[0]}); unzip it "
+                    f"KMZ archive holds another archive ({nested[0]!r}); unzip it "
                     "and pass the KML file instead",
                     file_path=kmz_file,
                 )
@@ -199,7 +215,7 @@ def _read_kmz(kmz_file: str) -> bytes:
                 # Only one is read: the flights of the others would be
                 # missing without a word
                 logger.warning(
-                    "%s: the KMZ archive holds %d more KML file(s) than %s, "
+                    "%s: the KMZ archive holds %d more KML file(s) than %r, "
                     "which are not read; unzip it and pass them as files",
                     Path(kmz_file).name,
                     others,
@@ -259,6 +275,8 @@ _GX_DECLARATION = b'xmlns:gx="http://www.google.com/kml/ext/2.2"'
 # The start tag of the root, with the prefix of a writer that gives the KML
 # namespace one (<kml:kml>)
 _KML_START = re.compile(rb"<((?:[\w.-]+:)?kml)(?=[\s/>])")
+# The elements a KML document starts with; some writers leave the <kml> out
+_KML_ROOTS = frozenset({"kml", "Document", "Folder", "Placemark"})
 # The byte order mark some Windows editors put before a UTF-8 document
 _UTF8_BOM = b"\xef\xbb\xbf"
 # The encoding of an XML declaration that names UTF-16, in single bytes. The
@@ -585,6 +603,95 @@ def _select_line_coordinates(
     return selected, unknown_altitude
 
 
+def _time_lines_by_points(
+    path_groups: FlightPathGroup,
+    path_metadata: list[PathMetadata],
+    coord_elements: list[etree._Element],
+    coord_to_metadata: dict[int, PlacemarkMetadata],
+    kml_file: str,
+) -> None:
+    """Give the points of the lines the times of the Points at the same place.
+
+    Flightradar24 and GPSBabel draw a flight as a line, which holds no
+    times, and next to it a Point with a <TimeStamp> for every point of it.
+    Taken in the order of the file, as an aircraft comes by a place twice,
+    and only when nearly all points of a line have one: a few timed markers
+    along a route are no recording. The times go through the checks of a
+    gx:Track (see ``parser_gx_track.timed_path``).
+
+    A line whose times have a long gap no more than
+    ``STALE_MIDNIGHT_RUN_SECONDS`` after the first of them or before the last
+    stays without: what stands apart there may be the midnight a logger writes
+    until its clock is set, or the end of the day, and either may tick. A hop
+    that short before or after a long stop, which cannot be told from them,
+    costs the line its times as well. The obfuscator does not look for
+    either among Points, and counted from the one or up to the other the
+    flight would give its time of day away. The gap is looked for in the times
+    in order, as the midnight need not be the first Point, and before
+    ``timed_path`` drops one: in an obfuscated file, where the flight starts
+    at midnight on January 1st, it takes neither for stale.
+    """
+    filename = Path(kml_file).name
+    stamps: list[tuple[str, float]] = []
+    places: dict[tuple[float, float], list[int]] = {}
+    for elem in coord_elements:
+        parent = elem.getparent()
+        placemark = coord_to_metadata.get(id(elem))
+        if parent is None or placemark is None or local_name(parent.tag) != "Point":
+            continue
+        when = placemark["timestamp"]
+        ts = parse_timestamp_epoch(when)
+        point = parse_coordinate_point(elem.text or "", filename)
+        if when is None or ts is None or point is None:
+            continue
+        places.setdefault(point[:2], []).append(len(stamps))
+        stamps.append((when, ts))
+
+    first = 0
+    for index, path in enumerate(path_groups):
+        points: list[tuple[float, float, float | None, str]] = []
+        timestamps: list[float | None] = []
+        position = first
+        for lat, lon, alt, _ in path:
+            here = places.get((lat, lon), [])
+            found = bisect_left(here, position)
+            when, ts = "", None
+            if found < len(here):
+                position = here[found] + 1
+                when, ts = stamps[here[found]]
+            points.append((lat, lon, alt, when))
+            timestamps.append(ts)
+        if len(path) - timestamps.count(None) < _MIN_TIMED_SHARE * len(path):
+            continue
+        run = [
+            ts
+            for ts, kept in zip(
+                timestamps, timestamps_in_order(timestamps), strict=True
+            )
+            if kept and ts is not None
+        ]
+        # The end read backwards, as the clock may tick there as well
+        if any(
+            leading_stamps_before_gap(ends, STALE_MIDNIGHT_GAP_SECONDS)
+            for ends in (run, [-ts for ts in reversed(run)])
+        ):
+            continue
+        timed, whens = timed_path(points, timestamps, filename, [])
+        # The same time for all is no time of theirs but one of their Folder
+        if len(whens) < _MIN_TIMED_SHARE * len(path) or whens[0] == whens[-1]:
+            continue
+        # The next line may start at the point where this one ended
+        first = position - 1
+        path_groups[index] = timed
+        # The first point may have been a stale fix far off, which is gone now
+        path_metadata[index]["start_point"] = start_point(timed[0])
+        path_metadata[index]["timestamp"] = whens[0]
+        path_metadata[index]["end_timestamp"] = whens[-1]
+        path_metadata[index]["year"] = extract_year_from_timestamp(whens[0])
+        path_metadata[index].pop("span_share", None)
+        logger.debug("Gave a line the times of %d Points in %s", len(whens), filename)
+
+
 def _date_lines_by_points(
     path_metadata: list[PathMetadata],
     coord_elements: list[etree._Element],
@@ -731,14 +838,12 @@ def load_cached_entry(kml_file: str) -> tuple[CachedParse | None, Path | None]:
 def parse_and_cache(
     kml_file: str,
     cache_path: Path | None = None,
-    landings_of: Callable[[FlightPathGroup], list[FlightLandings | None]] | None = None,
-) -> tuple[ParseResult, list[FlightLandings | None] | None]:
+) -> tuple[ParseResult, list[FlightLandings | None]]:
     """Parse a KML file and store the result in the cache entry ``cache_path``.
 
     The cache is not looked up (see ``load_cached_entry``). The warnings of
     the parse are stored with the result, and so are the landings of its
-    paths that ``landings_of`` finds (see ``landings.path_landings``),
-    which are returned with it: None without it.
+    paths (see ``landings.path_landings``), which are returned with it.
     """
     recorder = _WarningRecorder()
     logger.addHandler(recorder)
@@ -746,12 +851,11 @@ def parse_and_cache(
         result = _parse_kml(kml_file)
     finally:
         logger.removeHandler(recorder)
-    landings = landings_of(result[1]) if landings_of is not None else None
-    if landings is not None:
-        for metadata, found in zip(result[2], landings, strict=True):
-            name_airports(metadata, found)
+    landings = path_landings(result[1])
+    for metadata, found in zip(result[2], landings, strict=True):
+        name_airports(metadata, found)
     if cache_path:
-        save_to_cache(cache_path, *result, recorder.warnings, landings)
+        save_to_cache(cache_path, *result, recorder.warnings, landings=landings)
     return result, landings
 
 
@@ -802,7 +906,12 @@ def _parse_kml(kml_file: str) -> ParseResult:
         aircraft_info,
         unknown_altitude,
     )
-    _drop_untimed_lines(path_groups, path_metadata, track_paths, kml_file)
+    if track_paths:
+        _drop_untimed_lines(path_groups, path_metadata, track_paths, kml_file)
+    else:
+        _time_lines_by_points(
+            path_groups, path_metadata, coord_elements, coord_to_metadata, kml_file
+        )
     _date_lines_by_points(path_metadata, coord_elements, coord_to_metadata)
 
     coordinates.extend(track_coordinates)
@@ -823,6 +932,12 @@ def _parse_kml(kml_file: str) -> ParseResult:
     _log_parse_result(kml_file, coordinates, path_groups, cached=False)
 
     if not coordinates:
+        # A GPX file named .kml, or the login page an app saved in its place
+        kind = local_name(root.tag).rpartition(":")[2]
+        if kind not in _KML_ROOTS:
+            raise KMLParseError(
+                f"not a KML file: its root element is <{kind}>", file_path=kml_file
+            )
         # One line with the file name: the files of a run are parsed in
         # parallel, so the lines of several warnings would interleave
         logger.warning(

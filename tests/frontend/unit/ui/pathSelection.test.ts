@@ -97,6 +97,7 @@ describe("PathSelection", () => {
     });
     new DataManager(asMapApp(mockApp)).updateLayers();
     vi.clearAllMocks();
+    document.title = "Flown";
     pathSelection = new PathSelection(asMapApp(mockApp));
   });
 
@@ -561,6 +562,27 @@ describe("PathSelection", () => {
       expect(padding.left).toBe(24);
       expect(padding.right).toBe(24);
       profile.remove();
+    });
+
+    it("counts the summary over a phone's profile at the bottom, not at a side", () => {
+      // 217 px up, further than what stands at an edge reaches
+      const map = mockApp.map!;
+      vi.spyOn(map.getContainer(), "getBoundingClientRect").mockReturnValue(
+        rect(0, 0, 390, 844),
+      );
+      const summary = document.createElement("button");
+      summary.id = "phone-summary";
+      vi.spyOn(summary, "getBoundingClientRect").mockReturnValue(
+        rect(100, 583, 190, 44),
+      );
+      document.body.append(summary);
+
+      const padding = mapChromePadding(map);
+
+      expect(padding.bottom).toBe(261 + 24);
+      expect(padding.left).toBe(24);
+      expect(padding.right).toBe(24);
+      summary.remove();
     });
 
     it("leaves out the columns on a phone, where the bar replaces them", () => {
@@ -1447,6 +1469,83 @@ describe("PathSelection", () => {
       pathSelection.togglePathSelection(2);
 
       expect(chipCount.textContent).toBe("2 flights selected");
+    });
+
+    it("keeps the name the owner gave the site in the title", () => {
+      document.title = "Flights from EDAQ";
+      pathSelection = new PathSelection(asMapApp(mockApp));
+      mockApp.currentData = createDataset([{ id: 1, start_airport: "Home" }]);
+
+      mockApp.selectedPathIds = new Set([1]);
+      pathSelection.updateSelectionChip();
+      expect(document.title).toMatch(/Home.* · Flights from EDAQ$/);
+
+      mockApp.selectedPathIds = new Set();
+      pathSelection.updateSelectionChip();
+      expect(document.title).toBe("Flights from EDAQ");
+    });
+
+    it("names a flight selected alone, in the title of the tab too", () => {
+      mockApp.currentData = createDataset([
+        {
+          id: 1,
+          start_airport: "Home",
+          end_airport: "Away",
+          aircraft_registration: "D-EAGJ",
+        },
+        { id: 2, end_airport: "Home" },
+        { id: 3 },
+      ]);
+
+      mockApp.selectedPathIds = new Set([1]);
+      expect(chipCount.textContent).toBe("Home → Away · D-EAGJ selected");
+      expect(document.title).toBe("Home → Away · D-EAGJ · Flown");
+      expect(toastMock.announceStatus).toHaveBeenLastCalledWith(
+        "Home → Away · D-EAGJ selected",
+      );
+      // A narrow window keeps the route alone
+      chipCount
+        .querySelectorAll(".selection-chip-word")
+        .forEach((word) => word.remove());
+      expect(chipCount.textContent).toBe("Home → Away");
+
+      mockApp.isolateSelection = true;
+      expect(chipCount.textContent).toBe("Sharing Home → Away · D-EAGJ");
+      mockApp.isolateSelection = false;
+
+      // As the flight list writes an end the log lacks
+      mockApp.selectedPathIds = new Set([2]);
+      expect(chipCount.textContent).toBe("? → Home selected");
+
+      // One without an airport is counted, and so are several
+      mockApp.selectedPathIds = new Set([3]);
+      expect(chipCount.textContent).toBe("1 flight selected");
+      mockApp.selectedPathIds = new Set([1, 2]);
+      expect(chipCount.textContent).toBe("2 flights selected");
+      expect(document.title).toBe("Flown");
+    });
+
+    it("keeps the visitor's own flights out of the title", () => {
+      // The browser's history and its sync keep the title
+      document.title = "Flights from EDAQ";
+      mockApp.config.localFlights = {} as NonNullable<
+        typeof mockApp.config.localFlights
+      >;
+      pathSelection = new PathSelection(asMapApp(mockApp));
+      mockApp.currentData = createDataset([
+        {
+          id: 1,
+          start_airport: "Home",
+          end_airport: "Away",
+          aircraft_registration: "D-EAGJ",
+        },
+      ]);
+
+      mockApp.selectedPathIds = new Set([1]);
+      pathSelection.updateSelectionChip();
+
+      expect(chipCount.textContent).toBe("Home → Away · D-EAGJ selected");
+      expect(document.title).toBe("Flown");
     });
 
     it("goes away with the selection", () => {

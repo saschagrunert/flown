@@ -230,3 +230,28 @@ test.describe("Mobile breakpoint", () => {
     await last.click();
   });
 });
+
+test.describe("A control column shorter than its folded groups", () => {
+  test.use({
+    hasTouch: true,
+    viewport: { width: 1000, height: PHONE_MAX_HEIGHT_PX + 2 },
+  });
+
+  test("says that there is more below once Layers unfolds again", async ({
+    page,
+  }) => {
+    await gotoApp(page);
+    const column = page.locator("#right-buttons");
+    const layers = page.locator("#layers-disclosure");
+    await layers.tap();
+    await expect(layers).toHaveAttribute("aria-expanded", "false");
+    await column.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect(column).toHaveClass(/is-at-end/);
+
+    // The column is as tall as before, and only its content grows: no scroll
+    // and no resize of its own says so
+    await layers.press("Enter");
+    await expect(layers).toHaveAttribute("aria-expanded", "true");
+    await expect(column).not.toHaveClass(/is-at-end/);
+  });
+});

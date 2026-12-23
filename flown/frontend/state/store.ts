@@ -5,7 +5,7 @@
 
 import { logError } from "../utils/logger";
 import type { KMLDataset, TourView } from "../types";
-import { initialToggles, TOGGLE_KEYS, type ToggleFlags } from "./toggles";
+import { initialToggles, type ToggleFlags } from "./toggles";
 
 export interface Range {
   min: number;
@@ -119,47 +119,17 @@ const MAX_FLUSH_DEPTH = 10;
 export const DEFAULT_ALTITUDE_RANGE: Range = { min: 0, max: 10000 };
 export const DEFAULT_AIRSPEED_RANGE: Range = { min: 0, max: 200 };
 
-/**
- * Store keys that MapApp exposes as plain properties. Reading one reads the
- * store, assigning one writes it, so the managers never have to know which
- * state lives in the store and which does not.
- */
-export const STORE_ACCESSOR_KEYS = [
-  "selectedYear",
-  "selectedAircraft",
-  "selectedPathIds",
-  ...TOGGLE_KEYS,
-  "terrainActive",
-  "reliefShaded",
-  "reliefLevel",
-  "heatCloud",
-  "heatCloudScale",
-  "heatmapExposure",
-  "forcedHeatCloud",
-  "crossSectionLine",
-  "selectionRibbons",
-  "aviationInView",
-  "replayActive",
-  "tourView",
-  "currentData",
-  "hasTimingData",
-] as const;
-
-export type StoreAccessorKey = (typeof STORE_ACCESSOR_KEYS)[number];
-
-/** The accessor properties, typed exactly like the store keys they wrap */
-export type StoreAccessors = Pick<StoreState, StoreAccessorKey>;
+/** The accessor properties of MapApp, typed exactly like the store */
+export type StoreAccessors = StoreState;
 
 /**
- * Define a getter/setter pair per key on `target` that forwards to
- * `target.store`. Used on the MapApp prototype and on test doubles, so the
- * two cannot drift apart.
+ * Define a getter/setter pair on `target` for every key of the store, which
+ * MapApp exposes as plain properties: reading one reads the store, assigning
+ * one writes it, so the managers never have to know which state lives in the
+ * store. Used on the MapApp prototype and on test doubles.
  */
-export function defineStoreAccessors(
-  target: { store: AppStore },
-  keys: readonly StoreAccessorKey[] = STORE_ACCESSOR_KEYS,
-): void {
-  for (const key of keys) {
+export function defineStoreAccessors(target: { store: AppStore }): void {
+  for (const key of STORE_ACCESSOR_KEYS) {
     Object.defineProperty(target, key, {
       get(this: { store: AppStore }) {
         return this.store.get(key);
@@ -208,6 +178,11 @@ export function createDefaultState(): StoreState {
     hasTimingData: false,
   };
 }
+
+/** Every key of the store, read off its default state */
+export const STORE_ACCESSOR_KEYS = Object.keys(
+  createDefaultState(),
+) as (keyof StoreState)[];
 
 export class AppStore {
   private state: StoreState;

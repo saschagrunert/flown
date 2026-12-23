@@ -294,6 +294,10 @@
     font-weight: 400;
     color: var(--color-text-muted);
   }
+  /* What the ends of a ramp stand for goes beside it where there is room */
+  .gradient-chip + .sheet-row-hint {
+    flex-basis: auto;
+  }
   .sheet-row-value {
     color: var(--color-text-secondary);
   }
@@ -533,6 +537,8 @@
     transform: translateX(-50%);
     white-space: nowrap;
     max-width: 95%;
+    /* An aircraft of the visitor's own flights can have a longer name */
+    overflow: hidden;
     font-size: var(--text-sm);
   }
   .profile-open #phone-summary {
@@ -545,9 +551,6 @@
     display: flex;
     align-items: center;
     gap: var(--space-sm);
-  }
-  #phone-summary .overview-label {
-    display: none;
   }
   #phone-summary .overview-time {
     color: var(--color-accent-blue);

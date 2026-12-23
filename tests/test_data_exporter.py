@@ -53,7 +53,7 @@ from flown.site_output import STAGING_PREFIX, SiteOutput, day_start
 from flown.types import PathMetadata, TrackPoint
 from flown.validation import protected_directories
 from tests.codec import decode_ground
-from tests.conftest import FlatTiles, decoded_segments, segments_by_id
+from tests.conftest import FlatTiles, decoded_segments, export_all, segments_by_id
 
 
 def path_content_id(path):
@@ -389,11 +389,11 @@ class TestPathIds:
         metadata = _metadata(
             [{"year": 2025}, {"year": 2026}, {"year": 2025}] + [{"year": 2026}] * 2
         )
-        export_all_data(
+        export_all(
             paths, metadata, [], output_dir=str(tmp_path / "all"), available_flags=[]
         )
         del paths[2], metadata[2]
-        export_all_data(
+        export_all(
             paths, metadata, [], output_dir=str(tmp_path / "fewer"), available_flags=[]
         )
 
@@ -419,8 +419,8 @@ class TestAirportEndpoints:
                 }
             ]
         )
-        airports = published_airports(paths, metadata, [0])
-        export_all_data(
+        airports = published_airports(paths, metadata, [0], 0, [None])
+        export_all(
             paths, metadata, airports, output_dir=str(tmp_path), available_flags=[]
         )
         markers = parse_data(tmp_path / "airports.json")["airports"]
@@ -442,9 +442,7 @@ class TestDropDuplicatePaths:
                 {"year": 2025, "filename": "copy of 1_DEAGJ_DA20.kml"},
             ]
         )
-        export_all_data(
-            paths, metadata, [], output_dir=str(tmp_path), available_flags=[]
-        )
+        export_all(paths, metadata, [], output_dir=str(tmp_path), available_flags=[])
         year = parse_data(tmp_path / "2025" / "data.json")
         assert [info["id"] for info in year["path_info"]] == [
             path_content_id(paths[0]),
@@ -464,7 +462,7 @@ class TestDropDuplicatePaths:
 
         monkeypatch.setattr(path_content_module, "_path_content", content)
         paths = [_timed_path(), _timed_path(1.0), _timed_path()]
-        export_all_data(
+        export_all(
             paths,
             _metadata([{"year": 2025}] * 3),
             [],
@@ -496,7 +494,7 @@ class TestDropDuplicatePaths:
                 for registration in registrations
             ]
         )
-        export_all_data(
+        export_all(
             [_timed_path() for _ in metadata],
             metadata,
             [],
@@ -1258,11 +1256,11 @@ class TestSmoothedPaths:
         metadata = _metadata([{"year": 2025}, {"year": 2026}])
         pool = _PicklingPool()
 
-        export_all_data(
+        export_all(
             paths, metadata, [], output_dir=str(tmp_path / "own"), available_flags=[]
         )
         with patch("flown.workers.ProcessPoolExecutor", return_value=pool):
-            export_all_data(
+            export_all(
                 paths,
                 metadata,
                 [],
@@ -1281,7 +1279,7 @@ class TestSmoothedPaths:
     def test_one_per_path(self, tmp_path):
         paths = [self._glitched(2025)]
         with pytest.raises(ValueError, match="one per path"):
-            export_all_data(
+            export_all(
                 paths,
                 _metadata([{"year": 2025}]),
                 [],
@@ -1869,7 +1867,7 @@ class TestExportAllData:
             ]
         )
 
-        result = export_all_data(
+        result = export_all(
             paths, metadata, [], output_dir=str(tmp_path), available_flags=("de",)
         )
 
@@ -1911,7 +1909,7 @@ class TestExportAllData:
             ]
         )
 
-        export_all_data(
+        export_all(
             paths,
             metadata,
             [],
@@ -1927,9 +1925,7 @@ class TestExportAllData:
         paths = [_timed_path(), _path((51.0, 9.0, 700.0), (51.1, 9.1, 800.0))]
         metadata = _metadata([{"year": 2025}, {"year": None}])
 
-        export_all_data(
-            paths, metadata, [], output_dir=str(tmp_path), available_flags=[]
-        )
+        export_all(paths, metadata, [], output_dir=str(tmp_path), available_flags=[])
 
         assert sorted(p.name for p in tmp_path.iterdir()) == [
             "2025",
@@ -1943,7 +1939,7 @@ class TestExportAllData:
         paths = [_path((51.5, 12.0, 20.0)), _path((51.5, 12.0, 20.0)), _timed_path()]
         metadata = _metadata([{"year": 2024}, {"year": 2024}, {"year": 2025}])
 
-        result = export_all_data(
+        result = export_all(
             paths, metadata, [], output_dir=str(tmp_path), available_flags=[]
         )
 
@@ -1956,11 +1952,11 @@ class TestExportAllData:
         with pytest.raises(TypeError, match="available_flags"):
             export_all_data([], [], [], tmp_path)  # type: ignore[call-arg]
         with pytest.raises(TypeError, match="positional"):
-            export_all_data([], [], [], tmp_path, None, None, None, None, [])  # type: ignore[call-arg]
+            export_all_data([], [], [], tmp_path, None, None, [])  # type: ignore[arg-type, call-arg]
         assert not tmp_path.joinpath("metadata.json").exists()
 
     def test_no_paths_produces_empty_metadata(self, tmp_path, parse_data):
-        result = export_all_data(
+        result = export_all(
             [], _metadata([]), [], output_dir=str(tmp_path), available_flags=[]
         )
         assert result.years == []
@@ -1992,7 +1988,7 @@ class TestExportAllData:
                 "os.process_cpu_count",
                 return_value=cpu_count,
             ):
-                export_all_data(
+                export_all(
                     paths,
                     metadata,
                     [],
@@ -2033,7 +2029,7 @@ class OneTileMissing:
 
 class TestGround:
     def test_no_ground_without_terrain(self, tmp_path, parse_data):
-        export_all_data(
+        export_all(
             [_timed_path()],
             _metadata([{"year": 2025}]),
             [],
@@ -2045,7 +2041,7 @@ class TestGround:
         assert all("ground" not in entry for entry in entries)
 
     def test_every_row_of_a_path_gets_its_ground(self, tmp_path, parse_data):
-        export_all_data(
+        export_all(
             [_timed_path()],
             _metadata([{"year": 2025}]),
             [],
@@ -2062,7 +2058,7 @@ class TestGround:
     def test_a_path_under_a_missing_tile_gets_none(self, tmp_path, parse_data):
         paths = [_timed_path(), _path((50.0, 12.0, 100.0), (50.1, 12.1, 200.0))]
 
-        export_all_data(
+        export_all(
             paths,
             _metadata([{"year": 2025}] * 2),
             [],

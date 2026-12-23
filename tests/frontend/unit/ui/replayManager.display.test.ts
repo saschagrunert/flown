@@ -258,7 +258,9 @@ describe("ReplayManager display", () => {
       expect(el("replay-time-display").textContent).toBe("1:00 / 4:00");
       const slider = el("replay-slider") as HTMLInputElement;
       expect(slider.value).toBe("60");
-      expect(slider.getAttribute("aria-valuetext")).toBe("1:00 of 4:00");
+      expect(slider.getAttribute("aria-valuetext")).toBe(
+        "1:00 of 4:00, 3,000 ft, 100 kt",
+      );
     });
 
     it("keeps the current time out of the start of the timeline", () => {

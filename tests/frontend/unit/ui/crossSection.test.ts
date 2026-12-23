@@ -28,6 +28,7 @@ import {
 } from "../../../../flown/frontend/ui/crossSectionText";
 import type { CrossSection } from "../../../../flown/frontend/calculations/crossSection";
 import { isSectionLine } from "../../../../flown/frontend/state/urlState";
+import { followPageZoom } from "../../../../flown/frontend/ui/appChrome";
 import { MobileSheet } from "../../../../flown/frontend/ui/mobileSheet";
 import * as device from "../../../../flown/frontend/utils/device";
 import { followContextLoss } from "../../../../flown/frontend/utils/mapHelpers";
@@ -484,6 +485,67 @@ describe("cross-section", () => {
       expect(underneath).toHaveBeenCalledTimes(1);
     });
 
+    describe("on a phone's page pinched larger", () => {
+      const viewport = Object.assign(new EventTarget(), { scale: 1 });
+      const zoomPage = (scale: number): void => {
+        viewport.scale = scale;
+        viewport.dispatchEvent(new Event("resize"));
+      };
+
+      beforeEach(() => {
+        vi.stubGlobal("visualViewport", viewport);
+        vi.stubGlobal("matchMedia", (query: string) => ({
+          matches: query === "(pointer: coarse)",
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }));
+      });
+
+      afterEach(() => {
+        vi.unstubAllGlobals();
+        viewport.scale = 1;
+      });
+
+      const start = async () => {
+        const { app, map, canvas } = await setup();
+        followPageZoom(map as unknown as MapLibreMap, lifetime.signal);
+        return { app, canvas, drag: map.dragPan };
+      };
+
+      it("keeps the drag for the line when the page is pinched back", async () => {
+        const { app, canvas, drag } = await start();
+        await open(app);
+        zoomPage(2);
+        zoomPage(1);
+        expect(drag.isEnabled()).toBe(false);
+
+        drawLine(canvas);
+        expect(drag.isEnabled()).toBe(true);
+      });
+
+      it("gives the map its drag back after a line begun while it was larger", async () => {
+        const { app, canvas, drag } = await start();
+        zoomPage(2);
+        await open(app);
+        zoomPage(1);
+        expect(drag.isEnabled()).toBe(false);
+
+        drawLine(canvas);
+        expect(drag.isEnabled()).toBe(true);
+      });
+
+      it("leaves the drag to the browser after a line ended while it is larger", async () => {
+        const { app, canvas, drag } = await start();
+        await open(app);
+        zoomPage(2);
+        drawLine(canvas);
+        expect(drag.isEnabled()).toBe(false);
+
+        zoomPage(1);
+        expect(drag.isEnabled()).toBe(true);
+      });
+    });
+
     it("leaves the double tap switched off where the map had it off", async () => {
       const { app, map, canvas } = await setup();
       map.doubleClickZoom.disable();
@@ -625,6 +687,39 @@ describe("cross-section", () => {
       expect(escapeIn(b)).toBe(false);
       expect(root().hidden).toBe(true);
       expect(document.activeElement).toBe(button);
+    });
+
+    it("keeps an Escape in its own selects from the browser's Back", async () => {
+      const { app, canvas } = await setup();
+      await open(app);
+      drawLine(canvas);
+      const escapeOn = (target: EventTarget): KeyboardEvent => {
+        const event = new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        });
+        target.dispatchEvent(event);
+        return event;
+      };
+      const selects = [...root().querySelectorAll("select")];
+      expect(selects).toHaveLength(2);
+
+      // The CloseWatcher of the phone layout takes any that is not prevented
+      for (const select of selects) {
+        expect(escapeOn(select).defaultPrevented).toBe(true);
+        expect(root().hidden).toBe(false);
+      }
+      // Other keys in them are left alone
+      const key = new KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        bubbles: true,
+        cancelable: true,
+      });
+      expect(selects[0]!.dispatchEvent(key)).toBe(true);
+
+      escapeOn(document.body);
+      expect(root().hidden).toBe(true);
     });
 
     it("puts its line in the store for the link, and takes it out as it closes", async () => {
@@ -1282,7 +1377,7 @@ describe("the figures", () => {
       sectionSummary(section({ totalSeconds }), 0).split(" from ")[0]!;
     expect(said(30)).toBe("Cross-section: 30 s");
     expect(said(42 * 60)).toBe("Cross-section: 42 min");
-    expect(said(485 * 60)).toBe("Cross-section: 8 h 5 min");
+    expect(said(485 * 60)).toBe("Cross-section: 8 h 05 min");
     expect(said(10 * 3600)).toBe("Cross-section: 10 h");
   });
 

@@ -4,11 +4,14 @@ A link shared in a chat or a post unfolds from the Open Graph tags of the
 page it points to. Scrapers run no JavaScript and ignore the query string,
 so ``?y=2025&p=...`` cannot bring an image of its own: every year and every
 flight gets a small page of its own instead (``y/2025.html``,
-``f/<id>.html``), which carries its tags and sends a browser on to the map
-with a meta refresh. The map's CSP allows no inline script and no
-``<base>``, and a stub has no script at all. The paths are flat, so a
-flight that leaves the input takes its page and its image with it (see
-``PREVIEW_FILE_PATTERNS`` and ``SiteOutput``).
+``f/<id>.html``), which carries its tags and sends a browser on to the map.
+Copy link hands these pages out with the view in a token (``?c=``, see
+``previewPage`` in ui/shareLink.ts), which the script in the page passes on
+(templates/forward.js); a meta refresh stands in for it without scripts. The
+paths are flat, so a flight that leaves the input takes its page and its
+image with it (see ``PREVIEW_FILE_PATTERNS`` and ``SiteOutput``).
+``404.html``, which GitHub Pages serves in their place then, sends such a
+link on as well.
 
 ``og:image`` takes an absolute URL, and nothing in the build knows where
 the site is published: the images are only drawn, and named in the tags,
@@ -24,6 +27,7 @@ tracks always give the same bytes, so an image is cached under a hash of
 what it draws and of this module (see ``PreviewJob.key``).
 """
 
+import base64
 import contextlib
 import hashlib
 import heapq
@@ -36,8 +40,8 @@ import zlib
 from array import array
 from bisect import bisect_right
 from dataclasses import dataclass
-from functools import partial
-from itertools import accumulate, chain
+from functools import cache, partial
+from itertools import accumulate, chain, pairwise
 from operator import add, sub
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -50,10 +54,12 @@ from .cache import (
     private_directory,
     source_fingerprint,
 )
+from .constants import KM_TO_NAUTICAL_MILES, MAX_FINAL_SEGMENT_SECONDS
 from .export_pipeline import build_path_info
-from .geometry import web_mercator
+from .geometry import haversine_distance, web_mercator
 from .logger import logger
 from .png import PNG_SIGNATURE, chunk
+from .types import COORDINATE_DECIMALS
 from .workers import WorkerPool, default_worker_count
 
 if TYPE_CHECKING:
@@ -67,14 +73,18 @@ __all__ = [
     "PREVIEW_HEIGHT",
     "PREVIEW_WIDTH",
     "SITE_PREVIEW",
+    "SITE_TITLE",
+    "SITE_TITLE_ENV",
     "SITE_URL_ENV",
     "STATE_SCHEMA_VERSION",
     "DrawnPath",
     "PreviewJob",
     "encode_path_id",
+    "normalize_site_title",
     "normalize_site_url",
     "page_preview_tags",
     "render_preview",
+    "site_description",
     "track_of",
     "write_previews",
 ]
@@ -82,6 +92,11 @@ __all__ = [
 #: The public address of the site, which the absolute URLs of the images
 #: and pages are made from
 SITE_URL_ENV = "FLOWN_SITE_URL"
+#: What the site is called in the tab, in a link preview and on a home
+#: screen, unless its owner names it: a name says whose flights they are,
+#: which the build never does by itself
+SITE_TITLE = "Flown"
+SITE_TITLE_ENV = "FLOWN_SITE_TITLE"
 
 #: The size Open Graph and the large Twitter card ask for (1.91:1)
 PREVIEW_WIDTH = 1200
@@ -89,6 +104,8 @@ PREVIEW_HEIGHT = 630
 
 #: The image of the whole site, next to the page
 SITE_PREVIEW = "preview.png"
+#: What a host that knows it serves for a missing file (see ``_NOT_FOUND``)
+NOT_FOUND_PAGE = "404.html"
 YEAR_DIR = "y"
 FLIGHT_DIR = "f"
 #: What a run writes next to the page with names that depend on the flights;
@@ -98,7 +115,7 @@ PREVIEW_FILE_PATTERNS = tuple(
     for directory in (YEAR_DIR, FLIGHT_DIR)
     for suffix in ("html", "png")
 )
-PREVIEW_FILES = (SITE_PREVIEW,)
+PREVIEW_FILES = (SITE_PREVIEW, NOT_FOUND_PAGE)
 #: The version of the link's selection a flight's page sends the browser on
 #: with: from 4 on, the path ids are in base 36 (``STATE_SCHEMA_VERSION`` in
 #: state/urlState.ts)
@@ -181,6 +198,11 @@ def normalize_site_url(url: str | None) -> str | None:
             f"https://example.org/flights, not {url!r}"
         )
     return url.rstrip("/")
+
+
+def normalize_site_title(title: str | None) -> str:
+    """The name of the site on one line, ``SITE_TITLE`` when it is not set."""
+    return " ".join((title or "").split()) or SITE_TITLE
 
 
 def encode_path_id(path_id: int) -> str:
@@ -709,9 +731,23 @@ def page_preview_tags(site_url: str | None) -> str:
     )
 
 
-_SITE_NAME = "Flown"
-# A stub loads nothing and runs nothing; the refresh is no fetch
-_STUB_CSP = "default-src 'none'; base-uri 'none'; form-action 'none'"
+def site_description(flights: int, years: Sequence[int]) -> str:
+    """What the site is, for its link preview: read by whoever gets the link,
+    who is rarely the pilot."""
+    if not years:
+        return "A map of flight logs"
+    first, last = min(years), max(years)
+    plural = "flight" if flights == 1 else "flights"
+    when = f"in {last}" if first == last else f"from {first} to {last}"
+    return f"A map of {flights:,} {plural} {when}"
+
+
+# A stub loads nothing, so once it is there it goes on to the map: the script
+# is part of it, and the refresh is no fetch
+_STUB_CSP = (
+    "default-src 'none'; script-src 'sha256-{hash}'; "
+    "base-uri 'none'; form-action 'none'"
+)
 _STUB = """<!doctype html>
 <html lang="en">
 <head>
@@ -721,15 +757,56 @@ _STUB = """<!doctype html>
 <meta name="robots" content="noindex" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="color-scheme" content="dark" />
-<meta http-equiv="refresh" content="0; url={target}" />
+<noscript><meta http-equiv="refresh" content="0; url={target}" /></noscript>
 <title>{title}</title>
 {tags}
 </head>
 <body>
 <p><a href="{target}">{title}</a></p>
+<script>{script}</script>
 </body>
 </html>
 """
+# Served at the address of the missing file: where that is a page of y/ or f/
+# the script goes to the map. Elsewhere the page stays, with a link that only
+# the site's URL makes right at any depth: the directory above can be another
+# site, or answer with this page again and so reload forever.
+_NOT_FOUND = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="{csp}" />
+<meta name="referrer" content="strict-origin-when-cross-origin" />
+<meta name="robots" content="noindex" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="dark" />
+<title>Not found · {site_title}</title>
+</head>
+<body>
+<p>There is no such page. <a href="{home}">Open the map</a></p>
+<script>{script}</script>
+</body>
+</html>
+"""
+
+
+@cache
+def _forward_script() -> dict[str, str]:
+    """The script of the stubs and of 404.html, and the policy that allows it.
+
+    The hash is of the very text between the tags, or the browser refuses to
+    run it. The comments are for the readers of the source, not for every
+    page. Read when the first page is written: the build in the browser
+    imports this module without the templates.
+    """
+    source = (Path(__file__).parent / "templates" / "forward.js").read_text(
+        encoding="utf-8"
+    )
+    script = "\n".join(
+        line for line in source.splitlines() if not line.lstrip().startswith("//")
+    )
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    return {"script": script, "csp": _STUB_CSP.format(hash=digest)}
 
 
 def _stub(
@@ -751,41 +828,97 @@ def _stub(
         *_image_tags(site_url, page, page.removesuffix(".html") + ".png", image_alt),
     ]
     return _STUB.format(
-        csp=_STUB_CSP,
+        **_forward_script(),
         target=html.escape(target),
         title=html.escape(title),
         tags="\n".join(tags),
     )
 
 
-def _route(info: PathInfo) -> str | None:
+def _title(info: PathInfo, year: int) -> str:
+    """What a flight's page is called: where it went, and the year.
+
+    One end alone is a flight whose other end is unknown, which is no round
+    trip.
+    """
     start = info.get("start_airport")
     end = info.get("end_airport")
-    if start and end and start != end:
-        return f"{start} → {end}"
-    return start or end or None
+    if start and end:
+        route = f"Round trip from {start}" if start == end else f"{start} → {end}"
+    elif start:
+        route = f"Flight from {start}"
+    elif end:
+        route = f"Flight to {end}"
+    else:
+        return f"A flight of {year}"
+    return f"{route} ({year})"
 
 
-def _flight_texts(info: PathInfo, year: int) -> tuple[str, str]:
-    """The title and description of a flight's page: its route, aircraft
-    and year, all of which the year file publishes anyway."""
-    route = _route(info)
-    title = f"{route} ({year})" if route else f"A flight of {year}"
-    aircraft = " ".join(
-        part
-        for part in (info.get("aircraft_registration"), info.get("aircraft_type"))
-        if part
+def _figures(path: FlightPath) -> str:
+    """How far a flight went and how long it took ("62 nm in 58 min").
+
+    What the flight list adds up from the year file
+    (calculations/flightTotals.ts), which holds only the stretches that move
+    (see ``export_pipeline.process_path_segments``): the time a logger ran
+    before and after them is not published, and so not given here. A figure
+    the flight does not have is left out.
+    """
+    exported = [
+        (round(point.lat, COORDINATE_DECIMALS), round(point.lon, COORDINATE_DECIMALS))
+        for point in path
+    ]
+    km = 0.0
+    times = []
+    end = None
+    for (p1, p2), (a, b) in zip(pairwise(path), pairwise(exported), strict=True):
+        if a == b:
+            continue
+        km += haversine_distance(*a, *b)
+        end = None
+        if p1.ts is not None:
+            times.append(p1.ts)
+            if p2.ts is not None and 0 <= p2.ts - p1.ts <= MAX_FINAL_SEGMENT_SECONDS:
+                end = p2.ts
+    if end is not None:
+        times.append(end)
+    minutes = int((max(times) - min(times)) / 60) if times else 0
+    hours, rest = divmod(minutes, 60)
+    figures = []
+    if nm := round(km * KM_TO_NAUTICAL_MILES):
+        figures.append(f"{nm:,} nm")
+    if minutes:
+        # As formatFlightTime (utils/statsFormat.ts) writes it in the flight
+        # list, but without the "00 min" of a whole hour
+        whole = f"{hours} h" if hours else f"{minutes} min"
+        figures.append(f"in {whole}{f' {rest:02d} min' if hours and rest else ''}")
+    return " ".join(figures)
+
+
+def _flight_texts(
+    info: PathInfo, path: FlightPath, year: int, site_title: str
+) -> tuple[str, str]:
+    """The title and description of a flight's page: its route and year, how
+    far and how long it was and its aircraft, all of which the year file
+    publishes anyway. The figures tell the round trips of a field apart."""
+    registration = info.get("aircraft_registration")
+    aircraft_type = info.get("aircraft_type")
+    if registration and aircraft_type:
+        aircraft = f"with {registration} ({aircraft_type})"
+    elif registration or aircraft_type:
+        aircraft = f"with {registration or aircraft_type}"
+    else:
+        aircraft = ""
+    description = " ".join(filter(None, (_figures(path), aircraft)))
+    return (
+        f"{_title(info, year)} · {site_title}",
+        description[:1].upper() + description[1:] or "On the map",
     )
-    description = f"Flown in {year}"
-    if aircraft:
-        description += f" in {aircraft}"
-    return f"{title} · {_SITE_NAME}", f"{description}, on the map"
 
 
-def _year_texts(year: int, flights: int) -> tuple[str, str]:
+def _year_texts(year: int, flights: int, site_title: str) -> tuple[str, str]:
     plural = "flight" if flights == 1 else "flights"
     return (
-        f"{year} · {_SITE_NAME}",
+        f"{year} · {site_title}",
         f"{flights} {plural} of {year} on the map",
     )
 
@@ -796,14 +929,24 @@ def write_previews(
     all_path_metadata: Sequence[PathMetadata],
     path_ids: Mapping[int, int],
     site_url: str | None,
+    site_title: str = SITE_TITLE,
 ) -> None:
-    """Write the pages of every year and flight, and their images.
+    """Write the pages of every year and flight, their images and 404.html.
 
     ``path_ids`` are the ids of the exported paths by input index (see
     ``ExportResult``). The images, the site's among them, are only drawn
-    with a ``site_url`` (see the module).
+    with a ``site_url`` (see the module). ``site_title`` ends every title.
     """
     logger.info("\nWriting link previews...")
+    home = "../" if site_url is None else f"{site_url}/"
+    _write_file(
+        site_dir / NOT_FOUND_PAGE,
+        _NOT_FOUND.format(
+            **_forward_script(),
+            home=html.escape(home),
+            site_title=html.escape(site_title),
+        ).encode(),
+    )
     by_year: dict[int, list[int]] = {}
     for index in sorted(path_ids):
         year = all_path_metadata[index].get("year")
@@ -818,7 +961,7 @@ def write_previews(
     jobs: list[PreviewJob] = []
     for year, indices in sorted(by_year.items()):
         page = f"{YEAR_DIR}/{year}.html"
-        title, description = _year_texts(year, len(indices))
+        title, description = _year_texts(year, len(indices), site_title)
         _write_file(
             site_dir / page,
             _stub(
@@ -843,7 +986,9 @@ def write_previews(
                 path_ids[index],
                 year,
             )
-            title, description = _flight_texts(info, year)
+            title, description = _flight_texts(
+                info, all_path_groups[index], year, site_title
+            )
             query = f"y={year}&p={quote(path_id)}&sv={STATE_SCHEMA_VERSION}"
             _write_file(
                 site_dir / page,

@@ -47,6 +47,7 @@ import {
   NO_SELECTION_MESSAGE,
   NO_TIMING_MESSAGE,
   runAction,
+  type ActionName,
 } from "./actions";
 import { focusStatsRail } from "./appChrome";
 import { SHARE_UNAVAILABLE_MESSAGE } from "../state/localFlags";
@@ -80,16 +81,42 @@ const SHEET_KEYS = [
 /** A toggle's switch in a sheet: when it is unavailable, and what says why */
 type SwitchState = Pick<SheetSwitchRow, "isDisabled" | "hint">;
 
+/**
+ * What the ends of a colour layer's ramp stand for while it is on, "0 ft to
+ * 9,800 ft", in the first of the legend's two units. The legend itself is
+ * hidden on a phone (styles.css) and kept in step all the same.
+ */
+const scaleEnds = (on: boolean, legend: string): string | null =>
+  on
+    ? Array.from(
+        document.querySelectorAll(`#${legend} .labels > :nth-child(odd)`),
+        (end) => end.textContent.split("\n")[0],
+      ).join(" to ")
+    : null;
+
 /** What the switches of the toggles have beyond their entry in the table */
 function switchStates(
-  app: Pick<MapApp, "hasTimingData" | "selectedPathIds" | "uiToggles">,
+  app: Pick<
+    MapApp,
+    | "airspeedVisible"
+    | "altitudeVisible"
+    | "hasTimingData"
+    | "selectedPathIds"
+    | "uiToggles"
+  >,
 ): Partial<Record<ToggleKey, SwitchState>> {
   return {
+    altitudeVisible: {
+      hint: () => scaleEnds(app.altitudeVisible, "altitude-legend"),
+    },
     // Read from the store rather than off the desktop button, which is a
     // copy of the same flag
     airspeedVisible: {
       isDisabled: () => !app.hasTimingData,
-      hint: () => (app.hasTimingData ? null : NO_TIMING_MESSAGE),
+      hint: () =>
+        app.hasTimingData
+          ? scaleEnds(app.airspeedVisible, "airspeed-legend")
+          : NO_TIMING_MESSAGE,
     },
     aviationVisible: { hint: () => app.uiToggles.aviationHint() },
     isolateSelection: {
@@ -99,6 +126,18 @@ function switchStates(
     },
   };
 }
+
+/**
+ * The panels Back closes besides the statistics, each by what its control
+ * in the columns, hidden behind the bar, shows while it is open, and the
+ * action that closes it. The panels themselves come with bundles of their
+ * own, which cannot share watchBack with this one (see build.js).
+ */
+const BACK_PANELS = [
+  ['#search-btn[aria-expanded="true"]', "toggleSearch"],
+  ['#local-flights-btn[aria-expanded="true"]', "toggleLocalFlights"],
+  ["#cross-section-btn.active", "toggleCrossSection"],
+] as const;
 
 type TabId = "layers" | "filter" | "stats" | "wrapped" | "more";
 
@@ -156,8 +195,10 @@ export class MobileBar {
    */
   private unsubscribeEdge: (() => void) | null = null;
   private openTab: TabId | null = null;
-  /** Set while Back closes the statistics sheet (syncStatsBack) */
-  private unwatchStats: (() => void) | null = null;
+  /** What ends Back closing a panel, by the action that closes it (syncBack) */
+  private readonly unwatchBack = new Map<ActionName, () => void>();
+  /** Follows the controls of the panels Back closes */
+  private readonly controls = new MutationObserver(() => this.syncBack());
   /** Follows the height of the statistics sheet (syncMapInert) */
   private sheetHeight: ResizeObserver | null = null;
 
@@ -290,6 +331,7 @@ export class MobileBar {
     this.unsubscribes.length = 0;
     this.sheetHeight?.disconnect();
     this.sheetHeight = null;
+    this.controls.disconnect();
     this.syncMapInert();
   }
 
@@ -321,6 +363,16 @@ export class MobileBar {
       this.sheetHeight = new ResizeObserver(() => this.syncMapInert());
       this.sheetHeight.observe(rail);
     }
+    for (const id of LEGACY_CONTROL_IDS) {
+      const column = document.getElementById(id);
+      if (column) {
+        this.controls.observe(column, {
+          subtree: true,
+          attributeFilter: ["aria-expanded", "class"],
+        });
+      }
+    }
+    this.syncBack();
   }
 
   /**
@@ -335,7 +387,7 @@ export class MobileBar {
    * on out of reach.
    */
   private syncMapInert(): void {
-    this.syncStatsBack();
+    this.syncBack();
     const map = document.getElementById("map");
     const rail = document.getElementById("stats-rail");
     if (!map || !rail) return;
@@ -352,18 +404,28 @@ export class MobileBar {
   }
 
   /**
-   * Have Back close the statistics sheet like the others while it is what
-   * the page shows: neither under Wrapped, nor unseen under a replay
+   * Have Back close the statistics sheet and the panels over it like the
+   * other sheets, the last opened first, while they are what the page
+   * shows: neither under Wrapped, nor unseen under a replay
    */
-  private syncStatsBack(): void {
+  private syncBack(): void {
     const { app } = this;
-    const open =
-      this.isVisible() && app.statsPanelVisible && !app.wrappedVisible;
-    if (open === !!this.unwatchStats) return;
-    this.unwatchStats?.();
-    this.unwatchStats = open
-      ? watchBack(() => (app.statsPanelVisible = false))
-      : null;
+    const shown = this.isVisible() && !app.wrappedVisible;
+    const sync = (action: ActionName, open: boolean): void => {
+      const unwatch = this.unwatchBack.get(action);
+      if ((shown && open) === !!unwatch) return;
+      unwatch?.();
+      if (unwatch) this.unwatchBack.delete(action);
+      else
+        this.unwatchBack.set(
+          action,
+          watchBack(() => runAction(app, action)),
+        );
+    };
+    sync("toggleStats", app.statsPanelVisible);
+    for (const [open, action] of BACK_PANELS) {
+      sync(action, !!document.querySelector(open));
+    }
   }
 
   /**
@@ -508,13 +570,16 @@ export class MobileBar {
       if (spec.kind === "disclosure") {
         tab.setAttribute("aria-expanded", String(active));
       }
-      // The Filter tab says the year the map shows, which nothing else on
-      // a phone did; named as the tab still
+      // The Filter tab is named with the year the map shows, which the
+      // totals above it say too unless they name an aircraft
+      // (ui/flightOverview.ts): "2026" alone on the tab did not read as what
+      // changes it
       if (spec.id === "filter") {
         const year = this.app.selectedYear;
-        const all = year === "all";
-        tab.lastChild!.textContent = all ? spec.label : year;
-        tab.setAttribute("aria-label", all ? spec.label : "Filter, " + year);
+        tab.setAttribute(
+          "aria-label",
+          year === "all" ? spec.label : "Filter, " + year,
+        );
       }
       // Statistics and Wrapped are made of the flights; an open rail can
       // still be closed (runAction)

@@ -43,10 +43,12 @@ scan finds fails the checks a pull request needs to merge, and keeps main from
 being published; a new advisory does not, so it cannot hold back every pull
 request. Both run weekly, and on a manual run, with a scan of the whole history,
 so new advisories show up without a push. Every GitHub Action is pinned by
-commit SHA and every container image by digest, and every job that checks out
-the repository leaves no credentials in the checkout. Dependabot keeps the
-dependencies current, and `make lock` regenerates the Python lock file with the
-newest releases the ranges allow.
+commit SHA and every container image by digest. The Codecov action would
+download the newest release of its uploader by itself, so it is given the one
+`uv.lock` pins with its hashes, in a job that holds only the coverage reports.
+Every job that checks out the repository leaves no credentials in the checkout.
+Dependabot keeps the dependencies current, and `make lock` regenerates the
+Python lock file with the newest releases the ranges allow.
 
 ## Content Security Policy
 
@@ -94,6 +96,10 @@ with clicks it lures onto the frame, is Your flights: the files a visitor keeps
 in the browser, which Remove all deletes and a drop builds. So a framed page
 starts on the site's flights whatever the visitor last chose, and Your flights
 does not open in it; it says to open the site itself.
+
+The [link preview pages](doc/output.md#link-previews) and `404.html` have a
+policy of their own, which allows nothing but the one script written into them,
+by its hash.
 
 ### Your flights
 

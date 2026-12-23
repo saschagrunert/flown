@@ -8,6 +8,7 @@ import {
   beforeAll,
   beforeEach,
   afterEach,
+  onTestFinished,
   vi,
 } from "vitest";
 import {
@@ -489,6 +490,7 @@ describe("UIToggles export and share", () => {
         map.isSourceLoaded.mockReturnValue(true);
         map.emit("render");
         await result;
+        expect(toast()?.textContent).toBe("Poster saved");
         expect(fillText.mock.calls.map((call) => call[0])).toContain("37");
         expect(clickedLink().download).toBe("flown_2026_poster.jpg");
       });
@@ -523,6 +525,46 @@ describe("UIToggles export and share", () => {
         expect(fillText.mock.calls.map(([t]) => t)).toContain("36 h 37 m");
       });
 
+      it("writes the metric value of a figure that has one", async () => {
+        document
+          .querySelector("#wrapped-stats .stat-card")!
+          .insertAdjacentHTML(
+            "beforeend",
+            '<div class="stat-alt">26,361.1 km</div>',
+          );
+        await exportPoster(
+          asMapApp(app),
+          Date.now(),
+          new AbortController().signal,
+        );
+        expect(fillText.mock.calls.map(([t]) => t)).toContain("26,361.1 km");
+      });
+
+      it.each([
+        ["all", "2026 · Flights from EDAQ"],
+        ["D-EAGJ", "2026 · D-EAGJ · Flights from EDAQ"],
+      ])(
+        "is shared under its own title, not the one of a flight still selected: %s",
+        async (aircraft, title) => {
+          const share = shareSheet();
+          const pageTitle = document.title;
+          document.title = "EDAQ → EDVM · D-EHYL · Flights from EDAQ";
+          onTestFinished(() => {
+            document.title = pageTitle;
+          });
+          app.pathSelection.siteTitle = "Flights from EDAQ";
+          app.selectedAircraft = aircraft;
+          await exportPoster(
+            asMapApp(app),
+            Date.now(),
+            new AbortController().signal,
+          );
+          expect(share).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ title }),
+          );
+        },
+      );
+
       it("counts time spent loading extras against the phone share deadline", async () => {
         const share = shareSheet();
         app.map!.areTilesLoaded.mockReturnValue(false);
@@ -540,6 +582,7 @@ describe("UIToggles export and share", () => {
         await vi.advanceTimersByTimeAsync(1);
         await result;
         expect(share).toHaveBeenCalledTimes(1);
+        expect(toast()?.textContent).toBe("Poster shared");
       });
 
       it("cancels a pending capture when the cards change", async () => {
@@ -862,6 +905,11 @@ describe("UIToggles export and share", () => {
     });
 
     it("shares the image on mobile when file sharing is supported", async () => {
+      const pageTitle = document.title;
+      document.title = "EDAQ → EDVM · D-EHYL · Flown";
+      onTestFinished(() => {
+        document.title = pageTitle;
+      });
       setInnerWidth(500);
       const share = vi.fn().mockResolvedValue(undefined);
       defineNavigatorProperty("share", share);
@@ -874,9 +922,11 @@ describe("UIToggles export and share", () => {
       uiToggles.exportMap();
       await finishExport();
 
-      expect(share).toHaveBeenCalledWith(
-        expect.objectContaining({ files: [expect.any(File)] }),
-      );
+      // Under the title of the page, which names the flight it shows selected
+      expect(share).toHaveBeenCalledWith({
+        files: [expect.any(File)],
+        title: "EDAQ → EDVM · D-EHYL · Flown",
+      });
       const shared = (share.mock.calls[0]![0] as { files: File[] }).files[0]!;
       expect(shared.name).toMatch(/^flown_.*\.jpg$/);
       expect(shared.type).toBe("image/jpeg");
@@ -1167,6 +1217,68 @@ describe("UIToggles export and share", () => {
       expect(resolvedLink(copied).toString()).toBe(
         "y=2025&p=1x%2Ca5&sv=4&lat=50.000000&lng=8.000000&z=10.00&b=-40&t=30",
       );
+    });
+
+    describe("with the page whose link preview shows the view", () => {
+      /** Copy the link of a view, with flight 365 in the data */
+      const copied = async (state: Partial<SavedState>): Promise<URL> => {
+        window.history.replaceState(null, "", "/flights/?y=2025");
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        defineNavigatorProperty("clipboard", { writeText });
+        app.isolateSelection = false;
+        app.currentData = {
+          path_info: [{ id: 365, year: 2025 }],
+          path_segments: [],
+        };
+        app.stateManager.flush.mockReturnValue({
+          schemaVersion: 4,
+          selectedYear: "2025",
+          ...state,
+        });
+        await uiToggles.shareLink();
+        return new URL(writeText.mock.calls[0]![0] as string);
+      };
+
+      it("is the flight's for one selected, with the view in the token", async () => {
+        const url = await copied({ selectedPathIds: [365], zoom: 10 });
+        expect(url.pathname).toBe("/flights/f/a5.html");
+        const link = resolvedLink(url.href);
+        expect(link.get("p")).toBe("a5");
+        expect(link.get("z")).toBe("10.00");
+      });
+
+      it("is the year's with nothing selected", async () => {
+        const url = await copied({ zoom: 10 });
+        expect(url.pathname).toBe("/flights/y/2025.html");
+        expect(resolvedLink(url.href).get("z")).toBe("10.00");
+      });
+
+      it.each<[string, Partial<SavedState>]>([
+        ["all years", { selectedYear: "all" }],
+        ["several flights", { selectedPathIds: [365, 69] }],
+        ["a flight the data lacks", { selectedPathIds: [69] }],
+      ])("is the map's own for %s", async (_view, state) => {
+        const url = await copied(state);
+        expect(url.pathname).toBe("/flights/");
+        resolvedLink(url.href);
+      });
+
+      it("is the map's own for one aircraft, whose flights no page shows", async () => {
+        app.selectedAircraft = "D-EXYZ";
+        const url = await copied({ selectedAircraft: "D-EXYZ" });
+        expect(url.pathname).toBe("/flights/");
+        expect(resolvedLink(url.href).get("a")).toBe("D-EXYZ");
+      });
+
+      it("is not used without a token, which is all it passes on", async () => {
+        const url = await copied({
+          selectedPathIds: [365],
+          // More than the token holds of an aircraft
+          selectedAircraft: "x".repeat(300),
+        });
+        expect(url.pathname).toBe("/flights/");
+        expect(url.searchParams.get("p")).toBe("a5");
+      });
     });
 
     it("hands the clipboard the link with its token to come, in the moment of the press", async () => {

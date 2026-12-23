@@ -122,6 +122,50 @@ class TestCheck:
         assert run_check(repo, push_of(fixed)) == 1
         assert f"{bad[:7]} data/2.kml" in capsys.readouterr().err
 
+    def test_says_how_to_rewrite_the_flights_and_the_last_commit(self, repo, capsys):
+        """A bare `make obfuscate` rewrites data/ and left these as they were."""
+        files: dict[str, str | None] = {
+            "flights/2.kml": REAL_KML,
+            "flights/2025/3.kml": REAL_KML,
+            "my logs/4.kml": REAL_KML,
+            "data/5.kml": CLEAN_KML,
+        }
+        assert run_check(repo, push_of(commit(repo, files))) == 1
+        err = capsys.readouterr().err
+        assert (
+            "\n  make obfuscate INPUT_DIR=flights && git add flights\n"
+            "  python -m flown.obfuscate 'my logs' && git add 'my logs'\n"
+        ) in err
+        assert "\n  git commit --amend\n" in err
+
+    def test_never_names_the_whole_checkout_to_rewrite(self, repo, capsys):
+        assert run_check(repo, push_of(commit(repo, {"2.kml": REAL_KML}))) == 1
+        err = capsys.readouterr().err
+        assert "INPUT_DIR" not in err
+        assert "into a directory of its own" in err
+
+    def test_the_commands_it_names_get_the_flight_through(self, repo, capsys):
+        """Also when the remote went on: what it added is not undone."""
+        base = git(repo, "rev-parse", "HEAD")
+        theirs = commit(repo, {"notes.txt": "x"})
+        git(repo, "update-ref", "refs/remotes/origin/main", theirs)
+        git(repo, "reset", "-q", "--hard", base)
+        commit(repo, {"flights/2.kml": REAL_KML})
+        fixed = commit(repo, {"flights/2.kml": CLEAN_KML})
+        assert run_check(repo, push_of(fixed)) == 1
+        reset = f"git reset --soft {base[:7]}"
+        assert f"\n  {reset} && git commit -s\n" in capsys.readouterr().err
+        git(repo, *reset.split()[1:])
+        git(repo, "commit", "-q", "-m", "c")
+        assert run_check(repo, push_of(git(repo, "rev-parse", "HEAD"))) == 0
+
+    def test_a_push_with_no_commit_of_the_remote_in_it(self, repo, capsys):
+        git(repo, "switch", "-q", "--orphan", "other")
+        commit(repo, {"flights/2.kml": REAL_KML})
+        fixed = commit(repo, {"flights/2.kml": CLEAN_KML})
+        assert run_check(repo, push_of(fixed)) == 1
+        assert "\n  git rebase -i --root\n" in capsys.readouterr().err
+
     def test_refuses_a_real_date_a_merge_drops_again(self, repo):
         # History simplification would skip the side branch: the merge
         # result matches main, which never had the file
@@ -132,6 +176,21 @@ class TestCheck:
         commit(repo, {"notes.txt": "x"})
         git(repo, "merge", "-q", "--no-edit", "side")
         assert run_check(repo, push_of(git(repo, "rev-parse", "HEAD"))) == 1
+
+    @pytest.mark.parametrize("both", [False, True])
+    def test_refuses_a_real_date_only_the_merge_brings(self, repo, both, capsys):
+        """Git lists no files for a merge unless asked against each parent."""
+        other = CLEAN_KML.replace("</kml>", "<name>EDDS</name></kml>")
+        git(repo, "switch", "-q", "-c", "side")
+        commit(repo, {"data/2.kml": CLEAN_KML} if both else {"notes.txt": "x"})
+        git(repo, "switch", "-q", "main")
+        commit(repo, {"data/2.kml": other} if both else {"more.txt": "x"})
+        # Without a conflict to stop at: the commit below resolves it
+        git(repo, "merge", "-q", "--no-ff", "--no-commit", "-s", "ours", "side")
+        sha = commit(repo, {"data/2.kml": REAL_KML})
+        assert len(git(repo, "rev-parse", f"{sha}^@").split()) == 2
+        assert run_check(repo, push_of(sha)) == 1
+        assert f"{sha[:7]} data/2.kml" in capsys.readouterr().err
 
     def test_checks_kml_files_anywhere_and_in_any_case(self, repo):
         sha = commit(repo, {"elsewhere/Flight.KML": REAL_KML})
@@ -529,6 +588,8 @@ class TestRefNames:
             "refs/heads/flight-16-08",
             "refs/heads/flights-16082026",
             "refs/heads/flight-1430z",
+            "refs/heads/flights-260101_1430",
+            "refs/heads/christmas-flight",
         ],
     )
     def test_refuses_a_branch_with_a_compact_date(self, repo, branch, capsys):
@@ -693,6 +754,12 @@ class TestMain:
         assert "--no-verify" in err
         assert "Python 3.14" in err
 
+    def test_an_older_python_is_told_so(self, monkeypatch):
+        """It failed in the middle of flown, with a NameError."""
+        monkeypatch.setattr(sys, "version_info", (3, 13, 1))
+        with pytest.raises(SystemExit, match=r"needs Python 3\.14 or newer"):
+            _load_module()
+
     def test_a_git_failure_says_what_git_said(self, monkeypatch, capsys):
         def broken(*_args):
             raise subprocess.CalledProcessError(
@@ -814,6 +881,7 @@ class TestCheckFiles:
         assert "flights/2025/2.KML: " in err
         assert "3.kml" not in err
         assert "Commit refused" in err
+        assert "make obfuscate INPUT_DIR=flights/2025 && git add flights/2025" in err
 
     def test_refuses_a_directory_named_after_the_day(
         self, tmp_path, monkeypatch, capsys
@@ -833,7 +901,7 @@ class TestCheckFiles:
         assert pre_push.check_files(["2.kml"]) == 0
         err = capsys.readouterr().err
         assert "not refused" in err
-        assert "2.kml: May be a date in another language" in err
+        assert "2.kml: May be a date, remove it if it is" in err
 
     def test_lists_possible_dates_after_the_refusal(
         self, tmp_path, monkeypatch, capsys
@@ -1023,6 +1091,42 @@ class TestHookWrapper:
         )
 
         assert hook.read_bytes() == WRAPPER.read_bytes()
+
+    @pytest.mark.skipif(MAKE is None, reason="needs make")
+    @pytest.mark.parametrize("missing", [None, "prettier"])
+    def test_make_hooks_needs_the_tools_of_the_pre_commit_hooks(
+        self, repo, tmp_path, missing
+    ):
+        """Without them every commit failed, that of a clean flight too."""
+        hook = _with_remote(repo, tmp_path)
+        (repo / "scripts").mkdir()
+        shutil.copy(WRAPPER, repo / "scripts" / WRAPPER.name)
+        tools = tmp_path / "tools"
+        log = tmp_path / "log"
+        for tool in (
+            tools / "pre-commit",
+            tools / "end-of-file-fixer",
+            tools / "typos",
+            tools / "ruff",
+            repo / "node_modules" / ".bin" / "prettier",
+        ):
+            if tool.name != missing:
+                tool.parent.mkdir(parents=True, exist_ok=True)
+                tool.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n')
+                tool.chmod(0o755)
+
+        assert MAKE is not None
+        done = subprocess.run(  # noqa: S603
+            [MAKE, "-s", "-f", str(MAKEFILE), "-C", str(repo), "hooks"],
+            capture_output=True,
+            text=True,
+            check=True,
+            env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
+        )
+
+        assert hook.read_bytes() == WRAPPER.read_bytes()
+        assert log.exists() == (missing is None)
+        assert ("skipping the pre-commit hooks" in done.stderr) == (missing is not None)
 
     @pytest.mark.skipif(MAKE is None, reason="needs make")
     def test_make_hooks_keeps_a_hook_of_its_own(self, repo, tmp_path):

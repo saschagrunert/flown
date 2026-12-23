@@ -476,6 +476,124 @@ describe("mapHelpers", () => {
       }
     });
 
+    it("keeps a popup beside the columns of controls, not beside the search's bar", () => {
+      const column = (id: string): HTMLElement => {
+        const nav = document.createElement("nav");
+        nav.id = id;
+        nav.className = "control-column";
+        document.body.append(nav);
+        return nav;
+      };
+      const left = column("left-buttons");
+      const right = column("right-buttons");
+      const leftBox = vi.spyOn(left, "getBoundingClientRect");
+      vi.spyOn(right, "getBoundingClientRect").mockReturnValue(
+        rect(700, 20, 780, 300),
+      );
+      try {
+        const map = mapStub();
+        leftBox.mockReturnValue(rect(20, 20, 192, 450));
+        panPopupIntoView(map, openPopup(map, rect(100, 60, 400, 280)), 16);
+        expect(map.panBy).toHaveBeenLastCalledWith([-108, 0], {
+          animate: true,
+        });
+        panPopupIntoView(map, openPopup(map, rect(500, 60, 750, 280)), 16);
+        expect(map.panBy).toHaveBeenLastCalledWith([66, 0], { animate: true });
+
+        // Below them, and beside the wide bar the left one is without the
+        // statistics
+        map.panBy.mockClear();
+        panPopupIntoView(map, openPopup(map, rect(100, 460, 400, 580)), 16);
+        leftBox.mockReturnValue(rect(20, 20, 345, 72));
+        panPopupIntoView(map, openPopup(map, rect(100, 60, 400, 280)), 16);
+        expect(map.panBy).not.toHaveBeenCalled();
+      } finally {
+        left.remove();
+        right.remove();
+      }
+    });
+
+    describe("where the pan changes the side the popup hangs on", () => {
+      const side = "maplibregl-popup-anchor-";
+
+      /**
+       * A popup beside its place that the pan by [-36, 0] hangs under it,
+       * where it sticks out again, and every pan after that beside it
+       */
+      function flippingPopup(map: MapLibreMap & MockMap): MapLibrePopup {
+        const popup = openPopup(map, rect(-20, 100, 180, 200));
+        const element = popup.getElement();
+        element.classList.add(side + "left");
+        const pan = ([x]: [number, number]): typeof map => {
+          const { lng, lat } = map.getCenter();
+          // The mock map draws a degree on 1000 pixels
+          map.jumpTo({ center: [lng + x / 1000, lat] });
+          return map;
+        };
+        vi.mocked<(by: [number, number]) => typeof map>(
+          map.panBy,
+        ).mockImplementation((by) => {
+          const under = element.classList.toggle(side + "top");
+          element.classList.toggle(side + "left", !under);
+          vi.mocked(element.getBoundingClientRect).mockReturnValue(
+            under ? rect(-84, 100, 116, 200) : rect(-20, 100, 180, 200),
+          );
+          return pan(by);
+        });
+        return popup;
+      }
+
+      it("pans once more, and no more than that", () => {
+        const map = mapStub();
+        panPopupIntoView(map, flippingPopup(map), 16);
+
+        expect(map.panBy.mock.calls).toEqual([
+          [[-36, 0], { animate: true }],
+          [[-100, 0], { animate: true }],
+        ]);
+      });
+
+      it("does so at the end of its own pan, not of the resize before", () => {
+        const map = mapStub();
+        map.isMoving.mockReturnValue(true);
+        panPopupIntoView(map, flippingPopup(map), 16);
+        map.emit("moveend");
+        expect(map.panBy).toHaveBeenCalledOnce();
+
+        map.isMoving.mockReturnValue(false);
+        map.emit("moveend");
+        expect(map.panBy).toHaveBeenCalledTimes(2);
+        expect(map.listenerCount("moveend")).toBe(0);
+      });
+
+      it("leaves the map to what stopped the pan on its way", () => {
+        const map = mapStub({ center: [8, 50] });
+        map.isMoving.mockReturnValue(true);
+        panPopupIntoView(map, flippingPopup(map), 16);
+        // Another move took the map somewhere else
+        map.jumpTo({ center: [20, 40] });
+        map.isMoving.mockReturnValue(false);
+        map.emit("moveend");
+
+        expect(map.panBy).toHaveBeenCalledOnce();
+        expect(map.listenerCount("moveend")).toBe(0);
+      });
+
+      it("leaves a popup closed meanwhile alone", () => {
+        const map = mapStub();
+        map.isMoving.mockReturnValue(true);
+        const popup = flippingPopup(map);
+        panPopupIntoView(map, popup, 16);
+        popup.remove();
+        // MapLibre lets go of the element of a popup that closes
+        vi.spyOn(popup, "getElement").mockReturnValue(undefined as never);
+        map.isMoving.mockReturnValue(false);
+        map.emit("moveend");
+
+        expect(map.panBy).toHaveBeenCalledOnce();
+      });
+    });
+
     it("does nothing for a closed popup", () => {
       const map = mapStub();
       const popup = openPopup(map, rect(-50, 100, 900, 300));

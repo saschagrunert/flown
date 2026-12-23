@@ -14,12 +14,21 @@ With --online it also asks the registries whether the digest of each of the
 two images, and of the uv image of the Dockerfile, is still the one of its
 tag, which a tag edited by hand alone leaves behind: docker pulls by the
 digest, whatever the tag next to it says.
-A registry that cannot be reached is a warning, not a failure.
+A registry that cannot be reached is a warning, not a failure. With --base a
+digest that no longer is the one of its tag is a warning too, where that
+commit names the same image already: the registry moved the tag to another
+build, which no commit here did.
 
 An exclude-newer-package entry the cutoff of exclude-newer has passed is a
 warning too: it goes stale with the calendar, not with a commit, and as an
 error it would block every merge and deployment from one day to the next.
 --strict-dates makes it an error, for the weekly run, which gates neither.
+
+--releases asks python.org and nodejs.org whether the exact releases of
+.python-version and .nvmrc have fallen behind: a patch release of that
+Python, or a security release of that major version of Node.js, that has been
+out for a week. Both are taken by hand and Dependabot moves neither, so
+without this nothing says that one was missed. For the weekly run alone.
 
 --fix writes the tag the library and the hook ask for into the two image
 files, with the digest the registry gives for it, then checks as --online
@@ -154,6 +163,12 @@ GITLEAKS_HOOK = re.compile(
     r"[ \t]*rev:[ \t]*(\S+)(?:[ \t]*#[ \t]*frozen:[ \t]*(\S+))?",
     re.MULTILINE,
 )
+# Every release of Python and of Node.js, with the day it came out
+PYTHON_RELEASES = "https://www.python.org/api/v2/downloads/release/"
+NODE_RELEASES = "https://nodejs.org/dist/index.json"
+# How long a release is out before it counts as missed: the time Dependabot
+# waits as well (see dependabot.yml)
+RELEASE_DELAY = timedelta(days=7)
 # An exact release, as .python-version and .nvmrc name one
 EXACT_RELEASE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 # A base image of the Dockerfile and the version of its tag, the part before
@@ -453,7 +468,9 @@ def cutoff_problems_or_warn(pyproject: dict[str, Any], strict: bool) -> list[str
     return unreadable
 
 
-def toolchain_mismatches(pyproject: dict[str, Any]) -> list[str]:
+def toolchain_mismatches(
+    pyproject: dict[str, Any], releases: bool = False
+) -> list[str]:
     """Check every place that names the Python or Node.js version.
 
     CI sets up the versions of .python-version and .nvmrc, the container
@@ -467,6 +484,7 @@ def toolchain_mismatches(pyproject: dict[str, Any]) -> list[str]:
     a test before, and the gzipped size budgets of build.js depend on the
     zlib Node.js bundles and are nearly full. pyproject.toml names the minor
     release of Python, ``engines`` the major version of Node.js or newer.
+    With ``releases`` a newer release that was missed is reported as well.
     """
     problems: list[str] = []
     versions: dict[str, str] = {}
@@ -528,6 +546,92 @@ def toolchain_mismatches(pyproject: dict[str, Any]) -> list[str]:
             for tag in tags
             if tag != wanted
         )
+    if releases:
+        problems.extend(missed_releases())
+    return problems
+
+
+def python_releases(index: Any) -> dict[str, str]:
+    """The day each final release of Python came out, by its version."""
+    return {
+        str(entry["name"]).removeprefix("Python "): str(entry["release_date"])
+        for entry in index
+        if not entry["pre_release"]
+    }
+
+
+def node_security_releases(index: Any) -> dict[str, str]:
+    """The day each security release of Node.js came out, by its version."""
+    return {
+        str(entry["version"]).removeprefix("v"): str(entry["date"])
+        for entry in index
+        if entry["security"]
+    }
+
+
+def ask_index(url: str) -> Any:
+    """One of the two release indexes above, parsed. Raises OSError when it
+    cannot be reached, ValueError when it is no JSON."""
+    try:
+        # https:// only
+        with urllib.request.urlopen(url, timeout=REGISTRY_TIMEOUT) as response:  # noqa: S310
+            return json.load(response)
+    except urllib.error.HTTPError as e:
+        e.close()
+        raise OSError(f"it answered {e.code}") from None
+    except http.client.HTTPException as e:
+        raise OSError(f"the answer was cut short ({e!r})") from None
+
+
+def missed_releases(now: datetime | None = None) -> list[str]:
+    """Check that no release .python-version and .nvmrc should name by now
+    was missed.
+
+    For Python any newer patch release, as python.org does not say which of
+    them fix a security problem; for Node.js only the ones it marks as
+    security releases, of the same major version. An index that cannot be
+    asked or read is a problem too, not a warning: this gates nothing, and
+    read as up to date it would hide the very thing it is here to show.
+    """
+    last_day = ((now or datetime.now(UTC)) - RELEASE_DELAY).date().isoformat()
+    problems = []
+    for file, url, read, parts in (
+        (".python-version", PYTHON_RELEASES, python_releases, 2),
+        (".nvmrc", NODE_RELEASES, node_security_releases, 1),
+    ):
+        try:
+            pinned = (ROOT / file).read_text(encoding="utf-8").strip()
+        except OSError:
+            # Said by toolchain_mismatches, as is a release that is not exact
+            continue
+        if not EXACT_RELEASE.fullmatch(pinned):
+            continue
+        current = [int(part) for part in pinned.split(".")]
+        try:
+            releases = read(ask_index(url))
+        except (OSError, ValueError, LookupError, TypeError) as e:
+            problems.append(f"{url} does not say which releases are out ({e!r})")
+            continue
+        if not releases:
+            problems.append(f"{url} lists no release")
+            continue
+        newer = [
+            [int(part) for part in version.split(".")]
+            for version, day in releases.items()
+            # A day or a timestamp, both of which start with the day
+            if EXACT_RELEASE.fullmatch(version) and day[:10] <= last_day
+        ]
+        missed = max(
+            (v for v in newer if v[:parts] == current[:parts] and v > current),
+            default=None,
+        )
+        if missed is not None:
+            release = ".".join(map(str, missed))
+            problems.append(
+                f"{file} names {pinned}, and {release} has been out since "
+                f"{releases[release][:10]}"
+                + (" with security fixes" if file == ".nvmrc" else "")
+            )
     return problems
 
 
@@ -808,8 +912,27 @@ def uv_image_references() -> list[tuple[str, str | None]]:
     ]
 
 
+def named_at(base: str | None, dockerfile: str, image: str) -> bool:
+    """Whether a file names an image, digest included, at a commit already.
+    False for a commit git does not know, so the check stays an error."""
+    git = shutil.which("git")
+    if not base or git is None:
+        return False
+    try:
+        text = subprocess.run(  # noqa: S603
+            [git, "show", f"{base}:{dockerfile}"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except OSError, subprocess.SubprocessError:
+        return False
+    return image in text
+
+
 def digest_mismatches(
-    images: list[tuple[str, str | None]],
+    images: list[tuple[str, str | None]], base: str | None = None
 ) -> tuple[list[str], list[str]]:
     """Check the digest of each image, by the file that names it, against
     its registry.
@@ -817,18 +940,22 @@ def digest_mismatches(
     The jobs pull by the digest, so a tag edited by hand alone keeps the
     old image running: in a bump of @playwright/test whose browsers did
     not change, every check passed against the release before. Returns the
-    problems, and the warnings for a registry that could not be reached.
+    problems, and the warnings for a registry that could not be reached and
+    for an image ``base`` names already, whose tag the registry moved or
+    dropped since.
     """
-    problems, warnings = [], []
+    problems: list[str] = []
+    warnings: list[str] = []
     for dockerfile, image in images:
         match = IMAGE_REFERENCE.fullmatch(image) if image else None
-        if match is None or match.group("digest") is None:
+        if image is None or match is None or match.group("digest") is None:
             continue
-        reference = image.split("@", 1)[0] if image else ""
+        reference = image.split("@", 1)[0]
         try:
             digest = registry_digest(reference)
         except LookupError as e:
-            problems.append(f"{dockerfile}: {e}")
+            found = warnings if named_at(base, dockerfile, image) else problems
+            found.append(f"{dockerfile}: {e}")
             continue
         except OSError as e:
             warnings.append(
@@ -836,7 +963,8 @@ def digest_mismatches(
             )
             continue
         if digest != match.group("digest"):
-            problems.append(
+            found = warnings if named_at(base, dockerfile, image) else problems
+            found.append(
                 f"{dockerfile} pins {reference} by {match.group('digest')}, the "
                 f"registry gives {digest} for that tag"
             )
@@ -875,6 +1003,12 @@ def main(argv: list[str] | None = None) -> int:
         help="also check the digest of each image against its registry",
     )
     parser.add_argument(
+        "--base",
+        metavar="COMMIT",
+        help="only warn about the digest of an image this commit already "
+        "names: its tag was moved by the registry",
+    )
+    parser.add_argument(
         "--fix",
         action="store_true",
         help="write the tag the library and the hook ask for into the image "
@@ -885,6 +1019,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="fail on an exclude-newer-package entry the cutoff has passed "
         "rather than warn about it",
+    )
+    parser.add_argument(
+        "--releases",
+        action="store_true",
+        help="fail when .python-version or .nvmrc has missed a release",
     )
     parser.add_argument(
         "--uv-requirement",
@@ -911,15 +1050,17 @@ def main(argv: list[str] | None = None) -> int:
     uv_python_problems = uv_python_mismatches()
     image_problems = playwright_image_mismatches()
     version_problems = version_mismatches()
-    toolchain_problems = toolchain_mismatches(pyproject)
+    toolchain_problems = toolchain_mismatches(pyproject, args.releases)
     gitleaks_problems = gitleaks_mismatches()
     digest_problems: list[str] = []
     if args.online or args.fix:
-        digest_problems, digest_warnings = digest_mismatches(image_file_references())
+        digest_problems, digest_warnings = digest_mismatches(
+            image_file_references(), args.base
+        )
         warnings += digest_warnings
         # --fix leaves the uv image alone, so its hint is uv's own
         uv_digest_problems, uv_digest_warnings = digest_mismatches(
-            uv_image_references()
+            uv_image_references(), args.base
         )
         uv_problems += uv_digest_problems
         warnings += uv_digest_warnings

@@ -1,5 +1,7 @@
 """Tests for the link previews: the images and the pages that carry them."""
 
+import base64
+import hashlib
 import os
 import stat
 import struct
@@ -21,14 +23,17 @@ from flown.pipeline import published_airports
 from flown.previews import (
     PREVIEW_HEIGHT,
     PREVIEW_WIDTH,
+    SITE_TITLE,
     DrawnPath,
     PreviewJob,
     encode_path_id,
+    normalize_site_title,
     normalize_site_url,
     page_preview_tags,
     prune_preview_cache,
     render_images,
     render_preview,
+    site_description,
     track_of,
     write_previews,
 )
@@ -651,12 +656,31 @@ def _meta(page, key):
     ]
 
 
+def _assert_runs_its_own_script_alone(page):
+    """The page needs no other file to go on, and its policy allows no other
+    script: the hash is of the text between the tags, as a browser takes it."""
+    tree = lxml_html.fromstring(page)
+    assert tree.xpath("//@src | //link/@href") == []
+    (script,) = [element.text or "" for element in tree.iter("script")]
+    assert "location.replace" in script
+    # The comments stay in the source
+    assert "//" not in script
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    policy = (
+        f"default-src 'none'; script-src 'sha256-{digest}'; "
+        "base-uri 'none'; form-action 'none'"
+    )
+    declared = '//meta[@http-equiv="Content-Security-Policy"]/@content'
+    assert tree.xpath(declared) == [policy]
+
+
 def _write(
     tmp_path,
     site_url,
     paths=None,
     metadata=None,
     ids=None,
+    site_title=SITE_TITLE,
 ):
     paths = paths or [_circuit(), _cross_country()]
     metadata = metadata or [
@@ -676,7 +700,7 @@ def _write(
         },
     ]
     ids = ids if ids is not None else {0: 411100833082, 1: 36}
-    write_previews(tmp_path, paths, metadata, ids, site_url)
+    write_previews(tmp_path, paths, metadata, ids, site_url, site_title)
     return sorted(
         path.relative_to(tmp_path).as_posix()
         for path in tmp_path.rglob("*")
@@ -690,6 +714,23 @@ def fake_images(monkeypatch):
     monkeypatch.setattr(previews, "render_preview", lambda tracks: b"\x89PNG fake")
 
 
+@pytest.mark.parametrize(
+    ("flights", "years", "description"),
+    [
+        (1110, [2024, 2026, 2025], "A map of 1,110 flights from 2024 to 2026"),
+        (1, [2025], "A map of 1 flight in 2025"),
+        (0, [], "A map of flight logs"),
+    ],
+)
+def test_the_site_is_described_by_what_it_shows(flights, years, description):
+    assert site_description(flights, years) == description
+
+
+def test_a_site_without_a_title_has_the_default():
+    assert normalize_site_title(None) == normalize_site_title(" ") == SITE_TITLE
+    assert normalize_site_title(" Flights\n from EDAQ ") == "Flights from EDAQ"
+
+
 class TestWritePreviews:
     def test_a_page_and_an_image_for_every_year_and_flight(self, tmp_path):
         files = _write(tmp_path, SITE)
@@ -697,6 +738,7 @@ class TestWritePreviews:
         flight = encode_path_id(411100833082)
         assert files == sorted(
             [
+                "404.html",
                 "preview.png",
                 "y/2025.html",
                 "y/2025.png",
@@ -726,15 +768,26 @@ class TestWritePreviews:
         assert _meta(page, "og:image:width") == ["1200"]
         assert _meta(page, "og:image:height") == ["630"]
         assert _meta(page, "twitter:card") == ["summary_large_image"]
-        assert _meta(page, "og:title") == ["EDAQ Halle-Oppin (2025) · Flown"]
-        assert _meta(page, "og:description") == [
-            "Flown in 2025 in D-EAGJ DA20, on the map"
+        assert _meta(page, "og:title") == [
+            "Flight from EDAQ Halle-Oppin (2025) · Flown"
         ]
-        # No script, and nothing loaded
-        assert "<script" not in page
-        assert tree.xpath('//meta[@http-equiv="Content-Security-Policy"]/@content') == [
-            "default-src 'none'; base-uri 'none'; form-action 'none'"
-        ]
+        assert _meta(page, "og:description") == ["8 nm with D-EAGJ (DA20)"]
+        # The refresh is for a browser without scripts: with them it would
+        # drop the view of the link, which the script passes on
+        assert tree.xpath("//noscript/meta/@http-equiv") == ["refresh"]
+        _assert_runs_its_own_script_alone(page)
+
+    @pytest.mark.usefixtures("fake_images")
+    @pytest.mark.parametrize(("site_url", "home"), [(SITE, f"{SITE}/"), (None, "../")])
+    def test_a_missing_page_sends_the_browser_to_the_map(
+        self, tmp_path, site_url, home
+    ):
+        # The page of a flight that left the site: 404.html is served at its
+        # address
+        _write(tmp_path, site_url)
+        page = (tmp_path / "404.html").read_text()
+        _assert_runs_its_own_script_alone(page)
+        assert lxml_html.fromstring(page).xpath("//a/@href") == [home]
 
     @pytest.mark.usefixtures("fake_images")
     def test_a_route_is_named_by_both_airports(self, tmp_path):
@@ -756,10 +809,19 @@ class TestWritePreviews:
         assert _meta(page, "og:image") == [f"{SITE}/y/2026.png"]
         assert _meta(page, "og:description") == ["1 flight of 2026 on the map"]
 
+    def test_every_page_ends_its_title_on_the_name_of_the_site(self, tmp_path):
+        files = _write(tmp_path, None, site_title="A & B")
+        for name in files:
+            page = (tmp_path / name).read_text()
+            title = lxml_html.fromstring(page).findtext(".//title")
+            assert title is not None
+            assert title.endswith(" · A & B")
+
     def test_without_a_site_url_no_image_and_no_url(self, tmp_path):
         files = _write(tmp_path, None)
 
         assert not [name for name in files if name.endswith(".png")]
+        files.remove("404.html")
         for name in files:
             page = (tmp_path / name).read_text()
             assert _meta(page, "og:image") == []
@@ -783,12 +845,14 @@ class TestWritePreviews:
         _write(tmp_path, SITE, [_circuit()], metadata, {0: 1})
 
         page = (tmp_path / "f" / "1.html").read_text()
-        assert "<script" not in page
+        # The one script is the page's own
+        _assert_runs_its_own_script_alone(page)
+        assert "<script>alert" not in page
         assert "<b>" not in page
         title = f"{start} → EDDC Dresden (2025) · Flown"
         assert _meta(page, "og:title") == [title]
         assert lxml_html.fromstring(page).findtext(".//title") == title
-        assert _meta(page, "og:description") == ["Flown in 2025 in D-<b>, on the map"]
+        assert _meta(page, "og:description") == ["8 nm with D-<b>"]
 
     def test_a_flight_without_airports(self, tmp_path):
         metadata = [{"year": 2025, "airport_name": "", "start_point": [0, 0, 0]}]
@@ -796,7 +860,57 @@ class TestWritePreviews:
 
         page = (tmp_path / "f" / "1.html").read_text()
         assert _meta(page, "og:title") == ["A flight of 2025 · Flown"]
-        assert _meta(page, "og:description") == ["Flown in 2025, on the map"]
+        assert _meta(page, "og:description") == ["8 nm"]
+
+    @pytest.mark.parametrize(
+        ("markers", "title"),
+        [
+            (("EDAQ A", "EDAQ A"), "Round trip from EDAQ A (2025) · Flown"),
+            (("EDAQ A", "EDDC B"), "EDAQ A → EDDC B (2025) · Flown"),
+            # The other end is unknown, which is no round trip
+            (("EDAQ A", None), "Flight from EDAQ A (2025) · Flown"),
+            ((None, "EDDC B"), "Flight to EDDC B (2025) · Flown"),
+        ],
+    )
+    def test_a_title_says_what_kind_of_flight_it_was(self, tmp_path, markers, title):
+        metadata = [
+            {
+                "year": 2025,
+                "airport_name": "",
+                "airport_markers": markers,
+                "start_point": [0, 0, 0],
+            }
+        ]
+        _write(tmp_path, None, [_circuit()], metadata, {0: 1})
+        assert _meta((tmp_path / "f" / "1.html").read_text(), "og:title") == [title]
+
+    @pytest.mark.parametrize(
+        ("path", "description"),
+        [
+            (_path((51.0, 12.0), (52.0, 12.0), step=3900.0), "60 nm"),
+            (_path((51.0, 12.0), (52.0, 12.0), step=600.0), "60 nm in 10 min"),
+            (
+                _path((51.0, 12.0), (52.0, 12.0), (53.0, 12.0), step=600.0),
+                "120 nm in 20 min",
+            ),
+            (
+                _path(*((51.0 + i / 10, 12.0) for i in range(14)), step=300.0),
+                "78 nm in 1 h 05 min",
+            ),
+            # Standing still at either end is not in the year file, so the
+            # time the logger ran there is not told
+            (
+                _path((51.0, 12.0), (51.0, 12.0), (52.0, 12.0), (52.0, 12.0), step=60),
+                "60 nm in 1 min",
+            ),
+            (_path((51.0, 12.0), (51.0, 12.0)), "On the map"),
+        ],
+    )
+    def test_the_figures_are_those_of_the_year_file(self, tmp_path, path, description):
+        metadata = [{"year": 2025, "airport_name": "", "start_point": [0, 0, 0]}]
+        _write(tmp_path, None, [path], metadata, {0: 1})
+        page = (tmp_path / "f" / "1.html").read_text()
+        assert _meta(page, "og:description") == [description]
 
     @pytest.mark.usefixtures("fake_images")
     def test_no_date_finer_than_the_year(self, tmp_path):
@@ -809,7 +923,7 @@ class TestWritePreviews:
                 "timestamp": "2025-03-15T10:00:00Z",
             }
         ]
-        published_airports([_circuit()], metadata, [0])
+        published_airports([_circuit()], metadata, [0], 0, [None])
         _write(tmp_path, SITE, [_circuit()], metadata, {0: 1})
 
         assert "EDAQ Halle-Oppin" in (tmp_path / "f" / "1.html").read_text()
@@ -821,7 +935,7 @@ class TestWritePreviews:
     def test_a_path_without_a_year_gets_no_page(self, tmp_path):
         metadata = [{"airport_name": "", "start_point": [0, 0, 0]}]
         files = _write(tmp_path, None, [_circuit()], metadata, {0: 1})
-        assert files == []
+        assert files == ["404.html"]
 
 
 class TestPagePreviewTags:

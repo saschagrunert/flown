@@ -118,16 +118,19 @@ export const COLUMNS: readonly Column[] = [
     title: "Flight time",
     numeric: true,
     value: (row) => row.totals?.seconds,
-    // As the statistics write it: a logbook's "1:25" reads as a time of day
+    // As the statistics write it, in short: "1 h 25 min" was wider than the
+    // rail has room for, and a logbook's "1:25" reads as a time of day
     text: (row) => {
       const seconds = row.totals?.seconds;
-      return seconds === undefined ? MISSING : formatFlightTime(seconds);
+      return seconds === undefined
+        ? MISSING
+        : formatFlightTime(seconds).replace(" h", "h").replace(" min", "m");
     },
   },
   {
     key: "distance",
     label: "nm",
-    title: "Distance (nm)",
+    title: "Distance in nautical miles",
     numeric: true,
     value: distanceNm,
     text: (row) => figure(distanceNm(row)),
@@ -135,7 +138,7 @@ export const COLUMNS: readonly Column[] = [
   {
     key: "altitude",
     label: "Alt ft",
-    title: "Highest altitude (ft MSL)",
+    title: "Highest altitude in feet above sea level",
     numeric: true,
     value: (row) => row.path.max_altitude_ft,
     text: (row) => figure(row.path.max_altitude_ft),
@@ -231,22 +234,30 @@ export function nextSort(sort: ListSort | null, key: string): ListSort | null {
 
 /**
  * The table's rows: the first cell is the flight's checkbox, which adds it
- * to the selection or takes it out, and its button
+ * to the selection or takes it out, and its button, whose name goes on
+ * after the route it shows, as dozens of flights share one. The cell heads
+ * its row, which a screen reader says ahead of each figure, so it is named
+ * by the route alone rather than by all it holds.
  */
 function rowsHtml(rows: FlightRow[]): string {
   let html = "";
   for (const row of rows) {
     const id = row.path.id;
+    const label = escapeHtml(flightLabel(row.path, row.totals?.km));
     html += "<tr>";
     for (const [i, column] of COLUMNS.entries()) {
       const text = escapeHtml(column.text(row));
       const detail = column.detail?.(row);
       html +=
         i === 0
-          ? '<th scope="row">' +
-            pickBox(id, escapeHtml(flightLabel(row.path, row.totals?.km))) +
+          ? '<th scope="row" aria-label="' +
+            text +
+            '">' +
+            pickBox(id, label) +
             '<button type="button" class="flight-btn" data-path-id="' +
             id +
+            '" aria-label="' +
+            label +
             '" aria-pressed="false">' +
             text +
             "</button></th>"
@@ -307,6 +318,8 @@ export class FlightList {
    */
   private picks: PickList = { order: [], anchor: null };
   private sort: ListSort | null = null;
+  /** Whether the list has opened with rows, and shown the first one selected */
+  private opened = false;
   private readonly unsubscribe: (() => void)[] = [];
   /** Removes the listeners on the page's own elements */
   private readonly listeners = new AbortController();
@@ -325,7 +338,7 @@ export class FlightList {
           '<span class="flights-count" role="status"></span>' +
           "</div>" +
           '<div class="flights-scroll">' +
-          '<table class="flights-table"><thead>' +
+          '<table class="flights-table" aria-labelledby="flights-tab"><thead>' +
           headerHtml() +
           "</thead><tbody></tbody></table></div>",
       );
@@ -451,15 +464,31 @@ export class FlightList {
   /**
    * Write the rows again if the list is open and its filter or the
    * airports changed. Closed, a Shift range starts afresh: the click it
-   * began at is out of mind.
+   * began at is out of mind. As it opens, the first selected flight comes
+   * into view: of a link to one, the list showed everything but that.
    */
   update(): void {
     const app = this.app;
-    const data = app.currentData;
     if (!app.statsPanelVisible || !app.flightListVisible || !this.body) {
       this.picks.anchor = null;
+      this.opened = false;
       return;
     }
+    this.updateRows();
+    if (this.opened || !this.rows.length) return;
+    this.opened = true;
+    // Once the rail is laid out, whose tab may not be shown yet
+    requestAnimationFrame(() =>
+      this.body
+        ?.querySelector('[aria-pressed="true"]')
+        ?.closest("tr")
+        ?.scrollIntoView({ block: "center" }),
+    );
+  }
+
+  private updateRows(): void {
+    const app = this.app;
+    const data = app.currentData;
     const view = data
       ? datasetIndex(data).filter(app.selectedYear, app.selectedAircraft)
       : null;
@@ -473,7 +502,7 @@ export class FlightList {
     this.view = view;
     this.airports = siteData.airports;
     // No Year column while one year is shown (see wrapped.css)
-    this.body.parentElement!.classList.toggle(
+    this.body!.parentElement!.classList.toggle(
       "one-year",
       app.selectedYear !== "all",
     );

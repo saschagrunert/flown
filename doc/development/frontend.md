@@ -58,6 +58,10 @@ the flights is in [Rendering](rendering.md) and [Heat](heat.md), the tests in
   loaded or did not run: it runs where the app's module does not. Should it not
   arrive itself, `styles.css` shows `#stall-hint` after half a minute without a
   map
+- **`forward.js`** in `flown/templates/`, a classic script as well, which
+  `flown/previews.py` writes into the link preview pages and `404.html` without
+  its comments, to go to the map (see
+  [Link previews](../output.md#link-previews)). It is no file of the site
 - **Build output** in `flown/static/` (`mapApp.bundle.js`, `features.bundle.js`,
   `wrapped.bundle.js`, `search.bundle.js`, `phone.bundle.js`,
   `extras.bundle.js`, `local.bundle.js`, `shared.bundle.js`,
@@ -118,29 +122,30 @@ the phone's bar and its sheet (`ui/mobileBar.ts`, `ui/mobileSheet.ts`), which a
 phone asks for as its page starts and mounts once the managers are there
 (`MapApp.followMobileBar`), the columns hidden in the phone layout meanwhile; a
 desktop fetches it only when its window turns into the phone layout.
-`extras.bundle.js` holds what no first visit needs: the packing of the tokens of
-shared links for Copy link (`state/shareTokenPack.ts`), which every page fetches
-once it has a moment and pointing at a share control fetches ahead (a press
-before it hands the clipboard a promise of the link with its token); the export
-of the map as an image (`ui/mapExport.ts`), which the first export fetches, the
-Export control's busy state staying in the app; and the list of flights of an
-airport's popup (`ui/airportFlights.ts`), with what a click on a flight says
-over the heat alone (`ui/pickingHint.ts`). The feature bundle is fetched ahead
-of a press as well, once a pointer has rested for 300 ms on a control that needs
-it (Replay, the tour, the cross-section, 3D, Satellite, in the columns or the
-phone's sheet) or on a row that picks a flight, or the keyboard focuses one, and
-once a pointer rests on a flight on the map or a tap shows one's values
-(`prepareOnIntent` in `ui/lazyBundles.ts`, `HoverPaths.prepare`), rather than
-ahead of every visit. A touch on a control fetches nothing ahead, as its tap
-follows, and neither does a control that cannot act (`aria-disabled`); the same
-rules hold for Wrapped's button and the share controls. The reading of a token
-(`state/shareToken.ts`) is the first visit's: a link with one is read before
-anything else reads it. `local.bundle.js` holds Your flights
-(`ui/localFlights.ts`, what it says in `ui/localMessages.ts`): the panel that
-takes the KML files a visitor drops on the page, the reading of a drop with the
-folders in it (`ui/localDrop.ts`), the store of those files and of what is built
-from them in the browser (`services/localStore.ts`), the page's side of the
-build (`services/localBuild.ts`), the sheet over the map while files are dragged
+`extras.bundle.js` holds what no first visit needs: the short links and tokens
+of shared links for Copy link (`ui/shareLink.ts`, `state/shareTokenPack.ts`),
+which every page fetches once it has a moment and pointing at a share control
+fetches ahead (a press before it hands the clipboard a promise of the link with
+its token); the export of the map as an image (`ui/mapExport.ts`), which the
+first export fetches, the Export control's busy state staying in the app; and
+the list of flights of an airport's popup (`ui/airportFlights.ts`), with what a
+click on a flight says over the heat alone (`ui/pickingHint.ts`). The feature
+bundle is fetched ahead of a press as well, once a pointer has rested for 300 ms
+on a control that needs it (Replay, the tour, the cross-section, 3D, Satellite,
+in the columns or the phone's sheet) or on a row that picks a flight, or the
+keyboard focuses one, and once a pointer rests on a flight on the map or a tap
+shows one's values (`prepareOnIntent` in `ui/lazyBundles.ts`,
+`HoverPaths.prepare`), rather than ahead of every visit. A touch on a control
+fetches nothing ahead, as its tap follows, and neither does a control that
+cannot act (`aria-disabled`); the same rules hold for Wrapped's button and the
+share controls. The reading of a token (`state/shareToken.ts`) is the first
+visit's: a link with one is read before anything else reads it.
+`local.bundle.js` holds Your flights (`ui/localFlights.ts`, what it says in
+`ui/localMessages.ts`): the panel that takes the KML files a visitor drops on
+the page, the reading of a drop with the folders in it (`ui/localDrop.ts`), the
+store of those files and of what is built from them in the browser
+(`services/localStore.ts`), the page's side of the build
+(`services/localBuild.ts`), the sheet over the map while files are dragged
 across it (`ui/fileDrop.ts`) and the start of a page that shows those flights
 (`ui/localStart.ts`), which has what it asks about the dataset kept in common
 with the panel (`ui/localDataset.ts`); the app carries the button, its row in
@@ -165,12 +170,14 @@ CDN in it.
 
 `yearPreload.bundle.js` (`yearPreload.ts`) is a build of its own as well, and
 the one classic script among them: the page runs it right after `map_config.js`,
-ahead of the modules, and it preloads the file of the year the page opens on,
-which the app would only ask for once MapLibre and the map's style have loaded.
-It reads the year as the app will (`StateManager.loadState`), from a shared
-link's token, the link, or the saved state, and takes a few lines of
-`state/shareToken.ts` along for it. Every visit waits for it, so nothing else
-belongs in there.
+ahead of the modules, and it requests the file of the year the page opens on,
+which the app would only ask for once MapLibre and its own code have loaded. The
+request is left on the window (`earlyFiles`) for the loader to take: WebKit does
+not hand a `<link rel="preload">` that is still arriving to a later `fetch`, and
+downloaded the year twice on a slow line. It reads the year as the app will
+(`StateManager.loadState`), from a shared link's token, the link, or the saved
+state, and takes a few lines of `state/shareToken.ts` along for it. Every visit
+waits for it, so nothing else belongs in there.
 
 ### Pyodide
 
@@ -228,7 +235,7 @@ into `flown/static/vendor/`, which is what the published page loads them from
 (html-to-image with `import()`, on the first export, as one module that
 `scripts/vendor.js` bundles from the package's own), and the country flags of
 `flag-icons` into `flown/static/flags/` (`scripts/vendor.js`). All of it is
-gitignored, and `make clean` removes it. MapLibre is copied with six fixes made
+gitignored, and `make clean` removes it. MapLibre is copied with five fixes made
 to its minified code (`VENDOR_PATCHES`): two for bugs of 6.10, where tiles under
 a camera that looks at a point above the relief (the chase view) were culled and
 a GeoJSON tile that loads empty kept the raw data of before, one for WebKit on
@@ -236,9 +243,8 @@ Linux (WebKitGTK and WPE, the WebKit of the e2e tests), whose page process
 crashed or hung as MapLibre's worker took apart an elevation tile it was sent as
 an ImageBitmap: there the tile is read into plain pixels on the main thread
 first, as MapLibre does where OffscreenCanvas is missing (every other browser
-keeps the bitmap), one that starts the worker from the URL the page preloads,
-without the `?v=` version MapLibre adds since 6.13, and two that let MapLibre's
-worker read a GeoJSON source from a `blob:` URL without the main thread (see
+keeps the bitmap), and two that let MapLibre's worker read a GeoJSON source from
+a `blob:` URL without the main thread (see
 [The heat sources and the year worker](heat.md#the-heat-sources-and-the-year-worker)).
 Each fix has to find its code exactly once, or the build fails: after a bump of
 MapLibre, drop the fix it has made unnecessary, or match its code again. Its
@@ -254,6 +260,21 @@ and any one export visits a handful, so `site_assets.py` publishes only the
 countries the flights touched and lists them in `metadata.json`. A site
 generated from a `pip install`, which has no `static/flags/`, publishes none and
 the statistics rail falls back to the ISO country code.
+
+## Words on the page
+
+One name for one thing, so nobody has to work out whether two are the same:
+
+- A **flight**, never a trip or a journey.
+- The **home base**, the airport most flights of the filter start or end at. A
+  badge or a tag beside an airport's name says Home alone.
+- A length of time is "48 min", "1 h 05 min" or, from ten hours in a caption,
+  "51 h" (`formatFlightTime` in `utils/statsFormat.ts` for the time flown,
+  `formatDuration` in `utils/duration.ts` for a part of it). The flight list has
+  room for "1h 05m" alone (`ui/flightList.ts`). Only what runs as a clock, such
+  as a replay or the axis of a chart, reads "1:05" (`formatTime`).
+- Heights are **above sea level** or **above ground**. MSL and AGL are for where
+  there is no room, such as the altitude profile and the cross-section.
 
 ## Stylesheets
 

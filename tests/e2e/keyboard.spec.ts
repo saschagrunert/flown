@@ -110,7 +110,7 @@ test.describe("Keyboard", () => {
     await page.keyboard.press("Enter");
 
     const popup = mapPopup(page);
-    await expect(popup).toContainText("Runways");
+    await expect(popup).toContainText("Runways, by share of touchdowns");
     await expect(popup).toContainText(/RWY \d{2}[LCR]? · \d+%/);
   });
 
@@ -223,6 +223,34 @@ test.describe("Keyboard", () => {
     await expect(modal).toBeHidden();
     await expectMarkersInert(page, false);
     await expect(page.locator("#wrapped-btn")).toBeFocused();
+  });
+
+  test("an airport crowded by its neighbours has a full target while it has the focus", async ({
+    page,
+  }) => {
+    // 1280 x 800 at 200% zoom, with every year
+    await page.setViewportSize({ width: 640, height: 400 });
+    await gotoApp(page, "/?y=all");
+    const buttons = page.locator(
+      ".airport-marker-root:not([hidden]) .airport-marker-container:not([inert])",
+    );
+    const widths = (): Promise<number[]> =>
+      buttons.evaluateAll((all) =>
+        all.map((button) => button.getBoundingClientRect().width),
+      );
+    // Some are smaller than a finger is asked for, none than its dot
+    await expect
+      .poll(async () => Math.min(...(await widths())))
+      .toBeLessThan(24);
+    const all = await widths();
+    expect(Math.min(...all)).toBeGreaterThanOrEqual(6);
+
+    const crowded = buttons.nth(all.indexOf(Math.min(...all)));
+    await page.keyboard.press("Tab");
+    await crowded.focus();
+    await expect
+      .poll(async () => (await crowded.boundingBox())!.width)
+      .toBe(24);
   });
 });
 

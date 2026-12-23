@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import zipfile
@@ -351,6 +352,22 @@ class TestFileCollection:
         )
         assert len(mock_create.call_args[0][0]) == 3
 
+    def test_logs_of_other_formats_in_a_directory_are_counted(self, workspace, caplog):
+        """Their flights would be missing without a word. Not named: the names
+        may hold dates, and the log of a public build is there for anyone."""
+        input_dir, _, output_dir = workspace
+        nested = input_dir / "2025"
+        nested.mkdir()
+        for name in ("track.gpx", "2025/track.GPX", "2025/track.igc", "notes.txt"):
+            (input_dir / name).write_text("x")
+
+        _run([str(input_dir), "--output-dir", str(output_dir)])
+
+        said = [message for message in caplog.messages if "Not reading" in message]
+        assert len(said) == 1
+        assert "2 .gpx, 1 .igc file(s)" in said[0]
+        assert "track" not in said[0]
+
 
 class TestOutputHandling:
     def test_output_dir_option_and_creation(self, workspace):
@@ -403,6 +420,37 @@ class TestOutputHandling:
         assert err.count("\n") == 1
         assert err.startswith("Error: ")
         assert "Traceback" not in err
+
+    def test_a_sigterm_runs_the_cleanup(self, workspace, capsys):
+        """It killed the process, and the workers and stages stayed."""
+        _, kml, out = workspace
+        cleaned = []
+
+        def build(*_args, **_kwargs):
+            try:
+                os.kill(os.getpid(), signal.SIGTERM)
+            finally:
+                cleaned.append(True)
+
+        # What the test runner has set, not to be killed where main() sets none
+        def ignore(*_args):
+            pass
+
+        before = signal.signal(signal.SIGTERM, ignore)
+        try:
+            with (
+                patch("sys.argv", ["flown", str(kml), "--output-dir", str(out)]),
+                patch("flown.pipeline.build_site", side_effect=build),
+                pytest.raises(SystemExit) as exc_info,
+            ):
+                main()
+        finally:
+            handler = signal.signal(signal.SIGTERM, before)
+        assert exc_info.value.code == 143
+        assert capsys.readouterr().err == "Error: Terminated\n"
+        assert cleaned == [True]
+        # Back to the one before the run
+        assert handler is ignore
 
     def test_a_usage_error_exits_with_2(self, capsys):
         with (

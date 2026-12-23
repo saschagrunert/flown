@@ -162,7 +162,7 @@
   --icon-md: 20px;
   --icon-lg: 24px;
   /* Between a figure and the small unit set against it ("5,118.2 nm",
-     "51h 38m"). A word space was too wide for type that size and made the
+     "51 h 38 min"). A word space was too wide for type that size and made the
      unit read as a separate word; em, so it follows the unit's own size. */
   --unit-gap: 0.18em;
   --edge-gap: 10px;
@@ -179,6 +179,9 @@
   /* Mobile chrome: the bottom bar and the rows inside the sheet */
   --mobile-bar-h: 56px;
   --sheet-row-h: 56px;
+  /* The summary of the flights over the bar, where a phone shows it (see
+     .phone-shortcuts in phone.css): the start view stays clear of it */
+  --summary-h: 0px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -217,6 +220,11 @@
 @media (pointer: coarse) {
   :root {
     --btn-min-height: 44px;
+  }
+}
+@media (max-width: 767.98px) and (min-height: 600px) {
+  :root {
+    --summary-h: var(--btn-min-height);
   }
 }
 
@@ -281,16 +289,17 @@ body {
   background: var(--color-map-bg);
   overscroll-behavior: none;
 }
+/* A page pinched larger is dragged with a finger on the map too
+   (followPageZoom in ui/appChrome.ts); the root still keeps the browser from
+   pulling it down to reload */
+.page-zoomed,
+.page-zoomed #map {
+  overscroll-behavior: auto;
+}
 /* The landmark around the map and what is said over it, without a box:
    each of them is laid out against the page as before */
 main {
   display: contents;
-}
-
-.noscript-message {
-  color: var(--color-text);
-  text-align: center;
-  margin-top: calc(var(--space-lg) + var(--space-base));
 }
 
 /* Screen reader only content */
@@ -445,6 +454,9 @@ button[aria-busy="true"] .icon {
   );
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* A column is as wide as its widest group: beside a narrower one a press
+     goes to the map or the panel that shows there */
+  pointer-events: none;
   /* Shorter than the column, it scrolls, and it used to stop dead at the
      bottom of the screen with nothing to say the last control was still
      below. The same fade the statistics panel carries; MapApp drops
@@ -456,6 +468,17 @@ button[aria-busy="true"] .icon {
     #000 calc(100% - var(--space-md)),
     transparent 100%
   );
+}
+.control-column > * {
+  pointer-events: auto;
+}
+/* Not where it scrolls (utils/scrollFade.ts): the scrollbar is the column's
+   own, and a mouse that pressed it dragged the map. A finger scrolls the
+   groups, and has no scrollbar to take hold of. */
+@media (any-pointer: fine) {
+  .control-column.is-scrollable {
+    pointer-events: auto;
+  }
 }
 /* Every fade of a scrolled panel goes at its end, the statistics panel's
    too: one rule (the popup's list of flights has its own, extras.css) */
@@ -737,7 +760,7 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
    takes over. The rail pushes the left column past it, and the chip,
    centred on the window, ran over the column's top group up to 1280 px:
    it is centred on the map beside the rail, as the replay panel is, and
-   compacts with the columns (below 1054 px it stands under the filters).
+   compacts with the columns (below 1080 px it stands under the filters).
    The phone's statistics sheet reaches it, and the chip moves aside into
    the sheet's header then (see the mobile layout); the sheets of a phone
    held sideways stand over it, and it steps aside for them and for an
@@ -767,7 +790,39 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
 .stats-open #selection-chip {
   left: calc(50% + var(--stats-rail-w) / 2);
 }
+/* It stands between the two columns, and names a flight by its airports, which
+   can have long names and no codes: "Bad Neuenahr-Ahrweiler → Langenlonsheim"
+   ran over the groups of both. So it takes no more than the room between them
+   (--column-room, a column with its gap to the edge), and the count is cut
+   short for the rest. */
+@media (min-width: 768px) and (min-height: 480.02px) {
+  #selection-chip {
+    --column-room: calc(
+      172px + var(--edge-gap) + max(var(--safe-left), var(--safe-right)) +
+        var(--space-xs)
+    );
+    box-sizing: border-box;
+    max-width: calc(100vw - 2 * var(--column-room));
+  }
+  .stats-open #selection-chip {
+    max-width: calc(100vw - var(--stats-rail-w) - 2 * var(--column-room));
+  }
+}
+/* From here the left column beside the rail has its labels, and it stands
+   farther from the rail than the right one does from the edge */
+@media (min-width: 1280px) and (min-height: 480.02px) {
+  .stats-open #selection-chip {
+    --column-room: calc(
+      172px + var(--space-lg) + max(var(--safe-left), var(--safe-right)) +
+        var(--space-sm)
+    );
+  }
+}
+/* However wide the window, a flight's route takes no more of the map than the
+   longest count does; under 1320 px, where the aircraft goes as the other
+   words do (.selection-chip-word), it is cut shorter still. */
 #selection-chip-count {
+  max-width: 48ch;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -804,6 +859,22 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
    says "2 flights" there */
 @media (max-width: 339.98px) {
   .selection-chip-tail {
+    display: none;
+  }
+}
+/* A flight's route is longer than a count: "EDAQ → EDDP" was cut on a phone
+   under 375 px, with share mode's mark or without, and beside the labels of
+   the buttons between the search box and the filters. */
+@media (max-width: 374.98px) {
+  #selection-chip:has(.selection-chip-word) {
+    gap: var(--space-xs);
+    max-width: calc(100vw - var(--space-sm) * 2);
+    padding-left: var(--space-sm);
+    font-size: var(--text-sm);
+  }
+}
+@media (min-width: 768px) and (max-width: 1099.98px) and (min-height: 480.02px) {
+  #selection-chip:has(.selection-chip-word) .control-label {
     display: none;
   }
 }
@@ -1173,6 +1244,9 @@ body.stats-open #left-buttons {
   .is-sharing button .control-label {
     display: none;
   }
+  #selection-chip-count {
+    max-width: 26ch;
+  }
   .is-sharing #selection-chip-mode {
     display: flex;
     color: var(--color-accent-blue);
@@ -1181,7 +1255,7 @@ body.stats-open #left-buttons {
     border-color: var(--color-accent-blue);
   }
 }
-/* Below about 1054 px the map beside the rail is narrower than the chip and
+/* Below about 1080 px the map beside the rail is narrower than the chip and
    the two columns, and the chip, centred on it, ran into the filters; so
    did "3 flights, 1 hidden" with its icons below about 900 px beside the
    left column. It stands after the left column's icons (each 16 px in its
@@ -1189,8 +1263,10 @@ body.stats-open #left-buttons {
    (each a control's height in its row's padding, in the group's padding
    and border), where the right column is icons alone. It stops short of
    them, as wide as their group: "123 flights, 45 not in 2024" ran over
-   them, and the count takes a second line instead. */
-@media (min-width: 768px) and (max-width: 1053.98px) and (min-height: 480.02px) {
+   them, and the count takes a second line instead. A finger's buttons are wider,
+   and centred they cut the route "EDAQ → EDDP" up to about 1100 px. */
+@media (min-width: 768px) and (max-width: 1079.98px) and (min-height: 480.02px),
+  (pointer: coarse) and (min-width: 768px) and (max-width: 1119.98px) and (min-height: 480.02px) {
   .stats-open #selection-chip {
     top: calc(
       var(--edge-gap) + var(--safe-top) + var(--btn-min-height) * 2 +
@@ -1213,9 +1289,8 @@ body.stats-open #left-buttons {
   }
 }
 /* A finger's four buttons left share mode's count 30 px there on a tablet
-   held upright, and it read "3 f…"; centred on the map from 1054 px, they
-   ran over the filters up to about 1090 px. So the chip goes without its
-   Replay, which the left column has too. */
+   held upright, and it read "3 f…". So the chip goes without its Replay,
+   which the left column has too. */
 @media (pointer: coarse) and (min-width: 768px) and (max-width: 1099.98px) and (min-height: 480.02px) {
   .stats-open .is-sharing #selection-replay-btn {
     display: none;
@@ -1227,7 +1302,8 @@ body.stats-open #left-buttons {
    ========================================================================== */
 #loading,
 #serve-hint,
-#stall-hint {
+#stall-hint,
+.noscript-message {
   position: fixed;
   top: 50%;
   left: 50%;
@@ -1301,10 +1377,16 @@ body:not([data-start-failure], .from-file, :has(.noscript-message))
    run unless told to: then there is a map, and MapLibre has given its
    container the class. */
 #serve-hint,
-#stall-hint {
+#stall-hint,
+.noscript-message {
   white-space: normal;
   width: max-content;
   max-width: min(30em, calc(100vw - 2 * var(--space-base)));
+}
+/* Over the map as the others are: in the flow, the map's background covered
+   it. There at once, as nothing else will come. */
+.noscript-message {
+  display: block;
 }
 .from-file:not([data-start-failure]) #map:not(.maplibregl-map) ~ #serve-hint {
   display: block;
@@ -1410,6 +1492,8 @@ main > #map .maplibregl-ctrl-bottom-right {
 .airport-code:focus-visible > * {
   outline: var(--focus-ring);
   outline-offset: 1px;
+  /* Round the dot, also where a neighbour leaves its button less room */
+  --marker-target: 24px;
   /* Dark on both sides of the ring: over the heat, and round the chip of the
      home airport, the ring alone was light blue on light blue */
   box-shadow: 0 0 0 5px var(--color-map-bg);
@@ -1606,6 +1690,11 @@ main > #map .maplibregl-ctrl-bottom-right {
   justify-content: center;
   width: var(--marker-target);
   height: var(--marker-target);
+  /* The dot takes a press however little room its neighbours leave it, and
+     the button is never smaller: one without a size is skipped by some
+     screen readers */
+  min-width: var(--marker-size);
+  min-height: var(--marker-size);
 }
 /* An airport's code (ui/airportLabels.ts), a part of its button: a chip
    at the end of an arm turned round the middle of the dot and turned
@@ -2067,7 +2156,8 @@ main > #map .maplibregl-ctrl-bottom-right {
 
   /* No colour legend over a phone's map, where the altitude's took a
      sixth of its height and covered the popups in its corner: the Layers
-     sheet shows the ramp of each colour layer beside its switch */
+     sheet shows the ramp of each colour layer beside its switch, with its
+     ends while the layer is on (scaleEnds in ui/mobileBar.ts) */
   .color-legend:not([hidden]) {
     display: none;
   }
@@ -2602,7 +2692,11 @@ main > #map .maplibregl-ctrl-bottom-right {
 #layers-disclosure[aria-expanded="true"] .icon {
   transform: rotate(180deg);
 }
-.control-group:has(#layers-disclosure[aria-expanded="false"]) > :not(h2) {
+/* By their names, not `:not(h2)`: with a subject that any element can be,
+   Chromium restyles the whole page for every text that changes anywhere,
+   the clock of a replay in each frame */
+.control-group:has(#layers-disclosure[aria-expanded="false"])
+  > :is(.control-row, .control-sep) {
   display: none;
 }
 #tools-menu summary::after {

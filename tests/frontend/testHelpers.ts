@@ -241,11 +241,13 @@ interface MockManagers {
   };
   touchClock: TouchClock;
   pathSelection: {
+    siteTitle: string;
     togglePathSelection: Mock;
     selectPathsByAirport: Mock;
     clearSelection: Mock;
     toggleIsolateSelection: Mock;
     updateIsolateButton: Mock;
+    updateSelectionChip: Mock;
     selectFlight: Mock;
     pickFromList: Mock;
     markSelected: Mock;
@@ -487,11 +489,13 @@ function createMockManagers(): MockManagers {
     },
     touchClock: new TouchClock(),
     pathSelection: {
+      siteTitle: "Flown",
       togglePathSelection: vi.fn(),
       selectPathsByAirport: vi.fn(),
       clearSelection: vi.fn(),
       toggleIsolateSelection: vi.fn(),
       updateIsolateButton: vi.fn(),
+      updateSelectionChip: vi.fn(),
       selectFlight: vi.fn(),
       pickFromList: vi.fn(),
       markSelected: vi.fn(), // replaced below once the app exists

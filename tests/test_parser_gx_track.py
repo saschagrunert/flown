@@ -263,6 +263,27 @@ class TestParseGxTrack:
         assert kept == real
 
     @pytest.mark.parametrize(
+        ("start", "end"),
+        [
+            ([f"16T00:00:{second:02d}Z" for second in range(20)], []),
+            (["16T00:00:00+02:00"] * 2, []),
+            # After the first real one, where it makes a run as long
+            (["16T14:29:55+02:00", "16T00:00:00+02:00"], []),
+            ([], ["17T00:00:00+02:00"] * 3),
+        ],
+    )
+    def test_a_midnight_of_the_day_at_either_end_is_dropped(self, start, end):
+        real = [f"2026-08-16T14:30:{s:02d}+02:00" for s in range(0, 50, 5)]
+        whens = [
+            *(f"2026-08-{when}" for when in start),
+            *real,
+            *(f"2026-08-{when}" for when in end),
+        ]
+        coords = [f"{8.5 + i * 0.001} 50.0 300" for i in range(len(whens))]
+        _, kept = parse_gx_tracks([_track(_document(), coords, whens)], "t.kml", [])
+        assert kept == real
+
+    @pytest.mark.parametrize(
         ("first", "then"),
         [
             # January 1st: an obfuscated recording with a gap after its first fix
@@ -576,6 +597,184 @@ class TestMultiTrack:
         assert [point.alt for point in path_groups[0]] == [300, 350]
 
 
+class TestTracksOnTheGround:
+    """tar1090 (ADS-B Exchange) starts a new gx:Track at a takeoff and a landing."""
+
+    FIELD_M = 390.0
+
+    def _sections(self, *stretches, name="D-EHYL", gap=5, mode="absolute"):
+        """The tracks of stretches of (on the ground, minutes east or 0 to stand).
+
+        A fix every five seconds, ``gap`` seconds between two tracks. On the
+        ground the altitudes are 0 without a mode, in the air those of a
+        circuit; the last fix of each track is written twice.
+        """
+        doc = _document()
+        moment = datetime(2025, 6, 1, 10, 0, tzinfo=UTC)
+        lon = 8.0
+        tracks = []
+        for ground, *legs in stretches:
+            coords, whens = [], []
+            for minutes, moving in legs:
+                count = int(minutes * 12)
+                for index in range(count):
+                    height = (
+                        0 if ground else self.FIELD_M + min(index, count - 1 - index)
+                    )
+                    lon += (0.0003 if ground else 0.003) * moving
+                    coords.append(f"{lon:.6f} 50.0 {height}")
+                    whens.append(_iso(moment))
+                    moment += timedelta(seconds=5)
+            moment += timedelta(seconds=gap - 5)
+            track = _track(
+                _placemark(doc, name=name), [*coords, coords[-1]], [*whens, whens[-1]]
+            )
+            if not ground:
+                etree.SubElement(track, f"{{{KML_NS}}}altitudeMode").text = mode
+            tracks.append(track)
+        return tracks
+
+    TAXI = (True, (2, 1))
+    FLIGHT = (False, (10, 1))
+
+    def test_the_taxiing_is_part_of_the_flight(self):
+        tracks = self._sections(self.TAXI, self.FLIGHT, self.TAXI)
+
+        _, (path,), (metadata,) = _run(tracks)
+
+        assert len(path) == 25 + 121 + 25
+        assert min(point.alt for point in path) == self.FIELD_M
+        assert {point.alt for point in path[:25] + path[-25:]} == {self.FIELD_M}
+        assert metadata["timestamp"] == "2025-06-01T10:00:00Z"
+        assert metadata["end_timestamp"] == "2025-06-01T10:13:55Z"
+        assert metadata["start_point"] == [50.0, 8.0003, self.FIELD_M]
+
+    def test_a_long_stop_between_two_flights_parts_them(self):
+        """One track on the ground holds the taxiing in, the stop and out."""
+        ground = (True, (2, 1), (30, 0), (3, 1))
+        tracks = self._sections(self.TAXI, self.FLIGHT, ground, self.FLIGHT, self.TAXI)
+
+        _, paths, metadata = _run(tracks)
+
+        assert [len(path) for path in paths] == [25 + 121 + 22, 38 + 121 + 25]
+        # Within 50 m of its stand from 10:13:45, until it left at 10:44
+        assert [
+            (meta["timestamp"][11:-1], meta["end_timestamp"][11:-1])
+            for meta in metadata
+        ] == [("10:00:00", "10:13:45"), ("10:43:55", "10:58:55")]
+        assert all(point.alt != 0 for path in paths for point in path)
+
+    def test_a_gap_in_the_recording_on_the_ground_parts_two_flights(self):
+        tracks = self._sections(self.TAXI, self.FLIGHT, self.TAXI, self.FLIGHT)
+        # The receiver heard nothing for an hour in the middle of the taxiing
+        whens = [elem for track in tracks[2:] for elem in track.iter("{*}when")]
+        for elem in whens[12:]:
+            assert elem.text is not None
+            elem.text = elem.text.replace("T10:", "T11:")
+
+        _, paths, _ = _run(tracks)
+
+        assert [len(path) for path in paths] == [25 + 121 + 12, 13 + 121]
+
+    def test_a_touch_and_go_is_one_flight(self):
+        ground = (True, (0.5, 1), (2, 0), (0.5, 1))
+        tracks = self._sections(self.TAXI, self.FLIGHT, ground, self.FLIGHT, self.TAXI)
+
+        _, paths, _ = _run(tracks)
+
+        assert len(paths) == 1
+        assert all(point.alt >= self.FIELD_M for point in paths[0])
+
+    def test_a_track_on_the_ground_next_to_no_flight_is_left_out(self, capsys):
+        """The aircraft went on descending before it was heard again."""
+        tracks = self._sections(self.FLIGHT, self.TAXI, gap=600)
+
+        coordinates, paths, _ = _run(tracks)
+
+        assert [len(path) for path in paths] == [121]
+        assert len(coordinates) == 121 + 25
+        assert "1 gx:Track element(s) on the ground ignored" in capsys.readouterr().err
+
+    def test_a_flight_without_altitudes_next_to_another_apps_stays(self, capsys):
+        """A logger without them writes 0 and no mode, as tar1090 on the ground."""
+        flight = self._sections(self.FLIGHT)
+        # An hour at 100 kt, two days later
+        later = datetime(2025, 6, 3, 10, 0, tzinfo=UTC)
+        zero = _track(
+            _placemark(flight[0].getparent().getparent(), name="D-EHYL"),
+            [f"{8 + 0.0072 * i:.4f} 50.0 0" for i in range(360)],
+            [_iso(later + timedelta(seconds=10 * i)) for i in range(360)],
+        )
+
+        _, paths, metadata = _run([*flight, zero])
+
+        assert [len(path) for path in paths] == [121, 360]
+        assert {point.alt for point in paths[1]} == {0}
+        assert metadata[1]["timestamp"] == "2025-06-03T10:00:00Z"
+        assert "on the ground ignored" not in capsys.readouterr().err
+
+    def test_the_pieces_of_such_a_flight_are_joined(self):
+        """As those of any other, when nothing in the file is on the ground."""
+        flight = self._sections(self.FLIGHT)
+        folder = flight[0].getparent().getparent()
+        later = datetime(2025, 6, 3, 10, 0, tzinfo=UTC)
+        pieces = [
+            _track(
+                _placemark(folder, name="D-EHYL"),
+                [f"{8 + 0.0072 * i:.4f} 50.0 0" for i in part],
+                [_iso(later + timedelta(seconds=10 * i)) for i in part],
+            )
+            for part in (range(180), range(180, 360))
+        ]
+
+        _, paths, _ = _run([*flight, *pieces])
+
+        assert [len(path) for path in paths] == [121, 360]
+
+    def test_every_track_has_the_name_of_its_own_placemark(self):
+        """The id of a placemark lxml has let go of went to the next one."""
+        doc = _document()
+        names = [f"Flight {number}" for number in range(200)]
+        start = datetime(2025, 6, 1, 10, 0, tzinfo=UTC)
+        tracks = [
+            _track(
+                _placemark(doc, name=name),
+                ["8.0 50.0 300", "8.001 50.0 310"],
+                [_iso(start + timedelta(hours=hour, seconds=s)) for s in (0, 10)],
+            )
+            for hour, name in enumerate(names)
+        ]
+
+        _, _, metadata = _run(tracks)
+
+        assert [meta["airport_name"] for meta in metadata] == names
+
+    def test_another_aircraft_of_the_file_is_no_neighbour(self):
+        first = self._sections(self.TAXI, self.FLIGHT)
+        second = self._sections(self.TAXI, self.FLIGHT, name="D-EAGJ")
+        doc = first[0].getparent().getparent()
+        for track in second:
+            doc.append(track.getparent())
+
+        _, paths, metadata = _run([*first, *second])
+
+        assert [len(path) for path in paths] == [25 + 121] * 2
+        assert [meta["airport_name"] for meta in metadata] == ["D-EHYL", "D-EAGJ"]
+
+    @pytest.mark.parametrize("mode", ["absolute", None])
+    def test_a_track_along_the_sea_stays(self, mode):
+        """0 m without a mode is an altitude unless a track next to it has one."""
+        doc = _document()
+        times = ["2025-06-01T10:00:00Z", "2025-06-01T10:01:00Z"]
+        track = _track(_placemark(doc), ["8.0 54.0 0", "8.1 54.0 0"], times)
+        if mode is not None:
+            etree.SubElement(track, f"{{{KML_NS}}}altitudeMode").text = mode
+
+        _, (path,), _ = _run([track])
+
+        assert [point.alt for point in path] == [0, 0]
+
+
 def _east(count, start=0.0, lat=50.0, step_s=10.0):
     """(lat, lon, time) fixes east at 97 kt, ``step_s`` apart."""
     return [(lat, 8.0 + 0.007 * i, start + i * step_s) for i in range(count)]
@@ -672,6 +871,28 @@ class TestPositionSpikes:
                 fixes[300][1],
                 start + 0.05 * offset,
             )
+        assert _position_spikes(fixes) == set()
+
+    def test_a_short_stretch_near_the_flight_stays(self):
+        """Out of reach of the fixes either side, but 6 km off is where a
+        lagging clock puts the flight: only one far away is a spike."""
+        fixes = _east(600)
+        for index in range(300, 305):
+            fixes[index] = (50.054, *fixes[index][1:])
+        assert _position_spikes(fixes) == set()
+
+    @pytest.mark.parametrize(
+        ("count", "zeroed"),
+        [
+            pytest.param(1000, range(500, 530), id="more than a fiftieth"),
+            pytest.param(32, range(24, 32), id="a quarter, at the end"),
+        ],
+    )
+    def test_a_stretch_too_long_for_a_spike_stays(self, count, zeroed):
+        """Short beside the rest is not enough: the shares are pinned here."""
+        fixes = _east(count)
+        for index in zeroed:
+            fixes[index] = (0.0, *fixes[index][1:])
         assert _position_spikes(fixes) == set()
 
     def test_a_long_stretch_elsewhere_stays(self):

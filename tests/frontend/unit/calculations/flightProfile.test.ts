@@ -6,6 +6,7 @@
  */
 import { describe, it, expect } from "vitest";
 import {
+  cameDownUnmarked,
   FIELD_RADIUS_KM,
   flightOrder,
   flightProfile,
@@ -17,14 +18,14 @@ import {
   type FlightProfile,
 } from "../../../../flown/frontend/calculations/flightProfile";
 import { heightsAboveGround } from "../../../../flown/frontend/calculations/statistics";
-import type { PathSegment } from "../../../../flown/frontend/types";
+import type { PathInfo, PathSegment } from "../../../../flown/frontend/types";
 
-/** A hundredth of a degree of latitude, in km: 1.11 */
-const STEP_KM = 1.112;
+/** A 25th of a degree of latitude, in km: 4.45 */
+const STEP_KM = 4.448;
 
 /**
- * A flight due north from a field at 50.00 N to one at 50.10 N, one fix a
- * hundredth of a degree (1.11 km) after the other, a minute apart, over
+ * A flight due north from a field at 50.00 N to one at 50.40 N, one fix a
+ * 25th of a degree (4.45 km) after the other, a minute apart, over
  * ground at 300 ft. Segment i ends at fix i + 1, which its altitude and
  * ground are of.
  */
@@ -41,8 +42,8 @@ function flight(
   return altitudes.map((altitude, i) => ({
     path_id: 7,
     coords: [
-      [50 + i / 100, 8],
-      [50 + (i + 1) / 100, 8],
+      [50 + i / 25, 8],
+      [50 + (i + 1) / 25, 8],
     ],
     altitude_ft: altitude,
     groundspeed_knots: 90,
@@ -54,9 +55,9 @@ function flight(
 }
 
 describe("flightProfile", () => {
-  it("leaves out the first and last 2 km around each end of the flight", () => {
-    // Fix 1 is 1.1 km from the departure field and fixes 9 and 10 within
-    // 2 km of the arrival: the 500 ft of the climb-out and the 300 ft of
+  it("leaves out the first and last 8 km around each end of the flight", () => {
+    // Fix 1 is 4.4 km from the departure field and fixes 9 and 10 within
+    // 8 km of the arrival: the 500 ft of the climb-out and the 300 ft of
     // the approach are not en route
     const profile = flightProfile(flight(), [])!;
 
@@ -73,12 +74,28 @@ describe("flightProfile", () => {
   });
 
   it("leaves out the fields it is given as well", () => {
-    // A field under fix 4: fixes 3 to 5 are within 2 km of it, the dip
+    // A field under fix 4: fixes 3 to 5 are within 8 km of it, the dip
     // with them
-    const profile = flightProfile(flight(), [[50.04, 8]])!;
+    const profile = flightProfile(flight(), [[50.16, 8]])!;
 
     expect(profile.lowestEnRouteFt).toBe(1200);
     expect(profile.lowSeconds).toBe(0);
+  });
+
+  it("leaves out an unmarked field the flight came down at (regression)", () => {
+    // Down to 20 ft over fix 4, at a field the site has no marker for: it
+    // read as the lowest en route
+    const altitudes = [...ALTITUDES];
+    altitudes[3] = 320;
+
+    expect(flightProfile(flight({ altitudes }), [])!.lowestEnRouteFt).toBe(20);
+    const profile = flightProfile(flight({ altitudes }), [], undefined, true)!;
+    expect(profile.lowestEnRouteFt).toBe(1200);
+    expect(profile.lowSeconds).toBe(0);
+    // Low, but not down at a field: it stays
+    expect(flightProfile(flight(), [], undefined, true)!.lowestEnRouteFt).toBe(
+      800,
+    );
   });
 
   it("measures a field far off in latitude not at all", () => {
@@ -142,6 +159,29 @@ describe("flightProfile", () => {
   it("has no profile for fewer than two segments", () => {
     expect(flightProfile(flight({ altitudes: [300] }), [])).toBeNull();
     expect(flightProfile([], [])).toBeNull();
+  });
+});
+
+describe("cameDownUnmarked", () => {
+  const codes = new Set(["EDAA", undefined]);
+
+  it("finds a touchdown at a field the site has no airport for", () => {
+    const at = (code: string) => ({
+      id: 1,
+      go_arounds: 0,
+      touchdowns: [
+        ["EDAA", "09"],
+        [code, null],
+      ] as NonNullable<PathInfo["touchdowns"]>,
+    });
+
+    expect(cameDownUnmarked(at("EDAA"), codes)).toBe(false);
+    expect(cameDownUnmarked(at("EDBB"), codes)).toBe(true);
+    expect(cameDownUnmarked({ id: 1 }, codes)).toBe(false);
+  });
+
+  it("takes a go-around for one, which comes without its field", () => {
+    expect(cameDownUnmarked({ id: 1, go_arounds: 1 }, codes)).toBe(true);
   });
 });
 
@@ -235,7 +275,7 @@ describe("joinProfiles", () => {
     const joined = joinProfiles([a, second()]);
 
     expect(joined.maxAltitudeFt).toBe(4000);
-    // The hop never gets 2 km from both its ends: the first's lowest
+    // The hop never gets 8 km from both its ends: the first's lowest
     expect(joined.lowestEnRouteFt).toBe(a.lowestEnRouteFt);
     expect(joined.lowSeconds).toBe(a.lowSeconds);
     expect(joined.fromTerrain).toBe(true);

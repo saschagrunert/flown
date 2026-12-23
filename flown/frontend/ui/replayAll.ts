@@ -4,8 +4,8 @@
  * each a bright head with a trail fading behind it at its height, so the
  * year blooms out of the home field, in the colours of the colour layer
  * that is on as it opens, if one is. The only clock is the one each flight
- * carries (see calculations/flightClock.ts): the panel reads "0:42 into
- * every flight", and its slider moves along the same clock, never a date
+ * carries (see calculations/flightClock.ts): the panel reads "0:42:10
+ * into every flight", and its slider moves along the same clock, never a date
  * or an hour.
  *
  * ReplayAllPlayer (ui/replayAllPlayer.ts) plays and draws
@@ -37,10 +37,12 @@ import { domCache } from "../utils/domCache";
 import { setControlIcon } from "../utils/icons";
 import { endGesture, FIELDS, isPageEscape } from "../utils/mapHelpers";
 import { prefersReducedMotion } from "../utils/motion";
+import { formatTime } from "../utils/replayFormatters";
 import { announceInRegion, announceStatus, showToast } from "../utils/toast";
 import { nameButton } from "./crossSectionElements";
 import { followPanelHeight } from "./panelHeight";
 import { featurePart } from "./lazyBundles";
+import { speakValue } from "./spokenValue";
 import { userView } from "./replayState";
 import { mapChromePadding } from "./pathSelection";
 import { fitCamera } from "./frameFlights";
@@ -105,11 +107,12 @@ const FIT_MARGIN_PX = 24;
  */
 const SLIDER_STEP_S = 60;
 
-/** "0:42 into every flight": hours and minutes into every flight */
+/**
+ * "0:42:10 into every flight": with its hours from the start, as "0:42"
+ * is minutes and seconds in the replay of one flight
+ */
 export function replayAllClock(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  return `${hours}:${String(minutes % 60).padStart(2, "0")} into every flight`;
+  return `${formatTime(seconds, 3600)} into every flight`;
 }
 
 /** An icon-only button of the panel, named by its title */
@@ -405,10 +408,16 @@ export class ReplayAllControls {
     const slider = this.slider!;
     slider.value = String(time);
     const text = replayAllClock(time);
+    // At once too as it opens, with nothing shown yet
+    speakValue(
+      slider,
+      time,
+      () => text,
+      this.shown !== "" && player.playing && time < player.duration,
+    );
     if (text !== this.shown) {
       this.shown = text;
       if (this.clock) this.clock.textContent = text;
-      slider.setAttribute("aria-valuetext", text);
     }
   }
 
@@ -453,6 +462,8 @@ export class ReplayAllControls {
     slider.setAttribute("aria-label", "Time into every flight");
     slider.addEventListener("input", () => {
       this.player.seek(Number(slider.value));
+      const { time } = this.player;
+      speakValue(slider, time, () => replayAllClock(time), false);
     });
     slider.addEventListener("pointerdown", () => {
       if (!this.player.playing) return;

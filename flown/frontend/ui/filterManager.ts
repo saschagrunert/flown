@@ -38,14 +38,19 @@ export class FilterManager {
    * stays out of the way of one (see followLoadFailure)
    */
   onLoadChange: (() => void) | null = null;
+  /** Counts the picks of the two dropdowns, for laterSwitch */
+  private picks = 0;
+  /** What waits for the year switch to be over (laterSwitch) */
+  private waiting: (() => void)[] = [];
 
   constructor(app: MapApp) {
     this.app = app;
     // A year switch still loading when a replay starts would land in the
     // middle of it: clear the selection the replay plays, reset the
     // statistics and leave the replay running over nothing. The replay is
-    // the later request, so the switch gives way (see cancelPending). The
-    // hotspot tour, which ends as other flights land, gives way to none
+    // the later request, so the switch gives way (see cancelPending); one
+    // whose code was still to come waits for a later switch (laterSwitch).
+    // The hotspot tour, which ends as other flights land, gives way to none
     // either: the switch ended it as soon as it started.
     app.store.subscribe("replayActive", (active) => {
       if (active) this.cancelPending();
@@ -77,7 +82,31 @@ export class FilterManager {
     if (yearSelect) this.showLoadedYear(yearSelect);
     const aircraftSelect = domCache.get("aircraft-select", HTMLSelectElement);
     if (aircraftSelect) aircraftSelect.value = this.app.selectedAircraft;
+    this.loadChanged();
+  }
+
+  /** A year switch began or ended (see onLoadChange) */
+  private loadChanged(): void {
     this.onLoadChange?.();
+    if (!this.loading) for (const resolve of this.waiting.splice(0)) resolve();
+  }
+
+  /**
+   * Asked as a replay or the tour is pressed whose code is still to come:
+   * returns what it waits for once that has come, and whether a year or an
+   * aircraft was picked since the press. That is the later request, and was
+   * thrown away without a word as the mode started on the year of before. A
+   * switch that was loading at the press gives way, unless an aircraft
+   * picked since goes in with it.
+   */
+  laterSwitch(): () => Promise<boolean> {
+    const { loading, picks } = this;
+    return async () => {
+      if (this.loading && !(loading && this.picks === picks)) {
+        await new Promise<void>((resolve) => this.waiting.push(resolve));
+      }
+      return this.picks !== picks;
+    };
   }
 
   /** Stop the previous switch without undoing a newer dropdown pick. */
@@ -101,11 +130,12 @@ export class FilterManager {
     // Supersede now. A failure during the delay would otherwise restore
     // the loaded year over the new pick, and a success change the selection.
     this.supersedeYear();
+    this.picks++;
     this.yearPick = setTimeout(() => {
       this.yearPick = undefined;
       if (!this.app.signal.aborted) this.filterByYear().catch(logError);
     }, YEAR_PICK_DELAY_MS);
-    this.onLoadChange?.();
+    this.loadChanged();
   }
 
   /**
@@ -212,7 +242,7 @@ export class FilterManager {
     this.supersedeYear();
     const yearLoad = new AbortController();
     this.yearLoad = yearLoad;
-    this.onLoadChange?.();
+    this.loadChanged();
     // Reset view puts the aircraft back to all; one picked before it is
     // overruled, one picked while it loads is applied after it
     if (also) this.pendingAircraft = null;
@@ -265,7 +295,7 @@ export class FilterManager {
       this.app.mobileBar?.refreshSheet();
       // An aircraft picked meanwhile was one of the year still shown
       if (aircraft !== null) this.applyAircraft(aircraft);
-      this.onLoadChange?.();
+      this.loadChanged();
       return false;
     }
 
@@ -287,12 +317,14 @@ export class FilterManager {
       else this.keepShownSelection();
     });
     announceShown(this.app);
+    this.loadChanged();
     return true;
   }
 
   filterByAircraft(): void {
     const aircraftSelect = domCache.get("aircraft-select", HTMLSelectElement);
     if (!aircraftSelect) return;
+    this.picks++;
 
     // A year switch that is loading, or waiting to (pickYear), is not
     // thrown away: that silently lost the year someone had just picked.

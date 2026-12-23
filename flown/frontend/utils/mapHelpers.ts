@@ -150,12 +150,20 @@ export function onMapReady(
           logError(`${what}: the map got ready, but not for them`, error);
         }
       };
-      const waiting = lostContexts.get(map);
-      if (waiting) waiting.push(run);
-      else run();
+      onceStyled(map, run);
     },
     () => {},
   );
+}
+
+/**
+ * Run `run` at once, or, on a map that has lost its WebGL context, once it
+ * has its style back (see hasLostContext)
+ */
+export function onceStyled(map: MapLibreMap, run: () => void): void {
+  const waiting = lostContexts.get(map);
+  if (waiting) waiting.push(run);
+  else run();
 }
 
 /**
@@ -183,7 +191,7 @@ export function whenContextRestored(
 
 /**
  * Maps that have lost their WebGL context and not had their style back,
- * with what waits for it (see onMapReady)
+ * with what waits for it (see onceStyled)
  */
 const lostContexts = new WeakMap<MapLibreMap, (() => void)[]>();
 
@@ -520,6 +528,11 @@ export function endGesture(map: MapLibreMap): void {
 /** The least room between a popup and the edge of a small map, in pixels */
 const POPUP_MIN_PADDING_PX = 16;
 
+/** The side of its place that MapLibre hangs an open popup on */
+function popupSide(popup: Popup): string | undefined {
+  return /anchor-\S+/.exec(popup.getElement().className)?.[0];
+}
+
 /**
  * Pan the map just far enough that an open popup is inside it, `padding`
  * pixels clear of every edge. Leaflet did this by itself (autoPan); MapLibre
@@ -531,8 +544,16 @@ const POPUP_MIN_PADDING_PX = 16;
  * A popup larger than the map is aligned at its top left, where it starts
  * to read. Where the map fills the screen, the edges are those of the safe
  * area, clear of the status bar and the home indicator, and the bottom is
- * the top of the phone's bar while that is there. `pressed` when the
- * user has just opened it (see endGesture), not as its content changes.
+ * the top of the phone's bar while that is there. A column of controls
+ * beside the popup is an edge too, not the bar that the search alone makes
+ * of the left one. `pressed` when the user has just opened it (see
+ * endGesture), not as its content changes.
+ *
+ * MapLibre hangs a popup beside its place near an edge of the map and over
+ * or under it elsewhere, and the pan can take the place from the one to the
+ * other: half the popup's width sideways, which put it back under the column
+ * it was to clear. So where the side has changed the map pans once more, and
+ * no more than `once`: on a narrow map the two sides could take turns.
  */
 export function panPopupIntoView(
   map: MapLibreMap,
@@ -540,14 +561,22 @@ export function panPopupIntoView(
   padding = POPUP_MIN_PADDING_PX,
   animate = true,
   pressed = false,
+  once = false,
 ): void {
   if (!popup.isOpen()) return;
   const box = popup.getElement().getBoundingClientRect();
   const frame = map.getContainer().getBoundingClientRect();
   const safe = safeAreaInsets();
   const top = Math.max(frame.top, safe.top);
-  const left = Math.max(frame.left, safe.left);
-  const right = Math.min(frame.right, window.innerWidth - safe.right);
+  let left = Math.max(frame.left, safe.left);
+  let right = Math.min(frame.right, window.innerWidth - safe.right);
+  for (const column of document.querySelectorAll(".control-column")) {
+    const r = column.getBoundingClientRect();
+    if (r.height > r.width && r.top < box.bottom && r.bottom > box.top) {
+      if (column.id === "left-buttons") left = r.right;
+      else right = r.left;
+    }
+  }
   // The bar leaves the page with a replay, and has no box in the wide layout
   const bar = document.getElementById("mobile-bar")?.getBoundingClientRect();
   const bottom = Math.min(
@@ -574,26 +603,42 @@ export function panPopupIntoView(
   const dy = overflow(box.top, box.bottom, top, bottom);
   if (dx === 0 && dy === 0) return;
   if (pressed) endGesture(map);
-  if (map.getPitch() === 0 && map.getProjection()?.type !== "globe") {
-    map.panBy([dx, dy], { animate });
-    return;
-  }
-  // `panBy` moves the centre by the pixels it is given, and only on a flat
-  // map does everything else move as far: tilted by 60 degrees, a popup at
-  // the top of the map came down 44 of the 200 pixels asked for. So the
-  // place that is now drawn where the popup's own has to go takes the
-  // measure: the map moves by what lies between the two.
   const place = popup.getLngLat();
   const at = map.project(place);
-  const target = map.unproject([at.x - dx, at.y - dy]);
-  const center = map.getCenter();
-  map.panTo(
-    [
-      center.lng + place.lng - target.lng,
-      Math.max(-85, Math.min(85, center.lat + place.lat - target.lat)),
-    ],
-    { animate },
-  );
+  const side = popupSide(popup);
+  if (map.getPitch() === 0 && map.getProjection()?.type !== "globe") {
+    map.panBy([dx, dy], { animate });
+  } else {
+    // `panBy` moves the centre by the pixels it is given, and only on a flat
+    // map does everything else move as far: tilted by 60 degrees, a popup at
+    // the top of the map came down 44 of the 200 pixels asked for. So the
+    // place that is now drawn where the popup's own has to go takes the
+    // measure: the map moves by what lies between the two.
+    const target = map.unproject([at.x - dx, at.y - dy]);
+    const center = map.getCenter();
+    map.panTo(
+      [
+        center.lng + place.lng - target.lng,
+        Math.max(-85, Math.min(85, center.lat + place.lat - target.lat)),
+      ],
+      { animate },
+    );
+  }
+  if (once) return;
+
+  const arrived = (): void => {
+    // The end of another move, as of the resize the pan started in
+    if (map.isMoving()) return;
+    map.off("moveend", arrived);
+    // Stopped on its way, by a hand or another move, which has the map now
+    const now = map.project(place);
+    const short = Math.hypot(now.x - at.x + dx, now.y - at.y + dy);
+    if (short > POPUP_MIN_PADDING_PX || !popup.isOpen()) return;
+    if (popupSide(popup) === side) return;
+    panPopupIntoView(map, popup, padding, animate, false, true);
+  };
+  if (map.isMoving()) map.on("moveend", arrived);
+  else arrived();
 }
 
 /**

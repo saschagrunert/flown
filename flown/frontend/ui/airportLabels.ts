@@ -703,10 +703,11 @@ export class AirportCodes {
    * of the airports placed before it, its code's chip where it does not
    * and the code is drawn (placement keeps chips off every square), and
    * otherwise the largest square clear of the others, which is smaller
-   * than the 24 pixels a finger is asked for. That is left for a crowd
-   * with no room for a code at all. A marker off the map or under a
-   * panel takes nothing unless it already has focus. Markers hidden by
-   * the zoom, the relief or the globe keep their full square.
+   * than the 24 pixels a finger is asked for, though never than the dot
+   * itself (styles.css). That is left for a crowd with no room for a code
+   * at all. A marker off the map or under a panel takes nothing unless it
+   * already has focus. Markers hidden by the zoom, the relief or the globe
+   * keep their full square.
    */
   private target(
     ranked: readonly CodeMarker[],

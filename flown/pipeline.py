@@ -51,14 +51,23 @@ from .export_writers import (
     free_text_airport_names,
 )
 from .geometry import CoordinateExtent, haversine_distance, trim_span
-from .landings import path_landings
 from .logger import logger
 from .parser import load_cached_entry, parse_and_cache, parse_size
 from .parser_cache import prune_stale_cache_entries
+from .parser_common import start_point
 from .path_content import is_exportable_path
-from .previews import SITE_URL_ENV, normalize_site_url, write_previews
+from .previews import (
+    SITE_TITLE,
+    SITE_TITLE_ENV,
+    SITE_URL_ENV,
+    normalize_site_title,
+    normalize_site_url,
+    site_description,
+    write_previews,
+)
 from .site_assets import (
     CODE_FILES,
+    FRONTEND_DIR,
     SITE_FILE_PATTERNS,
     SITE_FILES,
     available_country_flags,
@@ -68,7 +77,12 @@ from .site_assets import (
     render_html,
     warn_about_a_stale_bundle,
 )
-from .site_output import STABLE_MTIMES_ENV, SiteOutput, day_start
+from .site_output import (
+    STABLE_MTIMES_ENV,
+    SiteOutput,
+    day_start,
+    refuse_busy_output,
+)
 from .validation import foreign_site_files, validate_kml_file, validate_output_dir
 from .workers import (
     WorkerPool,
@@ -93,7 +107,6 @@ __all__ = [
     "build_site",
     "export_flight_data",
     "foreign_output_error",
-    "landings_of",
     "load_cached",
     "no_flight_reason",
     "parse_files",
@@ -144,20 +157,13 @@ class ParsedFile:
     path_groups: FlightPathGroup = field(default_factory=list)
     path_metadata: list[PathMetadata] = field(default_factory=list)
     # The landings of every path, found with the parse and kept in the
-    # parse cache (see landings.path_landings); None for an entry without
-    landings: list[FlightLandings | None] | None = None
+    # parse cache (see landings.path_landings)
+    landings: list[FlightLandings | None] = field(default_factory=list)
     # For a file without a path: whether a point of it has no altitude above
     # sea level (see no_flight_reason)
     altitudes_missing: bool = False
     # Why a file failed to parse, for a build that names it (_usable_results)
     error: str | None = None
-
-
-def landings_of(parsed: ParsedFile) -> list[FlightLandings | None]:
-    """The landings of every path of a file, found now if the parse has none."""
-    if parsed.landings is not None:
-        return parsed.landings
-    return path_landings(parsed.path_groups)
 
 
 def _parse_with_error_handling(
@@ -171,7 +177,7 @@ def _parse_with_error_handling(
     """
     try:
         (coordinates, path_groups, path_metadata), landings = parse_and_cache(
-            kml_file, cache_path, path_landings
+            kml_file, cache_path
         )
     except (OSError, KMLParseError) as e:
         logger.error("Error processing %s: %s", kml_file, e)
@@ -190,7 +196,7 @@ def _parsed_file(
     coordinates: FlightPath,
     path_groups: FlightPathGroup,
     path_metadata: list[PathMetadata],
-    landings: list[FlightLandings | None] | None,
+    landings: list[FlightLandings | None],
 ) -> ParsedFile:
     """The parse of a file as the parent gets it (see ``ParsedFile``)."""
     return ParsedFile(
@@ -554,7 +560,7 @@ def _parse_kml_files(
             all_path_groups.extend(parsed.path_groups)
             _mark_source(parsed)
             all_path_metadata.extend(parsed.path_metadata)
-            all_landings.extend(landings_of(parsed))
+            all_landings.extend(parsed.landings)
 
     logger.info("\nTotal points: %d", total_points)
     return all_path_groups, all_path_metadata, all_landings
@@ -566,6 +572,18 @@ class SkippedFile:
 
     kml_file: str
     reason: str
+
+
+class UnusableInputsError(InvalidInputError):
+    """No file of a build that skips them gave a flight, with why for each."""
+
+    def __init__(self, left_out: Sequence[SkippedFile]) -> None:
+        self.left_out = left_out
+        reasons = "; ".join(
+            f"{Path(entry.kml_file).name}: {entry.reason}" for entry in left_out[:3]
+        )
+        more = f"; and {len(left_out) - 3} more" if len(left_out) > 3 else ""
+        super().__init__(f"No file holds a flight to export ({reasons}{more})")
 
 
 def _usable_results(
@@ -602,7 +620,7 @@ def _usable_results(
         skipped.extend(failed + without_flight)
     elif skipped is not None and left_out:
         # With the files the validation left out already, in one message
-        raise InvalidInputError(_unusable_message(skipped + failed + without_flight))
+        raise UnusableInputsError(skipped + failed + without_flight)
     # Every file failing is no case of its own: the line says how many, and
     # names them, as for one of many ("No coordinates found in any KML
     # files" read as if the files had parsed)
@@ -636,15 +654,6 @@ def _usable_results(
             _some_names(unnamed),
         )
     return usable
-
-
-def _unusable_message(left_out: Sequence[SkippedFile]) -> str:
-    """Why no file of a build that skips them gave a flight, file by file."""
-    reasons = "; ".join(
-        f"{Path(entry.kml_file).name}: {entry.reason}" for entry in left_out[:3]
-    )
-    more = f"; and {len(left_out) - 3} more" if len(left_out) > 3 else ""
-    return f"No file holds a flight to export ({reasons}{more})"
 
 
 def no_flight_reason(parsed: ParsedFile) -> str | None:
@@ -686,12 +695,12 @@ def no_flight_reason(parsed: ParsedFile) -> str | None:
 def _drop_paths_without_year[T](
     all_path_groups: FlightPathGroup,
     all_path_metadata: list[PathMetadata],
-    per_path: Sequence[T] | None = None,
-) -> tuple[FlightPathGroup, list[PathMetadata], list[T] | None]:
+    per_path: Sequence[T],
+) -> tuple[FlightPathGroup, list[PathMetadata], list[T]]:
     """Exclude paths whose year cannot be determined, with a warning each.
 
     ``per_path``, one entry per path (its landings), keeps the entries of
-    the paths kept, so that they still belong to them; None stays None.
+    the paths kept, so that they still belong to them.
     """
     kept: list[int] = []
     for index, metadata in enumerate(all_path_metadata):
@@ -706,7 +715,7 @@ def _drop_paths_without_year[T](
     return (
         [all_path_groups[index] for index in kept],
         [all_path_metadata[index] for index in kept],
-        None if per_path is None else [per_path[index] for index in kept],
+        [per_path[index] for index in kept],
     )
 
 
@@ -755,7 +764,9 @@ def _warn_possible_dates(unique_airports: list[AirportData]) -> None:
 
     A day, a word and a year in a language the date patterns do not know
     ("16 setyembre 2026"), or a month name of some more languages with one of
-    the two ("16. kolovoza", see ``date_tokens.find_possible_date_tokens``),
+    the two ("16. kolovoza"), or a month with words between it and its year
+    ("August tour 2026"), or a day and a year that may be the number of a
+    glider ("OE-1608-2026", see ``date_tokens.find_possible_date_tokens``),
     stays in a name, as the obfuscator's check only warns of it: the build
     warns as well, so it can be renamed.
     """
@@ -766,8 +777,8 @@ def _warn_possible_dates(unique_airports: list[AirportData]) -> None:
     )
     if names:
         logger.warning(
-            "Publishing %d airport name(s) that may hold a date in a language "
-            "the date checks do not know: %s. Rename a placemark whose name "
+            "Publishing %d airport name(s) that may hold a date, which the "
+            "date checks cannot tell: %s. Rename a placemark whose name "
             "holds one (see doc/privacy.md)",
             len(names),
             ", ".join(repr(name) for name in names),
@@ -780,13 +791,11 @@ class _ExportPlan:
 
     path_groups: FlightPathGroup
     path_metadata: list[PathMetadata]
-    landings: list[FlightLandings | None] | None
+    landings: list[FlightLandings | None]
     #: The paths with the glitches of their altitudes smoothed over as in
     #: the whole flight, for a trim (see ``trim_paths``); None when the
     #: export smooths them
     smoothed: FlightPathGroup | None
-    #: ``is_exportable_path`` of every path
-    exportable: list[bool]
     selection: ExportSelection
     extent: CoordinateExtent
     unique_airports: list[AirportData]
@@ -800,8 +809,8 @@ def published_airports(
     path_groups: FlightPathGroup,
     path_metadata: list[PathMetadata],
     exported_indices: list[int],
-    trim_metres: float = 0,
-    landings: Sequence[FlightLandings | None] | None = None,
+    trim_metres: float,
+    landings: Sequence[FlightLandings | None],
 ) -> list[AirportData]:
     """Resolve the markers of exported paths and record them on metadata copies.
 
@@ -809,7 +818,7 @@ def published_airports(
     starting in the air may name the same field another took off from,
     and two names near each other may have merged into one marker.
     ``trim_metres`` as for ``trim_paths``, where the paths went through it.
-    ``landings`` are those of ``path_groups``, where they are known.
+    ``landings`` are those of ``path_groups``.
     """
     endpoints: dict[tuple[int, bool], str] = {}
     airports = deduplicate_airports(
@@ -817,9 +826,7 @@ def published_airports(
         [path_groups[index] for index in exported_indices],
         endpoints=endpoints,
         trim_metres=trim_metres,
-        landings=None
-        if landings is None
-        else [landings[index] for index in exported_indices],
+        landings=[landings[index] for index in exported_indices],
     )
     for position, index in enumerate(exported_indices):
         meta = path_metadata[index].copy()
@@ -834,7 +841,7 @@ def published_airports(
 def _plan(
     all_path_groups: FlightPathGroup,
     all_path_metadata: list[PathMetadata],
-    landings: Sequence[FlightLandings | None] | None,
+    landings: Sequence[FlightLandings | None],
     flags: Iterable[str] | None = None,
     trim_metres: float = 0,
 ) -> _ExportPlan:
@@ -895,7 +902,6 @@ def _plan(
         path_metadata=path_metadata,
         landings=dated_landings,
         smoothed=smoothed,
-        exportable=exportable,
         selection=selection,
         extent=extent,
         unique_airports=unique_airports,
@@ -1008,13 +1014,8 @@ def _trimmed_metadata(
     """
     if not path:
         return metadata
-    first = path[0]
     started = metadata.copy()
-    started["start_point"] = (
-        [first.lat, first.lon]
-        if first.alt is None
-        else [first.lat, first.lon, first.alt]
-    )
+    started["start_point"] = start_point(path[0])
     started["span_share"] = metadata.get("span_share", 1.0) * kept_share
     return started
 
@@ -1028,16 +1029,18 @@ def _export_site(
     terrain: TileSource | None = None,
     site_url: str | None = None,
     private: bool = False,
-    landings: Sequence[FlightLandings | None] | None = None,
     trim_metres: float = 0,
+    site_title: str = SITE_TITLE,
+    *,
+    landings: Sequence[FlightLandings | None],
 ) -> ExportResult:
     """Export the data, render the page and package its assets.
 
     Everything is staged first and published at the end (see ``SiteOutput``),
     so a failure at any step leaves the previous site in the output as it was.
     ``terrain`` is handed to ``export_all_data``, ``site_url`` (normalized,
-    see ``previews.normalize_site_url``) to the link previews,
-    ``trim_metres`` to ``_plan``.
+    see ``previews.normalize_site_url``) and ``site_title`` to the page and
+    the link previews, ``trim_metres`` to ``_plan``.
     """
     # The workers of the export fork from a process that imports the
     # package first, while this one plans (see start_worker_server)
@@ -1070,7 +1073,6 @@ def _export_site(
             unique_airports,
             site.data_stage,
             aircraft_data=aircraft_data,
-            exportable=plan.exportable,
             terrain=terrain,
             selection=plan.selection,
             available_flags=plan.available_flags,
@@ -1084,6 +1086,8 @@ def _export_site(
             max(result.years, default=None),
             site_url,
             private,
+            site_title,
+            site_description(len(result.path_ids), result.years),
         )
         package_assets(
             site.site_stage,
@@ -1092,6 +1096,7 @@ def _export_site(
             countries,
             built_at,
             result.years,
+            site_title,
         )
         write_previews(
             site.site_stage,
@@ -1099,6 +1104,7 @@ def _export_site(
             all_path_metadata,
             result.path_ids,
             site_url,
+            site_title,
         )
 
         logger.info("\nPublishing the site to %s", output_file.parent)
@@ -1139,8 +1145,9 @@ def preflight(
     ``OutputRefusedError`` for an output directory that overlaps the
     ``inputs`` or contains the private cache, a data directory the page
     could not reach and files of a site no earlier run wrote (unless ``force``, see
-    ``foreign_output_error``), and ``FlownError`` when the bundles are
-    missing, which would make a page without its application.
+    ``foreign_output_error``), and ``FlownError`` when another run is writing
+    there or the bundles are missing, which would make a page without its
+    application.
     """
     if Path(output_file).name != "index.html":
         raise InvalidInputError(
@@ -1163,11 +1170,20 @@ def preflight(
     foreign = None if force else foreign_output_error(output_file, data_dir)
     if foreign:
         raise OutputRefusedError(foreign)
+    refuse_busy_output(output_dir)
     missing = missing_build_files()
     if missing:
+        more = f" and {len(missing) - 1} more" if len(missing) > 1 else ""
+        # Without the sources this is the installed package, which a build
+        # in the checkout does not change
+        build = (
+            "run 'npm run build' to generate it"
+            if FRONTEND_DIR.is_dir()
+            else "run 'npm run build' in the checkout, then 'pip install .' again"
+        )
         raise FlownError(
-            f"JavaScript bundle not found: {', '.join(missing)} (run 'npm run "
-            "build' to generate it); the input files were left unchanged"
+            f"JavaScript bundle not found: {missing[0]}{more} ({build}); "
+            "the input files were left unchanged"
         )
 
 
@@ -1195,7 +1211,7 @@ def _validated_files(
 
     if skipped is not None and invalid:
         if not valid_files:
-            raise InvalidInputError(_unusable_message(invalid))
+            raise UnusableInputsError(invalid)
         skipped.extend(invalid)
     elif invalid:
         raise InvalidInputError(
@@ -1274,7 +1290,6 @@ def export_flight_data(
                 plan.unique_airports,
                 data_dir,
                 aircraft_data=aircraft_data,
-                exportable=plan.exportable,
                 terrain=terrain,
                 selection=plan.selection,
                 available_flags=plan.available_flags,
@@ -1306,6 +1321,7 @@ def build_site(
     site_url: str | None = None,
     private: bool = False,
     trim_ends: float = 0,
+    site_title: str | None = None,
 ) -> ExportResult:
     """Generate the site: the page, its assets and the data files.
 
@@ -1329,7 +1345,9 @@ def build_site(
     ``site_url`` is the public address of the site, which its link preview
     images are named by (see ``previews``); None takes it from
     ``FLOWN_SITE_URL``, and without either the pages go without
-    images. ``private`` asks search engines not to index the site (a robots
+    images. ``site_title`` is what the site is called in the tab and the
+    previews; None takes it from ``FLOWN_SITE_TITLE``, and without either it
+    is called Flown. ``private`` asks search engines not to index the site (a robots
     meta tag in the page). ``trim_ends`` leaves out the ground of every
     flight before its takeoff and after its landing, and its points within
     that many metres of where the rest starts and ends (see
@@ -1375,6 +1393,11 @@ def build_site(
                 private=private,
                 landings=landings,
                 trim_metres=trim_ends,
+                site_title=normalize_site_title(
+                    site_title
+                    if site_title is not None
+                    else os.environ.get(SITE_TITLE_ENV)
+                ),
             )
         except InvalidInputError, OutputRefusedError:
             raise

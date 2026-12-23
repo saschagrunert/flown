@@ -7,7 +7,7 @@
 import { formatNumber } from "./formatters";
 
 /**
- * A length of time as "45 s", "8 min", "2 h 16 min", or from ten hours in
+ * A length of time as "45 s", "8 min", "2 h 06 min", or from ten hours in
  * whole hours ("51 h"): a total or a share of one, where a clock's "2:16"
  * read as hours and minutes when it was minutes and seconds. What runs as
  * a clock (the replays, the axes of a chart) keeps formatTime. Never a time
@@ -23,5 +23,5 @@ export function formatDuration(seconds: number): string {
   if (minutes < 60) return `${minutes} min`;
   if (minutes >= 600) return `${formatNumber(Math.round(minutes / 60))} h`;
   const rest = minutes % 60;
-  return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ""}`;
+  return `${Math.floor(minutes / 60)} h${rest ? ` ${String(rest).padStart(2, "0")} min` : ""}`;
 }

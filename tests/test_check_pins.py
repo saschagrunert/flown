@@ -12,6 +12,8 @@ import http.client
 import importlib.util
 import io
 import json
+import shutil
+import subprocess
 import sys
 import urllib.error
 from datetime import UTC, date, datetime
@@ -35,6 +37,8 @@ def _load_module():
 
 check_pins = _load_module()
 
+# The real one, which fake_uv leaves in place
+GIT = shutil.which("git")
 VERSION = "1.0.0"
 RUFF = "0.16.4"
 UV = "0.13.0"
@@ -103,7 +107,11 @@ def fake_uv(tmp_path, monkeypatch, release, *pythons, status=0):
         encoding="utf-8",
     )
     script.chmod(0o755)
-    monkeypatch.setattr(check_pins.shutil, "which", lambda name: str(script))
+    monkeypatch.setattr(
+        check_pins.shutil,
+        "which",
+        lambda name: str(script) if name == "uv" else GIT,
+    )
 
 
 @pytest.fixture
@@ -1121,6 +1129,39 @@ class TestOnline:
             in capsys.readouterr().err
         )
 
+    @pytest.mark.parametrize(
+        "answer", [NEW_DIGEST, LookupError("the registry has no such tag")]
+    )
+    def test_a_tag_the_registry_moved_is_a_warning(
+        self, repo, monkeypatch, capsys, answer
+    ):
+        """An image the base names already went stale without a commit, which
+        must not hold back every pull request and deployment"""
+        assert GIT is not None
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+        for command in (
+            ["init", "-q"],
+            ["add", "."],
+            [*identity, "-c", "commit.gpgsign=false", "commit", "-qm", "base"],
+        ):
+            subprocess.run([GIT, "-C", str(repo), *command], check=True)  # noqa: S603
+        stale = {PLAYWRIGHT_TAG: answer, GITLEAKS_TAG: DIGEST, UV_TAG: answer}
+        fake_registry(monkeypatch, stale)
+
+        assert check_pins.main(["--online", "--base", "HEAD"]) == 0
+        err = capsys.readouterr().err
+        assert err.count("warning: ") == 2
+
+        # The weekly run, and a base the clone does not have
+        assert check_pins.main(["--online"]) == 1
+        assert check_pins.main(["--online", "--base", "0" * 40]) == 1
+
+        # A digest edited since is an error again
+        edit(repo / "Dockerfile", f"uv:{UV}@{DIGEST}", f"uv:{UV}@sha256:{'ef' * 32}")
+        capsys.readouterr()
+        assert check_pins.main(["--online", "--base", "HEAD"]) == 1
+        assert "error: Dockerfile" in capsys.readouterr().err
+
     def test_a_tag_the_registry_does_not_know_fails(self, repo, monkeypatch, capsys):
         fake_registry(
             monkeypatch,
@@ -1194,6 +1235,122 @@ class TestOnline:
         assert check_pins.main(["--online"]) == 1
 
         assert "does not pin the uv image" in capsys.readouterr().err
+
+
+class TestReleases:
+    """--releases asks whether a Python or Node.js release was missed."""
+
+    PYTHONS = (
+        {"name": "Python 3.14.11", "release_date": "2026-10-01T09:00:00Z"},
+        {"name": "Python 3.15.0", "release_date": "2026-10-01T09:00:00Z"},
+        {"name": "Python 3.14.12rc1", "release_date": "2026-10-20T09:00:00Z"},
+        {"name": "Python install manager 26.1", "release_date": "2026-10-02T09:00:00Z"},
+    )
+    NODES = (
+        {"version": "v27.0.0", "date": "2026-10-20", "security": True},
+        {"version": "v26.12.1", "date": "2026-10-20", "security": False},
+        {"version": "v26.12.0", "date": "2026-10-01", "security": True},
+    )
+
+    @pytest.fixture
+    def indexes(self, monkeypatch):
+        """Answer both addresses, and let the test run on 1 December 2026."""
+
+        def answer(pythons=(), nodes=()):
+            bodies = {
+                check_pins.PYTHON_RELEASES: [
+                    {"pre_release": "rc" in entry["name"], **entry}
+                    for entry in (*self.PYTHONS, *pythons)
+                ],
+                check_pins.NODE_RELEASES: [*self.NODES, *nodes],
+            }
+            monkeypatch.setattr(
+                check_pins.urllib.request,
+                "urlopen",
+                lambda url, timeout: FakeResponse(
+                    body=json.dumps(bodies[url]).encode()
+                ),
+            )
+
+        now = datetime(2026, 12, 1, 5, tzinfo=UTC)
+        missed = check_pins.missed_releases
+        monkeypatch.setattr(check_pins, "missed_releases", lambda: missed(now))
+        return answer
+
+    def test_releases_that_are_not_for_these_pins_pass(self, repo, indexes):
+        """Another minor or major version, a candidate, the install manager
+        and a Node.js without security fixes"""
+        indexes()
+
+        assert check_pins.main(["--releases"]) == 0
+
+    def test_a_missed_release_fails(self, repo, indexes, capsys):
+        indexes(
+            pythons=[
+                {"name": "Python 3.14.13", "release_date": "2026-11-24T09:00:00Z"},
+                {"name": "Python 3.14.12", "release_date": "2026-11-01T09:00:00Z"},
+            ],
+            nodes=[{"version": "v26.13.1", "date": "2026-11-10", "security": True}],
+        )
+
+        assert check_pins.main(["--releases"]) == 1
+
+        err = capsys.readouterr().err
+        assert (
+            ".python-version names 3.14.11, and 3.14.13 has been out since 2026-11-24\n"
+        ) in err
+        assert (
+            ".nvmrc names 26.12.0, and 26.13.1 has been out since 2026-11-10 "
+            "with security fixes"
+        ) in err
+        # Every other run leaves the question to the weekly one
+        assert check_pins.main() == 0
+
+    def test_a_release_younger_than_a_week_passes(self, repo, indexes):
+        indexes(
+            pythons=[
+                {"name": "Python 3.14.12", "release_date": "2026-11-25T09:00:00Z"}
+            ],
+            nodes=[{"version": "v26.13.1", "date": "2026-11-25", "security": True}],
+        )
+
+        assert check_pins.main(["--releases"]) == 0
+
+    @pytest.mark.parametrize("body", [b"<html>", b'[{"tag": "v26.13.1"}]', b"[1]"])
+    def test_an_index_that_cannot_be_read_fails(self, repo, monkeypatch, capsys, body):
+        monkeypatch.setattr(
+            check_pins.urllib.request,
+            "urlopen",
+            lambda url, timeout: FakeResponse(body=body),
+        )
+
+        assert check_pins.main(["--releases"]) == 1
+
+        assert capsys.readouterr().err.count("does not say which releases") == 2
+
+    def test_an_empty_index_fails(self, repo, monkeypatch, capsys):
+        monkeypatch.setattr(
+            check_pins.urllib.request,
+            "urlopen",
+            lambda url, timeout: FakeResponse(body=b"[]"),
+        )
+
+        assert check_pins.main(["--releases"]) == 1
+
+        assert capsys.readouterr().err.count("lists no release") == 2
+
+    @pytest.mark.parametrize("cut_short", [False, True])
+    def test_an_index_out_of_reach_fails(self, repo, monkeypatch, capsys, cut_short):
+        def urlopen(url, timeout):
+            if cut_short:
+                raise http.client.IncompleteRead(b"")
+            raise http_error(url, 503)
+
+        monkeypatch.setattr(check_pins.urllib.request, "urlopen", urlopen)
+
+        assert check_pins.main(["--releases"]) == 1
+
+        assert capsys.readouterr().err.count("does not say which releases") == 2
 
 
 class TestFix:

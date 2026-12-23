@@ -168,6 +168,9 @@ class TerrariumTiles:
         self._opened_lock = threading.Lock()
         # Every tile asked for since the instance was made (see prune_except)
         self.asked: set[TileKey] = set()
+        # Why the first tile that could not be kept was not: a full disk or
+        # a read-only cache is no missing connection
+        self.write_error: str | None = None
 
     def path(self, tile: TileKey) -> Path:
         """Where a tile is kept."""
@@ -176,6 +179,13 @@ class TerrariumTiles:
     def cached(self, tile: TileKey) -> bool:
         """Whether a tile is in the cache, which then needs no download."""
         return self.path(tile).is_file()
+
+    def _not_written(self, error: OSError) -> None:
+        """Keep the reason of the first tile the cache did not take."""
+        if self.write_error is None:
+            self.write_error = (
+                f"cannot write to {self.cache_dir}: {error.strerror or error}"
+            )
 
     def remove_stale_temp_files(self) -> int:
         """Remove the temp files of writes a killed build left behind.
@@ -385,6 +395,7 @@ class TerrariumTiles:
             atomic_bytes_write(self.path(tile), data)
         except OSError as e:
             logger.debug("Cannot cache elevation tile %s: %s", url, e)
+            self._not_written(e)
             return 0
         return len(data)
 
@@ -397,6 +408,7 @@ class TerrariumTiles:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             logger.debug("Cannot create %s: %s", self.cache_dir, e)
+            self._not_written(e)
             return
         started = time.monotonic()
         workers = self.workers if self.workers is not None else FETCH_WORKERS

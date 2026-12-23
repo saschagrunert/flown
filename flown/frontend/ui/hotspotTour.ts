@@ -142,7 +142,7 @@ const HELD_CONTROL_IDS = [
 
 /** A place of the tour, as it is shown */
 interface TourStop {
-  /** "Home field EDAQ Halle-Oppin" */
+  /** "Home base EDAQ Halle-Oppin" */
   name: string;
   /** "32 h, 22% of the time" */
   detail: string;

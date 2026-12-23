@@ -96,7 +96,7 @@ export function followTerrain(app: MapApp): void {
   const map = app.map;
   if (!map) return;
   holdGroundProfiles(app.threeDVisible);
-  app.store.subscribe("threeDVisible", holdGroundProfiles, {
+  app.store.subscribe("threeDVisible", (on) => holdGroundProfiles(on), {
     signal: app.signal,
   });
   const apply = (): void => {

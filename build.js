@@ -462,18 +462,18 @@ function compareBundles(before, after, names) {
 // the chunk, so the sum is what counts). What the map draws cannot move to a
 // lazy bundle, since a link may open turned, as a globe or in 3D; what only
 // a panel or a mode shows can. The reading of a shared link's token stays
-// here too: it is resolved before anything reads the state. 178.78 KB and
-// 62.99 KB gzipped.
-const BUDGET_APP = { raw: 181 * 1024, gzip: 64 * 1024 };
+// here too: it is resolved before anything reads the state. 182.69 KB and
+// 64.45 KB gzipped.
+const BUDGET_APP = { raw: 185 * 1024, gzip: 65.5 * 1024 };
 // The feature bundle: replay and Replay all, the 3D view (relief, ribbons,
 // heat cloud), the imagery, the flight profile, the cross-section, the
 // hotspot tour and the intro of a link to shared flights. Fetched only when
 // one of them is first used (or ahead of a press that needs it), so no part
-// of a first visit. 164.53 KB and 62.94 KB gzipped.
+// of a first visit. 165.5 KB and 63.36 KB gzipped.
 const BUDGET_FEATURES = { raw: 166.5 * 1024, gzip: 64 * 1024 };
 // The Wrapped bundle: the Wrapped dialog with its intro, and the statistics
 // rail, fetched the first time either opens. It shares nothing with the
-// feature bundle that the app does not have as well. 44.71 KB and 15.5 KB
+// feature bundle that the app does not have as well. 46.12 KB and 15.97 KB
 // gzipped.
 const BUDGET_WRAPPED = { raw: 47 * 1024, gzip: 16.5 * 1024 };
 // The search bundle: the panel of the search of airports and places, the
@@ -482,18 +482,18 @@ const BUDGET_WRAPPED = { raw: 47 * 1024, gzip: 16.5 * 1024 };
 const BUDGET_SEARCH = { raw: 14 * 1024, gzip: 5.75 * 1024 };
 // The extras bundle: the packing of the tokens of shared links, the
 // export of the map as an image and the airport popup's list of flights,
-// fetched by every page once it has a moment. 8.84 KB and 4.21 KB gzipped.
+// fetched by every page once it has a moment. 10.08 KB and 4.73 KB gzipped.
 const BUDGET_EXTRAS = { raw: 11 * 1024, gzip: 5.25 * 1024 };
 // The phone bundle: the phone's bar and its sheets, fetched as a phone's
 // page starts and as a window turns into the phone layout, and by no other
-// page. 15.04 KB and 4.9 KB gzipped.
-const BUDGET_PHONE = { raw: 15.5 * 1024, gzip: 5.25 * 1024 };
+// page. 16.05 KB and 5.32 KB gzipped.
+const BUDGET_PHONE = { raw: 16.75 * 1024, gzip: 5.625 * 1024 };
 // Your flights: the panel that takes the KML files a visitor drops, the
 // store in the browser and the page's side of the build worker, fetched
 // the first time the panel opens or a file is dragged over the page, and at
 // start by a page that shows those flights. Includes the checks that keep
-// Remove all and browser writes consistent across tabs. 30.17 KB and
-// 10.83 KB gzipped.
+// Remove all and browser writes consistent across tabs. 30.84 KB and
+// 11.03 KB gzipped.
 const BUDGET_LOCAL = { raw: 32 * 1024, gzip: 11.5 * 1024 };
 // The worker of Your flights, which runs the site's Python in Pyodide and
 // fetches and decodes the elevation tiles for it (services/localTiles.ts);
@@ -506,8 +506,8 @@ const BUDGET_LOCAL_WORKER = { raw: 10.5 * 1024, gzip: 5 * 1024 };
 // and the lines along the flights: the heat lines and the colour layers'
 // lines, with the smoothing of the curves they run along
 // (services/flightLines.ts) and the curves it keeps of the flights shown.
-// 15.53 KB and 6.83 KB gzipped.
-const BUDGET_WORKER = { raw: 16 * 1024, gzip: 7 * 1024 };
+// 16.12 KB and 7.13 KB gzipped.
+const BUDGET_WORKER = { raw: 17 * 1024, gzip: 7.5 * 1024 };
 // The preload of the year the page opens on (yearPreload.ts), fetched and
 // run by every visit ahead of the app. 2.12 KB and 1.22 KB gzipped.
 const BUDGET_YEAR_PRELOAD = { raw: 2.5 * 1024, gzip: 1.5 * 1024 };

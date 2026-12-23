@@ -1,7 +1,10 @@
 """Tests for the package itself."""
 
+import runpy
 import subprocess
 import sys
+
+import pytest
 
 import flown
 
@@ -20,3 +23,10 @@ def test_the_package_imports_none_of_its_modules():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert result.stdout.strip() == "[]"
+
+
+def test_an_older_python_is_told_so(monkeypatch):
+    """It ended in the SyntaxError of the first module it could not parse."""
+    monkeypatch.setattr(sys, "version_info", (3, 13, 1))
+    with pytest.raises(SystemExit, match=r"^Error: flown needs Python 3\.14"):
+        runpy.run_module("flown", run_name="__main__")

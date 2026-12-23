@@ -50,19 +50,15 @@ function chainsOf(segments: readonly PathSegment[]): ChainCache {
 /**
  * Every flight of `segments` along its curve, flat. Kept for the array it
  * was worked out for: the data of a year does not change while it is on
- * the map, and whatever draws it draws the same one. `chains` holds the
- * curves of flights smoothed before, which are taken as they are (by
- * default flatChains).
+ * the map, and whatever draws it draws the same one. The curves of
+ * flights smoothed before are taken as they are (flatChains).
  */
-export function flatCurves(
-  segments: readonly PathSegment[],
-  chains: ChainCache = chainsOf(segments),
-): SmoothedFlights {
+export function flatCurves(segments: readonly PathSegment[]): SmoothedFlights {
   let curves = curvesOf.get(segments);
   if (!curves) {
     curves = smoothFlights(segments, () => 0, {
       turnStepDeg: FLAT_TURN_STEP_DEG,
-      chains,
+      chains: chainsOf(segments),
     });
     curvesOf.set(segments, curves);
   }

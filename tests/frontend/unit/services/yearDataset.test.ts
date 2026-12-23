@@ -102,6 +102,8 @@ describe("buildDatasetInSlices", () => {
   });
 
   it("does not pause for a year that fits into one slice", async () => {
+    // No time passes, however busy the machine that runs this is
+    vi.spyOn(performance, "now").mockReturnValue(0);
     const pause = vi.fn(() => Promise.resolve());
 
     const data = await buildDatasetInSlices(decodeYear(longYear(2, 3)), pause);

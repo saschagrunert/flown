@@ -14,6 +14,7 @@ import {
 import { heatLineTone } from "../../../../flown/frontend/calculations/heatTone";
 import { runLines } from "../../../../flown/frontend/ui/pathRuns";
 import type { PathSegment } from "../../../../flown/frontend/types";
+import type { LngLatTuple } from "../../../../flown/frontend/utils/mapHelpers";
 import { createSegment } from "../../testHelpers";
 
 /** A position as the lines are written, to 7 decimals (1 cm) */
@@ -57,20 +58,23 @@ describe("flightColumns and flightsOf", () => {
   it("carry the segments to the worker as much as the lines read of them", () => {
     const segments = flights();
 
+    segments[5]!.end_time = 26;
+
     const { segments: carried } = flightsOf(flightColumns(segments));
 
-    expect(carried).toEqual(
-      segments.map(({ path_id, coords, groundspeed_knots, time }) => ({
-        path_id,
-        coords,
-        groundspeed_knots,
-        altitude_ft: NaN,
-        ...(time === undefined ? {} : { time }),
-      })),
+    expect(segments.map((_, i) => carried.at(i))).toEqual(
+      segments.map(
+        ({ path_id, coords, groundspeed_knots, time, end_time }) => ({
+          path_id,
+          coords,
+          groundspeed_knots,
+          altitude_ft: NaN,
+          ...(time === undefined ? {} : { time }),
+          ...(end_time === undefined ? {} : { end_time }),
+        }),
+      ),
     );
-    // A segment starts with the very pair the one before ends with
-    expect(carried[1]!.coords[0]).toBe(carried[0]!.coords[1]);
-    expect(carried[3]!.coords[0]).not.toBe(carried[2]!.coords[1]);
+    expect(carried.at(segments.length)).toBeUndefined();
   });
 
   it("hand over every column's buffer", () => {
@@ -89,7 +93,7 @@ describe("flightColumns and flightsOf", () => {
     const one = flightsOf(flightColumns(segments.slice(6))).curves;
 
     // The flights of a year are those of all years as well
-    expect(one.chains[0]).toBe(all.chains[all.chains.length - 1]);
+    expect(one[0]).toBe(all[1]);
   });
 
   it("keep the curves of the flights handed over last only", () => {
@@ -100,8 +104,8 @@ describe("flightColumns and flightsOf", () => {
     flightsOf(flightColumns(segments.slice(6)));
     const again = flightsOf(flightColumns(segments.slice(0, 6))).curves;
 
-    expect(again.chains[0]).not.toBe(first.chains[0]);
-    expect(again.chains[0]).toEqual(first.chains[0]);
+    expect(again[0]).not.toBe(first[0]);
+    expect(again[0]).toEqual(first[0]);
   });
 
   it("keep two chains of a flight apart that start at one point", () => {
@@ -118,13 +122,45 @@ describe("flightColumns and flightsOf", () => {
       );
     const segments = [...leg(0, 0.01), ...leg(0.01, 0)];
 
-    const { curves } = flightsOf(flightColumns(segments));
+    const { append } = flightsOf(flightColumns(segments));
 
-    expect(curves.chains).toHaveLength(2);
-    expect(curves.chains[1]).not.toBe(curves.chains[0]);
-    // The second goes north, as its segments do
-    const north = curves.chains[1]!.points;
-    expect(north[north.length - 1]![0]).toBeGreaterThan(52.02);
+    // The second goes north from the stand, as its segments do
+    const east: LngLatTuple[] = [];
+    append(east, 0);
+    expect(east.at(-1)).toEqual([13.01, 52]);
+    const north: LngLatTuple[] = [];
+    append(north, 3);
+    expect(north.at(-1)).toEqual([13, 52.01]);
+  });
+
+  it("take no curve of another run of the same path", () => {
+    // Out of the order of the paths, with as many segments in each run
+    const [a, b, c, d] = flights();
+    const other = flights()[6]!;
+    const segments = [a!, b!, other, c!, d!];
+    const lines = (): string =>
+      JSON.stringify(
+        [0, 1, 3, 4].map((index) => {
+          const line: LngLatTuple[] = [];
+          flightsOf(flightColumns(segments)).append(line, index);
+          return line.at(-1);
+        }),
+      );
+
+    const expected = JSON.stringify(
+      [a!, b!, c!, d!].map(({ coords }) => [coords[1][1], coords[1][0]]),
+    );
+    expect(lines()).toBe(expected);
+    // Nor once the curves of the first run are held
+    expect(lines()).toBe(expected);
+  });
+
+  it("hold no object per segment or point", () => {
+    const { curves } = flightsOf(flightColumns(flights()));
+
+    for (const curve of curves) {
+      expect(Object.values(curve).every(ArrayBuffer.isView)).toBe(true);
+    }
   });
 });
 

@@ -2,7 +2,7 @@
   "id": "flown",
   "name": "Flown",
   "short_name": "Flown",
-  "description": "Where you have flown: a map of your flight logs",
+  "description": "A map of flight logs",
   "start_url": "./",
   "display": "standalone",
   "scope": "./",

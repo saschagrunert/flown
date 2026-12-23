@@ -4,7 +4,7 @@ The cache directory is redirected to a session-private directory through the
 production ``FLOWN_CACHE_DIR`` setting, a small fixture airports.csv
 and the runways.csv of its airports are installed there so no test needs the
 network, and any attempt to download either database or an elevation tile
-fails loudly. ``FLOWN_SITE_URL`` is cleared for every test.
+fails loudly. ``FLOWN_SITE_URL`` and ``FLOWN_SITE_TITLE`` are cleared for every test.
 """
 
 import json
@@ -66,10 +66,9 @@ def parse_kml_file(kml_file, cache_path=None):
     The result is stored in the cache entry ``cache_path`` with the landings
     of its paths, as a build stores it (see ``pipeline._parse_with_error_handling``).
     """
-    from flown.landings import path_landings
     from flown.parser import parse_and_cache
 
-    return parse_and_cache(kml_file, cache_path, path_landings)[0]
+    return parse_and_cache(kml_file, cache_path)[0]
 
 
 def parse_kml_coordinates(kml_file):
@@ -208,6 +207,7 @@ def no_site_url(monkeypatch):
     The tests of the link previews set their own.
     """
     monkeypatch.delenv("FLOWN_SITE_URL", raising=False)
+    monkeypatch.delenv("FLOWN_SITE_TITLE", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -400,3 +400,16 @@ def _log_to_stdout():
 
     yield
     set_info_stream("stdout")
+
+
+def export_all(paths, metadata, airports, output_dir, *args, **keys):
+    """``export_all_data`` of paths built by hand, as the pipeline calls it."""
+    from flown.data_exporter import export_all_data, select_exported_paths
+    from flown.landings import path_landings
+    from flown.path_content import is_exportable_path
+
+    keys.setdefault("landings", path_landings(paths))
+    keys["selection"] = select_exported_paths(
+        paths, metadata, [is_exportable_path(path) for path in paths]
+    )
+    return export_all_data(paths, metadata, airports, output_dir, *args, **keys)

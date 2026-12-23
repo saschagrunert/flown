@@ -7,6 +7,7 @@ import {
   PHONE_LAYOUT_QUERY,
   isPhoneLayout,
   isSmallDevice,
+  isAppleTouch,
   isTouchDevice,
   followPhoneLayout,
   matchesMedia,
@@ -69,7 +70,10 @@ describe("device", () => {
             const height = /and \(min-height: ([\d.]+)px\)/.exec(query!);
             expect(Number(height?.[1]), name).toBeGreaterThan(480);
           } else if (max && Number(max[1]) >= MOBILE_BREAKPOINT_PX - 1) {
-            expect(query, name).toContain(", (max-height: 480px)");
+            // or is for an upright phone alone
+            const height = /and \(min-height: ([\d.]+)px\)/.exec(query!);
+            if (height) expect(Number(height[1]), name).toBeGreaterThan(480);
+            else expect(query, name).toContain(", (max-height: 480px)");
           }
         }
       }
@@ -162,6 +166,27 @@ describe("device", () => {
           value: original,
           configurable: true,
         });
+      }
+    });
+  });
+
+  describe("isAppleTouch", () => {
+    const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
+    const IPHONE =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) CriOS/140.0";
+    const ANDROID = "Mozilla/5.0 (Linux; Android 10; K)";
+
+    it.each([
+      ["an iPhone, in any browser", IPHONE, 5, true],
+      ["an iPad, which says it is a Mac", MAC, 5, true],
+      ["a Mac", MAC, 0, false],
+      ["an Android phone", ANDROID, 5, false],
+    ])("tells %s", (_, userAgent, maxTouchPoints, expected) => {
+      vi.stubGlobal("navigator", { userAgent, maxTouchPoints });
+      try {
+        expect(isAppleTouch()).toBe(expected);
+      } finally {
+        vi.unstubAllGlobals();
       }
     });
   });

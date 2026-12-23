@@ -70,6 +70,16 @@ export function isTouchDevice(): boolean {
 }
 
 /**
+ * An iPhone or an iPad, whose browsers all draw with the engine of Safari.
+ * An iPad gives itself out as a Mac, which has no touch screen.
+ */
+export function isAppleTouch(): boolean {
+  return (
+    navigator.userAgent.includes("Mac OS X") && navigator.maxTouchPoints > 1
+  );
+}
+
+/**
  * Milliseconds after a touch in which a click or a move of the mouse is
  * the browser's for the tap, not one of a mouse. Counted from the end of
  * the touch: a long press, or a tap while the page is busy, ends well

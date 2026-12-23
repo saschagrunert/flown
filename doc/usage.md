@@ -216,6 +216,7 @@ Variables:
 - `CARTO_API_KEY` - Tile API key (passed by name, never printed)
 - `FLOWN_SITE_URL` - The address the site is published at, for the link preview
   images (see `--site-url`)
+- `FLOWN_SITE_TITLE` - What the site is called (see `--site-title`)
 - `SOURCE_DATE_EPOCH`, `FLOWN_COMMIT`, `FLOWN_REPOSITORY`,
   `FLOWN_STABLE_MTIMES`, `FLOWN_REQUIRE_AIRPORT_DB` and
   `FLOWN_REQUIRE_TERRAIN` - Passed into the container of `make build` when set
@@ -244,7 +245,7 @@ Targets (`make help` prints this list with the current variable values):
 - `check-obfuscation` - Check that the KML files in `INPUT_DIR` and the fixture
   flights of the visual snapshots are obfuscated, where `obfuscate` runs
 - `hooks` - Install the pre-push hook that refuses to push KML files with real
-  dates, and the pre-commit hooks
+  dates, and the pre-commit hooks where the tools they call are installed
 - `clean` - Remove the container image (when a runtime is available) and local
   build artifacts, including the frontend build output in `flown/static/` and
   the fixture site of the visual snapshots (`visual-site/`)
@@ -337,11 +338,13 @@ Python 3.14 that is installed or that it knows with
 `uv sync --locked --python 3.14`.
 
 Without [uv](https://docs.astral.sh/uv/), install them from the ranges of
-`pyproject.toml` in place of the first line. Do not leave out the virtual
-environment: a Python from uv, Homebrew or a Linux distribution refuses to
-install into itself (`externally-managed-environment`).
+`pyproject.toml` instead of the first two lines, after the build:
+`pip install .` copies the bundles into the package. Do not leave out the
+virtual environment: a Python from uv, Homebrew or a Linux distribution refuses
+to install into itself (`externally-managed-environment`).
 
 ```bash
+npm ci && npm run build
 python3.14 -m venv .venv && source .venv/bin/activate && pip install .
 ```
 
@@ -356,7 +359,8 @@ package shows the country code in their place.
 ## Command-line options
 
 ```text
-flown [--version] [--output-dir DIR] [--force] [--site-url URL] [--list]
+flown [--version] [--output-dir DIR] [--force] [--site-url URL]
+            [--site-title TITLE] [--list]
             [-q] [--debug] [--obfuscate-inputs] [--private]
             [--trim-ends METRES] [--no-terrain] [--cache-dir DIR]
             [--refresh-airports] [--jobs N] path [path ...]
@@ -393,6 +397,11 @@ Output:
   with the address the site, each year and each flight get a preview image (see
   [Link previews](output.md#link-previews)), without it the previews go without
   one. CI fills it in from the Pages configuration.
+- `--site-title TITLE` - What the site is called in the browser tab, in the link
+  previews and on a home screen, such as `"Flights from EDAQ"` (default:
+  `FLOWN_SITE_TITLE`, else `Flown`). It is published as it is, and a name in it
+  says whose flights they are (see [Privacy](privacy.md#what-reaches-the-site)).
+  CI takes it from the repository variable `FLOWN_SITE_TITLE`.
 - `--list` - Print a table of every flight in the inputs (file, year, aircraft,
   airports as the site names them, without their dates, points, whether it has
   times) and, for each one the site would leave out, why: no year, a recording
@@ -480,8 +489,9 @@ a mix, which the next run repairs. Two runs cannot write to one output directory
 at the same time; the second one stops. Afterwards the tool removes only its own
 files that the new site no longer has (the files of years that dropped out, a
 stale `mapApp.bundle.js.map`) and leaves anything else in the output directory
-alone, such as a `CNAME` or a `robots.txt` of your own. It never writes through
-a symlink: a symlink in place of one of its files stops the run. With
+alone, such as a `CNAME` or a `robots.txt` of your own. A `404.html` is one of
+its own files, though: every build replaces the one there. It never writes
+through a symlink: a symlink in place of one of its files stops the run. With
 `FLOWN_STABLE_MTIMES=1` every published file gets a modification time taken from
 its content (some day between 2001 and 2010), so a server that derives its ETags
 from it, as GitHub Pages does, keeps them for the files a new build did not
@@ -521,6 +531,7 @@ led to it, and the exit status says what kind it was:
   airport database or elevation tile that is unavailable, an unwritable output
   directory or a full disk, an input file `--obfuscate-inputs` could not scrub.
 - `130` - The run was interrupted (Ctrl+C); the previous site is left as it was.
+- `143` - The run was terminated (`SIGTERM`), with the same effect.
 
 ### Upgrading from kml-heatmap
 
@@ -534,7 +545,7 @@ their real dates: the run names it as well, and it can be removed.
 ## Troubleshooting
 
 The build log names the file in every warning. `--debug` (or
-`flown --debug <file>` on a single file) shows what the parser found.
+`python -m flown --debug <file>` on a single file) shows what the parser found.
 
 ### A flight is missing
 
@@ -554,19 +565,24 @@ Look for these lines:
   of each other (a flight across New Year takes the year of the earliest). When
   none of these gives a year, the first other date in the placemark name that
   writes the year out does (`16 August 2026`, `16.08.2026`, `Aug 16, 2026`, but
-  neither `16.08.26` nor `20260816`); never the file name. A time that cannot be
-  read (neither ISO 8601, `YYYY-MM-DD HH:MM:SSZ` nor a date without a time of
-  day such as `2026-08-16`, `2026-08` or `2026`) does not count. Export the
-  flight again with its times. This only leaves out a track of a file that has
-  another one to export; a file none of whose tracks has a year stops the run
-  (see below).
+  neither `16.08.26` nor `20260816`), or else the year after the number of a
+  glider that could be a day and a month (`OE-1608 2026`); never the file name.
+  A time that cannot be read (neither ISO 8601, `YYYY-MM-DD HH:MM:SSZ` nor a
+  date without a time of day such as `2026-08-16`, `2026-08` or `2026`) does not
+  count. Export the flight again with its times. This only leaves out a track of
+  a file that has another one to export; a file none of whose tracks has a year
+  stops the run (see below).
 - A `gx:Track` time more than seven days from the track's median, or out of
   order with its neighbours, is a logger glitch: that point loses its time (and
   so its groundspeed), the rest of the track keeps theirs. So is a midnight
-  (`00:00:00` UTC, on any day but January 1st) at the start of a track that a
-  gap of more than ten minutes follows, more than twenty of the usual intervals
-  of the track: a logger that knows the date before the time writes it until its
-  clock is set. A position of exactly 0,0 is dropped as a missing fix.
+  (`00:00:00` UTC or in the zone of the times, on any day but January 1st) at
+  the start of a track that a gap of more than ten minutes follows, more than
+  twenty of the usual intervals of the track: a logger that knows the date
+  before the time writes it until its clock is set. Its clock may tick there for
+  up to a quarter of an hour, from a first time within the first minute of the
+  day. The same goes for the end of the day (`23:59:59` or `00:00:00`) after
+  such a gap at the end of a track. A position of exactly 0,0 is dropped as a
+  missing fix.
 - Part of a flight is missing: a fix the aircraft cannot have flown to from the
   one before (one coordinate zeroed, a sign flipped) is dropped as a position
   spike, and so is a short stretch of them (up to ten fixes, or a fiftieth of a
@@ -601,7 +617,13 @@ One broken file stops the whole run, so a site never silently misses a flight:
   file or inside a `MultiGeometry`. Polygons are skipped with a warning. So is a
   track whose `altitudeMode` is `clampToGround` or `relativeToGround`, because
   its altitudes are not above sea level. A track without `altitudeMode` is read
-  as absolute, which is what flight logs write.
+  as absolute, which is what flight logs write. Only the tracks that an ADS-B
+  Exchange (tar1090) export holds for the time on the ground, with an altitude
+  of 0 throughout, become part of the flight next to them at its altitude, or
+  are left out when there is none and they stay on the airfield.
+- `Error processing <file>: not a KML file: its root element is <gpx>`: a file
+  of another format with the extension of a KML file; see
+  [Adding flights](adding-flights.md#1-export-the-flight) for a GPX or IGC file.
 - `<file>: <n> line(s) without times next to a timed track ignored`: the file
   holds a recording with times and, in another placemark, a `LineString` without
   any (the planned route some apps add). Such a line is no flight. A line whose
@@ -803,8 +825,14 @@ nothing: the recording has a gap of more than two hours right after its first
 fix, or an earlier version rewrote the file of a logger whose clock was not set
 at first, and the gap is the time of day of the flight. Only you can tell. For
 the second, remove the first `<when>` of the track and its `<gx:coord>` (all of
-them at `00:00:00`), then run `make obfuscate`; a file rewritten now has its
+them before the gap), then run `make obfuscate`; a file rewritten now has its
 first times moved to the start of the flight.
+`Track ends long after the time before` is the same for the end of the day at
+the end of a track, and `TimeSpan starts or ends at midnight` for that of a
+LineString, which the rewrite cannot tell from a flight that long: correct the
+`<begin>` or the `<end>` in the original, as the rewritten file shows it no
+more. `Time out of order, before the start of its track or after its end` fails
+the check: an earlier version left it, and `make obfuscate` moves it.
 
 The pre-push hook also refuses a commit message that dates a flight it adds or
 changes (`Add flight 16 Aug 2026`), or gives its time of day

@@ -1,5 +1,11 @@
 import { test, expect } from "./fixtures";
 import {
+  busiestAirport,
+  centerOnAirport,
+  mapPopup,
+  openAirportPopup,
+} from "./map";
+import {
   gotoApp,
   knownYears,
   selectPathForReplay,
@@ -162,6 +168,85 @@ test.describe("Filters and Statistics", () => {
         box.y + box.height > panelBox.y;
       expect(overlaps, `${selector} is covered by the stats panel`).toBe(false);
     }
+  });
+
+  for (const reducedMotion of ["reduce", "no-preference"] as const) {
+    test(`the airport popup stays clear of the left column as the statistics open (${reducedMotion})`, async ({
+      page,
+    }) => {
+      // At the edge of the narrower map it hangs beside its airport; the pan
+      // that brought it clear of the column hung it over the airport again,
+      // half its width back under the column
+      await page.emulateMedia({ reducedMotion });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const name = await busiestAirport(page);
+      await centerOnAirport(page, name, 9);
+      await page.evaluate(() => {
+        window.mapApp!.map!.panBy([1440 / 2 - 300, 0], { animate: false });
+      });
+      await openAirportPopup(page, name);
+      const popup = mapPopup(page);
+      await expect(popup).toContainText(name);
+
+      await page.locator("#stats-btn").click();
+      const room = async (): Promise<number> => {
+        const column = (await page.locator("#left-buttons").boundingBox())!;
+        const box = (await popup.boundingBox())!;
+        return box.x - column.x - column.width;
+      };
+      await expect(page.locator("#stats-rail")).toBeVisible();
+      // At rest it keeps the room of its pan (POPUP_PAN_PADDING_PX)
+      await expect.poll(room, { timeout: 10000 }).toBeGreaterThan(45);
+      await expect
+        .poll(() => page.evaluate(() => window.mapApp!.map!.isMoving()))
+        .toBe(false);
+      expect(await room()).toBeGreaterThan(45);
+    });
+  }
+
+  test("the airport popup waits for a flight of the camera as the statistics open", async ({
+    page,
+  }) => {
+    // As the flight back from the hotspot tour, which the popup's pan ended
+    // wherever it had come to
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const name = await busiestAirport(page);
+    await centerOnAirport(page, name, 9);
+    await page.evaluate(() => {
+      window.mapApp!.map!.panBy([1440 / 2 - 300, 0], { animate: false });
+    });
+    await openAirportPopup(page, name);
+    const popup = mapPopup(page);
+    await expect(popup).toContainText(name);
+    const moving = () => page.evaluate(() => window.mapApp!.map!.isMoving());
+    await expect.poll(moving).toBe(false);
+
+    // Longer than the rail and the column slide, a few hundred ms each
+    await page.evaluate(() => {
+      window.mapApp!.map!.easeTo({ zoom: 8.5, bearing: 20, duration: 3000 });
+      document.getElementById("stats-btn")!.click();
+    });
+    await expect(page.locator("#stats-rail")).toBeVisible();
+    await expect.poll(moving, { timeout: 15000 }).toBe(false);
+    const { zoom, bearing } = await page.evaluate(() => {
+      const map = window.mapApp!.map!;
+      return { zoom: map.getZoom(), bearing: map.getBearing() };
+    });
+    expect(zoom).toBeCloseTo(8.5, 5);
+    expect(bearing).toBeCloseTo(20, 5);
+
+    // And only then goes clear of the column
+    await expect
+      .poll(
+        async () => {
+          const column = (await page.locator("#left-buttons").boundingBox())!;
+          const box = (await popup.boundingBox())!;
+          return box.x - column.x - column.width;
+        },
+        { timeout: 10000 },
+      )
+      .toBeGreaterThan(45);
   });
 
   test("stats panel shows flight statistics with expected fields", async ({

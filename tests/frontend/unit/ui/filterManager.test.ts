@@ -1270,6 +1270,72 @@ describe("FilterManager", () => {
       expect(seen).toEqual([false]);
     });
 
+    it("has a replay wait for a year picked after its press, not before", async () => {
+      addYearOption("2024");
+      let resolve!: (data: KMLDataset | null) => void;
+      mockApp.dataManager.loadData.mockReturnValue(
+        new Promise((done) => (resolve = done)),
+      );
+      const settled = vi.fn();
+      vi.useFakeTimers();
+      try {
+        // Nothing to wait for
+        expect(await filterManager.laterSwitch()()).toBe(false);
+
+        const later = filterManager.laterSwitch();
+        document.querySelector<HTMLSelectElement>("#year-select")!.value =
+          "2024";
+        filterManager.pickYear();
+        const older = filterManager.laterSwitch();
+        // The older pick gives way as the replay starts
+        expect(await older()).toBe(false);
+        void later().then(settled);
+        await vi.advanceTimersByTimeAsync(YEAR_PICK_DELAY_MS);
+        expect(filterManager.loading).toBe(true);
+        expect(settled).not.toHaveBeenCalled();
+
+        resolve(year2024Data());
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mockApp.selectedYear).toBe("2024");
+        expect(settled).toHaveBeenCalledExactlyOnceWith(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("tells a replay of an aircraft picked after its press", async () => {
+      aircraftSelect().add(new Option("D-EFGH", "D-EFGH"));
+      const later = filterManager.laterSwitch();
+      aircraftSelect().value = "D-EFGH";
+      filterManager.filterByAircraft();
+      expect(await later()).toBe(true);
+      expect(await filterManager.laterSwitch()()).toBe(false);
+    });
+
+    it("has a replay wait for the older switch an aircraft picked since goes in with", async () => {
+      addYearOption("2024");
+      aircraftSelect().add(new Option("D-EFGH", "D-EFGH"));
+      let resolve!: (data: KMLDataset | null) => void;
+      mockApp.dataManager.loadData.mockReturnValue(
+        new Promise((done) => (resolve = done)),
+      );
+      const switched = filterManager.filterByYear("2024");
+      const later = filterManager.laterSwitch();
+      const settled = vi.fn();
+      aircraftSelect().value = "D-EFGH";
+      filterManager.filterByAircraft();
+
+      // The replay dropped the aircraft with the switch it cancelled
+      void later().then(settled);
+      await Promise.resolve();
+      expect(settled).not.toHaveBeenCalled();
+      resolve(year2024Data());
+      await switched;
+      await vi.waitFor(() =>
+        expect(settled).toHaveBeenCalledExactlyOnceWith(true),
+      );
+    });
+
     it("tells when a replay cancels the switch", () => {
       const onLoadChange = vi.fn();
       filterManager.onLoadChange = onLoadChange;

@@ -57,13 +57,12 @@ from .export_writers import (
     export_metadata,
 )
 from .helpers import nan_to_none
-from .landings import detect_landings, log_landings
+from .landings import log_landings
 from .logger import logger
 from .path_content import (
     assign_path_ids,
     drop_duplicate_paths,
     exported_contents,
-    is_exportable_path,
 )
 from .segment_codec import (
     FORMAT_VERSION,
@@ -222,7 +221,7 @@ class _ChunkPlan:
     path_ids: list[int | None]
     # One entry per path index: the ground under its points, see terrain
     elevations: list[PointElevations | None]
-    # One entry per path index: its landings, see landings.detect_landings;
+    # One entry per path index: its landings, see landings.path_landings;
     # empty for none at all
     landings: list[FlightLandings | None] = field(default_factory=list)
 
@@ -304,7 +303,7 @@ def process_year_chunk(
     their order (see ``terrain.sample_path_elevations``), None for a path
     without; a path gets a ground column when they cover every row of it.
     ``path_landings`` holds the landings of each path (see
-    ``landings.detect_landings``), None for a path without. ``smoothed``
+    ``landings.path_landings``), None for a path without. ``smoothed``
     says the paths come with the glitches of their altitudes smoothed over
     already (see ``export_all_data``); otherwise each is smoothed here.
     Writes ``<output_dir>/<year>/.data.<index>.<part>.part`` for each of
@@ -588,7 +587,7 @@ def _plan_chunks(
     ``assign_path_ids``); the chunk boundaries do not change them.
     ``elevations`` are the ground under the points of the paths, by input
     index (see ``terrain.sample_path_elevations``), and ``landings`` what
-    the paths did at the fields, likewise (see ``landings.detect_landings``).
+    the paths did at the fields, likewise (see ``landings.path_landings``).
     ``point_counts`` are the points of the paths by input index, which the
     chunks are sized by; a path without one counts as one point.
     """
@@ -808,37 +807,33 @@ def export_all_data(
     unique_airports: list[AirportData],
     output_dir: str | Path = "data",
     aircraft_data: Mapping[str, str] | None = None,
-    exportable: Sequence[bool] | None = None,
     terrain: TileSource | None = None,
-    selection: ExportSelection | None = None,
     *,
+    selection: ExportSelection,
     available_flags: Sequence[str],
-    landings: Sequence[FlightLandings | None] | None = None,
+    landings: Sequence[FlightLandings | None],
     smoothed: FlightPathGroup | None = None,
 ) -> ExportResult:
     """Write the data files into ``output_dir``.
 
     ``output_dir`` is expected to hold no previous export: the pipeline
     passes the data staging directory of a ``SiteOutput``, which publishes
-    the files. ``exportable`` is ``is_exportable_path`` of every path, and
-    ``selection`` the ``select_exported_paths`` of them, when the caller has
-    them already; ``unique_airports`` should come from the paths of that
-    selection. ``terrain`` is where the ground under the flights comes from
-    (see ``flown.terrain``); without it the year files carry no ground
-    and the page takes it from the airfields. ``available_flags`` are the
-    countries the site publishes a flag for (see
+    the files. ``selection`` is the ``select_exported_paths`` of the paths;
+    ``unique_airports`` should come from it. ``terrain`` is where the ground
+    under the flights comes from (see ``flown.terrain``); without it the year
+    files carry no ground and the page takes it from the airfields.
+    ``available_flags`` are the countries the site publishes a flag for (see
     ``site_assets.available_country_flags``), which metadata.json lists.
     They have no default: without them the stats and Wrapped show country
     codes where the site has flags, and a caller that forgot them would not
     notice. ``landings`` are those of every path, found with the parse (see
-    ``landings.path_landings``); without them they are found here.
-    ``smoothed`` holds every path with the glitches of its altitudes
-    smoothed over, which the year files draw and count, where the caller
-    has them: those of a trimmed path are of the whole flight (see
-    ``pipeline.trim_paths``). Without them every path is smoothed on its
-    own (see ``export_pipeline.without_altitude_spikes``).
+    ``landings.path_landings``). ``smoothed`` holds every path with the
+    glitches of its altitudes smoothed over, which the year files draw and
+    count, where the caller has them: those of a trimmed path are of the
+    whole flight (see ``pipeline.trim_paths``). Without them every path is
+    smoothed on its own (see ``export_pipeline.without_altitude_spikes``).
     """
-    if landings is not None and len(landings) != len(all_path_groups):
+    if len(landings) != len(all_path_groups):
         raise ValueError("The landings have to be one per path")
     if smoothed is not None and len(smoothed) != len(all_path_groups):
         raise ValueError("The smoothed paths have to be one per path")
@@ -847,12 +842,6 @@ def export_all_data(
 
     logger.info("\n  Exporting data to JSON files...")
 
-    if selection is None:
-        if exportable is None:
-            exportable = [is_exportable_path(path) for path in all_path_groups]
-        selection = select_exported_paths(
-            all_path_groups, all_path_metadata, exportable
-        )
     paths_by_year = selection.paths_by_year
     contents = selection.contents
     logger.info("\n  Splitting data by year: %s", sorted(paths_by_year))
@@ -867,19 +856,8 @@ def export_all_data(
         if terrain is not None and path_ids
         else None
     )
-    # Here as well when the parse did not find them: the export workers have
-    # no airport database
-    if landings is None:
-        found = (
-            detect_landings({index: all_path_groups[index] for index in path_ids})
-            if path_ids
-            else {}
-        )
-    else:
-        found = {
-            index: path for index in path_ids if (path := landings[index]) is not None
-        }
-        log_landings(found)
+    found = {index: path for index in path_ids if (path := landings[index]) is not None}
+    log_landings(found)
     max_workers = default_worker_count()
     plans = _plan_chunks(
         paths_by_year,

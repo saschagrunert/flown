@@ -34,7 +34,7 @@ output-dir/
 ├── localWorker.bundle.js  # Builds the visitor's own flights with Pyodide, in a worker
 ├── localWorker.bundle.js.map
 ├── flown-src.zip          # The Python of this package, which that worker runs
-├── yearPreload.bundle.js  # Preloads the file of the year the page opens on, before the app runs
+├── yearPreload.bundle.js  # Requests the file of the year the page opens on, before the app runs
 ├── yearPreload.bundle.js.map
 ├── map_config.js          # Map defaults, the years, tile API key and the build stamp
 ├── start.js               # Says that the page does not start from a file, or that the app could not be loaded or run
@@ -62,6 +62,7 @@ output-dir/
 │   ├── maplibre-gl.css
 │   └── html-to-image.mjs        # Imported on the first image export
 ├── flags/                 # One SVG per country the flights touched (none from a pip install, which shows the code)
+├── 404.html               # Sends a link to the page of a flight that is gone to the map, on a host that serves it
 ├── preview.png            # Link preview image of the site, only with --site-url
 ├── y/                     # Link preview page of each year (2025.html), and with --site-url its image (2025.png)
 ├── f/                     # The same for each flight, by its id
@@ -140,12 +141,12 @@ code in its name (`code`, left out for a name without one) and its country where
 the airport database knows it. Airport entries carry no flight count: the
 frontend derives one per airport from the active year and aircraft filter.
 
-The data is plain JSON, organized by year and fetched on demand. The page
-preloads the two index files and the file of the year it opens on, so the
-downloads start together with the bundles rather than after them. That year is
-the one of the link, else the one of the last visit, else the latest, and all
-years preload every file; `yearPreload.bundle.js` works it out, from the years
-`map_config.js` lists. A page that shows the visitor's own flights preloads no
+The data is plain JSON, organized by year and fetched on demand. The page asks
+for the two index files and the file of the year it opens on early, ahead of the
+bundles, so the downloads start together with them rather than after. That year
+is the one of the link, else the one of the last visit, else the latest, and all
+years ask for every file; `yearPreload.bundle.js` works it out, from the years
+`map_config.js` lists. A page that shows the visitor's own flights asks for no
 year. The page preloads CARTO's style as well (with the API key when the site
 has one), which the map would otherwise only ask for once it has started; the
 style names its tiles, glyphs and sprite itself.
@@ -157,10 +158,25 @@ it points to. Scrapers run no JavaScript and ignore the query string, so a link
 to a year or a flight (`?y=2025&p=...`) could only ever show the site's preview.
 Every year and every flight therefore gets a small page of its own,
 `y/2025.html` and `f/<id>.html` (the id as the page writes it into a link), with
-its own title, description and image, which sends a browser on to the map with
-that year or flight selected, framed on the map as a flight picked alone from a
-list is, also where the flights only come with a Retry or after a reload. Link
-to those pages to share one.
+its own title, description and image: a flight's title is its route and year,
+its description the distance, the flight time and the aircraft, as the flight
+list has them. The page sends a browser on to the map with that year or flight
+selected, framed on the map as a flight picked alone from a list is, also where
+the flights only come with a Retry or after a reload.
+
+[Copy link](features.md#copy-link) hands these pages out: the flight's when one
+flight is selected, the year's when the map shows a year of every aircraft with
+nothing selected, and the address of the map otherwise, whose preview is the
+site's. The link carries the view as its token (`f/<id>.html?c=<token>`), which
+the page passes on to the map, so it opens on the camera, the layers and the
+filter it was copied with. The few lines that do so are written into the page,
+which allows them by their hash in its own CSP, so it needs no other file to go
+on. A browser without scripts follows a meta refresh to the plain year or
+flight. The page of a flight that left the input is gone, and the link to it
+ends on `404.html`, which sends it on to the map in the same way; GitHub Pages
+serves that file by itself, another host has to be told (see
+[Hosting](hosting.md#any-static-host)). At any other missing address `404.html`
+stays, with a link to the map.
 
 The images are 1200 by 630 pixels: the tracks as a glow, brighter where more
 time was spent, in the colours of the 3D view's heat cloud, exposed so that the

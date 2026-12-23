@@ -130,7 +130,7 @@ describe("ReplayManager with several flights", () => {
     // Which flies, and the time into it: never a date or an hour
     expect(time()).toBe("1 of 3, EDDS → EDTF: 0:00 in");
     expect(el("replay-slider").getAttribute("aria-valuetext")).toBe(
-      "1 of 3, EDDS → EDTF: 0:00 in",
+      "1 of 3, EDDS → EDTF: 0:00 in, 3,000 ft, 100 kt",
     );
     // A route of each, none from a landing to the next start
     expect(featuresOf(replaySources(mockApp).route)).toHaveLength(3);

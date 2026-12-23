@@ -93,8 +93,6 @@
   gap: var(--space-sm);
   align-items: center;
   justify-content: center;
-  /* Keep the transport row clear of the exit control in the corner */
-  padding-right: 48px;
 }
 /* The transport controls are `.btn-surface` controls; this only centres
    their content */
@@ -265,14 +263,10 @@
        (38 px), and centred, as far from the rail. */
     max-width: calc(100% - var(--stats-rail-w) - 2 * (var(--edge-gap) + 42px));
     min-width: 0;
-    /* It gives up some of its padding for that, and its row what it keeps
-       clear for the close, which stands beside the heading above it here:
-       with less room the controls take another line, and the taller panel
-       reached the selection chip in a low window */
+    /* It gives up some of its padding for that: with less room the controls
+       take another line, and the taller panel reached the selection chip in
+       a low window */
     padding-inline: var(--space-md);
-  }
-  .stats-open.replay-tools #replay-buttons {
-    padding-right: 0;
   }
 }
 /* From here the right column has its labels and is 172 px wide (styles.css):
@@ -358,6 +352,7 @@ body.replay-all-active .toast-stack {
   padding: var(--space-sm) var(--space-md);
   z-index: var(--z-controls);
   box-shadow: var(--shadow-panel);
+  box-sizing: border-box;
   max-width: calc(100vw - 2 * var(--edge-gap));
 }
 #replay-all-controls[hidden] {
@@ -369,8 +364,10 @@ body.replay-all-active .toast-stack {
   font-family: var(--font-mono);
   white-space: nowrap;
 }
-/* The slider of the clock, and on a phone what the buttons leave beside
-   it, so the panel keeps its two lines there */
+/* The slider of the clock. In a panel of one row it gives up what the clock and
+   a finger's buttons need: at 240 px it pushed the close onto a row of its own.
+   On a phone it has what the buttons leave beside it, so the panel keeps its
+   two lines there. */
 #replay-all-time {
   flex: 1 1 auto;
   width: 240px;
@@ -383,16 +380,28 @@ body.replay-all-active #github-footer {
   visibility: hidden;
 }
 @media (min-width: 768px) and (min-height: 480.02px) {
+  #replay-all-controls {
+    flex-wrap: nowrap;
+  }
   .stats-open #replay-all-controls {
+    flex-wrap: wrap;
     left: calc(50% + var(--stats-rail-w) / 2);
     /* Beside the rail the map can be narrower than the row of the slider */
     max-width: calc(100% - var(--stats-rail-w) - 2 * var(--edge-gap));
-    box-sizing: border-box;
   }
-  /* What a finger's buttons leave of their row on a tablet held upright: at
-     240 px the slider pushed the close onto a third row */
+  /* Beside the rail there are two rows, and three with a wider slider */
   .stats-open #replay-all-time {
     width: min(240px, 100vw - 640px);
+  }
+}
+
+/* From here there is room for one row */
+@media (min-width: 1020px) and (min-height: 480.02px) {
+  .stats-open #replay-all-controls {
+    flex-wrap: nowrap;
+  }
+  .stats-open #replay-all-time {
+    width: 240px;
   }
 }
 
@@ -445,7 +454,9 @@ body.replay-all-active #github-footer {
 }
 .profile-plot {
   position: relative;
-  height: 64px;
+  /* Lower in a window less than 288px high (a page at 400%), where the strip
+     reached under the selection's chip at the top */
+  height: clamp(16px, 100dvh - 224px, 64px);
   margin-top: var(--space-xs);
   /* A finger on it reads the flight rather than scrolling the page */
   touch-action: none;
@@ -499,8 +510,8 @@ body.replay-all-active #github-footer {
   border: 2px solid var(--color-text);
   box-sizing: border-box;
 }
-/* The routes of several flights over their parts of the chart, the gaps
-   between them dashed */
+/* The route of a flight over its part of the chart, the gaps between
+   several dashed */
 .profile-legs {
   position: absolute;
   inset: 0;
@@ -512,8 +523,8 @@ body.replay-all-active #github-footer {
   box-sizing: border-box;
   padding: 0 var(--space-xs);
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--text-xs);
   color: var(--color-text-muted);
 }
@@ -551,6 +562,20 @@ body.profile-open .toast-stack {
 }
 #replay-controls #flight-profile .profile-axis {
   display: none;
+}
+/* The panel's own title names the flight, but on a phone, which has none */
+@media (min-width: 768px) and (min-height: 480.02px) {
+  #replay-controls .profile-leg:only-child {
+    display: none;
+  }
+}
+/* Where a low window lowers the chart (see .profile-plot), its line ran through
+   the name of the one flight. The selection's chip names it above the strip,
+   and the label of the chart wherever it is. */
+@media (max-height: 287.98px) {
+  .profile-leg:only-child {
+    display: none;
+  }
 }
 /* The slider stays for the keyboard, drawn by the chart and its focus */
 #replay-controls.has-profile #replay-slider {
@@ -622,9 +647,9 @@ body.profile-open .toast-stack {
 /* Where the flight profile goes, which steps aside for it, and drawn the
    same (see #flight-profile), a little wider: 300 px or more from the left
    edge, clear of a colour legend, as long as the panel has its least width
-   (see below) */
+   (see below): the least its row of controls fits into at a finger's sizes */
 #cross-section {
-  width: clamp(280px, calc(100vw - 600px), 640px);
+  width: clamp(360px, calc(100vw - 600px), 640px);
 }
 /* The attribute has to outrank the displays below */
 #cross-section [hidden] {
@@ -632,12 +657,15 @@ body.profile-open .toast-stack {
 }
 .section-bar {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--space-xs);
   margin-bottom: var(--space-xs);
 }
 .section-title {
-  margin: 0 auto 0 0;
+  flex: 1;
+  margin: 0;
   font-size: var(--text-sm);
   font-weight: 600;
 }
@@ -772,16 +800,22 @@ body.cross-section-open .toast-stack {
 @media (min-width: 768px) and (min-height: 480.02px) {
   body.stats-open #cross-section {
     left: calc(50% + var(--stats-rail-w) / 2);
-    width: clamp(280px, calc(100vw - var(--stats-rail-w) - 600px), 640px);
+    /* On a narrow tablet clear of the GitHub link in the corner, in less
+       than its least width, where the row of controls wraps */
+    width: clamp(
+      min(360px, 100vw - var(--stats-rail-w) - 104px),
+      calc(100vw - var(--stats-rail-w) - 600px),
+      640px
+    );
   }
 }
 /* Narrower than that, the legend stands on top of the panel */
-@media (min-width: 768px) and (max-width: 859.98px) and (min-height: 480.02px) {
+@media (min-width: 768px) and (max-width: 939.98px) and (min-height: 480.02px) {
   body.cross-section-open {
     --legend-lift: calc(var(--cross-section-h, 0px) + var(--space-sm));
   }
 }
-@media (min-width: 860px) and (max-width: 1229.98px) and (min-height: 480.02px) {
+@media (min-width: 940px) and (max-width: 1309.98px) and (min-height: 480.02px) {
   body.stats-open.cross-section-open {
     --legend-lift: calc(var(--cross-section-h, 0px) + var(--space-sm));
   }
@@ -794,6 +828,14 @@ body.cross-section-open .toast-stack {
     right: calc(var(--edge-gap) + var(--safe-right));
     width: auto;
     transform: none;
+    /* At 400% zoom (320 x 256 px) the row of controls wraps and the panel
+       is taller than the room above the bar: its first row ran off the top
+       of the window, out of reach, and nothing scrolled */
+    max-height: calc(
+      100dvh - var(--mobile-bar-h) - var(--attribution-h) - 2 *
+        var(--space-sm) - var(--safe-bottom) - var(--safe-top)
+    );
+    overflow-y: auto;
   }
   body:has(.mobile-bar) #cross-section {
     bottom: calc(
@@ -809,11 +851,6 @@ body.cross-section-open .toast-stack {
   }
   .section-plot {
     height: 96px;
-  }
-}
-@media (prefers-contrast: more) {
-  #cross-section {
-    border-width: 2px;
   }
 }
 
@@ -844,10 +881,21 @@ body.cross-section-open .toast-stack {
     );
     overflow-y: auto;
   }
+  /* The time has a line of its own, which alone keeps clear of the close in
+     the corner, as tall as the close reaches down. The controls have the
+     whole width under it, as the chart does, the speed what they leave. */
   #replay-time-display {
     min-width: 0;
     flex-basis: 100%;
     order: -1;
+    box-sizing: border-box;
+    min-height: 36px;
+    padding-right: 44px;
+    align-content: center;
+    text-align: left;
+  }
+  #replay-speed {
+    flex: 1;
   }
   #replay-slider,
   #replay-all-time {
@@ -965,11 +1013,12 @@ body.cross-section-open .toast-stack {
     flex-wrap: nowrap;
     min-width: 0;
     max-width: calc(100% - 44px);
-    padding-right: 0;
   }
   #replay-time-display {
     flex-basis: auto;
     order: 0;
+    min-height: 0;
+    padding: 0;
   }
   #replay-readout {
     margin: 0 44px 0 0;
@@ -996,7 +1045,10 @@ body.cross-section-open .toast-stack {
     height: 44px;
     margin-top: 0;
   }
+  /* Nor the name of the one flight, which the lower line ran through and the
+     selection's chip has as well */
   #replay-controls .profile-head,
+  #replay-controls .profile-leg:only-child,
   .replay-readout-alt {
     display: none;
   }
@@ -1023,16 +1075,6 @@ body.cross-section-open .toast-stack {
   }
 }
 
-/* Raised contrast gives the panels' borders real weight (see styles.css);
-   this one's rule comes after that list, so it is repeated here */
-@media (prefers-contrast: more) {
-  #replay-controls,
-  #replay-all-controls,
-  #flight-profile {
-    border-width: 2px;
-  }
-}
-
 /* Below 400 px the row of transport controls was 13 px too wide for the
    panel, and the chase view's button went onto a third line of its own,
    which made the panel 38% of the screen. The speed picker gives up the
@@ -1042,23 +1084,7 @@ body.cross-section-open .toast-stack {
     gap: var(--space-xs);
   }
   #replay-speed {
-    padding-left: var(--space-xs);
-    padding-right: var(--space-xs);
-  }
-}
-/* And below 360 px it still did. The time has a line of its own on a phone,
-   so that line alone keeps clear of the close in the corner, as tall as the
-   close reaches down, and the controls have the whole width under it. */
-@media (max-width: 359.98px) {
-  #replay-buttons {
-    justify-content: space-between;
-    padding-right: 0;
-  }
-  #replay-time-display {
-    box-sizing: border-box;
-    min-height: 40px;
-    padding: 0 44px;
-    align-content: center;
+    padding-inline: var(--space-xs);
   }
 }
 /* Under 16 px iOS zooms the page into a select that takes focus */
@@ -1100,11 +1126,6 @@ body.cross-section-open .toast-stack {
   display: block;
   color: var(--color-text);
   font-weight: 600;
-}
-@media (prefers-contrast: more) {
-  .cloud-readout {
-    border-width: 2px;
-  }
 }
 
 /* ==========================================================================
@@ -1248,7 +1269,16 @@ body.hotspot-tour-active .toast-stack {
     visibility: hidden;
   }
 }
+
+/* Raised contrast gives the panels' borders real weight (see styles.css);
+   the rules of these come after that list, so they are listed here, after
+   the last of them */
 @media (prefers-contrast: more) {
+  #replay-controls,
+  #replay-all-controls,
+  #flight-profile,
+  #cross-section,
+  .cloud-readout,
   #hotspot-tour {
     border-width: 2px;
   }
@@ -1337,5 +1367,27 @@ body.hotspot-tour-active .toast-stack {
   body.replay-active:not(.replay-tools)
     .airport-marker-root:not(.is-home, :focus-within) {
     visibility: hidden;
+  }
+}
+
+@media (forced-colors: active) {
+  /* The sliders are backgrounds alone, which forced colours paint over, and
+     the airplane stays light on the map, which is dark under a light theme
+     too */
+  #replay-slider,
+  #replay-all-time,
+  .replay-airplane-icon {
+    forced-color-adjust: none;
+    --color-text-dim: CanvasText;
+    --color-accent-blue: Highlight;
+    /* Around the thumb, whose highlight can be as dark as the track */
+    --shadow-control: 0 0 0 2px Canvas;
+    --focus-ring: 2px solid CanvasText;
+  }
+  /* The lines of a chart keep their own colours, those of a dark panel */
+  .profile-plot {
+    --color-text: CanvasText;
+    --color-text-muted: CanvasText;
+    --color-accent-blue: CanvasText;
   }
 }

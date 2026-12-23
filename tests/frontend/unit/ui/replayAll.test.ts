@@ -36,9 +36,13 @@ import {
   userView,
 } from "../../../../flown/frontend/ui/replayState";
 import {
+  GROUND_IDLE_MS,
   groundedFlights,
+  heldFlights,
   heldGroundedFlights,
+  holdGroundProfiles,
   releaseGroundedFlights,
+  releaseGroundProfiles,
 } from "../../../../flown/frontend/calculations/groundProfile";
 import { REPLAY_CAMERA_MOVE } from "../../../../flown/frontend/utils/mapHelpers";
 import {
@@ -452,16 +456,87 @@ describe("the replay of all flights", () => {
       expect(heldGroundedFlights()).toBeNull();
     });
 
-    it("draws along the flights held for the 3D view, and lets go of them on the flat map as it stops", () => {
-      groundedFlights(DATA.path_segments, app.terrainActive, app.reliefLevel);
-      void player.start();
-      expect(player.flights).toBe(3);
-      expect(heldGroundedFlights()).toBe(DATA.path_segments);
+    it("draws along the flights held for the 3D view, and lets go of them on the flat map a while after it stops", () => {
+      vi.useFakeTimers();
+      try {
+        const held = () =>
+          heldFlights(DATA.path_segments, app.terrainActive, app.reliefLevel);
+        // The 3D view was just turned off
+        const flights = groundedFlights(
+          DATA.path_segments,
+          app.terrainActive,
+          app.reliefLevel,
+        );
+        holdGroundProfiles(false);
+        void player.start();
+        expect(player.flights).toBe(3);
+        vi.advanceTimersByTime(2 * GROUND_IDLE_MS);
+        expect(held()).toBe(flights);
 
-      player.stop();
+        // Opened again within the while, it smooths none of them anew
+        player.stop();
+        vi.advanceTimersByTime(GROUND_IDLE_MS - 1);
+        void player.start();
+        vi.advanceTimersByTime(GROUND_IDLE_MS);
+        expect(held()).toBe(flights);
 
-      expect(heldGroundedFlights()).toBeNull();
+        player.stop();
+        vi.advanceTimersByTime(GROUND_IDLE_MS);
+        expect(heldGroundedFlights()).toBeNull();
+
+        // The 3D view stands on them for as long as it is on
+        app.threeDVisible = true;
+        holdGroundProfiles(true);
+        void player.start();
+        player.stop();
+        vi.advanceTimersByTime(GROUND_IDLE_MS);
+        expect(heldGroundedFlights()).toBe(DATA.path_segments);
+      } finally {
+        releaseGroundProfiles();
+        vi.useRealTimers();
+      }
     });
+
+    it.each([
+      ["before the run", true],
+      // The code that follows the 3D view comes as it is first turned on
+      ["during it for the first time", false],
+    ])(
+      "holds the smoothed flights for the run when the 3D view turned on %s goes off",
+      (_, before) => {
+        vi.useFakeTimers();
+        try {
+          const held = () =>
+            heldFlights(DATA.path_segments, app.terrainActive, app.reliefLevel);
+          const follow = () =>
+            // As followTerrain does (ui/terrain.ts)
+            app.store.subscribe(
+              "threeDVisible",
+              (on) => holdGroundProfiles(on),
+              { signal: app.signal },
+            );
+          if (before) follow();
+          else void player.start();
+          app.threeDVisible = true;
+          if (before) void player.start();
+          else follow();
+
+          app.threeDVisible = false;
+          const flights = held();
+          expect(flights).not.toBeNull();
+          vi.advanceTimersByTime(2 * GROUND_IDLE_MS);
+          expect(held()).toBe(flights);
+
+          // The end of the run lets go of them on the flat map
+          player.stop();
+          vi.advanceTimersByTime(GROUND_IDLE_MS);
+          expect(heldGroundedFlights()).toBeNull();
+        } finally {
+          releaseGroundProfiles();
+          vi.useRealTimers();
+        }
+      },
+    );
 
     it("cuts the curves anew for another zoom, and keeps the cuts of the last ones", () => {
       void player.start();
@@ -1058,13 +1133,13 @@ describe("the replay of all flights", () => {
 
     it("reads the time into every flight on its clock", () => {
       controls.show();
-      expect(clock()).toBe("0:00 into every flight");
+      expect(clock()).toBe("0:00:00 into every flight");
 
       frames.run();
       frames.run(100, 3);
 
       // 60 s of flight at 200 times
-      expect(clock()).toBe("0:01 into every flight");
+      expect(clock()).toBe("0:01:00 into every flight");
     });
 
     it("pauses and plays from its button, which says what a press does", () => {
@@ -1141,7 +1216,7 @@ describe("the replay of all flights", () => {
       expect(slider.max).toBe("120");
       expect(slider.step).toBe("60");
       expect(slider.getAttribute("aria-valuetext")).toBe(
-        "0:00 into every flight",
+        "0:00:00 into every flight",
       );
 
       frames.run();
@@ -1149,9 +1224,56 @@ describe("the replay of all flights", () => {
 
       // 80 s of flight at 200 times
       expect(Number(slider.value)).toBeCloseTo(80, 6);
+      controls.player.pause();
       expect(slider.getAttribute("aria-valuetext")).toBe(
-        "0:01 into every flight",
+        "0:01:20 into every flight",
       );
+    });
+
+    it("does not read its slider out in every frame", () => {
+      controls.show();
+      const slider = document.getElementById(
+        "replay-all-time",
+      ) as HTMLInputElement;
+      const spoken = (): string => slider.getAttribute("aria-valuetext")!;
+      frames.run();
+      frames.run(100, 4);
+
+      expect(clock()).toBe("0:01:20 into every flight");
+      expect(spoken()).toBe("0:00:00 into every flight");
+
+      // Moved by hand it says at once where it is, still playing
+      slider.value = "60";
+      slider.dispatchEvent(new Event("input"));
+      expect(controls.player.playing).toBe(true);
+      expect(spoken()).toBe("0:01:00 into every flight");
+
+      // And so does the end
+      frames.run(100, 30);
+      expect(spoken()).toBe(clock());
+      expect(spoken()).not.toBe("0:01:00 into every flight");
+
+      // As one opened again, at its start
+      controls.close();
+      controls.show();
+      expect(spoken()).toBe("0:00:00 into every flight");
+    });
+
+    it("reads its slider out at once as Play at the end starts it over", () => {
+      controls.show();
+      const spoken = (): string =>
+        document
+          .getElementById("replay-all-time")!
+          .getAttribute("aria-valuetext")!;
+      frames.run();
+      frames.run(100, 50);
+      expect(controls.player.playing).toBe(false);
+      expect(spoken()).toBe(clock());
+      expect(spoken()).not.toBe("0:00:00 into every flight");
+
+      document.getElementById("replay-all-play-btn")!.click();
+      expect(controls.player.playing).toBe(true);
+      expect(spoken()).toBe("0:00:00 into every flight");
     });
 
     it("looks up none of its parts in a frame", () => {
@@ -1161,7 +1283,7 @@ describe("the replay of all flights", () => {
 
       frames.run(100, 4);
 
-      expect(clock()).toBe("0:01 into every flight");
+      expect(clock()).toBe("0:01:20 into every flight");
       expect(lookups).not.toHaveBeenCalled();
     });
 
@@ -1177,7 +1299,7 @@ describe("the replay of all flights", () => {
 
       expect(controls.player.time).toBe(60);
       expect(controls.player.playing).toBe(true);
-      expect(clock()).toBe("0:01 into every flight");
+      expect(clock()).toBe("0:01:00 into every flight");
       // No further than the last landing
       slider.value = "120";
       slider.dispatchEvent(new Event("input"));
@@ -1642,9 +1764,9 @@ describe("the replay of all flights", () => {
 });
 
 describe("replayAllClock", () => {
-  it("reads hours and minutes into every flight", () => {
-    expect(replayAllClock(0)).toBe("0:00 into every flight");
-    expect(replayAllClock(42 * 60 + 59)).toBe("0:42 into every flight");
-    expect(replayAllClock(3 * 3600 + 5 * 60)).toBe("3:05 into every flight");
+  it("reads hours, minutes and seconds into every flight", () => {
+    expect(replayAllClock(0)).toBe("0:00:00 into every flight");
+    expect(replayAllClock(42 * 60 + 59)).toBe("0:42:59 into every flight");
+    expect(replayAllClock(3 * 3600 + 5 * 60)).toBe("3:05:00 into every flight");
   });
 });

@@ -20,7 +20,12 @@ import type { PathSegment } from "../types";
 import { domCache } from "../utils/domCache";
 import { generateSegmentPopupHtml } from "../utils/htmlGenerators";
 import { segmentsForPathIds } from "../calculations/statistics";
-import { emphasis, shownSelection } from "../calculations/datasetIndex";
+import {
+  datasetIndex,
+  emphasis,
+  shownSelection,
+} from "../calculations/datasetIndex";
+import { flightName } from "../features/airports";
 import { calculateSegmentProperties, rangeMiddle } from "../features/layers";
 import {
   CONFIGS,
@@ -148,11 +153,18 @@ export function applyLook(
   if (filterKey !== state.filterKey) {
     state.filterKey = filterKey;
     map.setFilter(config.layers.main, filter);
+    // Dimmed, the round ends of its runs would show as beads (see
+    // mapLayers.ts). It cuts the tiles again as well, so along with the filter
+    map.setLayoutProperty(
+      config.layers.main,
+      "line-cap",
+      filter ? "butt" : "round",
+    );
     map.setFilter(config.ribbons.main, filter);
   }
 }
 
-/** Coloured on the same range as the runs, the selection's if any */
+/** Named by its flight and coloured on the range of the runs */
 export function formatSegmentTooltip(
   app: MapApp,
   states: Readonly<Record<LayerMode, ModeState>>,
@@ -160,8 +172,12 @@ export function formatSegmentTooltip(
 ): string {
   const altitude = resolveColorRange(app, states, CONFIGS.altitude);
   const speed = resolveColorRange(app, states, CONFIGS.airspeed);
+  const data = app.currentData;
   return generateSegmentPopupHtml({
     segment,
+    title: flightName(
+      data ? datasetIndex(data).pathInfoById.get(segment.path_id) : undefined,
+    ),
     altRange: altitude,
     speedRange: speed,
   });

@@ -9,11 +9,16 @@ Placemark.
 from bisect import bisect_right
 from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from .constants import MAX_KM_PER_SECOND, MAX_TIMESTAMP_DISTANCE_SECONDS
 from .geometry import haversine_distance
-from .helpers import parse_timestamp_epoch, stale_midnight_stamps
+from .helpers import (
+    parse_timestamp_epoch,
+    stale_midnight_end,
+    stale_midnight_stamps,
+    utc_offset_seconds,
+)
 from .logger import logger
 from .parser_common import (
     NON_MSL_ALTITUDE_MODES,
@@ -25,7 +30,7 @@ from .parser_common import (
     local_name,
     validate_and_normalize_coordinate,
 )
-from .parser_standard import join_split_lines
+from .parser_standard import JOIN_DISTANCE_KM, join_split_lines
 from .spikes import distance_spikes, run_spikes
 from .types import TrackPoint
 
@@ -50,6 +55,17 @@ _SPIKE_SLACK_KM = 1.0
 # flight into a second or two, a zeroed coordinate or a stale fix is
 # hundreds of kilometres off
 _SPIKE_FAR_KM = 10.0
+
+# A track on the ground (see _ground_tracks) is part of the flight before or
+# after it when no more than this lies between them: later, the last altitude
+# of the flight says nothing about the ground
+_GROUND_GAP_SECONDS = 60.0
+# An aircraft that stood for this long between two flights ended the first:
+# after a touch-and-go, or while it waits to take off again, it goes on sooner
+_GROUND_STOP_SECONDS = 5 * 60.0
+# A track that gets further than this from its first point left the airfield,
+# whatever its altitudes say
+_AIRFIELD_KM = 10.0
 
 type _TimedFix = tuple[float, float, float]
 
@@ -138,16 +154,19 @@ def _collect_track_children(
     return whens, coords
 
 
-def _consistent_timestamps(timestamps: list[float | None]) -> list[bool]:
+def consistent_timestamps(
+    timestamps: Sequence[float | None], utc_offset: float = 0
+) -> list[bool]:
     """Which of a track's timestamps to keep (True) and which to drop.
+
+    ``utc_offset`` is that of the timestamps as written, in seconds. The
+    obfuscator reads a track through this as well, so that both agree on
+    where a flight starts and ends.
 
     Loggers write the odd wrong <when>: a clock at its default date until
     the GPS fix, a single stamp years ahead, a GPS week rollover. Three rules
     keep one such stamp from spoiling the rest of the track:
 
-    - Midnight at the start of the track with a long gap after it is that of
-      a clock not set yet (``helpers.stale_midnight_stamps``). Kept as the
-      start, it made every time of the flight its time of day.
     - A stamp more than ``MAX_TIMESTAMP_DISTANCE_SECONDS`` from the median of
       the track is wrong. The median belongs to the majority of the stamps,
       however wrong the first ones are.
@@ -157,19 +176,31 @@ def _consistent_timestamps(timestamps: list[float | None]) -> list[bool]:
       and the stamps around it are kept: rejecting everything before a
       later stamp, as a plain "not before the previous one" rule would,
       lost the whole track after a single stamp from the future.
+    - Midnight at the start of that run with a long gap after it is that of
+      a clock not set yet (``helpers.stale_midnight_stamps``). Kept as the
+      start, it made every time of the flight its time of day. The same goes
+      for one at the end (``helpers.stale_midnight_end``).
 
     Time therefore never runs backwards along the kept stamps.
     """
+    keep = timestamps_in_order(timestamps)
+    run = [
+        (index, ts)
+        for index, (ts, kept) in enumerate(zip(timestamps, keep, strict=True))
+        if kept and ts is not None
+    ]
+    stamps = [ts for _, ts in run]
+    start = stale_midnight_stamps(stamps, utc_offset)
+    end = len(run) - stale_midnight_end(stamps[start:], utc_offset)
+    for index, _ in run[:start] + run[end:]:
+        keep[index] = False
+    return keep
+
+
+def timestamps_in_order(timestamps: Sequence[float | None]) -> list[bool]:
+    """The first two rules of ``consistent_timestamps``."""
     keep = [ts is not None for ts in timestamps]
     present = [ts for ts in timestamps if ts is not None]
-    if stale := stale_midnight_stamps(present):
-        timed = [index for index, kept in enumerate(keep) if kept]
-        for index in timed[:stale]:
-            keep[index] = False
-        timestamps = [
-            ts if kept else None for ts, kept in zip(timestamps, keep, strict=True)
-        ]
-        present = present[stale:]
     if not present:
         return keep
     # The usual track is in order and within the limit: nothing to drop
@@ -230,7 +261,7 @@ def parse_gx_tracks(
     Returns the path (points with altitude) and the <when> texts of the
     path's points that carry a timestamp, in path order: the first and last
     of them are the time span of the path. A <when> that is unparsable,
-    inconsistent with the rest of the path (see ``_consistent_timestamps``),
+    inconsistent with the rest of the path (see ``consistent_timestamps``),
     or that belongs to a coordinate that was rejected or has no altitude, is
     not among them. Points are appended to ``coordinates`` as well.
     """
@@ -287,7 +318,31 @@ def parse_gx_tracks(
             ignored_mode,
         )
 
-    keep = _consistent_timestamps(timestamps)
+    return timed_path(points, timestamps, source, coordinates)
+
+
+def timed_path(
+    points: Sequence[tuple[float, float, float | None, str]],
+    timestamps: Sequence[float | None],
+    source: str,
+    coordinates: FlightPath,
+) -> tuple[FlightPath, list[str]]:
+    """The path of points with the time each was written with.
+
+    ``points`` hold the <when> text of each, and ``timestamps`` what it
+    reads as. Leaves out the times that do not fit the others and the
+    position spikes; see ``parse_gx_tracks`` for what comes back and what
+    goes to ``coordinates``. ``source`` names the track in the log.
+    """
+    first_when = next(
+        (
+            point[3]
+            for point, ts in zip(points, timestamps, strict=True)
+            if ts is not None
+        ),
+        None,
+    )
+    keep = consistent_timestamps(timestamps, utc_offset_seconds(first_when))
     dropped = sum(
         1
         for ts, kept in zip(timestamps, keep, strict=True)
@@ -353,6 +408,187 @@ def _flights(tracks: list[etree._Element]) -> list[list[etree._Element]]:
     return [members for _, members in flights.values()]
 
 
+class _Section(NamedTuple):
+    """The path of a gx:Track or a gx:MultiTrack, before its metadata is built."""
+
+    path: FlightPath
+    # The <when> texts of its timed points
+    whens: list[str]
+    placemark: PlacemarkMetadata
+    # Its gx:Track elements
+    tracks: list[etree._Element]
+    # Whether it is a track on the ground (see _ground_tracks)
+    ground: bool
+
+    def part(self, part: slice) -> _Section:
+        return self._replace(path=self.path[part], whens=self.whens[part])
+
+    def at_altitude(self, alt: float | None) -> _Section:
+        return self._replace(path=[point._replace(alt=alt) for point in self.path])
+
+    def joined(self, after: _Section) -> _Section:
+        return self._replace(
+            path=self.path + after.path,
+            whens=self.whens + after.whens,
+            tracks=self.tracks + after.tracks,
+        )
+
+
+def _folder(track: etree._Element) -> etree._Element | None:
+    placemark = _find_placemark(track)
+    return placemark.getparent() if placemark is not None else None
+
+
+def _ground_tracks(tracks: Sequence[etree._Element]) -> set[int]:
+    """The ids of the tracks that may be stretches of a flight on the ground.
+
+    tar1090, the map of ADS-B Exchange and of many private receivers, writes
+    a new gx:Track whenever the aircraft takes off or lands. Those on the
+    ground hold 0 for every altitude and leave the altitudeMode out, so that
+    a viewer clamps them to the ground; those in the air next to them say
+    absolute. A track without a mode is read as absolute otherwise (see
+    ``parser_common.NON_MSL_ALTITUDE_MODES``), also one along the sea. So is
+    the flight of another app (see ``_with_flights_without_altitudes``).
+    """
+    airborne = {
+        folder
+        for track in tracks
+        if altitude_mode(track) == "absolute" and (folder := _folder(track)) is not None
+    }
+    if not airborne:
+        return set()
+    return {
+        id(track)
+        for track in tracks
+        if altitude_mode(track) is None and _folder(track) in airborne
+    }
+
+
+def _adjoins(before: _Section, after: _Section) -> bool:
+    """Whether a track goes on where and when the one before it ended."""
+    end, start = before.path[-1], after.path[0]
+    return (
+        before.placemark["airport_name"] == after.placemark["airport_name"]
+        and end.ts is not None
+        and start.ts is not None
+        and 0 <= start.ts - end.ts <= _GROUND_GAP_SECONDS
+        and not _too_fast((end.lat, end.lon, end.ts), (start.lat, start.lon, start.ts))
+    )
+
+
+def _longest_stop(path: FlightPath) -> tuple[int, int] | None:
+    """The first and last index of the longest stop, None for one too short.
+
+    A gap in the recording counts as one wherever the aircraft was when it
+    went on: a receiver no longer hears an aircraft that is switched off.
+    """
+    best = (0, 0)
+    longest = 0.0
+    start = 0
+    for index in range(1, len(path)):
+        point = path[index]
+        first = path[start]
+        if (
+            haversine_distance(first.lat, first.lon, point.lat, point.lon)
+            > JOIN_DISTANCE_KM
+        ):
+            start = index
+        for begin in (start, index - 1):
+            duration = (point.ts or 0.0) - (path[begin].ts or 0.0)
+            if duration > longest:
+                best, longest = (begin, index), duration
+    return best if longest >= _GROUND_STOP_SECONDS else None
+
+
+def _on_ground_next_to_a_flight(
+    sections: Sequence[_Section], index: int
+) -> tuple[bool, bool]:
+    """Whether a track on the ground goes on from the flight before it, and
+    whether the flight after it goes on from there."""
+    section = sections[index]
+    return (
+        index > 0
+        and not sections[index - 1].ground
+        and _adjoins(sections[index - 1], section),
+        index + 1 < len(sections)
+        and not sections[index + 1].ground
+        and _adjoins(section, sections[index + 1]),
+    )
+
+
+def _leaves_the_airfield(path: FlightPath) -> bool:
+    first = path[0]
+    return any(
+        haversine_distance(first.lat, first.lon, point.lat, point.lon) > _AIRFIELD_KM
+        for point in path
+    )
+
+
+def _with_flights_without_altitudes(sections: Sequence[_Section]) -> list[_Section]:
+    """The sections, those of ``_ground_tracks`` that flew no longer on the ground.
+
+    A logger without an altitude writes 0 as well, and no mode: such a flight,
+    in one folder with that of another app, looks like the ones of tar1090. By
+    how far it went and not by its speed, as a landing roll is fast for most
+    of a short track. One next to a flight is part of it either way.
+    """
+    return [
+        section._replace(ground=False)
+        if section.ground
+        and not any(_on_ground_next_to_a_flight(sections, index))
+        and _leaves_the_airfield(section.path)
+        else section
+        for index, section in enumerate(sections)
+    ]
+
+
+def _with_ground(sections: Sequence[_Section], filename: str) -> list[_Section]:
+    """The flights, with the tracks on the ground that belong to them.
+
+    Such a track goes to the flight before it, at whose last altitude it is
+    then, or to the one after it. Between two flights it is the taxiing of
+    both, parted where the aircraft stood the longest, unless it never stood
+    for long: then it is a touch-and-go, and all three are one flight. One
+    next to no flight is left out: nothing tells how high it is.
+    """
+    flights: list[_Section] = []
+    # What the next track in the air goes on from: the taxiing before it, or
+    # the flight before a touch-and-go
+    begun: _Section | None = None
+    left_out = 0
+    for index, section in enumerate(sections):
+        if not section.ground:
+            flights.append(section if begun is None else begun.joined(section))
+            begun = None
+            continue
+        before, after = _on_ground_next_to_a_flight(sections, index)
+        arrival, departure = section, section
+        stop = _longest_stop(section.path) if before and after else None
+        if stop is not None:
+            arrival = section.part(slice(stop[0] + 1))
+            departure = section.part(slice(stop[1], None))
+        if not before and not after:
+            left_out += 1
+        if before:
+            flights[-1] = flights[-1].joined(
+                arrival.at_altitude(flights[-1].path[-1].alt)
+            )
+        if after:
+            begun = (
+                flights.pop()
+                if before and stop is None
+                else departure.at_altitude(sections[index + 1].path[0].alt)
+            )
+    if left_out:
+        logger.warning(
+            "%s: %d gx:Track element(s) on the ground ignored: no flight next to "
+            "them tells their altitude",
+            filename,
+            left_out,
+        )
+    return flights
+
+
 def process_gx_track(
     tracks: list[etree._Element],
     namespaces: dict[str, str],
@@ -367,31 +603,34 @@ def process_gx_track(
     Every gx:Track is one path, except that the tracks of a gx:MultiTrack
     make one path together (see ``parse_gx_tracks``), and so do the tracks
     of placemarks that are one flight split in pieces, as a logger writes a
-    long one (see ``parser_standard.join_split_lines``). Returns the ids of
-    the tracks that are part of a path: one that yields none (empty, with
-    2D coordinates, clamped to the ground) leaves its placemark's flight to
-    a LineString next to it (see ``parser._build_coord_metadata_map``).
+    long one (see ``parser_standard.join_split_lines``). Tracks on the ground
+    are part of the flight next to them (see ``_with_ground``). Returns the
+    ids of the tracks that are part of a path: one that yields none (empty,
+    with 2D coordinates, clamped to the ground) leaves its placemark's flight
+    to a LineString next to it (see ``parser._build_coord_metadata_map``).
     """
     with_path: set[int] = set()
     if not tracks:
         return with_path
 
     filename = Path(kml_file).name
-    metadata_cache: dict[int, PlacemarkMetadata] = {}
+    # By the element and not its id, as in ContainerTimes
+    metadata_cache: dict[etree._Element, PlacemarkMetadata] = {}
     container_times: ContainerTimes = {}
     first_path = len(path_groups)
+    ground_tracks = _ground_tracks(tracks)
+    sections: list[_Section] = []
 
     for flight in _flights(tracks):
         placemark = _find_placemark(flight[0])
         if placemark is None:
             placemark_meta = empty_placemark_metadata()
         else:
-            key = id(placemark)
-            if key not in metadata_cache:
-                metadata_cache[key] = extract_placemark_metadata(
+            if placemark not in metadata_cache:
+                metadata_cache[placemark] = extract_placemark_metadata(
                     placemark, namespaces, container_times
                 )
-            placemark_meta = metadata_cache[key]
+            placemark_meta = metadata_cache[placemark]
 
         path, whens = parse_gx_tracks(flight, kml_file, coordinates)
         # One point is no path, as for a LineString (see parser_standard);
@@ -399,7 +638,18 @@ def process_gx_track(
         if len(path) < 2:
             logger.debug("gx:Track without a usable path in %s", filename)
             continue
+        ground = (
+            id(flight[0]) in ground_tracks
+            and len(whens) == len(path)
+            and all(point.alt == 0 for point in path)
+        )
+        sections.append(_Section(path, whens, placemark_meta, flight, ground))
 
+    sections = _with_flights_without_altitudes(sections)
+    on_ground = any(section.ground for section in sections)
+    for path, whens, placemark_meta, members, _ in (
+        _with_ground(sections, filename) if on_ground else sections
+    ):
         track_meta = placemark_meta.copy()
         if whens:
             # The track's own timestamps are authoritative for its time span:
@@ -423,12 +673,15 @@ def process_gx_track(
         path_metadata.append(
             build_path_metadata_dict(kml_file, path[0], track_meta, aircraft_info)
         )
-        with_path.update(id(track) for track in flight)
+        with_path.update(id(track) for track in members)
 
-    joined_paths, joined_metadata = join_split_lines(
-        path_groups[first_path:], path_metadata[first_path:], timed=True
-    )
-    path_groups[first_path:] = joined_paths
-    path_metadata[first_path:] = joined_metadata
+    # A file with tracks on the ground is split where the aircraft took off
+    # and landed, not in the middle of a flight
+    if not on_ground:
+        joined_paths, joined_metadata = join_split_lines(
+            path_groups[first_path:], path_metadata[first_path:], timed=True
+        )
+        path_groups[first_path:] = joined_paths
+        path_metadata[first_path:] = joined_metadata
     logger.debug("Parsed %d gx:Track element(s) in %s", len(tracks), filename)
     return with_path

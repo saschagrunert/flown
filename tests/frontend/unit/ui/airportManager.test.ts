@@ -22,7 +22,10 @@ import {
   asMapApp,
   type MockApp,
 } from "../../testHelpers";
-import type { Popup as MockPopup } from "../../../mocks/maplibre-gl";
+import type {
+  Map as MockMap,
+  Popup as MockPopup,
+} from "../../../mocks/maplibre-gl";
 import { REPLAY_CAMERA_MOVE } from "../../../../flown/frontend/utils/mapHelpers";
 import { flightTotals } from "../../../../flown/frontend/calculations/flightTotals";
 
@@ -371,6 +374,125 @@ describe("AirportManager", () => {
       expect(panPopupIntoView).toHaveBeenCalledTimes(2);
       // The second time under whatever the user is doing to the map
       expect(vi.mocked(panPopupIntoView).mock.lastCall?.at(-1)).toBe(false);
+    });
+
+    it("pans again once the statistics have moved the map aside", () => {
+      markers["EDDF"]!.openPopup();
+      const map = mockApp.map as unknown as MockMap;
+      vi.mocked(panPopupIntoView).mockClear();
+
+      mockApp.statsPanelVisible = true;
+      // The slide of the map ends with its resize
+      expect(panPopupIntoView).not.toHaveBeenCalled();
+      map.emit("resize");
+      expect(panPopupIntoView).toHaveBeenCalledOnce();
+
+      // The left column leaves the popup alone as they close
+      mockApp.statsPanelVisible = false;
+      map.emit("resize");
+      expect(panPopupIntoView).toHaveBeenCalledOnce();
+    });
+
+    describe("beside another move of the camera, as the statistics open", () => {
+      let map: MockMap;
+
+      beforeEach(() => {
+        markers["EDDF"]!.openPopup();
+        map = mockApp.map as unknown as MockMap;
+        map.jumpTo({ center: { lng: 8.67, lat: 50.1 } });
+        vi.mocked(panPopupIntoView).mockClear();
+      });
+
+      /** Open the statistics while the map moves */
+      function openStatisticsMidMove(): void {
+        map.isMoving.mockReturnValue(true);
+        mockApp.statsPanelVisible = true;
+        map.emit("resize");
+        expect(panPopupIntoView).not.toHaveBeenCalled();
+      }
+
+      /** End that move, as the app's own moves end or as a hand's do */
+      function comeToRest(event: object = {}): void {
+        map.isMoving.mockReturnValue(false);
+        map.emit("moveend", event);
+      }
+
+      it("waits for the end of the move, and of the one after it", () => {
+        openStatisticsMidMove();
+        // One move taking over from another
+        map.emit("moveend");
+        expect(panPopupIntoView).not.toHaveBeenCalled();
+
+        comeToRest();
+        expect(panPopupIntoView).toHaveBeenCalledOnce();
+        // The pan's own end starts no other
+        map.emit("moveend");
+        expect(panPopupIntoView).toHaveBeenCalledOnce();
+      });
+
+      it("leaves the hotspot tour its camera", () => {
+        mockApp.tourView = {
+          center: { lat: 50, lng: 8 },
+          zoom: 5,
+          bearing: 0,
+          pitch: 0,
+          heatmapVisible: true,
+          globeVisible: false,
+          threeDVisible: false,
+        };
+        mockApp.statsPanelVisible = true;
+        // Between two of its moves as well
+        map.emit("resize");
+        map.emit("moveend");
+        expect(panPopupIntoView).not.toHaveBeenCalled();
+      });
+
+      it("leaves the map where a hand has moved it", () => {
+        openStatisticsMidMove();
+        comeToRest({ originalEvent: new Event("mouseup") });
+        expect(panPopupIntoView).not.toHaveBeenCalled();
+      });
+
+      it("does not come back for a popup the move left behind", () => {
+        openStatisticsMidMove();
+        map.jumpTo({ center: { lng: 16.57, lat: 48.11 } });
+        comeToRest();
+        expect(panPopupIntoView).not.toHaveBeenCalled();
+      });
+
+      it("has nothing to pan once the popup has closed", () => {
+        openStatisticsMidMove();
+        markers["EDDF"]!.closePopup();
+        comeToRest();
+        expect(panPopupIntoView).not.toHaveBeenCalled();
+      });
+    });
+
+    it("waits for the left column to stand beside the statistics", async () => {
+      markers["EDDF"]!.openPopup();
+      const map = mockApp.map as unknown as MockMap;
+      vi.mocked(panPopupIntoView).mockClear();
+      const column = document.createElement("nav");
+      column.id = "left-buttons";
+      let arrive!: () => void;
+      const finished = new Promise<void>((resolve) => {
+        arrive = resolve;
+      });
+      column.getAnimations = () => [{ finished } as unknown as Animation];
+      document.body.append(column);
+      try {
+        mockApp.statsPanelVisible = true;
+        map.emit("resize");
+        await Promise.resolve();
+        expect(panPopupIntoView).not.toHaveBeenCalled();
+
+        arrive();
+        await vi.waitFor(() => {
+          expect(panPopupIntoView).toHaveBeenCalledOnce();
+        });
+      } finally {
+        column.remove();
+      }
     });
 
     it("pans without animation under reduced motion", () => {

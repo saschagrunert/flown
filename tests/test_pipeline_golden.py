@@ -274,7 +274,7 @@ def test_index_html_references_bundles(golden_output):
 
 
 def test_index_html_preloads_the_index_files(golden_output):
-    """At the URLs the loader requests them by. The year's file is preloaded
+    """At the URLs the loader requests them by. The year's file is asked for
     by yearPreload.ts, which knows the years from the configuration."""
     out, _ = golden_output
     page = lxml_html.fromstring((out / "index.html").read_text(encoding="utf-8"))

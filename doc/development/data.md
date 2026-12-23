@@ -54,6 +54,18 @@ in order, and it may start further than 50 m away by what
 `MAX_GROUNDSPEED_KNOTS` covers in the gap between them, unless it starts on the
 ground: that is the next flight, after one whose recording stopped on final.
 
+tar1090, the map of ADS-B Exchange and of many private receivers, starts a new
+`gx:Track` whenever the aircraft takes off or lands. Those on the ground hold 0
+for every altitude and no `altitudeMode`, next to tracks that say `absolute`.
+`_with_ground` in `flown/parser_gx_track.py` gives each to the flight it follows
+within a minute, or else to the one after it, at the altitude the flight has
+there. One between two flights is parted at its longest stop, of five minutes or
+more; without such a stop it is a touch-and-go, and all is one flight. One next
+to no flight is left out with a warning, unless it gets more than 10 km from its
+first point (`_with_flights_without_altitudes`): that is a flight of a logger
+that writes 0 for the altitude it does not know, merged into one folder with
+another app's.
+
 After `drop_duplicate_paths` in `flown/path_content.py` has dropped the exact
 copies, `drop_overlapping_paths` in `flown/duplicates.py` drops a recording of a
 flight another one of the same year records as well (and of the year before or
@@ -159,6 +171,15 @@ gives the distance of such a run back to the segments the logger stalled in, so
 that they come to one groundspeed; one that is faster on its own already gets
 none of it.
 
+Two more cases go the same way. A logger may write what it missed in one segment
+of up to half a minute, slow enough to be a measurement: one of 0.5 km or more
+that is over the limit below is taken for a catch-up as well, and stays a
+measurement when no slower stretch before it takes it. And where the receiver
+jumps back and forth, a catch-up of that length may come out faster than the
+flight was measured at, because the receiver was still behind after the one
+before. The segments between the two then share one groundspeed with it, if that
+brings it down to what was measured within the two minutes of the window.
+
 It leaves a run out, as before, where it is a position error rather than a
 catch-up. After a catch-up the track goes on from where it leads, while an error
 is taken back: by the same run (a single fix that is off), within 30 seconds by
@@ -178,7 +199,9 @@ three flights with a disturbed receiver. Each raised row but 11 reads no more
 than a twentieth and a knot above the straight line between the positions up to
 a minute and a half either side of it, or above what the flight read elsewhere
 within five minutes. Those 11 are up to 14 kt faster, in three flights whose
-logger lost its fix again and again.
+logger lost its fix again and again. The two cases added to it later changed 319
+rows of six flights, five of them with a disturbed receiver, and took the top
+speed of three down from 152 to 142, 158 to 148 and 165 to 153 kt.
 
 ## Year file format
 
@@ -234,8 +257,9 @@ Terrarium elevation tiles of AWS, shifted to meet the altitudes the flight
 recorded taxiing at both ends, so the correction lives in one place and the page
 only reads the result (`groundProfileFt` in `calculations/groundProfile.ts`
 falls back to the line between the fields without it). The statistics panel
-measures the cruise above that ground as well, and says "above field" instead of
-AGL when a flight had none and was measured above its own lowest altitude.
+takes for the cruise what is more than 1,000 ft above that ground as well, and
+says "above the field" instead of "above ground" when a flight had none and was
+measured above its own lowest altitude.
 
 ### airports.json
 

@@ -24,7 +24,7 @@ describe("formatDuration", () => {
     expect(formatDuration(2 * 3600 + 16 * 60)).toBe("2 h 16 min");
     expect(formatDuration(2 * 3600)).toBe("2 h");
     // "485 min" of a cross-section
-    expect(formatDuration(485 * 60)).toBe("8 h 5 min");
+    expect(formatDuration(485 * 60)).toBe("8 h 05 min");
     expect(formatDuration(9 * 3600 + 59.8 * 60)).toBe("10 h");
   });
 

@@ -40,6 +40,7 @@ __all__ = [
     "content_mtime",
     "day_mtime",
     "day_start",
+    "refuse_busy_output",
 ]
 
 YEAR_DIR_PATTERN = re.compile(r"^\d{4}$")
@@ -267,6 +268,18 @@ def _lock_directory(directory: Path) -> int:
         # A file system without locks: run unguarded, as before
         pass
     return fd
+
+
+def refuse_busy_output(directory: Path) -> None:
+    """Fail when another run holds the lock of an output directory now.
+
+    Asked before a run does its work: ``SiteOutput`` takes the lock only to
+    write, which came after every flight was parsed and compared. Nothing is
+    held or created, so ``SiteOutput`` may still find another run there; a
+    directory that cannot be opened is left to it as well.
+    """
+    with contextlib.suppress(OSError):
+        os.close(_lock_directory(directory))
 
 
 def _remove_leftover_stages(directory: Path) -> None:

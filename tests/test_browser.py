@@ -4,6 +4,7 @@ import ast
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import types
@@ -102,6 +103,72 @@ def elevations(path, indices):
     values = decode_cached_tile(path, indices)
     assert values is not None, f"{path.name} is unusable"
     return values.tolist()
+
+
+def template_of(node):
+    """The text of a string in the sources, an f-string's with %s for its values."""
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    if isinstance(node, ast.JoinedStr):
+        return "".join(
+            str(part.value) if isinstance(part, ast.Constant) else "%s"
+            for part in node.values
+        )
+    return None
+
+
+def warning_templates():
+    """The template of every warning the package logs, with its module."""
+    for source in Path(browser.__file__).parent.glob("*.py"):
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "warning"
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "logger"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+            ):
+                yield source.stem, node.args[0].value
+
+
+# What only someone at a terminal, or who writes KML files, makes sense of
+JARGON = re.compile(r"--|\(s\)|gx:|LineString|altitudeMode|clampTo|<\w|N_REGISTRATION")
+
+
+def placemark(geometry):
+    return KML[: KML.index("<gx:Track>")] + geometry + "</Placemark></Document></kml>"
+
+
+# Files that hold no flight, and one with the reason the page gives for each
+NO_FLIGHTS = {
+    "area.kml": (
+        placemark(
+            "<Polygon><outerBoundaryIs><LinearRing><coordinates>12,51,0 13,51,0 "
+            "13,52,0 12,51,0</coordinates></LinearRing></outerBoundaryIs></Polygon>"
+        ),
+        "it holds no track, only an area or nothing at all",
+    ),
+    "field.kml": (
+        placemark("<Point><coordinates>12,51,100</coordinates></Point>"),
+        "it holds places, not a recorded flight",
+    ),
+    "plan.kml": (
+        placemark("<LineString><coordinates>12,51 13,52</coordinates></LineString>"),
+        "its line has no heights above sea level, as in a route plan",
+    ),
+    "undated.kml": (
+        re.sub("<when>.*?</when>", "", KML),
+        "it holds no date, so its year is unknown",
+    ),
+    "track.kml": (
+        '<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk/></gpx>',
+        "it is a gpx file named as a KML file",
+    ),
+    "notes.kml": ("not xml", "it is no KML file, or a damaged one"),
+    "damaged.kmz": ("not a zip", "it is no KMZ file, or a damaged one"),
+}
 
 
 def build_twice(inputs, site, tiles=None, **options):
@@ -460,6 +527,85 @@ class TestBuild:
         # Named by the file alone, not the directory the worker wrote it to
         assert not any(str(inputs) in entry["reason"] for entry in outcome["skipped"])
 
+    def test_a_file_left_out_is_named_once_in_plain_words(self, tmp_path, js):
+        """The reason under its name, and no warning that says it again."""
+        inputs = tmp_path / "input"
+        inputs.mkdir()
+        (inputs / "1_DEAGJ_DA20.kml").write_text(KML, encoding="utf-8")
+        for name, (text, _) in NO_FLIGHTS.items():
+            (inputs / name).write_text(text, encoding="utf-8")
+
+        outcome = browser.build(str(inputs), str(tmp_path / "site"), terrain=False)
+
+        assert {entry["file"]: entry["reason"] for entry in outcome["skipped"]} == {
+            name: reason for name, (_, reason) in NO_FLIGHTS.items()
+        }
+        assert not any(
+            name in warning for name in NO_FLIGHTS for warning in outcome["warnings"]
+        ), outcome["warnings"]
+
+        # With no flight left, all of them in one message
+        (inputs / "1_DEAGJ_DA20.kml").unlink()
+        with pytest.raises(InvalidInputError) as failed:
+            browser.build(str(inputs), str(tmp_path / "none"), terrain=False)
+        assert not JARGON.search(str(failed.value))
+        assert "damaged.kmz: it is no KMZ file, or a damaged one" in str(failed.value)
+
+    def test_a_kmz_left_out_still_says_it_holds_more_files(
+        self, tmp_path, js, monkeypatch
+    ):
+        """The flight is in the file not read, which the reason cannot say."""
+        cache = tmp_path / "cache" / "kml"
+        cache.mkdir(parents=True, mode=0o700)
+        monkeypatch.setattr("flown.parser_cache.KML_CACHE_DIR", cache)
+        inputs = tmp_path / "input"
+        inputs.mkdir()
+        (inputs / "1_DEAGJ_DA20.kml").write_text(KML, encoding="utf-8")
+        places, reason = NO_FLIGHTS["field.kml"]
+        with zipfile.ZipFile(inputs / "trip.kmz", "w") as archive:
+            archive.writestr("doc.kml", places)
+            archive.writestr("flight.kml", KML)
+
+        # The second time the warning comes from the cache of the parse
+        for site in ("one", "two"):
+            outcome = browser.build(str(inputs), str(tmp_path / site), terrain=False)
+
+            assert outcome["skipped"] == [{"file": "trip.kmz", "reason": reason}]
+            assert [w for w in outcome["warnings"] if "trip.kmz" in w] == [
+                (
+                    "trip.kmz holds more KML files than 'doc.kml', the only one "
+                    "read; unzip it and add them one by one"
+                )
+            ]
+
+    def test_a_file_built_before_warns_in_the_same_words(
+        self, tmp_path, js, monkeypatch
+    ):
+        """Its parse comes from the cache, which holds the warnings as logged."""
+        cache = tmp_path / "cache" / "kml"
+        cache.mkdir(parents=True, mode=0o700)
+        monkeypatch.setattr("flown.parser_cache.KML_CACHE_DIR", cache)
+        inputs = tmp_path / "input"
+        inputs.mkdir()
+        route = "<LineString><coordinates>12,51 13,52</coordinates></LineString>"
+        (inputs / "1_ANNA_DA20.kml").write_text(
+            KML.replace("</Document>", f"<Placemark>{route}</Placemark></Document>"),
+            encoding="utf-8",
+        )
+
+        first, second = (
+            browser.build(str(inputs), str(tmp_path / site), terrain=False)
+            for site in ("one", "two")
+        )
+
+        assert list(cache.iterdir())
+        assert (
+            "1_ANNA_DA20.kml: a line without heights, such as a planned route, was "
+            "left out"
+        ) in first["warnings"]
+        assert second["warnings"] == first["warnings"]
+        assert not any(map(JARGON.search, first["warnings"]))
+
     def test_no_file_with_a_flight_fails_with_the_reasons(self, tmp_path, js):
         inputs = tmp_path / "input"
         inputs.mkdir()
@@ -496,10 +642,10 @@ class TestBuild:
 
         outcome = browser.build(str(inputs), str(tmp_path / "site"), terrain=False)
 
-        assert any(
-            "name no aircraft (export.kml)" in warning
-            for warning in outcome["warnings"]
-        ), outcome["warnings"]
+        assert (
+            "No aircraft in the name of export.kml: rename a file like "
+            "1_DEHYL_DA40.kml to give its flights one"
+        ) in outcome["warnings"]
         assert not any(str(inputs) in warning for warning in outcome["warnings"])
 
     def test_offline_the_databases_missing_are_said_once_in_plain_words(
@@ -649,23 +795,45 @@ class TestBuild:
 
     def test_every_degraded_and_unsaid_warning_is_a_line_the_build_logs(self):
         """A line reworded would say the command line's way out again."""
-        logged = set()
-        for source in Path(browser.__file__).parent.glob("*.py"):
-            for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
-                if (
-                    isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == "warning"
-                    and isinstance(node.func.value, ast.Name)
-                    and node.func.value.id == "logger"
-                    and node.args
-                    and isinstance(node.args[0], ast.Constant)
-                ):
-                    logged.add(node.args[0].value)
+        logged = {template for _, template in warning_templates()}
 
         assert set(browser.DEGRADED) <= logged
         assert set(browser.REWORDED) <= logged
         assert logged >= browser.UNSAID
+
+    def test_every_reason_reworded_is_one_the_build_gives(self):
+        sources = "parser", "pipeline"
+        given = {
+            template_of(node)
+            for stem in sources
+            for node in ast.walk(
+                ast.parse(
+                    (Path(browser.__file__).parent / f"{stem}.py").read_text(
+                        encoding="utf-8"
+                    )
+                )
+            )
+        }
+
+        assert set(browser.REASONS) <= given
+
+    def test_no_warning_of_a_file_reaches_the_page_in_the_words_of_the_terminal(self):
+        """Every one that is written that way has words of its own here."""
+        said = {*browser.DEGRADED, *browser.REWORDED, *browser.UNSAID}
+        for module, template in warning_templates():
+            # Those of a build in the page: it has no command line and, in
+            # one thread, no worker processes
+            if module.startswith(
+                ("aircraft", "airports", "duplicates", "parser", "path_content")
+            ) or (module == "pipeline" and "worker process" not in template):
+                assert template in said or not JARGON.search(template), template
+
+        for words in (
+            *(words for _, words in browser.DEGRADED.values()),
+            *browser.REWORDED.values(),
+            *browser.REASONS.values(),
+        ):
+            assert not JARGON.search(words), words
 
     def test_what_a_build_went_without_is_said_in_the_page_s_words(self):
         """Offline: the airports and the ground, once each and in plain words.
@@ -687,7 +855,7 @@ class TestBuild:
             logger.warning(runways)
             for unsaid in sorted(browser.UNSAID):
                 logger.warning(unsaid)
-            logger.warning(terrain, 5, 5, 2)
+            logger.warning(terrain, 5, 5, "offline?", 2)
 
         assert relay.outcome() == {
             "warnings": [browser.DEGRADED[airports][1], browser.DEGRADED[terrain][1]],
@@ -736,7 +904,7 @@ class TestBuild:
                 logger.warning("/input/%d.kml names no aircraft", number)
             # Said again: counted once
             logger.warning("/input/%d.kml names no aircraft", browser.MAX_WARNINGS)
-            logger.warning(terrain, 5, 5, 2)
+            logger.warning(terrain, 5, 5, "offline?", 2)
 
         warnings = relay.outcome()["warnings"]
         assert warnings[: browser.MAX_WARNINGS] == [

@@ -176,7 +176,7 @@ describe("wrapped feature", () => {
     it("formats flight time correctly", () => {
       const stats = calculateYearStats(mockPathInfo, mockSegments, 2025);
 
-      expect(stats.flight_time).toMatch(/^\d+h \d+m$/);
+      expect(stats.flight_time).toMatch(/^(\d+ h )?\d+ min$/);
     });
 
     it("takes the shared figures from the statistics of the same filter", () => {
@@ -214,7 +214,7 @@ describe("wrapped feature", () => {
       expect(stats.total_flights).toBe(0);
       expect(stats.total_distance_nm).toBe(0);
       expect(stats.num_airports).toBe(0);
-      expect(stats.flight_time).toBe("0h 00m");
+      expect(stats.flight_time).toBe("0 min");
       expect(stats.aircraft_list).toHaveLength(0);
       expect(stats.airport_names).toHaveLength(0);
     });
@@ -263,7 +263,7 @@ describe("wrapped feature", () => {
 
       expect(stats.aircraft_list.length).toBeGreaterThan(0);
       stats.aircraft_list.forEach((aircraft) => {
-        expect(aircraft.flight_time_str).toMatch(/^\d+h \d+m$/);
+        expect(aircraft.flight_time_str).toMatch(/^(\d+ h )?\d+ min$/);
         expect(typeof aircraft.flight_time_seconds).toBe("number");
       });
     });
@@ -347,7 +347,7 @@ describe("wrapped feature", () => {
 
       const stats = calculateYearStats(mockPathInfo, segmentsNoTime, 2025);
 
-      expect(stats.flight_time).toBe("0h 00m");
+      expect(stats.flight_time).toBe("0 min");
     });
 
     it("handles paths without airports", () => {
@@ -385,6 +385,26 @@ describe("wrapped feature", () => {
       expect(findClosestReferenceDistance(3200)?.label).toBe(
         "London to New York",
       );
+      expect(findClosestReferenceDistance(383.5)?.label).toBe("Munich to Rome");
+      expect(findClosestReferenceDistance(328.7)?.label).toBe(
+        "Hamburg to Munich",
+      );
+    });
+
+    it("names no reference that is more than a tenth off", () => {
+      // Paris to Berlin stood in for a flight 170 km shorter
+      let compared = 0;
+      for (let nm = 1; nm < 4000; nm++) {
+        const reference = findClosestReferenceDistance(nm);
+        if (!reference) continue;
+        if (nm >= 75 && nm < 700) compared++;
+        expect(
+          Math.abs(reference.nm - nm) / nm,
+          `${nm} nm, ${reference.label}`,
+        ).toBeLessThanOrEqual(0.1);
+      }
+      // Nearly every distance a light aircraft flies has one
+      expect(compared / 625).toBeGreaterThan(0.95);
     });
 
     it("returns null when no reference is close enough", () => {
@@ -404,7 +424,7 @@ describe("wrapped feature", () => {
       total_flights: 10,
       total_distance_nm: 5000,
       num_airports: 5,
-      flight_time: "50h 0m",
+      flight_time: "50 h 00 min",
       airport_names: [],
       aircraft_list: [
         {
@@ -521,11 +541,11 @@ describe("wrapped feature", () => {
       });
 
       const time = facts.find((f) => f.category === "time");
-      expect(time?.text.html).toContain("0h 45m");
+      expect(time?.text.html).toContain("45 min");
       expect(time?.text.html).not.toContain("0 hours");
     });
 
-    it("names the cruise speed once, with the distance per trip", () => {
+    it("names the cruise speed once, with the distance per flight", () => {
       const texts = generateFunFacts(yearStats, {
         cruise_speed_knots: 120,
       }).map((f) => f.text.html);
@@ -634,34 +654,67 @@ describe("wrapped feature", () => {
       );
     });
 
-    it("generates Everest fact for high altitude gain", () => {
-      const facts = generateFunFacts(yearStats, {
-        total_altitude_gain_ft: 60000,
-      });
+    it("tells the climb in one fact, against Everest from its height on", () => {
+      const climb = (gain: number): string[] =>
+        generateFunFacts(yearStats, { total_altitude_gain_ft: gain }, "2025")
+          .filter((f) => f.category === "altitude")
+          .map((f) => f.text.html);
 
-      expect(facts.some((f) => f.text.html.includes("Everest"))).toBe(true);
+      expect(climb(485173)).toEqual([
+        "Climbed <strong>485,173 ft</strong> in 2025, <strong>16.7 times</strong> the height of Mount Everest.",
+      ]);
+      expect(climb(20000)).toEqual([
+        "Climbed <strong>20,000 ft</strong> in 2025.",
+      ]);
     });
 
-    it("compares the longest journey with the closest reference distance", () => {
+    it("does not speak to the reader as the pilot", () => {
+      const [first] = yearStats.aircraft_list;
+      if (!first) throw new Error("no aircraft");
+      const texts = [1, 2, 4].flatMap((count) => {
+        vi.spyOn(countries, "countCountries").mockReturnValue(
+          new Set(["DE", "CH", "CZ", "AT"].slice(0, count)),
+        );
+        return generateFunFacts(
+          {
+            ...yearStats,
+            total_distance_nm: 50000,
+            airport_names: ["A", "B"],
+            aircraft_list: Array.from({ length: count }, () => first),
+          },
+          // The rest would push the countries off the list
+          count > 1
+            ? null
+            : {
+                total_altitude_gain_ft: 90000,
+                total_flight_time_seconds: 100000,
+                longest_flight_nm: 280,
+              },
+        ).map((fact) => fact.text.html);
+      });
+
+      expect(texts.join("\n")).toMatch(
+        /Longest flight[^]*2 countries[^]*4 countries/,
+      );
+      expect(texts.join("\n")).not.toMatch(/\byou(r)?\b/i);
+    });
+
+    it("compares the longest flight with the closest reference distance", () => {
       const facts = generateFunFacts(yearStats, { longest_flight_nm: 280 });
 
-      const longest = facts.find((f) =>
-        f.text.html.includes("longest journey"),
-      );
+      const longest = facts.find((f) => f.text.html.includes("Longest flight"));
       expect(longest?.text.html).toContain("<strong>280.0 nm</strong>");
       expect(longest?.text.html).toContain(
-        "about the distance from Berlin to Munich.",
+        "about as far as from Berlin to Munich.",
       );
     });
 
     it("omits the comparison when no reference distance is close", () => {
       const facts = generateFunFacts(yearStats, { longest_flight_nm: 30 });
 
-      const longest = facts.find((f) =>
-        f.text.html.includes("longest journey"),
-      );
+      const longest = facts.find((f) => f.text.html.includes("Longest flight"));
       expect(longest?.text.html).toBe(
-        "Your longest journey: <strong>30.0 nm</strong>.",
+        "Longest flight: <strong>30.0 nm</strong>.",
       );
     });
 
@@ -697,7 +750,7 @@ describe("wrapped feature", () => {
 
       const fact = facts.find((f) => f.category === "aircraft");
       expect(fact?.text.html).toBe(
-        "<strong>D-EAGJ</strong> took you on 10 flights in this DA40.",
+        "<strong>D-EAGJ</strong>: 10 flights in this DA40.",
       );
     });
 
@@ -714,7 +767,7 @@ describe("wrapped feature", () => {
 
       const fact = facts.find((f) => f.category === "aircraft");
       expect(fact?.text.html).toBe(
-        "<strong>D-EAGJ</strong> took you on 2 flights in this DA40.",
+        "<strong>D-EAGJ</strong>: 2 flights in this DA40.",
       );
       expect(fact?.text.html).not.toContain("Loyal");
     });
@@ -732,7 +785,7 @@ describe("wrapped feature", () => {
 
       // One flight is no loyalty: "all 1 flight" read wrong
       expect(facts.find((f) => f.category === "aircraft")?.text.html).toBe(
-        "<strong>D-&lt;b&gt;</strong> took you on 1 flight in this C172 &amp; co.",
+        "<strong>D-&lt;b&gt;</strong>: 1 flight in this C172 &amp; co.",
       );
     });
 
@@ -752,11 +805,11 @@ describe("wrapped feature", () => {
         generateFunFacts({ ...stats, total_flights: 4 }).find(
           (f) => f.category === "aircraft",
         )?.text.html,
-      ).toBe("<strong>D-EAGJ</strong> took you on 3 flights.");
+      ).toBe("<strong>D-EAGJ</strong>: 3 flights.");
     });
 
     it("repeats no distance of a single flight", () => {
-      // Its average and its longest journey are the distance on the card
+      // Its average and its longest flight are the distance on the card
       const stats: YearStats = { ...yearStats, total_flights: 1 };
       const filtered = {
         cruise_speed_knots: 110,
@@ -767,8 +820,8 @@ describe("wrapped feature", () => {
 
       const texts = facts.map((f) => f.text.html);
       expect(texts).toContain("Cruising at <strong>110 kt</strong>.");
-      expect(texts.some((t) => t.includes("per trip"))).toBe(false);
-      expect(texts.some((t) => t.includes("longest journey"))).toBe(false);
+      expect(texts.some((t) => t.includes("per flight"))).toBe(false);
+      expect(texts.some((t) => t.includes("Longest flight"))).toBe(false);
     });
 
     it("generates country fact for 3+ countries", () => {
@@ -816,7 +869,7 @@ describe("wrapped feature", () => {
       );
 
       expect(texts).toContain(
-        "You flew <strong>2 different aircraft</strong> in 2023.",
+        "<strong>2 different aircraft</strong> flown in 2023.",
       );
       // The distance is on the card above; a fact repeated it
       expect(texts.join(" ")).not.toContain("nautical miles");
@@ -835,7 +888,7 @@ describe("wrapped feature", () => {
       );
 
       expect(texts).toContain(
-        "You flew <strong>2 different aircraft</strong> in total.",
+        "<strong>2 different aircraft</strong> flown in total.",
       );
     });
 
@@ -887,6 +940,17 @@ describe("wrapped feature", () => {
 
       expect(facts.length).toBeGreaterThanOrEqual(4);
       expect(facts.length).toBeLessThanOrEqual(6);
+    });
+
+    it("gives the most common cruise above sea level", () => {
+      const facts = generateFunFacts(yearStats, {
+        most_common_cruise_altitude_ft: 9400,
+        most_common_cruise_altitude_m: 2865,
+      });
+
+      expect(facts.map((fact) => fact.text.html)).toContain(
+        "Most common cruise: <strong>9,400 ft</strong> (<strong>2,865 m</strong>) above sea level.",
+      );
     });
 
     it("limits facts per category", () => {

@@ -62,9 +62,19 @@ describe("WrappedManager content", () => {
 
     // The card is titled by its words alone; the mark that used to open the
     // line sat low beside type this size
-    expect(el("wrapped-title").textContent).toBe("Your Year in Flight");
+    expect(el("wrapped-title").textContent).toBe("Year in Flight");
     expect(el("wrapped-title").querySelector("svg")).toBeNull();
     expect(el("wrapped-year").textContent).toBe("2024");
+  });
+
+  it("calls only the visitor's own flights theirs", () => {
+    mockApp.config.localFlights = {} as NonNullable<
+      typeof mockApp.config.localFlights
+    >;
+
+    wrappedManager.showWrapped();
+
+    expect(el("wrapped-title").textContent).toBe("Your Year in Flight");
   });
 
   it("titles all years as the flight history", () => {
@@ -72,7 +82,7 @@ describe("WrappedManager content", () => {
 
     wrappedManager.showWrapped();
 
-    expect(el("wrapped-title").textContent).toBe("Your Flight History");
+    expect(el("wrapped-title").textContent).toBe("Flight History");
     expect(el("wrapped-year").textContent).toBe("All years");
   });
 
@@ -110,7 +120,7 @@ describe("WrappedManager content", () => {
     const cards = statCards();
     expect(cards["Flights"]).toBe("3");
     expect(cards["Airports"]).toBe("3");
-    expect(cards["Flight time"]).toBe("3h 00m");
+    expect(cards["Flight time"]).toBe("3h 00min");
     expect(cards["Max groundspeed"]).toBe("120kt");
     expect(cards["Distance"]).toMatch(/^\d[\d,]*\.\dnm$/);
   });

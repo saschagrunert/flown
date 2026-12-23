@@ -2,7 +2,9 @@
 # Install with: uv tool install pre-commit && pre-commit install
 # The flights are left out of the fixers: data/, and every KML file, which
 # also covers those of a copy's FLOWN_INPUT_DIR (doc/hosting.md) that the
-# hooks cannot know; the generated site (docs/) is not tracked at all.
+# hooks cannot know, with the aircraft.json written by hand next to them,
+# which Prettier (.prettierignore) and typos (_typos.toml) leave out as
+# well; the generated site (docs/) is not tracked at all.
 # Dependabot bumps the rev of gitleaks below. It is a commit, with the
 # release in a comment (`pre-commit autoupdate --freeze` writes it so): a
 # tag can be moved to other code, which would then run here on the next
@@ -29,13 +31,13 @@ repos:
         entry: end-of-file-fixer
         language: system
         types: [text]
-        exclude: (?i)^data/|\.km[lz]$
+        exclude: (?i)^data/|\.km[lz]$|(^|/)aircraft\.json$
       - id: trailing-whitespace
         name: trim trailing whitespace
         entry: trailing-whitespace-fixer --markdown-linebreak-ext=md
         language: system
         types: [text]
-        exclude: (?i)^data/|\.km[lz]$
+        exclude: (?i)^data/|\.km[lz]$|(^|/)aircraft\.json$
       - id: check-merge-conflict
         name: check for merge conflicts
         entry: check-merge-conflict
