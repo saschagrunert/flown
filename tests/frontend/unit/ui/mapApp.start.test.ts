@@ -140,6 +140,37 @@ describe("startApp", () => {
     expect(setLocalStateMode).toHaveBeenCalledWith(true);
   });
 
+  it.each([
+    { how: "is in", type: "load", of: "link" },
+    { how: "failed", type: "error", of: "link" },
+    {
+      how: "failed before that and the page is done",
+      type: "load",
+      of: "page",
+    },
+  ])(
+    "waits until a stylesheet $how, which Safari does not do itself",
+    async ({ type, of }) => {
+      const readyState = vi
+        .spyOn(document, "readyState", "get")
+        .mockReturnValue("interactive");
+      // Those of the bundles that the tests before this one fetched
+      for (const old of document.querySelectorAll("link")) old.remove();
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      document.head.append(link);
+      const started = startApp(config);
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(apps).toHaveLength(0);
+
+      readyState.mockReturnValue("complete");
+      (of === "link" ? link : window).dispatchEvent(new Event(type));
+      await started;
+      link.remove();
+      expect(apps).toHaveLength(1);
+    },
+  );
+
   it("says that it runs before it waits for their bundle", async () => {
     localStorage.setItem(LOCAL_FLIGHTS_KEY, "1");
 
