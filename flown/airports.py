@@ -571,8 +571,11 @@ def _add_departures(
 
         # Skip mid-flight starts
         name = start_airport or airport_name
-        reference = reference_altitude(path, airport_elevation(name, False))
-        if is_mid_flight_start(path, start_alt, reference):
+        elevation = airport_elevation(name, False)
+        reference = reference_altitude(path, elevation)
+        if is_mid_flight_start(path, start_alt, reference) and not (
+            elevation is None and _level_and_slow(path, False)
+        ):
             logger.debug("Skipping mid-flight start '%s'", airport_name)
             continue
         if misplaced.left_out(idx, path, metadata, name, False):
@@ -581,9 +584,15 @@ def _add_departures(
         entries.append(_Entry(start_lat, start_lon, name, idx, False))
 
 
-def _slow_arrival(path: FlightPath) -> bool:
-    """A level, slow finish can locate a landing without a field elevation."""
-    fixes = path[-max(5, min(PATH_SAMPLE_MAX_SIZE, len(path) // 4)) :]
+def _level_and_slow(path: FlightPath, is_at_path_end: bool) -> bool:
+    """Whether a path starts, or ends, level and slower than it flies.
+
+    That tells an aircraft on the ground where the elevation of the field is
+    not known: on a high one it is as far above the lowest point of the
+    flight as in the air.
+    """
+    count = max(5, min(PATH_SAMPLE_MAX_SIZE, len(path) // 4))
+    fixes = path[-count:] if is_at_path_end else path[:count]
     times = [point.ts for point in fixes if point.ts is not None]
     alts = [point.alt for point in fixes if point.alt is not None]
     if (
@@ -594,9 +603,10 @@ def _slow_arrival(path: FlightPath) -> bool:
         or max(alts) - min(alts) >= MID_FLIGHT_MAX_VARIATION_M
     ):
         return False
+    speeds = window_knots(fixes, times, haversine_distance)
     return all(
         speed is not None and speed < LANDING_STOP_KNOTS
-        for speed in window_knots(fixes, times, haversine_distance)[-3:]
+        for speed in (speeds[-3:] if is_at_path_end else speeds[:3])
     )
 
 
@@ -632,7 +642,7 @@ def _add_arrivals(
         reference = reference_altitude(path, elevation)
         if (
             is_valid_landing(path, end.alt, reference)
-            or (elevation is None and _slow_arrival(path))
+            or (elevation is None and _level_and_slow(path, True))
         ) and not misplaced.left_out(idx, path, metadata, end_airport, True):
             entries.append(_Entry(end.lat, end.lon, end_airport, idx, True))
             logger.debug(

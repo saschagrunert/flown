@@ -643,9 +643,6 @@ body:has(#wrapped-modal:not([hidden]))
   border-radius: var(--radius-panel);
   background: rgba(var(--color-text-rgb), 0.05);
   border-left: 3px solid;
-  transition:
-    background-color var(--duration-fast) ease,
-    transform var(--duration-fast) ease;
   display: flex;
   gap: var(--space-sm);
   animation: fadeInUp 0.5s ease-out forwards;
@@ -673,13 +670,6 @@ body:has(#wrapped-modal:not([hidden]))
 }
 .wrapped-square-card .fun-fact-text {
   flex: 1;
-}
-@media (hover: hover) {
-  .wrapped-square-card .fun-fact:hover {
-    opacity: 1;
-    background: rgba(var(--color-text-rgb), 0.08);
-    transform: translateX(3px);
-  }
 }
 .wrapped-square-card .fun-fact strong {
   color: var(--color-accent-cyan);
@@ -713,20 +703,11 @@ body:has(#wrapped-modal:not([hidden]))
   gap: var(--space-md);
   padding: var(--space-sm) var(--space-md);
   margin: var(--space-sm) 0;
-  /* The home base is in the one home colour of the page: the blue of its
-     marker on the map beside this card, and of its HOME badges */
-  background: rgba(var(--color-home-blue-rgb), 0.16);
+  /* The home base is in the accent, like its code on the map beside this
+     card and its HOME badges */
+  background: rgba(var(--color-accent-blue-rgb), 0.16);
   border-radius: var(--radius-panel);
-  border-left: 3px solid var(--color-home-blue-light);
-  transition:
-    transform var(--duration-fast) ease,
-    box-shadow var(--duration-fast) ease;
-}
-@media (hover: hover) {
-  .wrapped-square-card .top-airport:hover {
-    transform: translateX(3px);
-    box-shadow: 0 2px 10px rgba(var(--color-home-blue-rgb), 0.2);
-  }
+  border-left: 3px solid var(--color-accent-blue);
 }
 .wrapped-square-card .top-airport-name {
   display: flex;
@@ -741,7 +722,7 @@ body:has(#wrapped-modal:not([hidden]))
   font-size: var(--text-lg);
   font-weight: 500;
   line-height: 1.1;
-  color: var(--color-home-blue-light);
+  color: var(--color-accent-blue);
 }
 .wrapped-square-card .top-airport-place {
   font-size: var(--text-sm);
@@ -754,7 +735,7 @@ body:has(#wrapped-modal:not([hidden]))
   flex-shrink: 0;
   font-size: var(--text-base);
   font-weight: bold;
-  color: var(--color-home-blue-light);
+  color: var(--color-accent-blue);
 }
 .wrapped-square-card .airports-grid {
   margin: var(--space-lg) 0;
@@ -900,21 +881,19 @@ body:has(#wrapped-modal:not([hidden]))
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
-/* The home base is in the home colour, its tag like the popup's HOME badge;
-   the furthest reach is pink. Both tags are set in the text colour: the
-   pink on its own tint read at 3:1 at this size. */
+/* The home base is in the accent, its tag like the popup's HOME badge; the
+   furthest reach is pink, with its tag in the text colour: the pink on its
+   own tint read at 3:1 at this size. */
 .wrapped-square-card .destination.is-home {
-  /* No stronger: the code on it is the home colour too, and at 0.18 it read
-     at 4.4:1 */
-  background: rgba(var(--color-home-blue-rgb), 0.12);
-  border-color: rgba(var(--color-home-blue-rgb), 0.6);
+  background: rgba(var(--color-accent-blue-rgb), 0.12);
+  border-color: rgba(var(--color-accent-blue-rgb), 0.6);
 }
 .wrapped-square-card .destination.is-home .destination-code {
-  color: var(--color-home-blue-light);
+  color: var(--color-accent-blue);
 }
 .wrapped-square-card .destination.is-home .destination-tag {
-  background: var(--color-home-blue-deep);
-  color: var(--color-text);
+  background: var(--color-accent-blue);
+  color: var(--color-bg-primary);
 }
 .wrapped-square-card .destination.is-furthest {
   background: rgba(var(--color-accent-pink-rgb), 0.25);
@@ -940,15 +919,6 @@ body:has(#wrapped-modal:not([hidden]))
   border-radius: var(--radius-panel);
   background: rgba(var(--color-accent-blue-rgb), var(--fleet-tint, 0.08));
   border-left: 3px solid var(--color-accent-blue);
-  transition:
-    transform var(--duration-fast) ease,
-    box-shadow var(--duration-fast) ease;
-}
-@media (hover: hover) {
-  .wrapped-square-card .fleet-aircraft:hover {
-    transform: translateX(3px);
-    box-shadow: 0 2px 10px rgba(var(--color-accent-blue-rgb), 0.12);
-  }
 }
 .wrapped-square-card .fleet-aircraft-high {
   --fleet-tint: 0.22;
@@ -1148,11 +1118,6 @@ body:has(#wrapped-modal:not([hidden]))
     padding: var(--space-sm);
     margin: var(--space-sm) 0;
   }
-  @media (hover: hover) {
-    .wrapped-square-card .fun-fact:hover {
-      transform: translateX(2px);
-    }
-  }
   .wrapped-square-card .top-airports,
   .wrapped-square-card .airports-grid,
   .wrapped-square-card .aircraft-fleet {
@@ -1196,7 +1161,6 @@ body:has(#wrapped-modal:not([hidden]))
   }
   #wrapped-modal,
   #wrapped-header .close-btn,
-  .wrapped-square-card .fun-fact,
   .wrapped-square-card .destination,
   #wrapped-map-container #map {
     transition: none;
@@ -1533,29 +1497,30 @@ body:has(#wrapped-modal:not([hidden]))
   font-size: var(--text-xs);
   color: var(--color-text-muted);
 }
-/* Reads as a second line of the footer, not as a section of its own: the
+/* Read as further lines of the footer, not as sections of their own: the
    margin takes back the gap .stats-body puts between its children */
-.stats-build {
+.stats-build,
+.stats-credit {
   margin: calc(var(--space-xs) - var(--space-lg)) 0 0;
   font-size: var(--text-xs);
   color: var(--color-text-muted);
 }
-.stats-build,
-.stats-build :is(time, a) {
+:is(.stats-build, .stats-credit),
+:is(.stats-build, .stats-credit) :is(time, a) {
   font-family: var(--font-mono);
 }
-.stats-build a {
+:is(.stats-build, .stats-credit) a {
   color: inherit;
   text-underline-offset: 2px;
 }
-.stats-build a:hover,
-.stats-build a:focus-visible {
+:is(.stats-build, .stats-credit) a:is(:hover, :focus-visible) {
   color: var(--color-text);
 }
 /* Fine print on a phone, below the 12px floor (see --text-fine) */
 @media (max-width: 767.98px), (max-height: 480px) {
   .stats-footer,
-  .stats-build {
+  .stats-build,
+  .stats-credit {
     font-size: var(--text-fine);
   }
 }

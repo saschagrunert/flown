@@ -128,3 +128,49 @@ class TestFetchTheCommitThePushIsMadeTo:
         printed = self._fetch(checkout, base)
 
         assert printed.startswith(f"::warning::{base} could not be fetched")
+
+
+class TestCheckAgainThatTheCommitIsTheHeadOfMain:
+    """The first step of the deploy job, which a re-run of it runs again."""
+
+    STEP = "Check again that the commit is the head of main"
+
+    @staticmethod
+    def _check(tmp_path, answer):
+        """Run the step as a runner does, with a gh that runs ``answer``."""
+        assert BASH is not None
+        gh = tmp_path / "gh"
+        gh.write_text(f"#!/bin/sh\n{answer}\n", encoding="utf-8")
+        gh.chmod(0o755)
+        script = _script(TestCheckAgainThatTheCommitIsTheHeadOfMain.STEP)
+        return subprocess.run(  # noqa: S603
+            [BASH, "-e", "-c", script],
+            env={
+                "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+                "GITHUB_REPOSITORY": "owner/flown",
+                "GITHUB_SHA": "a" * 40,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_the_head_of_main_is_published(self, tmp_path):
+        assert self._check(tmp_path, f"echo {'a' * 40}").returncode == 0
+
+    def test_a_re_run_of_an_older_run_fails(self, tmp_path):
+        """It published the older site over the newer one."""
+        result = self._check(tmp_path, f"echo {'b' * 40}")
+
+        assert result.returncode == 1
+        assert result.stdout.startswith(f"::error::main moved on to {'b' * 40}")
+
+    def test_an_unanswered_question_fails(self, tmp_path):
+        assert self._check(tmp_path, "exit 1").returncode != 0
+
+    def test_it_comes_before_anything_is_deployed(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        steps = workflow[workflow.index("\n  deploy:\n") :].split("- name: ")[1:]
+
+        assert steps[0].splitlines()[0] == self.STEP
+        assert "actions/deploy-pages@" in steps[-1]

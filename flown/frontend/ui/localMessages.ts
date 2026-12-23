@@ -56,9 +56,20 @@ export const LINK_OPENED_SITE_MESSAGE =
  */
 export const STORAGE_FAILED_MESSAGE =
   "This browser does not let the page keep files; leave private browsing, or allow this site to store data";
-/** Said when the browser's storage for the page is full (QuotaExceededError) */
+/**
+ * Said when the browser's storage for the page is full (QuotaExceededError):
+ * of a first drop, with no file kept to remove, as well as of a dataset
+ */
 export const STORAGE_FULL_MESSAGE =
-  "The browser's storage for this page is full; remove some files";
+  "The browser's storage for this page is full; use fewer files or free some space";
+/**
+ * Said when the browser would not keep the flag that a reload shows the
+ * visitor's flights by. Not to remove files: they are in its IndexedDB, and
+ * the localStorage of the flag is what is full, of another site's data
+ * perhaps (every page of an origin shares it), or refused.
+ */
+export const SWITCH_FAILED_MESSAGE =
+  "Your flights cannot be opened: the browser's storage for this site is full or blocked";
 export const REMOVED_MESSAGE = "Your files are removed from this browser";
 /** The same for the last KML or KMZ file, where aircraft files stay */
 export const FLIGHTS_REMOVED_MESSAGE =

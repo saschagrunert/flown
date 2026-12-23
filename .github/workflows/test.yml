@@ -584,11 +584,14 @@ jobs:
       # shards are weighted (PWTEST_SHARD_WEIGHTS, the share of the tests
       # each shard gets, in file order; whole numbers, Playwright reads them
       # with parseInt, so "0.85" would be 0 and leave a shard empty). The
-      # last desktop shard always drew the slow specs state, selection and
-      # wrapped-export, 955 s of tests against 681 s of the first. Three
-      # even mobile shards ran 130, 140 and 202 s of tests; weighted 3:2,
-      # the durations of two runs put the two shards at 225 to 235 s each,
-      # under the desktop shards. The variable is Playwright's own but not
+      # slow specs sort last, replay, selection, state and wrapped-export:
+      # weighted 24:20:17, the desktop shards took 5.3, 6.4 and 5.3 minutes
+      # on average over six runs of December 2026, 2.3, 3.3 and 3.2 s for
+      # each test. At those rates 4:3:3 comes to between 5 and 6 minutes
+      # for each. The phone shards were about even at 3:2, before the first
+      # lost 14 quick tests of core.spec.ts and the second 5 slow ones of
+      # state.spec.ts, which 5:4 makes up for (estimated, not measured).
+      # The variable is Playwright's own but not
       # documented; should an update drop it, the shards split evenly again.
       #
       # The tests tagged @heavy (HEAVY in tests/e2e/fixtures.ts) draw the 3D
@@ -613,7 +616,7 @@ jobs:
           - name: desktop-1
             project: desktop
             shard: 1/3
-            shard-weights: &desktop-weights "24:20:17"
+            shard-weights: &desktop-weights "4:3:3"
             grep-invert: "@heavy"
           - name: desktop-2
             project: desktop
@@ -642,7 +645,7 @@ jobs:
           - name: mobile-1
             project: mobile
             shard: 1/2
-            shard-weights: &mobile-weights "3:2"
+            shard-weights: &mobile-weights "5:4"
           - name: mobile-2
             project: mobile
             shard: 2/2
@@ -1410,13 +1413,28 @@ jobs:
     concurrency:
       group: pages
       cancel-in-progress: false
+    # contents: read for the head of main
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # Asked again here: a re-run of a failed deploy does not run
+      # publishable again but keeps its answer, and would publish the site of
+      # an old commit over a newer one, a flight removed since included. It
+      # fails rather than skips, so that it does not pass for a deployment.
+      - name: Check again that the commit is the head of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::main moved on to $head; not publishing $GITHUB_SHA"
+            exit 1
+          fi
       # Reads the Pages site configuration. The Pages source has to be set to
       # "GitHub Actions" by hand (see CONTRIBUTING.md): enabling or switching
       # it needs a token with more rights than GITHUB_TOKEN.

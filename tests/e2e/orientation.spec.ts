@@ -28,6 +28,7 @@ import {
   mapMarkers,
   mapPopup,
   mapSurface,
+  openAirportPopup,
   setOrientation,
   setView,
   wheelZoomIn,
@@ -112,22 +113,31 @@ test.describe("Map orientation", () => {
     // The suite asks for reduced motion, under which the controls jump
     test.use({ reducedMotion: "no-preference" });
 
-    for (const id of ["compass-btn", "reset-view-btn"]) {
-      test(`#${id} works right after a turn of the wheel`, async ({ page }) => {
+    // Pressed from the page, so many ms after the wheel: a click of
+    // Playwright's may come later. MapLibre waits 40 ms for a second turn,
+    // and takes the zoom for under way for 200 ms more. It dropped the move
+    // of the control for the zoom, and ended it for one still waiting.
+    for (const [id, delay] of [
+      ["compass-btn", 100],
+      ["reset-view-btn", 100],
+      ["compass-btn", 10],
+    ] as const) {
+      test(`#${id} works ${delay} ms after a turn of the wheel`, async ({
+        page,
+      }) => {
         await setOrientation(page, { bearing: 60, pitch: 40 });
-        // Pressed from the page, 100 ms after the wheel: MapLibre waits
-        // 40 ms for a second turn, takes the zoom for under way for 200 ms
-        // more, and dropped the move of the control for it. A click of
-        // Playwright's may come later.
-        await page.evaluate((button) => {
-          window.addEventListener(
-            "wheel",
-            () => {
-              setTimeout(() => document.getElementById(button)!.click(), 100);
-            },
-            { once: true, capture: true },
-          );
-        }, id);
+        await page.evaluate(
+          ([button, ms]) => {
+            window.addEventListener(
+              "wheel",
+              () => {
+                setTimeout(() => document.getElementById(button)!.click(), ms);
+              },
+              { once: true, capture: true },
+            );
+          },
+          [id, delay] as const,
+        );
 
         await wheelZoomIn(page);
 
@@ -239,6 +249,33 @@ test.describe("Map orientation", () => {
     await expect(mapPopup(page)).toHaveCount(0);
     await expect(mapSurface(page)).toBeFocused();
     await expect(coveredMarkers(page)).not.toHaveCount(0);
+  });
+
+  // On a phone held sideways, where the popup does not fit under an airport:
+  // the pan took the airport to the horizon, and round the globe with it
+  test("an airport tapped on a low, tilted globe keeps its popup", async ({
+    page,
+  }) => {
+    await waitForPathData(page);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.evaluate(() => (window.mapApp!.globeVisible = true));
+    // The northernmost, which is nearest to the horizon
+    const name = await page.evaluate(
+      () =>
+        Object.entries(window.mapApp!.airportMarkers)
+          .filter(([, marker]) => !marker.getElement().hidden)
+          .sort(([, a], [, b]) => b.getLatLng().lat - a.getLatLng().lat)[0]![0],
+    );
+    const [[south, west], [north, east]] = await page.evaluate(
+      () => window.MAP_CONFIG!.bounds,
+    );
+    await setView(page, [(south + north) / 2, (west + east) / 2], 5);
+    await setOrientation(page, { bearing: 0, pitch: 60 });
+
+    await openAirportPopup(page, name);
+
+    await expect(mapPopup(page).locator(".popup-flight").first()).toBeVisible();
+    await expect(mapPopup(page)).toBeInViewport({ ratio: 0.95 });
   });
 
   test("a turned, tilted globe has no WCAG A/AA violations", async ({

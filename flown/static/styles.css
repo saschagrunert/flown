@@ -64,18 +64,10 @@
   --color-accent-blue: #77cdff;
   /* The ring of whatever has the keyboard's focus */
   --focus-ring: 2px solid var(--color-accent-blue);
-  --color-accent-green: #28a745;
   --color-accent-red: #f5576c;
   --color-accent-pink: #f093fb;
   --color-accent-cyan: #00f2fe;
   --color-accent-orange: #ffa500;
-  --color-home-blue: #007bff;
-  /* The same blue a step darker, for text on it: --color-text reads at
-     5.2:1 on this where it reached 3.6:1 on the marker's own blue */
-  --color-home-blue-deep: #0062cc;
-  /* And a step lighter, for text and edges in the home colour on the dark
-     surfaces, where the marker's own blue reads at about 4:1 */
-  --color-home-blue-light: #4d9fff;
   --color-error: #ff4444;
 
   /* RGB triplets for translucent variants: rgba(var(--x-rgb), alpha) */
@@ -93,7 +85,6 @@
   --color-bg-edge: rgba(var(--color-bg-secondary-rgb), 0.99);
   --color-text-rgb: 242, 242, 242;
   --color-accent-blue-rgb: 119, 205, 255;
-  --color-home-blue-rgb: 0, 123, 255;
   --color-accent-cyan-rgb: 0, 242, 254;
   --color-accent-pink-rgb: 240, 147, 251;
   --color-accent-red-rgb: 245, 87, 108;
@@ -157,6 +148,10 @@
   --radius-card: 20px;
   --radius-pill: 999px;
 
+  /* The arrow of a dropdown, a mask on the filters and a picture on the
+     selects of the panels (features.css) */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3b4ca' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E");
+
   /* Icons: three sizes, each with the stroke weight it is drawn at */
   --icon-sm: 16px;
   --icon-md: 20px;
@@ -166,6 +161,7 @@
      unit read as a separate word; em, so it follows the unit's own size. */
   --unit-gap: 0.18em;
   --edge-gap: 10px;
+  --column-w: 172px;
   /* Height of the map's credit, which the chrome stacks above. One line;
      MapApp measures it once the map is up, as it wraps when a layer adds a
      credit of its own (see followAttributionHeight). */
@@ -442,7 +438,7 @@ button[aria-busy="true"] .icon {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  width: 172px;
+  width: var(--column-w);
   z-index: var(--z-controls);
   /* A landscape phone is above the breakpoint but only ~360px tall, which is
      shorter than the two columns. The page itself does not scroll, so without
@@ -478,6 +474,12 @@ button[aria-busy="true"] .icon {
 @media (any-pointer: fine) {
   .control-column.is-scrollable {
     pointer-events: auto;
+  }
+  /* Room for that scrollbar beside the longest name, "Groundspeed", which it
+     cut short; the selection chip and the replay's panel keep clear of the
+     wider columns */
+  body:has(#right-buttons.is-scrollable) {
+    --column-w: 184px;
   }
 }
 /* Every fade of a scrolled panel goes at its end, the statistics panel's
@@ -535,10 +537,8 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
   flex-shrink: 0;
   background: currentColor;
   opacity: 0.4;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E")
-    center / contain no-repeat;
+  -webkit-mask: var(--chevron) center / contain no-repeat;
+  mask: var(--chevron) center / contain no-repeat;
 }
 .filter-dropdown select {
   flex: 1;
@@ -798,8 +798,8 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
 @media (min-width: 768px) and (min-height: 480.02px) {
   #selection-chip {
     --column-room: calc(
-      172px + var(--edge-gap) + max(var(--safe-left), var(--safe-right)) +
-        var(--space-xs)
+      var(--column-w) + var(--edge-gap) +
+        max(var(--safe-left), var(--safe-right)) + var(--space-xs)
     );
     box-sizing: border-box;
     max-width: calc(100vw - 2 * var(--column-room));
@@ -813,8 +813,8 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
 @media (min-width: 1280px) and (min-height: 480.02px) {
   .stats-open #selection-chip {
     --column-room: calc(
-      172px + var(--space-lg) + max(var(--safe-left), var(--safe-right)) +
-        var(--space-sm)
+      var(--column-w) + var(--space-lg) +
+        max(var(--safe-left), var(--safe-right)) + var(--space-sm)
     );
   }
 }
@@ -998,7 +998,7 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
   color: var(--color-text-muted);
 }
 .color-legend .gradient-bar {
-  height: 28px;
+  height: 14px;
   border-radius: var(--radius-bar);
   margin-bottom: var(--space-xs);
 }
@@ -1007,6 +1007,7 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
      two outer columns are as wide as the wider end */
   display: grid;
   grid-template-columns: 1fr auto 1fr;
+  align-items: end;
   gap: var(--space-sm);
   /* Each label of the altitude and speed legends carries both units, the
      second on a line of its own ("166 kt" over "(307 km/h)", see
@@ -1019,6 +1020,10 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
 }
 .color-legend .labels > :nth-child(2) {
   text-align: center;
+}
+/* "median", over its value, which stays level with the ends */
+.color-legend .labels > :nth-child(2) > :first-child {
+  display: block;
 }
 .color-legend .labels > :last-child {
   text-align: end;
@@ -1068,6 +1073,10 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
   box-sizing: border-box;
   padding-top: var(--safe-top);
   padding-left: var(--safe-left);
+  /* Here and not under :not([hidden]), like the place of the phone's sheet:
+     what stands there is gone as the fade out begins, and the panel fell
+     apart for the length of it */
+  flex-direction: column;
   opacity: 0;
   transition:
     opacity var(--duration-base) ease,
@@ -1075,7 +1084,6 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
 }
 #stats-rail:not([hidden]) {
   display: flex;
-  flex-direction: column;
   opacity: 1;
 }
 @starting-style {
@@ -1647,12 +1655,14 @@ main > #map .maplibregl-ctrl-bottom-right {
   flex-shrink: 0;
 }
 
-/* Home base marker (airport with most flights) */
+/* Home base marker (airport with most flights). The dark rim outside, as
+   its code has one: over the heat the ring was light blue on light blue. */
 .airport-marker.airport-marker-home {
   background-color: var(--color-bg-primary);
   box-shadow:
     0 0 0 2px var(--color-text),
-    0 0 0 4px var(--color-home-blue);
+    0 0 0 4px var(--color-accent-blue),
+    0 0 0 5px var(--color-bg-primary);
 }
 
 /* The element MapLibre positions holds the button round the dot and the
@@ -1770,6 +1780,11 @@ main > #map .maplibregl-ctrl-bottom-right {
   background: var(--color-accent-blue);
   color: var(--color-bg-primary);
 }
+/* The heat is as blue, and brightest here: without a dark edge the label ran
+   into it. The focus ring brings a wider one of its own */
+.is-home .airport-code:not(:focus-visible) > .airport-code-face {
+  box-shadow: 0 0 0 2px var(--color-bg-primary);
+}
 .airport-marker-root.is-home {
   --code-rim: rgba(var(--color-accent-blue-rgb), 0.9);
 }
@@ -1803,12 +1818,13 @@ main > #map .maplibregl-ctrl-bottom-right {
   font-weight: 600;
   margin-bottom: var(--space-sm);
   padding-bottom: var(--space-sm);
-  border-bottom: 1px solid;
+  border-bottom: 1px solid var(--color-divider);
   display: flex;
   align-items: center;
   gap: var(--space-sm);
 }
 .popup-header-icon {
+  color: var(--color-accent-blue);
   display: inline-flex;
   flex-shrink: 0;
 }
@@ -2126,7 +2142,7 @@ main > #map .maplibregl-ctrl-bottom-right {
      spans the whole width, opaque: the labels of the map showed through
      the 0.99 of --color-bg-edge. Its rounded top corners keep Chrome from
      taking it for an edge that hides the map. */
-  #stats-rail:not([hidden]) {
+  #stats-rail {
     top: auto;
     left: 0;
     right: 0;
@@ -2226,7 +2242,7 @@ main > #map .maplibregl-ctrl-bottom-right {
      the Stats tab is what closes it again. At its full height it stops
      below the status bar too: on a notched iPhone, where the page runs
      under it (viewport-fit=cover), the sheet's title sat behind the clock. */
-  body:has(.mobile-bar) #stats-rail:not([hidden]) {
+  body:has(.mobile-bar) #stats-rail {
     bottom: calc(var(--mobile-bar-h) + var(--safe-bottom));
     max-height: calc(
       100dvh - var(--mobile-bar-h) - var(--safe-bottom) - var(--safe-top)
@@ -2280,23 +2296,11 @@ main > #map .maplibregl-ctrl-bottom-right {
 .popup-airport {
   min-width: 220px;
 }
-.popup-header-airport {
-  font-size: var(--text-base);
-  color: var(--color-accent-green);
-  margin-bottom: var(--space-sm);
-  padding-bottom: var(--space-sm);
-  border-color: var(--color-accent-green);
-}
-/* The home base's popup is in the home colour, like its marker and badge,
-   where every other airport's is in the green of theirs */
-.popup-header-airport.popup-header-home {
-  color: var(--color-home-blue-light);
-  border-color: var(--color-home-blue-light);
-}
+/* In the accent, like the home base's code and ring on the map */
 .popup-home-badge {
   font-size: var(--text-sm);
-  background: var(--color-home-blue-deep);
-  color: var(--color-text);
+  background: var(--color-accent-blue);
+  color: var(--color-bg-primary);
   padding: 2px var(--space-xs);
   border-radius: var(--radius-bar);
   margin-left: var(--space-xs);
@@ -2396,9 +2400,6 @@ main > #map .maplibregl-ctrl-bottom-right {
 .popup-metric-colored {
   background: var(--metric-bg);
   border-color: var(--metric-color);
-}
-.popup-metric-colored .popup-metric-value {
-  color: var(--metric-color);
 }
 /* The figures of a segment in the monospace face, the words beside them
    not. The tooltip's own weight is for its words. */
@@ -2652,6 +2653,42 @@ main > #map .maplibregl-ctrl-bottom-right {
   color: var(--color-accent-blue);
   fill: currentColor;
   stroke-width: 1;
+}
+.overview-label {
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--color-accent-blue);
+}
+/* Tablets and low laptop windows keep the plain columns, with the flight
+   time over the buttons of its group: the totals stood nowhere there. The
+   title over the search makes room for it. In a lower window the column
+   would have to scroll above the legend of the altitude, as it would with a
+   label of two lines: the aircraft, which the filter names on the same
+   screen, is left out of it. */
+@media (min-width: 768px) and (min-height: 620px) and ((max-width: 1049.98px) or (max-height: 649.98px)) {
+  body:not(.stats-open) {
+    & .overview-data:not([hidden]) {
+      display: grid;
+      padding: var(--space-sm) var(--space-md) 0;
+    }
+    & .overview-label {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      /* For "Flight time, all years" to fit */
+      letter-spacing: 0.04em;
+    }
+    & .overview-time {
+      font-size: var(--text-lg);
+      font-weight: 550;
+    }
+    & #view-group-title,
+    & .overview-aircraft,
+    & .overview-counts {
+      display: none;
+    }
+  }
 }
 #tools-menu summary,
 #layers-disclosure {
@@ -2927,10 +2964,6 @@ main > #map .maplibregl-ctrl-bottom-right {
     }
     & .overview-label {
       line-height: 24px;
-      font-size: var(--text-xs);
-      text-transform: uppercase;
-      letter-spacing: 0.1em;
-      color: var(--color-accent-blue);
     }
     & .overview-time {
       font-size: 36px;

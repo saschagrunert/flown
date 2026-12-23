@@ -119,8 +119,8 @@ test.describe("Flight list", () => {
 
     // Up past what the rail shows: the list scrolls for each row then
     const covered: string[] = [];
-    for (let i = 0; i < 70; i++) {
-      await page.keyboard.press("Shift+Tab");
+    for (let i = 0; i < 35; i++) {
+      await page.keyboard.press("ArrowUp");
       const row = await page.evaluate(() => {
         const head = document.querySelector(".flights-table thead th")!;
         const focused = document.activeElement!;
@@ -132,6 +132,68 @@ test.describe("Flight list", () => {
       if (row !== null) covered.push(row);
     }
     expect(covered).toEqual([]);
+    await expect(panel.locator("tbody .flight-btn").first()).toBeFocused();
+  });
+
+  test("Replay is a Tab away from a flight picked from the keyboard", async ({
+    page,
+  }) => {
+    const panel = await openFlightList(page);
+    const buttons = panel.locator("tbody .flight-btn");
+    // One with times, which Replay needs
+    const row = (await columnText(panel, 6)).findIndex((text) => text !== "—");
+    expect(row, "a flight with landings").toBeGreaterThanOrEqual(0);
+
+    await panel.locator(".flights-search").press("ArrowDown");
+    await expect(buttons.first()).toBeFocused();
+    for (let i = 0; i < row; i++) await page.keyboard.press("ArrowDown");
+    await expect(buttons.nth(row)).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(buttons.nth(row)).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Tab");
+
+    await expect(page.locator("#selection-replay-btn")).toBeFocused();
+  });
+
+  test("the arrow keys and Tab go on from a row clicked on a figure", async ({
+    page,
+  }) => {
+    const panel = await openFlightList(page);
+    const buttons = panel.locator("tbody .flight-btn");
+    // Far down the list, and one with times, which Replay needs
+    const row = (await columnText(panel, 6))
+      .map((text) => text !== "—")
+      .lastIndexOf(true);
+    expect(row, "a flight below the first screen").toBeGreaterThan(20);
+    const cell = panel.locator("tbody tr").nth(row).locator("td").last();
+
+    await cell.click();
+    await expect(buttons.nth(row)).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#selection-replay-btn")).toBeFocused();
+
+    // And from one clicked out of the selection again
+    await cell.click();
+    await expect(buttons.nth(row)).toHaveAttribute("aria-pressed", "false");
+    await page.keyboard.press("ArrowUp");
+    await expect(buttons.nth(row - 1)).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(buttons.nth(row)).toBeFocused();
+  });
+
+  test("a flight picked elsewhere brings its row into view", async ({
+    page,
+  }) => {
+    const panel = await openFlightList(page);
+    const last = panel.locator("tbody .flight-btn").last();
+    await expect(last).not.toBeInViewport();
+    const id = Number(await last.getAttribute("data-path-id"));
+
+    await page.evaluate((flight) => {
+      window.mapApp!.selectedPathIds = new Set([flight]);
+    }, id);
+
+    await expect(last).toBeInViewport({ ratio: 1 });
   });
 
   test.describe("in a window as short as a page zoomed far in", () => {

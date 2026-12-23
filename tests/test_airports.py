@@ -498,6 +498,26 @@ class TestDeduplicateAirports:
         result = deduplicate_airports(metadata, [path])
         assert any(airport.is_at_path_end for airport in result) is landing
 
+    @pytest.mark.parametrize(("step", "parked"), [(0.00005, True), (0.001, False)])
+    def test_departure_from_an_unknown_high_field_requires_low_speed(
+        self, step, parked
+    ):
+        """Parked for a while with the logger running, 1,500 m above where the
+        flight went: that is no start in the air (regression)."""
+        path = [TrackPoint(50 + i * step, 8.0, 1700.0, float(i)) for i in range(60)]
+        path.extend(
+            TrackPoint(50.1 + i * 0.001, 8.0, 1700.0 - i * 25, 60.0 + i * 5)
+            for i in range(61)
+        )
+        metadata: list[PathMetadata] = [
+            {
+                "start_point": [50, 8, 1700],
+                "airport_name": "Alpine Strip - Valley Field",
+            }
+        ]
+        result = deduplicate_airports(metadata, [path])
+        assert any(not airport.is_at_path_end for airport in result) is parked
+
     def test_landing_at_an_alpine_field(self):
         descent = [3500.0 - i * 60.0 for i in range(30)]
         path = _profile(*descent, 1707.0, 1707.0, start=EDDM)

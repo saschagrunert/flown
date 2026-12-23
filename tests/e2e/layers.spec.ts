@@ -214,6 +214,8 @@ test.describe("Layers", () => {
     await expect(altLegend).toBeVisible();
 
     await expect(page.locator("#legend-min")).toBeVisible();
+    // The scale is not an even one, which the value in the middle says
+    await expect(altLegend.getByText("median")).toBeVisible();
     await expect(page.locator("#legend-max")).toBeVisible();
 
     await altBtn.click();

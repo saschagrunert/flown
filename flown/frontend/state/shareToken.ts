@@ -35,6 +35,7 @@ import {
   SHARE_INTRO_PARAM,
   SHARE_TOKEN_PARAM,
   STATE_SCHEMA_VERSION,
+  type EntryState,
 } from "./urlState";
 
 /**
@@ -365,7 +366,9 @@ export function unpackShareToken(token: string): URLSearchParams | null {
  * anything reads it: the rest of the page never sees a token. A token that
  * does not resolve opens the page as a first visit would, which startApp
  * says, and not on the view the visitor saved, which would pass for what
- * was shared (see StateManager.loadState); `debug` stays as it was.
+ * was shared (see StateManager.loadState); `debug` stays as it was. The
+ * history's entry keeps that the page is a copied link's, as a reload finds
+ * no token in the address (see StateManager.unread).
  */
 export function resolveShareToken(): void {
   const current = new URLSearchParams(window.location.search);
@@ -380,8 +383,9 @@ export function resolveShareToken(): void {
   const debug = current.get("debug");
   if (debug !== null) params.set("debug", debug);
   const query = params.toString();
+  const entry: EntryState = { unread: true };
   history.replaceState(
-    history.state,
+    entry,
     "",
     (query ? "?" + query : window.location.pathname) + window.location.hash,
   );

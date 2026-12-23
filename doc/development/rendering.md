@@ -177,9 +177,9 @@ style (MapLibre warns about the shared source once). `withDataLayers` carries
 the source and the relief across a base style swap and `ui/terrain.ts` puts the
 shading back into the new style. The globe gets the shading alone
 (`reliefShaded` in the store, set by `syncTerrain` for the 3D view, globe or
-not) and no relief, since MapLibre 6.10 breaks the ribbons up on the relief of
-the globe: `terrainActive`, and with it the ground the ribbons are cut on, stays
-off there.
+not) and no relief, since MapLibre from 6.10 on breaks the ribbons up on the
+relief of the globe: `terrainActive`, and with it the ground the ribbons are cut
+on, stays off there.
 
 ### Ribbons cut for the pixels
 

@@ -33,6 +33,17 @@ test("a column taller than its room scrolls by its scrollbar, and the map stays"
     (el) => (el as HTMLElement).offsetWidth - el.clientWidth,
   );
   expect(bar, "the browser shows a scrollbar").toBeGreaterThan(0);
+  // The scrollbar took its width from the names: "Groundspe..."
+  expect(
+    await column
+      .locator(".control-label")
+      .evaluateAll((labels) =>
+        labels
+          .filter((label) => label.scrollWidth > label.clientWidth)
+          .map((label) => label.textContent),
+      ),
+    "labels cut short",
+  ).toEqual([]);
   const before = await getCenter(page);
 
   const x = box.x + box.width - bar / 2;

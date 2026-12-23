@@ -35,6 +35,7 @@ import {
   toggleStatsPanel,
   waitForAircraftFilter,
   waitForAppReady,
+  waitForPathData,
   waitForYearFilter,
   type ErrorCollector,
   toastMessage,
@@ -679,9 +680,15 @@ test.describe("Mobile bar", () => {
       const row = page.locator('.sheet-row[data-row="year"]');
       await chooseSheetOption(row.locator("select"), other!);
 
-      await expect(
-        toastMessage(page, `Could not load the flights of ${other}`),
-      ).toBeVisible();
+      const toast = toastMessage(
+        page,
+        `Could not load the flights of ${other}`,
+      );
+      await expect(toast).toBeVisible();
+      // Above the sheet, not on the rows it is about, whose taps it took
+      const sheet = (await page.locator("#mobile-sheet").boundingBox())!;
+      const box = (await toast.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(sheet.y);
       // The page put its dropdown back; the row used to keep the failed
       // choice, and picking the current year again changed nothing
       await expect(source).toHaveValue(current);
@@ -746,6 +753,23 @@ test.describe("Mobile bar", () => {
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
     await expect(tab).toBeFocused();
+  });
+
+  test("the statistics sheet stays in its place while it fades out", async ({
+    page,
+  }) => {
+    await toggleStatsPanel(page);
+    const rail = page.locator("#stats-rail");
+    const open = await rail.boundingBox();
+    // The fade of a page with motion, held
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await rail.evaluate((el) => (el.style.transitionDuration = "60s"));
+
+    await page.locator("#mobile-tab-stats").click();
+
+    await expect(rail).toHaveAttribute("hidden");
+    await expect(rail).toHaveCSS("display", "flex");
+    expect(await rail.boundingBox()).toEqual(open);
   });
 
   test("the statistics sheet lists the flights on its own Flights tab", async ({
@@ -990,6 +1014,16 @@ test.describe("Mobile bar", () => {
   });
 
   test.describe("More sheet", () => {
+    test("opened with the keyboard it has the page's focus ring", async ({
+      page,
+    }) => {
+      await page.locator("#mobile-tab-more").press("Enter");
+
+      const sheet = page.locator("#mobile-sheet");
+      await expect(sheet).toBeFocused();
+      await expect(sheet).toHaveCSS("outline-color", "rgb(119, 205, 255)");
+    });
+
     test("explains why replay is unavailable and what needs a selection", async ({
       page,
     }) => {
@@ -1614,6 +1648,114 @@ test.describe("Mobile bar", () => {
         expect(entry.resolves).toBe(true);
         expect(entry.text).toBeTruthy();
       }
+    });
+
+    /** The airports outside the window or under the bar */
+    const airportsCutOff = (page: Page): Promise<string[]> =>
+      page.evaluate(() => {
+        const { top } = document
+          .getElementById("mobile-bar")!
+          .getBoundingClientRect();
+        return Object.entries(window.mapApp!.airportMarkers)
+          .filter(([, marker]) => {
+            const { x, y } = window.mapApp!.map!.project(marker.getLatLng());
+            return x < 0 || x > innerWidth || y < 0 || y > top;
+          })
+          .map(([name]) => name);
+      });
+
+    /** Turn the phone sideways, and wait for what the app does on it */
+    async function turnSideways(page: Page): Promise<void> {
+      await page.setViewportSize({ width: 932, height: 370 });
+      await expect
+        .poll(() => page.evaluate(() => window.mapApp!.map!.getCanvas().width))
+        .toBeGreaterThan(900);
+      // A frame after the map has the size (MapApp.followWindowSize)
+      await page.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          ),
+      );
+    }
+
+    test("a phone turned on the start view still shows every airport", async ({
+      page,
+    }) => {
+      const cutOff = () => airportsCutOff(page);
+      await page.setViewportSize({ width: 430, height: 739 });
+      await expect.poll(cutOff).toEqual([]);
+      const zoom = () => page.evaluate(() => window.mapApp!.map!.getZoom());
+      await page.setViewportSize({ width: 932, height: 370 });
+      await expect.poll(cutOff).toEqual([]);
+      // As Reset view says, which had no way back to offer
+      expect(await page.evaluate(() => window.mapApp!.isReset())).toBe(true);
+      const sideways = await zoom();
+
+      await page.setViewportSize({ width: 430, height: 739 });
+      await expect.poll(cutOff).toEqual([]);
+      // Not left at the zoom of the window held sideways either
+      await expect.poll(zoom).toBeGreaterThan(sideways);
+    });
+
+    for (const reducedMotion of ["reduce", "no-preference"] as const) {
+      test(`a phone turned during Replay all shows every airport after it (${reducedMotion})`, async ({
+        page,
+      }) => {
+        await page.emulateMedia({ reducedMotion });
+        await page.setViewportSize({ width: 430, height: 739 });
+        await expect.poll(() => airportsCutOff(page)).toEqual([]);
+        await openMobileSheet(page, "more");
+        await page.locator('#mobile-sheet [data-row="replay-all"]').click();
+        await expect(page.locator("#replay-all-controls")).toBeVisible();
+
+        await turnSideways(page);
+        await page.keyboard.press("Escape");
+        await expect(page.locator("#replay-all-controls")).toBeHidden();
+
+        await expect.poll(() => airportsCutOff(page)).toEqual([]);
+        // Dimmed, Reset view would have offered no way there
+        await expect
+          .poll(() => page.evaluate(() => window.mapApp!.isReset()))
+          .toBe(true);
+      });
+    }
+
+    test("a phone turned under an airport's popup keeps the popup in view", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 430, height: 739 });
+      await waitForPathData(page);
+      await openAirportPopup(page, await busiestAirport(page));
+      await expect(mapPopupContent(page)).toBeVisible();
+
+      await page.setViewportSize({ width: 932, height: 370 });
+
+      await expect
+        .poll(() =>
+          mapPopupContent(page).evaluate((popup) => {
+            const { top, bottom } = popup.getBoundingClientRect();
+            const bar = document.getElementById("mobile-bar")!;
+            return [top >= 0, bottom <= bar.getBoundingClientRect().top];
+          }),
+        )
+        .toEqual([true, true]);
+    });
+
+    test("a phone turned far from an open popup stays where it was moved to", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 430, height: 739 });
+      await openAirportPopup(page, await busiestAirport(page));
+      await expect(mapPopupContent(page)).toBeVisible();
+      const longitude = () =>
+        page.evaluate(() => window.mapApp!.map!.getCenter().lng);
+      await page.evaluate(() => window.mapApp!.map!.panBy([600, 0]));
+      const moved = await longitude();
+
+      await turnSideways(page);
+
+      expect(await longitude()).toBeCloseTo(moved, 6);
     });
 
     test("phone replay keeps non-home airports on the map", async ({

@@ -169,15 +169,58 @@ describe("MapOrientation", () => {
       expect(app.map!.getPitch()).toBe(0);
     });
 
-    it("leaves the replay of all flights no turn or tilt to take back", () => {
+    it("has the replay of all flights give the map back north up and flat", () => {
       turn({ bearing: -68, pitch: 50 });
+      orientation.resetNorth();
+      expect(app.replayState.bearingBefore).toBeNull();
+      expect(app.replayState.pitchBefore).toBeNull();
+
+      turn({ bearing: -68, pitch: 50 });
+      app.replayState.all = true;
       app.replayState.bearingBefore = -80;
       app.replayState.pitchBefore = 5;
 
       orientation.resetNorth();
 
-      expect(app.replayState.bearingBefore).toBeNull();
-      expect(app.replayState.pitchBefore).toBeNull();
+      expect(app.replayState.bearingBefore).toBe(0);
+      expect(app.replayState.pitchBefore).toBe(0);
+    });
+
+    it("saves what a copied link shows from there on, where it moves the map", () => {
+      app.stateManager.unread = true;
+      orientation.resetNorth();
+      expect(app.stateManager.unread).toBe(true);
+
+      turn({ pitch: 50 });
+      orientation.resetNorth();
+      expect(app.stateManager.unread).toBe(false);
+    });
+
+    it("lays flat the user's view the camera is flying back to, not a place half way there", () => {
+      const back = { center: { lat: 50, lng: 10 }, zoom: 9 };
+      const { replayState } = app;
+      turn({ bearing: 12, pitch: 30 });
+      replayState.returningTo = { ...back, bearing: 40, pitch: 50 };
+      // The end of the flight there forgets it
+      app.map!.stop.mockImplementation(() => {
+        replayState.returningTo = null;
+        return app.map!;
+      });
+      // On its way for as long as the test looks
+      app.map!.easeTo.mockImplementation(() => app.map!);
+
+      orientation.resetNorth();
+      const north = { ...back, bearing: 0, pitch: 0 };
+      expect(app.map!.easeTo).toHaveBeenLastCalledWith(north);
+      expect(replayState.returningTo).toEqual(north);
+
+      // Nor half way by the next press on the way
+      orientation.toggleThreeD();
+      expect(app.map!.easeTo).toHaveBeenLastCalledWith({ ...north, pitch: 50 });
+      orientation.resetNorth();
+      expect(app.map!.easeTo).toHaveBeenLastCalledWith(north);
+      app.map!.emit("moveend");
+      expect(replayState.returningTo).toBeNull();
     });
 
     it("hands focus to the map when the floating compass hides under it", () => {
@@ -435,22 +478,38 @@ describe("MapOrientation", () => {
       expect(app.map!.easeTo).not.toHaveBeenCalled();
     });
 
-    it("leaves the camera to the flight back to the user's view after a replay", () => {
+    it("lays flat the user's view the camera is flying back to after a replay (regression)", () => {
       app.map!.jumpTo({ zoom: 12, pitch: 0 });
       orientation.toggleThreeD();
-      vi.mocked(app.map!.easeTo).mockClear();
-      app.replayState.returningTo = {
-        center: { lat: 50, lng: 10 },
-        zoom: 9,
-        bearing: 0,
-        pitch: 50,
-      };
+      const back = { center: { lat: 50, lng: 10 }, zoom: 9, bearing: 0 };
+      app.replayState.returningTo = { ...back, pitch: 50 };
+      app.map!.stop.mockImplementation(() => {
+        app.replayState.returningTo = null;
+        return app.map!;
+      });
+      app.map!.easeTo.mockClear();
 
       orientation.toggleThreeD();
-      app.replayState.returningTo = null;
-      orientation.undoThreeD();
 
-      expect(app.map!.easeTo).not.toHaveBeenCalled();
+      const flat = { ...back, pitch: 0 };
+      expect(app.map!.easeTo).toHaveBeenCalledExactlyOnceWith(flat);
+      expect(app.replayState.returningTo).toEqual(flat);
+      expect(app.replayState.layingBack).toBeNull();
+    });
+
+    it("tilts the user's view the camera is flying back to, not a place half way there", () => {
+      const back = { center: { lat: 50, lng: 10 }, zoom: 9, bearing: 0 };
+      app.map!.jumpTo({ zoom: 12, pitch: 30, bearing: 12 });
+      app.replayState.returningTo = { ...back, pitch: 0 };
+      // The end of the flight there forgets it
+      app.map!.stop.mockImplementation(() => {
+        app.replayState.returningTo = null;
+        return app.map!;
+      });
+
+      orientation.toggleThreeD();
+
+      expect(app.map!.easeTo).toHaveBeenLastCalledWith({ ...back, pitch: 50 });
     });
 
     it("tilts again from where the map lies back to, pressed again on its way there", () => {

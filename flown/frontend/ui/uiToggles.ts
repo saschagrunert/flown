@@ -10,6 +10,7 @@ import { domCache } from "../utils/domCache";
 import { loadedExtras, loadExtras } from "../services/featureLoader";
 import { TRY_AGAIN } from "../services/lazyImport";
 import { logError } from "../utils/logger";
+import { stateZoomToMap } from "../utils/mapHelpers";
 import { dismissToast, showToast } from "../utils/toast";
 import { SHARE_UNAVAILABLE_MESSAGE } from "../state/localFlags";
 import {
@@ -21,6 +22,7 @@ import {
   EXPORT_BUSY_MESSAGE,
   exportRunning,
   NO_TIMING_MESSAGE,
+  showLoading,
   STILL_LOADING_MESSAGE,
 } from "./actions";
 import { altitudeColours, setColorLayer } from "./layerVisibility";
@@ -221,22 +223,42 @@ export class UIToggles {
     }
     // The URL is read right now, so the debounced save has to land first
     const state = this.app.stateManager.flush();
-    // A link to shared flights draws them in as it opens, once (see
-    // takeShareIntro), over the map: not under the statistics the sender
-    // has open, which on a phone are a sheet over all of it. Share mode has
-    // flights, so the link has a query.
     let url = shareable(location.href);
     /** The link with its token, once the code that packs it has come */
     let packed: Promise<string> | null = null;
     if (state) {
       const shared = this.app.isolateSelection;
-      const query = shared
-        ? `${encodeStateToUrl({
-            ...state,
-            statsPanelVisible: false,
-            flightListVisible: false,
-          })}&${SHARE_INTRO_PARAM}=1`
-        : encodeStateToUrl(state);
+      const linked = { ...state };
+      if (state.selectedPathIds?.length) {
+        // The flights are to be seen on the map: not under the statistics
+        // they were picked in, which on a phone are a sheet over all of it
+        delete linked.statsPanelVisible;
+        delete linked.flightListVisible;
+        // Nor as a speck on the start view, which picking them in a list
+        // leaves the map on: a link without a view opens on its flights
+        // (followLinkedFlights). Not one with a cross-section, which does
+        // not, nor one with the intro, which starts from the view.
+        const { center, zoom, bearing = 0, pitch = 0 } = state;
+        if (
+          !shared &&
+          !state.crossSectionLine &&
+          center &&
+          zoom !== undefined &&
+          this.app.isStartView({
+            center,
+            zoom: stateZoomToMap(zoom),
+            bearing,
+            pitch,
+          })
+        ) {
+          delete linked.center;
+          delete linked.zoom;
+        }
+      }
+      // A link to shared flights draws them in as it opens, once (see
+      // takeShareIntro). Share mode has flights, so the link has a query.
+      const query =
+        encodeStateToUrl(linked) + (shared ? `&${SHARE_INTRO_PARAM}=1` : "");
       // All of it packed into one token (state/shareTokenPack.ts), which
       // the page resolves as it opens; the long link where the token has
       // no room. The code that packs it comes with the extras bundle, which
@@ -271,9 +293,12 @@ export class UIToggles {
         const text = packed.then(
           (link) => new Blob([link], { type: "text/plain" }),
         );
-        await navigator.clipboard.write([
-          new ClipboardItem({ "text/plain": text }),
-        ]);
+        await showLoading(
+          "shareLink",
+          navigator.clipboard.write([
+            new ClipboardItem({ "text/plain": text }),
+          ]),
+        );
       } else {
         await navigator.clipboard.writeText(url);
       }

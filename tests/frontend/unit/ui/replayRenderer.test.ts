@@ -33,6 +33,7 @@ import {
 import * as replayFeature from "../../../../flown/frontend/features/replay";
 import { generateSegmentPopupHtml } from "../../../../flown/frontend/utils/htmlGenerators";
 import * as mapHelpers from "../../../../flown/frontend/utils/mapHelpers";
+import { turnOf } from "../../../../flown/frontend/utils/geometry";
 import {
   AUTO_ZOOM_MIN,
   MAP_SOURCES,
@@ -1390,7 +1391,8 @@ describe("ReplayRenderer", () => {
       state.smoothed = replayFeature.replayCurve(state.segments, () => 0);
       const bearing = (track: number, time: number): void => {
         vi.spyOn(replayFeature, "replayPoint").mockReturnValue({
-          position: [50, 8.5],
+          // On its way: one standing still would not turn
+          position: [50 + time / 1000, 8.5],
           heightFt: 0,
           track,
           point: 0,
@@ -2048,6 +2050,63 @@ describe("ReplayRenderer", () => {
       callUpdateDisplay();
 
       expect(mockReplayManager.state.lastBearing).toBe(90);
+    });
+
+    it("holds the heading of the way it is about to take while the fixes of a parked airplane wander", () => {
+      // Two metres to every side in turn, then a taxi due east at 5 m/s
+      const metre = 1 / 111320;
+      const wander = [
+        [0, 0],
+        [2, 0],
+        [0, 2],
+        [-2, 0],
+        [0, -2],
+      ];
+      const fixes = Array.from({ length: 121 }, (_, i): [number, number] => {
+        const [north, east] = i < 60 ? wander[i % 5]! : [0, (i - 60) * 5];
+        return [north! * metre, 8 + east! * metre];
+      });
+      const state = mockReplayManager.state;
+      state.segments = fixes
+        .slice(1)
+        .map((end, i) => makeSegment({ time: i, coords: [fixes[i]!, end] }));
+      state.smoothed = replayFeature.replayCurve(state.segments, () => 0);
+      state.airplaneMarker = makeAirplane();
+      const headings: number[] = [];
+      for (let time = 0; time < 119; time += 0.8) {
+        state.currentTime = time;
+        callUpdateDisplay();
+        headings.push(state.lastBearing!);
+      }
+
+      // The way to the first fix far enough away, which a wandering one may
+      // start a little beside
+      expect(headings[0]).toBeGreaterThan(80);
+      expect(headings[0]).toBeLessThan(100);
+      const parked = headings.slice(0, 75);
+      expect(new Set(parked)).toEqual(new Set([headings[0]]));
+      expect(headings.at(-1)).toBeCloseTo(90, 0);
+
+      // The flight played after it starts with its own way, not with the
+      // heading this one ended with
+      const last = fixes.at(-1)!;
+      const north = [0, 1, 6, 11, 16, 21].map((m): [number, number] => [
+        last[0] + m * metre,
+        last[1],
+      ]);
+      state.segments.push(
+        ...north.slice(1).map((end, i) =>
+          makeSegment({
+            path_id: 2,
+            time: 120 + i,
+            coords: [north[i]!, end],
+          }),
+        ),
+      );
+      state.smoothed = replayFeature.replayCurve(state.segments, () => 0);
+      state.currentTime = 120.5;
+      callUpdateDisplay();
+      expect(turnOf(0, state.lastBearing!)).toBeCloseTo(0, 6);
     });
 
     it("follows when airplane is near viewport edge during playback", () => {

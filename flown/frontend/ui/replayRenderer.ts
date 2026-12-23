@@ -30,7 +30,7 @@ import {
   toLngLat,
   unwrapLng,
 } from "../utils/mapHelpers";
-import { calculateBearing, turnOf } from "../utils/geometry";
+import { calculateBearing, planarMetres, turnOf } from "../utils/geometry";
 import {
   isLiftedAt,
   liftExaggeration,
@@ -169,6 +169,32 @@ export function findSegmentIndexAtTime(
  * turn at the rate a light aircraft flies one.
  */
 const HEADING_DAMPING_S = 0.4;
+
+/**
+ * How far the airplane has to get, in metres, before it turns: a parked
+ * one's fixes wander by a few metres in every direction, and turned to each
+ * of them it spun on the apron for the first seconds of a replay
+ */
+const HEADING_MOVE_M = 15;
+
+/**
+ * The way from `position` to the first fix of the flight further than
+ * HEADING_MOVE_M from it, from the segment at `index` on; null without one
+ */
+function wayAhead(
+  segments: readonly PathSegment[],
+  index: number,
+  position: [number, number],
+): number | null {
+  const path = segments[index]!.path_id;
+  for (; segments[index]?.path_id === path; index++) {
+    const fix = segments[index]!.coords[1];
+    if (planarMetres(position, fix) > HEADING_MOVE_M) {
+      return calculateBearing(...position, ...fix);
+    }
+  }
+  return null;
+}
 
 /**
  * The airplane: a marker whose element is a real button, and the popup that
@@ -664,12 +690,7 @@ export class ReplayRenderer {
     }
 
     const { position, onCurve } = this.placeAirplane(state, currentIndex);
-    const bearing = this.dampedBearing(
-      state,
-      lastSegment,
-      onCurve,
-      isManualSeek,
-    );
+    const bearing = this.dampedBearing(state, position, onCurve, isManualSeek);
     this.updateReadout(lastSegment, bearing);
     // Placed by the camera as it turns the icon, after it has moved (see
     // ReplayCamera.follow)
@@ -833,33 +854,54 @@ export class ReplayRenderer {
   }
 
   /**
-   * The direction of the curve where the airplane is, damped lightly over
-   * the time of the flight. A seek, a jump back or a stop takes it as it
-   * is. A flight standing still keeps the heading it had.
+   * The direction of the curve where the airplane is, at `position`, damped
+   * lightly over the time of the flight. A seek, a jump back, a stop or the
+   * next flight takes it as it is. A flight standing still keeps the heading
+   * it had: it only turns while it pulls a point HEADING_MOVE_M behind it
+   * along. Where the fixes are closer together than that, their own
+   * directions are mostly noise, and it heads away from that point, or
+   * starts with the way it is about to take.
    */
   private dampedBearing(
     state: ReplayState,
-    segment: PathSegment,
+    position: [number, number],
     onCurve: ReplayPoint | null,
     isManualSeek: boolean,
   ): number {
-    const [[lat1, lon1], [lat2, lon2]] = segment.coords;
+    const { segments, currentIndex, currentTime, lastBearing: last } = state;
+    const { path_id: path, coords } = segments[currentIndex]!;
+    const [from, to] = coords;
     const track = onCurve
       ? onCurve.track
-      : lat1 === lat2 && lon1 === lon2
+      : from[0] === to[0] && from[1] === to[1]
         ? null
-        : calculateBearing(lat1, lon1, lat2, lon2);
-    const currentTime = state.currentTime;
-    const last = state.lastBearing;
+        : calculateBearing(...from, ...to);
+    const close = planarMetres(from, to) <= HEADING_MOVE_M;
     const elapsed = currentTime - state.bearingTime;
-    let bearing = last ?? track ?? 0;
-    if (track !== null && (last === null || isManualSeek || elapsed < 0)) {
-      bearing = track;
-    } else if (track !== null && last !== null && elapsed > 0) {
-      const turn = turnOf(last, track);
-      bearing =
-        (last + turn * (1 - Math.exp(-elapsed / HEADING_DAMPING_S)) + 360) %
-        360;
+    const tail = state.headingTail;
+    let bearing = last ?? 0;
+    if (last === null || isManualSeek || elapsed < 0 || tail?.path !== path) {
+      const ahead = close ? wayAhead(segments, currentIndex, position) : null;
+      bearing = ahead ?? track ?? bearing;
+      state.headingTail = { path, at: position };
+    } else {
+      const { at } = tail;
+      const pulled = planarMetres(at, position) / HEADING_MOVE_M;
+      if (pulled > 1) {
+        const way =
+          close || track === null
+            ? calculateBearing(...at, ...position)
+            : track;
+        bearing =
+          (last +
+            turnOf(last, way) * (1 - Math.exp(-elapsed / HEADING_DAMPING_S)) +
+            360) %
+          360;
+        tail.at = [
+          position[0] + (at[0] - position[0]) / pulled,
+          position[1] + turnOf(position[1], at[1]) / pulled,
+        ];
+      }
     }
     state.lastBearing = bearing;
     state.bearingTime = currentTime;

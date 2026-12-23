@@ -815,6 +815,20 @@ describe("MobileBar", () => {
       expect(row.getAttribute("aria-checked")).toBe("true");
     });
 
+    it("says what the heat stands for while the heatmap is on", () => {
+      app.store.set("heatmapVisible", true);
+      create();
+      tab("layers").click();
+      const hint = document.querySelector<HTMLElement>(
+        '[data-row="heatmap"] .sheet-row-hint',
+      )!;
+      expect(hint.hidden).toBe(false);
+      expect(hint.textContent).toBe("Brighter where more time was spent");
+
+      app.store.set("heatmapVisible", false);
+      expect(hint.hidden).toBe(true);
+    });
+
     it("says what the ends of a ramp stand for while its layer is on", () => {
       const legend = document.createElement("div");
       legend.id = "airspeed-legend";

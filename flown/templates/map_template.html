@@ -529,8 +529,8 @@
             class="btn-surface control-btn"
             data-action="toggleThreeD"
             data-icon="threeD"
-            title="3D: lift the flights to their altitude, over the terrain, and the heat into a glowing cloud"
-            aria-label="3D: lift the flights to their altitude, over the terrain, and the heat into a glowing cloud"
+            title="3D: lift the flights to their altitude, over the terrain, and the heat into a glowing cloud (heights are exaggerated, more the further out)"
+            aria-label="3D: lift the flights to their altitude, over the terrain, and the heat into a glowing cloud (heights are exaggerated, more the further out)"
             aria-pressed="false"
           >
             <span class="control-label">3D</span>
@@ -657,13 +657,11 @@
         aria-label="Altitude gradient from low to high, spread by rank"
       ></div>
       <!-- The colours are spread by rank (see scalePosition): the middle
-           label is the median, which the middle of the bar colours -->
+           label is the median, which the middle of the bar colours. It
+           says so, or the scale would be read as an even one. -->
       <div class="labels">
         <span id="legend-min">0 ft</span>
-        <span
-          ><span class="visually-hidden">median </span
-          ><span id="legend-mid">5,000 ft</span></span
-        >
+        <span><span>median </span><span id="legend-mid">5,000 ft</span></span>
         <span id="legend-max">10,000 ft</span>
       </div>
     </div>
@@ -687,7 +685,7 @@
       <div class="labels">
         <span>≤ <span id="airspeed-legend-min">0 kt</span></span>
         <span
-          ><span class="visually-hidden">median </span
+          ><span>median </span
           ><span id="airspeed-legend-mid">100 kt</span></span
         >
         <span>≥ <span id="airspeed-legend-max">200 kt</span></span>
@@ -719,7 +717,7 @@
       <details id="heat-cloud-about" hidden>
         <summary>What the cloud shows</summary>
         <ul>
-          <li><b>Glow:</b> the heat, at the height flown</li>
+          <li><b>Glow:</b> the heat, at the height flown (exaggerated)</li>
           <li><b>Shadow:</b> the same on the ground, under lifted flights</li>
           <li>
             <span class="heat-cloud-moving"

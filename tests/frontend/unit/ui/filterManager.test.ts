@@ -10,6 +10,7 @@ import {
   createDataset,
   createSegment,
   asMapApp,
+  openCopiedLink,
   type MockApp,
 } from "../../testHelpers";
 
@@ -630,10 +631,13 @@ describe("FilterManager", () => {
     });
 
     it("retries every year and says what the link named that the site lost", async () => {
+      const state = openCopiedLink(mockApp);
+      mockApp.isInitializing = false;
       mockApp.currentData = null;
       mockApp.selectedYear = "all";
       mockApp.selectedPathIds = new Set([...mockApp.selectedPathIds, 3]);
       mockApp.selectedPathIds = new Set([...mockApp.selectedPathIds, 99]);
+      state.unread = true;
       mockApp.dataManager.loadData.mockResolvedValue(year2024Data());
 
       expect(await filterManager.loadShownYear()).toBe(true);
@@ -642,6 +646,8 @@ describe("FilterManager", () => {
       expect(toastMock.showToast).toHaveBeenCalledWith(
         "Left out 1 flight not on this site",
       );
+      // Which nobody chose, so a copied link stays one nobody has changed
+      expect(state.unread).toBe(true);
     });
 
     it("offers a Retry for the years a first load of all years did not bring", async () => {

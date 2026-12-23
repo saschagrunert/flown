@@ -13,9 +13,8 @@
  * needs of it: the plot and the axis, which it hides while a line is being
  * drawn, and the functions that draw it, paint it again at a new size and
  * read it. The chart keeps no section of its own: the tool works one out
- * as the line, the corridor or the flights change and hands it in. Like
- * the tool, it is a closure rather than a class, as the bundle carries a
- * class's member names as they are written.
+ * as the line, the corridor or the flights change and hands it in. A
+ * closure, as the tool is, which says what a class costs.
  */
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { Marker } from "../utils/maplibre";
@@ -58,7 +57,9 @@ const READOUT_RADIUS = 4;
 /**
  * The heatmap's colours by density, `[share of the fullest cell,
  * [r, g, b], alpha]`: taken from its stops, so the chart reads in the
- * colours of the map it is read against
+ * colours of the map it is read against. Its scale is its own (see
+ * densityReference): white is the most time of the section, not many
+ * passes as on the map, and the axis says so.
  */
 const DENSITY_STOPS = HEATMAP_GRADIENT.map(
   ([share, rgb, alpha]) => [share, rgb.split(",").map(Number), alpha] as const,
@@ -164,6 +165,7 @@ export function createChart(
   const axis = element("div", "profile-axis", root);
   axis.setAttribute("aria-hidden", "true");
   const axisStart = element("span", "", axis);
+  element("span", "", axis).textContent = "White: most time";
   const axisEnd = element("span", "", axis);
 
   /** The seconds of the cell the colours reach white at */

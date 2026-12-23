@@ -12,15 +12,19 @@ class Made {
 
 /**
  * The module evaluated anew under a browser's trustedTypes, which jsdom
- * has none of; the rules of each policy it made, by name
+ * has none of; the rules of each policy it made, by name. A policy of the
+ * name `taken` is there already, and a second of a name throws.
  */
-async function withTrustedTypes(): Promise<{
+async function withTrustedTypes(taken?: string): Promise<{
   module: typeof import("../../../../flown/frontend/utils/trustedHtml");
   rules: Map<string, Rules>;
 }> {
   const rules = new Map<string, Rules>();
   vi.stubGlobal("trustedTypes", {
     createPolicy: (name: string, made: Rules) => {
+      if (name === taken) {
+        throw new TypeError(`Policy with name '${name}' already exists.`);
+      }
       rules.set(name, made);
       return {
         createHTML: (input: string) => new Made(made.createHTML(input)),
@@ -45,6 +49,13 @@ describe("trustedHtml", () => {
     const { module, rules } = await withTrustedTypes();
 
     expect([...rules.keys()]).toEqual(["flown", "default"]);
+    expect(module.trustedHtml("<b>x</b>")).toEqual(new Made("<b>x</b>"));
+  });
+
+  it("goes on where a userscript has made the default policy (regression)", async () => {
+    const { module, rules } = await withTrustedTypes("default");
+
+    expect([...rules.keys()]).toEqual(["flown"]);
     expect(module.trustedHtml("<b>x</b>")).toEqual(new Made("<b>x</b>"));
   });
 });

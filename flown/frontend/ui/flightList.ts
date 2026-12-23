@@ -17,7 +17,7 @@
  * somebody flew.
  */
 import type { MapApp } from "../mapApp";
-import type { Airport, PathInfo } from "../types";
+import type { AircraftModels, Airport, PathInfo } from "../types";
 import { datasetIndex, type FilterView } from "../calculations/datasetIndex";
 import { flightTotals, type FlightTotals } from "../calculations/flightTotals";
 import { NAUTICAL_MILES_TO_KM } from "../utils/constants";
@@ -27,6 +27,7 @@ import { formatFlightTime } from "../utils/statsFormat";
 import { escapeHtml } from "../utils/escape";
 import { pluralFlights } from "../utils/htmlGenerators";
 import { flightLabel, flightRoute, pickBox } from "../features/airports";
+import { aircraftModel } from "../features/wrapped";
 import type { PickList } from "./pathSelection";
 import { setStatsTitle } from "./statsPanel";
 import { trustedHtml } from "../utils/trustedHtml";
@@ -165,6 +166,7 @@ export interface ListSort {
 export function flightRows(
   paths: readonly PathInfo[],
   totals: Map<number, FlightTotals>,
+  models: AircraftModels,
 ): FlightRow[] {
   return paths.map((path) => {
     const route = flightRoute(path);
@@ -178,6 +180,7 @@ export function flightRows(
         path.end_airport,
         path.aircraft_registration,
         path.aircraft_type,
+        aircraftModel(models, path.aircraft_registration),
       ]
         .join(" ")
         .toLowerCase(),
@@ -187,7 +190,7 @@ export function flightRows(
 
 /**
  * The rows a search keeps: every word of it has to appear in the flight's
- * airports (code or name), registration or type
+ * airports (code or name), registration, type or model
  */
 export function searchRows(rows: FlightRow[], query: string): FlightRow[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -311,6 +314,8 @@ export class FlightList {
    * (its Retry) names them by their codes, and searches by those
    */
   private airports: readonly Airport[] | null = null;
+  /** The models the rows are found by, of metadata.json, which can be late too */
+  private models: AircraftModels | null = null;
   private rows: FlightRow[] = [];
   /**
    * The flights of the rows shown, in their order, and the row of a Shift
@@ -337,7 +342,8 @@ export class FlightList {
           'aria-label="Search flights" autocomplete="off" spellcheck="false">' +
           '<span class="flights-count" role="status"></span>' +
           "</div>" +
-          '<div class="flights-scroll">' +
+          // Firefox makes a scrolling box a tab stop, here one without a name
+          '<div class="flights-scroll" tabindex="-1">' +
           '<table class="flights-table" aria-labelledby="flights-tab"><thead>' +
           headerHtml() +
           "</thead><tbody></tbody></table></div>",
@@ -375,6 +381,9 @@ export class FlightList {
       this.body?.addEventListener("click", (event) => this.onRowClick(event), {
         signal,
       });
+      this.panel.addEventListener("keydown", (event) => this.onArrow(event), {
+        signal,
+      });
     }
     this.followTabs(signal);
 
@@ -390,7 +399,10 @@ export class FlightList {
         ],
         () => this.update(),
       ),
-      store.subscribe("selectedPathIds", () => this.markSelected()),
+      store.subscribe("selectedPathIds", (selected, before) => {
+        this.markSelected();
+        this.showPicked([...selected].filter((id) => !before.has(id)));
+      }),
     );
     this.update();
   }
@@ -462,8 +474,8 @@ export class FlightList {
   }
 
   /**
-   * Write the rows again if the list is open and its filter or the
-   * airports changed. Closed, a Shift range starts afresh: the click it
+   * Write the rows again if the list is open and its filter, the airports
+   * or the aircraft models changed. Closed, a Shift range starts afresh: the click it
    * began at is out of mind. As it opens, the first selected flight comes
    * into view: of a link to one, the list showed everything but that.
    */
@@ -495,18 +507,23 @@ export class FlightList {
     if (
       view === this.view &&
       this.view !== null &&
-      siteData.airports === this.airports
+      siteData.airports === this.airports &&
+      app.aircraftModels === this.models
     ) {
       return;
     }
     this.view = view;
     this.airports = siteData.airports;
+    this.models = app.aircraftModels;
     // No Year column while one year is shown (see wrapped.css)
     this.body!.parentElement!.classList.toggle(
       "one-year",
       app.selectedYear !== "all",
     );
-    this.rows = data && view ? flightRows(view.paths, flightTotals(data)) : [];
+    this.rows =
+      data && view
+        ? flightRows(view.paths, flightTotals(data), app.aircraftModels)
+        : [];
     this.writeRows();
   }
 
@@ -533,6 +550,10 @@ export class FlightList {
           : formatNumber(shown.length) + " of " + pluralFlights(total);
     }
     this.markSelected();
+    this.setTabRow(
+      this.body.querySelector('[aria-pressed="true"]') ??
+        this.body.firstElementChild,
+    );
   }
 
   private markSelected(): void {
@@ -540,6 +561,66 @@ export class FlightList {
     this.app.pathSelection.markSelected(
       this.body.querySelectorAll<HTMLElement>("[data-path-id]"),
     );
+  }
+
+  /**
+   * Bring a flight that joined the selection into view, such as one picked
+   * on the map: its row can be far off in the open list. One clicked in the
+   * list is in view already, and several at once have no one place to show.
+   */
+  private showPicked(added: number[]): void {
+    if (added.length !== 1) return;
+    const row = this.body
+      ?.querySelector(`[data-path-id="${added[0]}"]`)
+      ?.closest("tr");
+    if (!row) return;
+    row.scrollIntoView({ block: "nearest" });
+    this.setTabRow(row);
+  }
+
+  /**
+   * Make the row of an element the only one Tab stops at, on its checkbox
+   * and its button: the one the arrow keys went to or that was picked last,
+   * and in rows just written the first one selected, or the first. With
+   * every row in the tab order, the Replay of a picked flight was more than
+   * a hundred presses away, past all the rows below it.
+   */
+  private setTabRow(within: Element | null): void {
+    const row = within?.closest("tr");
+    for (const control of this.body!.querySelectorAll<HTMLElement>(
+      "[data-path-id]",
+    )) {
+      control.tabIndex = row?.contains(control) ? 0 : -1;
+    }
+  }
+
+  /**
+   * Down and Up go to the same control of the next row and the one before,
+   * and Down from the search or a column header to the first row. Not from
+   * the box around the rows, which a click beside them focuses: the browser
+   * scrolls it
+   */
+  private onArrow(event: KeyboardEvent): void {
+    // The arrow keys of an input method pick among its candidates
+    if (event.isComposing) return;
+    const from = event.target as Element;
+    const row = from.closest("tbody tr");
+    const next =
+      event.key === "ArrowUp"
+        ? row?.previousElementSibling
+        : event.key === "ArrowDown" &&
+          (row
+            ? row.nextElementSibling
+            : from.closest("input, thead") && this.body?.firstElementChild);
+    const control =
+      next &&
+      next.querySelector<HTMLElement>(
+        from.matches(".pick-box") ? ".pick-box" : ".flight-btn",
+      );
+    if (!control) return;
+    event.preventDefault();
+    this.setTabRow(control);
+    control.focus();
   }
 
   private onHeaderClick(event: Event): void {
@@ -565,15 +646,22 @@ export class FlightList {
   /**
    * A click anywhere on a row picks its flight; its checkbox, Ctrl or Cmd
    * add it to the selection (or take it out of it), and Shift the flights
-   * from the row clicked last to this one (PathSelection.pickFromList)
+   * from the row clicked last to this one (PathSelection.pickFromList). The
+   * arrow keys and Tab go on from there: a click on no control focuses the
+   * box around the rows instead (its tabindex), and Safari focuses no button
+   * that is clicked.
    */
   private onRowClick(event: MouseEvent): void {
-    const row = (event.target as Element)
-      .closest("tr")
-      ?.querySelector<HTMLElement>("[data-path-id]");
-    if (!row) return;
+    const row = (event.target as Element).closest("tr");
+    const button = row?.querySelector<HTMLElement>(".flight-btn");
+    if (!row || !button) return;
+    // Ahead of the pick, which closes the sheet of a phone
+    if (!row.contains(document.activeElement)) {
+      button.focus({ preventScroll: true });
+    }
+    this.setTabRow(row);
     this.app.pathSelection.pickFromList(
-      Number(row.dataset["pathId"]),
+      Number(button.dataset["pathId"]),
       event,
       this.picks,
     );

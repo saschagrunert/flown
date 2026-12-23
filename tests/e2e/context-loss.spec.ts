@@ -83,6 +83,31 @@ test.describe("a lost WebGL context", () => {
     expect(lifted).toEqual({ terrain: true, ribbons: true });
   });
 
+  test("steps the heatmap back for the Altitude switched on meanwhile", async ({
+    page,
+  }) => {
+    const opacity = () =>
+      page.evaluate(() => {
+        const map = window.mapApp!.map!;
+        return map.getLayer("heat")
+          ? JSON.stringify(map.getPaintProperty("heat", "heatmap-opacity"))
+          : null;
+      });
+    const altitude = page.locator("#altitude-btn");
+    const full = await opacity();
+    await altitude.click();
+    await expect.poll(opacity).not.toBe(full);
+    const dimmed = await opacity();
+    await altitude.click();
+    await expect.poll(opacity).toBe(full);
+
+    const restore = await loseContext(page);
+    await altitude.click();
+    await restore();
+
+    await expect.poll(opacity, RESTORED).toBe(dimmed);
+  });
+
   test("turns to the globe chosen meanwhile", async ({ page }) => {
     const restore = await loseContext(page);
     await page.locator("#globe-btn").click();

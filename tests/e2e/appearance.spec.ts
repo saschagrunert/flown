@@ -211,30 +211,44 @@ test.describe("Appearance", () => {
   test("the focus ring of an airport stands on a dark band", async ({
     page,
   }) => {
+    const ring = () =>
+      page.evaluate(() => {
+        // The code of an airport is drawn by its face, inside the button
+        const focused = document.activeElement!;
+        const drawn = focused.matches(".airport-code")
+          ? focused.firstElementChild!
+          : focused;
+        const { outlineStyle, outlineWidth, outlineOffset, boxShadow } =
+          getComputedStyle(drawn);
+        return { outlineStyle, outlineWidth, outlineOffset, boxShadow };
+      });
+    const banded = {
+      outlineStyle: "solid",
+      outlineWidth: "2px",
+      outlineOffset: "1px",
+      // --color-map-bg, 2px wider than the ring
+      boxShadow: "rgb(11, 17, 26) 0px 0px 0px 5px",
+    };
     const name = await page.evaluate(
       () => Object.keys(window.mapApp!.airportMarkers)[0]!,
     );
     // A key first, or focus() counts as a pointer's and draws no ring
     await page.keyboard.press("Tab");
     await focusAirportMarker(page, name);
+    expect(await ring()).toEqual(banded);
 
-    const ring = await page.evaluate(() => {
-      // The code of an airport is drawn by its face, inside the button
-      const focused = document.activeElement!;
-      const drawn = focused.matches(".airport-code")
-        ? focused.firstElementChild!
-        : focused;
-      const { outlineStyle, outlineWidth, outlineOffset, boxShadow } =
-        getComputedStyle(drawn);
-      return { outlineStyle, outlineWidth, outlineOffset, boxShadow };
+    // The code of the home airport has a dark edge of its own. It takes the
+    // focus where the dot has no room, as under the airplane of a replay
+    await page.evaluate(() => {
+      const code = document.querySelector<HTMLElement>(
+        ".is-home .airport-code",
+      )!;
+      code.closest(".airport-code-arm")!.classList.remove("is-hidden");
+      code.tabIndex = 0;
+      code.focus();
     });
-    expect(ring).toEqual({
-      outlineStyle: "solid",
-      outlineWidth: "2px",
-      outlineOffset: "1px",
-      // --color-map-bg, 2px wider than the ring
-      boxShadow: "rgb(11, 17, 26) 0px 0px 0px 5px",
-    });
+    await expect(page.locator(".is-home .airport-code")).toBeFocused();
+    expect(await ring()).toEqual(banded);
   });
 
   test("the GitHub button lines up with the toolbar beside it", async ({

@@ -32,9 +32,11 @@ import {
   getCenter,
   getZoom,
   getOrientation,
+  jumpToView,
   satelliteOnMap,
   setOrientation,
   waitForMapReady,
+  wheelZoomIn,
 } from "./map";
 
 /**
@@ -284,66 +286,58 @@ test.describe("State Persistence", () => {
       if (isMobile) testInfo.setTimeout(testInfo.timeout + 30000);
     });
 
-    test("URL parameters take priority over localStorage", async ({ page }) => {
-      await toggleLayer(page, "heatmap");
-      await expect
-        .poll(async () => (await readSavedState(page))["heatmapVisible"])
-        .toBe(false);
-
-      await gotoApp(page, "/?v=100100000");
-
-      await expectToggle(layerButton(page, "heatmap"), true);
-    });
-
-    test("URL year parameter overrides localStorage year", async ({ page }) => {
+    test("a link opens what it names, whatever is saved", async ({ page }) => {
       const years = await knownYears(page);
       expect(
         years.length,
         "two years to switch between",
       ).toBeGreaterThanOrEqual(2);
-      const yearSelect = page.locator("#year-select");
-      await expect(yearSelect.locator("option")).toHaveCount(years.length + 1);
-      const [year1, year2] = years as [string, string];
+      const [saved, linked] = years.slice(-2) as [string, string];
 
-      await setYearFilter(page, year1);
-      await waitForYearFilter(page, year1);
-      await expect
-        .poll(async () => (await readSavedState(page))["selectedYear"])
-        .toBe(year1);
+      // What the link carries, of the newest year, which a first visit opens
+      await waitForYearFilter(page, linked);
+      await waitForPathData(page);
+      const { id, aircraft } = await page.evaluate(() => {
+        const path = window.mapApp!.fullPathInfo!.find(
+          (info) => info.aircraft_registration,
+        )!;
+        return { id: path.id, aircraft: path.aircraft_registration! };
+      });
 
-      await gotoApp(page, `/?y=${year2}`);
-
-      await expect(yearSelect).toHaveValue(year2);
-    });
-
-    test("URL aircraft parameter overrides localStorage aircraft", async ({
-      page,
-    }) => {
-      const aircraftSelect = page.locator("#aircraft-select");
-      const options = aircraftSelect.locator("option");
-      expect(await options.count()).toBeGreaterThanOrEqual(2);
-
-      const aircraft = (await options.nth(1).getAttribute("value"))!;
-      await setAircraftFilter(page, "all");
-      await waitForAircraftFilter(page, "all");
-
-      await gotoApp(page, `/?a=${aircraft}`);
-
-      await expect(aircraftSelect).toHaveValue(aircraft);
-    });
-
-    test("URL visibility overrides localStorage visibility", async ({
-      page,
-    }) => {
+      // What this device keeps, all of it something else
+      await setYearFilter(page, saved);
+      await waitForYearFilter(page, saved);
+      const own = await firstPathId(page);
+      expect(own).not.toBe(id);
+      await togglePathSelection(page, own, 1);
       await toggleLayer(page, "heatmap");
+      await jumpToView(page, [52, 13], 8);
       await expect
-        .poll(async () => (await readSavedState(page))["heatmapVisible"])
-        .toBe(false);
+        .poll(() => readSavedState(page))
+        .toMatchObject({
+          selectedYear: saved,
+          selectedPathIds: [own],
+          heatmapVisible: false,
+          center: { lat: expect.closeTo(52, 1), lng: expect.closeTo(13, 1) },
+        });
 
-      await gotoApp(page, "/?v=010100000");
+      await gotoApp(
+        page,
+        `/?y=${linked}&a=${aircraft}&v=110100000&${selectionParams(id)}` +
+          "&lat=48.000000&lng=11.000000&z=10.00",
+      );
 
-      await expectToggle(layerButton(page, "heatmap"), false);
+      await expect(page.locator("#year-select")).toHaveValue(linked);
+      await expect(page.locator("#aircraft-select")).toHaveValue(aircraft);
+      await expectToggle(layerButton(page, "heatmap"), true);
       await expectToggle(layerButton(page, "altitude"), true);
+      await expect
+        .poll(() => page.evaluate(() => [...window.mapApp!.selectedPathIds]))
+        .toEqual([id]);
+      const center = await getCenter(page);
+      expect(center.lat).toBeCloseTo(48, 1);
+      expect(center.lng).toBeCloseTo(11, 1);
+      expect(await getZoom(page)).toBeCloseTo(10, 1);
     });
 
     test("a legacy shared link keeps its flags and drops the hide-controls bit", async ({
@@ -403,36 +397,6 @@ test.describe("State Persistence", () => {
       await expect(panel.locator(".stats-loading")).toHaveCount(0);
     });
 
-    test("URL map position overrides localStorage position", async ({
-      page,
-    }) => {
-      await gotoApp(page, "/?lat=48.000000&lng=11.000000&z=10.00");
-
-      const center = await getCenter(page);
-
-      expect(Math.abs(center.lat - 48.0)).toBeLessThan(1);
-      expect(Math.abs(center.lng - 11.0)).toBeLessThan(1);
-    });
-
-    test("URL path selection overrides localStorage paths", async ({
-      page,
-    }) => {
-      const pathId = await firstPathId(page);
-
-      await gotoApp(page, `/?${selectionParams(pathId)}`);
-
-      await page.waitForFunction(
-        () => window.mapApp!.selectedPathIds.size > 0,
-        undefined,
-        { timeout: 15000 },
-      );
-      const hasPath = await page.evaluate(
-        (id) => window.mapApp!.selectedPathIds.has(id),
-        pathId,
-      );
-      expect(hasPath).toBe(true);
-    });
-
     test.describe("a link to a flight without a view", () => {
       /** The link to the shortest flight, as its page f/<id>.html has it */
       async function linkToShortest(
@@ -484,6 +448,60 @@ test.describe("State Persistence", () => {
         await expectOnFlight(page, id);
         // And the address has the view from then on
         await expect.poll(() => page.url()).toContain("&lat=");
+      });
+
+      test("copied from the list, opens on it and leaves the visitor's own view alone (regression)", async ({
+        page,
+      }) => {
+        const { id } = await linkToShortest(page);
+        const own = {
+          schemaVersion: 4,
+          selectedYear: "all",
+          selectedPathIds: [],
+        };
+        const link = await page.evaluate(async (id) => {
+          const app = window.mapApp!;
+          // Ticked in the Flights tab, which leaves the map where it is
+          app.store.batch(() => {
+            app.statsPanelVisible = app.flightListVisible = true;
+            app.selectedPathIds = new Set([id]);
+          });
+          // A phone would open its share sheet
+          Object.defineProperty(navigator, "share", { value: undefined });
+          return new Promise<string>((resolve) => {
+            const clipboard = {
+              writeText: (text: string) => Promise.resolve(resolve(text)),
+              // The link to come, see UIToggles.shareLink
+              write: async ([item]: ClipboardItem[]) =>
+                resolve(await (await item!.getType("text/plain")).text()),
+            };
+            Object.defineProperty(navigator, "clipboard", { value: clipboard });
+            void app.uiToggles.shareLink();
+          });
+        }, id);
+        expect(new URL(link).pathname).toBe(`/f/${id.toString(36)}.html`);
+
+        // What the one who opens the link has here
+        await page.addInitScript((own) => {
+          if (location.search.startsWith("?c="))
+            localStorage.setItem("flown-state", JSON.stringify(own));
+        }, own);
+        await gotoApp(page, link);
+        await expectOnFlight(page, id);
+        await expect(page.locator("#stats-panel")).toBeHidden();
+        await expect.poll(() => page.url()).toContain("&lat=");
+        expect(await readSavedState(page)).toEqual(own);
+        // Nor does a reload save it, which finds an ordinary link
+        await page.reload();
+        await waitForAppReady(page);
+        await page.evaluate(() => window.mapApp!.stateManager.flush());
+        expect(await readSavedState(page)).toEqual(own);
+
+        // The visitor's from their first change on
+        await toggleLayer(page, "heatmap");
+        await expect
+          .poll(async () => (await readSavedState(page))["selectedPathIds"])
+          .toEqual([id]);
       });
 
       test("opens on the flight after a reload while it loads", async ({
@@ -632,6 +650,24 @@ test.describe("State Persistence", () => {
       await expect
         .poll(async () => (await readSavedState(page))["aviationVisible"])
         .toBe(true);
+    });
+
+    test("a single notch of the wheel moves the map of a copied link for the visitor (regression)", async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, "A phone has no mouse wheel");
+      await toggleLayer(page, "heatmap");
+      await expect
+        .poll(async () => (await readSavedState(page))["heatmapVisible"])
+        .toBe(false);
+
+      // MapLibre starts the zoom without the event it came from
+      await gotoApp(page, "/?c=BAvbroken");
+      await wheelZoomIn(page);
+      await expect
+        .poll(() => readSavedState(page))
+        .toMatchObject({ heatmapVisible: true, zoom: expect.any(Number) });
     });
 
     test("a link by the page of its preview opens the view it carries, also once that page is gone", async ({

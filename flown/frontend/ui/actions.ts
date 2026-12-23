@@ -303,6 +303,9 @@ export function runAction(app: MapApp, action: ActionName, e?: Event): boolean {
     showToast(failure);
     return false;
   }
+  // A pick is the visitor's from here on: the first load, or a Retry of it,
+  // takes it in with what it sets itself
+  if (action.startsWith("filter")) app.stateManager.unread = false;
   if (app.isInitializing && DEFERRED_WHILE_INITIALIZING.has(action)) {
     // The controls look ready and a click would do nothing without a word.
     // Not for a filter, whose change is applied once the load is over.
@@ -318,7 +321,8 @@ export function runAction(app: MapApp, action: ActionName, e?: Event): boolean {
     showToast(NO_DATA_MESSAGE);
     return false;
   }
-  fn(e);
+  if (app.isInitializing) app.stateManager.changeBy(true, () => fn(e));
+  else fn(e);
   return true;
 }
 

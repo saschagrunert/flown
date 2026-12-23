@@ -70,6 +70,11 @@ export const VENDOR_FILES = {
   // Lucide's icons are bundled into the app, whose build leaves out the
   // comment that would carry their licence (legalComments in build.js)
   "lucide-license.txt": "lucide/LICENSE",
+  // Of the code and the flags published here, whose files do not carry the
+  // text their licences ask for
+  "maplibre-license.txt": "maplibre-gl/LICENSE.txt",
+  "html-to-image-license.txt": "html-to-image/LICENSE",
+  "flag-icons-license.txt": "flag-icons/LICENSE",
   "maplibre-gl.mjs": "maplibre-gl/dist/maplibre-gl.mjs",
   "maplibre-gl-worker.mjs": "maplibre-gl/dist/maplibre-gl-worker.mjs",
   "maplibre-gl.css": "maplibre-gl/dist/maplibre-gl.css",
@@ -205,6 +210,19 @@ export const VENDOR_PATCHES = {
       name: "raw tile data kept by a tile that loads empty",
       find: /(!(\w+)\)this\.collisionBoxArray=new \w+)(;else\{\2\.featureIndex&&\(this\.latestFeatureIndex=\2\.featureIndex,\2\.rawTileData\?)/,
       replace: "$1,this.latestRawTileData=null,this.latestEncoding=null$3",
+    },
+    {
+      // GeoJSONSource.loadTile: hiding a layer reloads its source's tiles
+      // and removes them in the same frame. The reload waits for its actor
+      // before it is sent, so it reached the worker after the removal, and
+      // the worker cut the tile anew and kept it under an id nothing
+      // removes: up to 11 MB each time the heatmap was hidden (its switch,
+      // the 3D view, a replay, the tour), until the source got new data.
+      // A removed tile is not asked for any more, as in VectorTileSource.
+      // Still in 6.23.1, and not reported upstream yet.
+      name: "GeoJSON tiles cut again in the worker after their removal",
+      find: /(let \w+=(\w+)\.actor\?`RT`:`LT`;\2\.actor=await this\.actorPromise;)(let \w+=\{type:)/,
+      replace: "$1if($2.aborted)return;$3",
     },
     {
       // RasterDEMTileSource.loadTile: an elevation tile goes to the worker

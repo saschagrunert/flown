@@ -170,6 +170,78 @@ test.describe("Filters and Statistics", () => {
     }
   });
 
+  test("the statistics keep their layout while they fade out", async ({
+    page,
+  }) => {
+    await page.locator("#stats-btn").click();
+    await waitForStatsContent(page);
+    const rail = page.locator("#stats-rail");
+    const header = page.locator("#stats-rail-header");
+    const open = await header.boundingBox();
+    // The fade of a page with motion, held
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await rail.evaluate((el) => (el.style.transitionDuration = "60s"));
+
+    await page.locator("#stats-btn").click();
+
+    await expect(rail).toHaveAttribute("hidden");
+    await expect(rail).toHaveCSS("display", "flex");
+    expect(await header.boundingBox()).toEqual(open);
+  });
+
+  for (const [width, height] of [
+    [1024, 768],
+    [1366, 625],
+  ] as const) {
+    test(`the flight time shows at ${width} x ${height}`, async ({ page }) => {
+      // Too small for the start view of a wide window: no total stood there
+      await page.setViewportSize({ width, height });
+      await expect(page.locator(".flight-overview .overview-time")).toHaveText(
+        /\d/,
+      );
+      await expect(
+        page.locator(".flight-overview .overview-time"),
+      ).toBeVisible();
+      // And no control is pushed out of the column, above a legend either
+      await page.locator("#altitude-btn").click();
+      await expect(page.locator("#altitude-legend")).toBeVisible();
+      await expect(page.locator("#left-buttons")).not.toHaveClass(
+        /\bis-scrollable\b/,
+      );
+    });
+  }
+
+  test("the flight time of a filter or a selection moves no button at 1024 x 620", async ({
+    page,
+  }) => {
+    // The lowest window with the flight time over the buttons
+    await page.setViewportSize({ width: 1024, height: 620 });
+    await page.locator("#altitude-btn").click();
+    await expect(page.locator("#altitude-legend")).toBeVisible();
+    const label = page.locator(".flight-overview .overview-label");
+    const stats = page.locator("#stats-btn");
+    const top = (await stats.boundingBox())!.y;
+    const expectInPlace = async (text: RegExp) => {
+      await expect(label).toHaveText(text, { useInnerText: true });
+      expect((await stats.boundingBox())!.y).toBe(top);
+      expect(
+        await label.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBe(0);
+      await expect(page.locator("#left-buttons")).not.toHaveClass(
+        /\bis-scrollable\b/,
+      );
+    };
+
+    // The filter on the same screen names the aircraft
+    await page.locator("#aircraft-select").selectOption({ index: 1 });
+    await expectInPlace(/^flight time \d{4}$/i);
+    await page.locator("#year-select").selectOption("all");
+    await expectInPlace(/^flight time, all years$/i);
+    await page.locator("#aircraft-select").selectOption("all");
+    await selectPathForReplay(page);
+    await expectInPlace(/^flight time, selected$/i);
+  });
+
   for (const reducedMotion of ["reduce", "no-preference"] as const) {
     test(`the airport popup stays clear of the left column as the statistics open (${reducedMotion})`, async ({
       page,

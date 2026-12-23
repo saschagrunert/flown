@@ -25,9 +25,10 @@ import {
   onMapReady,
   whenContextRestored,
 } from "../utils/mapHelpers";
+import { prefersReducedMotion } from "../utils/motion";
 import { storedFlag, storeFlag } from "../utils/storedFlag";
 import { dismissToast, showToast, TOAST_DURATION_MS } from "../utils/toast";
-import { restingPitch } from "./replayState";
+import { restingPitch, returnToView } from "./replayState";
 
 /**
  * The tilt the 3D view turns a flatter map to, and what counts as flat
@@ -396,19 +397,40 @@ export class MapOrientation {
   }
 
   /**
+   * Tilt the map for a control, and turn it where it says so. On the way
+   * back to the user's view (returnToView) the map still gets there, with
+   * the new tilt, and is noted as on its way: ending that flight forgets it,
+   * and left the map wherever it had come to.
+   * @param stop - End a gesture first
+   */
+  private tiltTo(
+    map: MapLibreMap,
+    tilt: { bearing?: number; pitch: number },
+    stop = true,
+  ): void {
+    const back = this.app.replayState.returningTo;
+    if (stop) endGesture(map);
+    // Shortened to nothing under reduced motion by the map itself, which is
+    // there already then
+    map.easeTo({ ...back, ...tilt });
+    if (back && !prefersReducedMotion())
+      returnToView(this.app, { ...back, ...tilt });
+  }
+
+  /**
    * Turn the map north up and lay it flat, the way every view starts. The
    * user asked for it, so the replay of every flight, which leaves the
-   * compass usable, has no turn and no tilt of its own to take back as it
-   * closes. The ease says nothing of that: it carries no DOM event, unlike
-   * a turn by hand.
+   * compass usable, gives the map back like that as it closes. The ease says
+   * nothing of that: it carries no DOM event, unlike a turn by hand.
    */
   resetNorth(): void {
     const { map, replayState: state } = this.app;
     if (!map) return;
-    state.bearingBefore = state.pitchBefore = null;
-    endGesture(map);
-    // Shortened to nothing under reduced motion by the map itself
-    map.easeTo({ bearing: 0, pitch: 0 });
+    if (state.all) state.bearingBefore = state.pitchBefore = 0;
+    // A move of the visitor's, which carries no DOM event either
+    if (map.getBearing() || map.getPitch())
+      this.app.stateManager.unread = false;
+    this.tiltTo(map, { bearing: 0, pitch: 0 });
   }
 
   toggleGlobe(): void {
@@ -453,8 +475,7 @@ export class MapOrientation {
     // tilted again from where that ends, not from half way there
     const pitch = map ? restingPitch(this.app) : THREE_D_MIN_PITCH;
     if (pitch < THREE_D_MIN_PITCH) {
-      endGesture(map!);
-      map!.easeTo({ pitch: THREE_D_PITCH });
+      this.tiltTo(map!, { pitch: THREE_D_PITCH });
       this.threeDTiltedFrom = pitch;
     }
   }
@@ -472,24 +493,29 @@ export class MapOrientation {
     this.layBack(false);
   }
 
+  /** The user tilted the map since: 3D switched off leaves it so */
+  keepTilt(): void {
+    this.threeDTiltedFrom = null;
+  }
+
   /**
    * Lay the map back to the pitch the last switch into the 3D view found it
    * at, if it tilted it, ending a gesture first if `stop`. Once: the tilt is
-   * forgotten either way. A replay or the hotspot tour holds the camera, as
-   * does the flight back to the user's view after either, and gives it
-   * back as it found it.
+   * forgotten either way. A replay or the hotspot tour holds the camera, and
+   * gives it back as it found it; the replay of every flight, which leaves
+   * the switch usable, lays it back as it closes.
    */
   private layBack(stop: boolean): void {
     const pitch = this.threeDTiltedFrom;
     this.threeDTiltedFrom = null;
     const { map, replayState: state } = this.app;
-    const held =
-      this.app.replayActive ||
-      this.app.tourView !== null ||
-      state.returningTo !== null;
+    const held = this.app.replayActive || this.app.tourView !== null;
+    // Not over the tilt it found itself, on a map it had to tilt
+    if (state.all) state.pitchBefore ??= pitch;
     if (pitch === null || !map || held) return;
-    if (stop) endGesture(map);
-    map.easeTo({ pitch });
+    this.tiltTo(map, { pitch }, stop);
+    // The view it flies back to has the pitch already
+    if (state.returningTo) return;
     // Until the map gets there it rests at this pitch (restingPitch), for
     // the saved state and a press straight back into 3D. Registered after
     // the ease, whose start ends the move before it.

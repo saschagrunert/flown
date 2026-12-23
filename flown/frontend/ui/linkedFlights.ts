@@ -1,7 +1,7 @@
 /**
  * The flights of a link without a view, as the page of each flight makes it
- * (previews.py): a speck on the start view, so the map goes to them once
- * their data is in.
+ * (previews.py) and Copy link on the start view (UIToggles.shareLink): a
+ * speck on the start view, so the map goes to them once their data is in.
  *
  * That may be long after the start: a first load that failed is made up for
  * by Retry or by the browser coming back online. Until the map is there the

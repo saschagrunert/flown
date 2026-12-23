@@ -33,19 +33,18 @@ function interpolateGradient(
 }
 
 /**
- * Altitude: plasma, sampled between 0.15 and 0.75 of the ramp.
+ * Altitude: violet through magenta to orange, the hues of plasma, lighter.
  *
  * A rainbow was the obvious ramp and the wrong one. Its lightness is not
  * monotone, so equal steps in altitude read as unequal jumps, and its
  * green-yellow-red half is exactly where red-green colour blindness
- * collapses. Plasma rises steadily in lightness from end to end, which also
- * means an exported image survives being printed in grey.
+ * collapses. This one rises steadily in lightness from end to end, which
+ * also means an exported image survives being printed in grey.
  *
- * Plasma rather than viridis because of where the flying sits: a light
- * aircraft spends nearly all of its time between about 2,000 and 5,000 ft of
- * a scale that runs to ten thousand, and viridis crosses that band as
- * teal into green, which barely travels. Plasma crosses it as magenta into
- * orange, so two flights a thousand feet apart are two colours.
+ * Plasma itself starts so dark that the lowest third of the segments, the
+ * circuits and the taxiing at an airfield, stood out from the dark map by
+ * less than the 3:1 a line needs (WCAG 1.4.11). Here the lowest altitude
+ * has 3.9:1.
  */
 const ALTITUDE_STOPS: [
   ColorStop,
@@ -55,12 +54,12 @@ const ALTITUDE_STOPS: [
   ColorStop,
   ColorStop,
 ] = [
-  { r: 86, g: 2, b: 162 },
-  { r: 132, g: 9, b: 165 },
-  { r: 174, g: 39, b: 146 },
-  { r: 206, g: 74, b: 118 },
-  { r: 230, g: 110, b: 91 },
-  { r: 247, g: 149, b: 64 },
+  { r: 137, g: 68, b: 254 },
+  { r: 163, g: 88, b: 214 },
+  { r: 193, g: 100, b: 178 },
+  { r: 224, g: 111, b: 137 },
+  { r: 243, g: 141, b: 98 },
+  { r: 250, g: 184, b: 84 },
 ];
 
 /**
@@ -70,10 +69,10 @@ const ALTITUDE_STOPS: [
  * say which quantity the map is drawing. The two ramps used to differ only
  * in their first and last stop, so a speed-coloured map and an
  * altitude-coloured one were indistinguishable, chips and legend included.
- * These two are never closer than 115 of 765 in RGB, and the ends are held
- * apart on purpose: plasma stops at orange rather than climbing into the
+ * These two are never closer than 90 of 765 in RGB, and the ends are held
+ * apart on purpose: altitude stops at orange rather than climbing into the
  * yellow viridis ends on. Each also passes through three stations a reader
- * can name rather than two: purple, magenta, orange for altitude, and blue,
+ * can name rather than two: violet, magenta, orange for altitude, and blue,
  * green, yellow for groundspeed.
  */
 const AIRSPEED_STOPS: [

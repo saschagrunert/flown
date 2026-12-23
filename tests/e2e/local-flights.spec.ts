@@ -174,7 +174,12 @@ test.describe("Your flights", () => {
       dropFiles(page, ["1_DEAGJ_DA20.kml", "2_DEAGJ_DA20.kml"]),
     );
 
-    // The panel reopens on the flights it built, from the browser's storage
+    // The page starts on the flights built, from the browser's storage, and
+    // the panel reopens; not on a phone, where it would cover them
+    if (await usesMobileBar(page)) {
+      await expect(panel(page)).toHaveCount(0);
+      await openPanel(page);
+    }
     await expect(panel(page)).toBeVisible();
     await expect(shown(page)).toHaveText("Showing your 2 flights from 2 files");
     await expect(panel(page).locator(".local-flights-files li")).toHaveCount(2);
@@ -303,6 +308,7 @@ test.describe("Your flights", () => {
         Array.from({ length: 10 }, (_, i) => `${i + 1}_DEAGJ_DA20.kml`),
       ),
     );
+    if (await usesMobileBar(page)) await openPanel(page);
     const list = panel(page).locator(".local-flights-files");
     await expect(list.locator("li")).toHaveCount(10);
 

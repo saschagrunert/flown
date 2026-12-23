@@ -1313,10 +1313,11 @@ class TestExportSite:
             )
             for i in range(361)
         ]
-        # Started 20 minutes before, 50 km away, then the same flight
+        # Started 20 minutes before, 13 km away, on the drive to the
+        # airfield, then the same flight
         phone = [
-            TrackPoint(49.5, 5.54, 100.0, start - 1200),
-            TrackPoint(49.75, 5.79, 500.0, start - 600),
+            TrackPoint(49.9, 5.94, 100.0, start - 1200),
+            TrackPoint(49.95, 5.99, 100.0, start - 600),
             *panel,
         ]
         metadata: list[PathMetadata] = [
@@ -1329,7 +1330,7 @@ class TestExportSite:
             },
             {
                 "year": 2025,
-                "start_point": [49.5, 5.54, 100.0],
+                "start_point": [49.9, 5.94, 100.0],
                 "airport_name": "Other strip - EDDF Frankfurt Main",
                 "filename": "phone.kml",
             },

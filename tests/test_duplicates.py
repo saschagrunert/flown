@@ -2,7 +2,7 @@
 
 import logging
 import random
-from itertools import pairwise
+from itertools import pairwise, permutations
 from math import cos, floor, hypot, radians
 from typing import Any, ClassVar, cast
 from unittest.mock import MagicMock
@@ -182,8 +182,8 @@ class TestDropOverlappingPaths:
         later = _Timed.of(_with_ground(_recording(start + 86400.0, 3600.0)))
         assert first is not None
         assert later is not None
-        assert not _one_flight(first, later)
-        assert not _one_flight(later, first)
+        assert _one_flight(first, later) is None
+        assert _one_flight(later, first) is None
 
     def test_two_flights_of_one_day_on_real_clocks_are_two(self):
         """The same way twice in a day, a little off the first time."""
@@ -408,6 +408,207 @@ class TestDropOverlappingPaths:
         assert kept == {2025: [1]}
 
 
+NAMED: dict[str, str] = {
+    "aircraft_registration": "D-EAGJ",
+    "aircraft_type": "DA20",
+}
+
+
+def _part(path, begin, end, step_s=None, lat=0.0):
+    """``path`` from ``begin`` to ``end`` of its time, its clock starting at 0.
+
+    With a fix every ``step_s`` seconds, or those of ``path``, and ``lat``
+    degrees off.
+    """
+    timed = _Timed.of(path)
+    assert timed is not None
+    first, last = (timed.times[0] + timed.duration * share for share in (begin, end))
+    if step_s is None:
+        moments = [time for time in timed.times if first <= time <= last]
+    else:
+        moments = [first + step_s * i for i in range(int((last - first) / step_s) + 1)]
+    return [
+        TrackPoint(at[0] + lat, at[1], 500.0, time - moments[0])
+        for time in moments
+        for at in (timed.at(time),)
+    ]
+
+
+def _stay(*recordings):
+    """What stays of (name, path, aircraft), with the aircraft it has then."""
+    metadata: Any = [
+        {"filename": f"{name}.kml", **aircraft} for name, _, aircraft in recordings
+    ]
+    before = [dict(entry) for entry in metadata]
+    entries = list(metadata)
+    kept = drop_overlapping_paths(
+        {2025: list(range(len(recordings)))},
+        [path for _, path, _ in recordings],
+        metadata,
+        dict.fromkeys(range(len(recordings)), b""),
+    )
+    # An entry is replaced, never changed
+    assert entries == before
+    return {
+        recordings[index][0]: metadata[index].get("aircraft_registration")
+        for index in kept[2025]
+    }
+
+
+class TestPartialRecordings:
+    """A recording added to a flight never takes a part of it away."""
+
+    def test_a_dense_part_does_not_replace_the_whole(self):
+        whole = _recording(0.0, 3600.0, step_s=15.0)
+        for begin, end in ((0.75, 1.0), (0.3, 0.7), (0.0, 0.85)):
+            part = _part(whole, begin, end, step_s=1.0, lat=0.0001)
+            assert _stay(("whole", whole, NAMED), ("part", part, NAMED)) == {
+                "whole": "D-EAGJ"
+            }
+
+    @pytest.mark.parametrize("start", [0.0, JUNE_2025])
+    def test_the_whole_takes_the_aircraft_of_a_part(self, start):
+        whole = _recording(0.0, 3600.0, step_s=1.0)
+        part = [
+            p._replace(ts=p.ts + start + 2700.0)
+            for p in _part(whole, 0.75, 1.0, step_s=10.0, lat=0.0001)
+        ]
+        whole = [p._replace(ts=p.ts + start) for p in whole]
+        assert _stay(("phone", whole, {}), ("panel", part, NAMED)) == {
+            "phone": "D-EAGJ"
+        }
+
+    def test_the_time_on_the_ground_does_not_count(self):
+        """A logger left running holds no more of the flight for it."""
+        flight = _recording(0.0, 1800.0, step_s=5.0)
+        end = flight[-1]
+        left_on = _part(flight, 0.0, 1.0, step_s=20.0, lat=0.0001)
+        left_on += [end._replace(ts=end.ts + t) for t in range(100, 7200, 100)]
+        assert _stay(("left on", left_on, {}), ("flight", flight, {})) == {
+            "flight": None
+        }
+
+    @pytest.mark.parametrize("before", [False, True])
+    @pytest.mark.parametrize("start", [0.0, JUNE_2025])
+    @pytest.mark.parametrize("aircraft", [NAMED, {}])
+    @pytest.mark.parametrize("glitch_m", [0.0, 100.0, -100.0])
+    def test_a_drive_does_not_count(self, before, start, aircraft, glitch_m):
+        """A phone log left on for the drive home, or started for the one to
+        the field, holds no more of the flight for it, also when one fix of
+        the drive has an altitude far off the road."""
+
+        def altitude(t):
+            """Climbs and sinks 500 m, at 2.5 m/s, over a field at 100 m."""
+            return 100.0 + min(500.0, 2.5 * t, 2.5 * (2400.0 - t))
+
+        def log(step_s, end, lat):
+            """2400 s in the air, a wait of 900 s on the ground, and on at
+            28 m/s along a road that climbs 50 m in its first 5 minutes."""
+            points = []
+            for t in (step_s * i for i in range(int(end / step_s) + 1)):
+                driven = max(t - 3300.0, 0.0)
+                lon = 8.0 + SPEED * min(t, 2400.0)
+                alt = altitude(t) if t < 2400.0 else 100.0 + min(driven, 300.0) / 6
+                alt += glitch_m if t == 3900.0 else 0.0
+                points.append(TrackPoint(lat, lon + 0.0004 * driven, alt, t))
+            if before:
+                points = [p._replace(ts=end - (p.ts or 0.0)) for p in points[::-1]]
+            # On clocks that agree where they are real
+            first = start + (4200.0 - end if before and start else 0.0)
+            return [p._replace(ts=first + (p.ts or 0.0)) for p in points]
+
+        panel = log(5.0 if aircraft else 1.0, 2400.0, 50.0)
+        phone = log(1.0 if aircraft else 5.0, 4200.0, 50.0001)
+        assert _stay(("panel", panel, aircraft), ("phone", phone, {})) == {
+            "panel": aircraft.get("aircraft_registration")
+        }
+
+    def test_a_drive_after_a_low_flight_with_few_fixes_does_not_count(self):
+        """The one fix on the ground before its climb looks like a glitch."""
+
+        def log(step_s, end, lat):
+            """600 s at up to 120 m over the field, 600 s on the ground, and
+            on at 28 m/s along a level road."""
+            return [
+                TrackPoint(
+                    lat,
+                    8.0 + SPEED * min(t, 600) + 0.0004 * max(t - 1200, 0),
+                    100.0 + max(0.0, min(120.0, 5.0 * t, 5.0 * (600 - t))),
+                    float(t),
+                )
+                for t in range(0, end + 1, step_s)
+            ]
+
+        panel, phone = log(5, 600, 50.0), log(45, 2100, 50.0001)
+        assert _stay(("panel", panel, NAMED), ("phone", phone, {})) == {
+            "panel": "D-EAGJ"
+        }
+
+    @staticmethod
+    def _two_flights():
+        """A flight out, one on to the north 20 minutes later, and a phone
+        log of both."""
+        out = _recording(0.0, 1800.0)
+        end = out[-1]
+        on = [
+            TrackPoint(50.0 + 0.00045 * t, end.lon, 500.0, float(t))
+            for t in range(0, 1810, 10)
+        ]
+        ground = [end._replace(ts=1800.0 + t) for t in range(10, 1200, 10)]
+        both = [*out, *ground, *(p._replace(ts=(p.ts or 0.0) + 3000.0) for p in on)]
+        return out, on, _part(both, 0.0, 1.0, step_s=5.0, lat=0.0001)
+
+    def test_a_log_over_two_flights_stays_until_both_have_a_file(self, caplog):
+        out, on, both = self._two_flights()
+        phone: Any = ("phone", both, {})
+        first, second = ("out", out, NAMED), ("on", on, NAMED)
+        assert _stay(phone, first) == {"phone": "D-EAGJ"}
+        assert _stay(phone, second) == {"phone": "D-EAGJ"}
+        with caplog.at_level(logging.WARNING, logger="flown"):
+            assert _stay(phone, first, second) == {"out": "D-EAGJ", "on": "D-EAGJ"}
+        assert "in phone.kml: the same flight as in out.kml and on.kml" in caplog.text
+
+    def test_a_log_over_the_flights_of_two_aircraft_takes_neither_name(self):
+        out, on, both = self._two_flights()
+        assert _stay(
+            ("phone", both, {}),
+            ("out", _part(out, 0.0, 0.7), NAMED),
+            ("on", _part(on, 0.0, 0.7), {"aircraft_registration": "D-EHYL"}),
+        ) == {"phone": None}
+
+    def test_the_first_and_the_last_part_do_not_replace_the_whole(self):
+        """They are of one flight, so the shorter one would go as well."""
+        whole = _recording(0.0, 3600.0)
+        assert _stay(
+            ("whole", whole, {}),
+            ("first", _part(whole, 0.0, 0.7, step_s=2.0, lat=0.0001), {}),
+            ("last", _part(whole, 0.35, 1.0, step_s=2.0, lat=0.0001), {}),
+        ) == {"whole": None}
+        # Without the whole one, the longer of the two stays
+        assert _stay(
+            ("last", _part(whole, 0.35, 1.0, step_s=1.0, lat=0.0001), {}),
+            ("first", _part(whole, 0.0, 0.7, step_s=2.0), {}),
+        ) == {"first": None}
+
+    def test_the_order_of_the_files_decides_nothing(self):
+        """The whole flight went for the named part, and in some orders had
+        taken the last part with it before."""
+        whole = _recording(0.0, 3600.0, step_s=5.0)
+        recordings = [
+            ("whole", whole, {}),
+            ("1_DEAGJ_DA20", _part(whole, 0.2, 0.5, lat=0.0001), NAMED),
+            ("tablet", _part(whole, 0.4, 1.0, step_s=7.0, lat=-0.0001), {}),
+        ]
+        for order in permutations(recordings):
+            assert _stay(*order) == {"whole": "D-EAGJ"}
+        # Of two with as many points as well
+        alike: Any = [
+            ("a", whole, {}),
+            ("b", [p._replace(lat=p.lat + 0.0001) for p in whole], {}),
+        ]
+        assert _stay(*alike) == _stay(*reversed(alike))
+
+
 class TestSameFlight:
     def test_a_fix_or_two_that_jumped_are_forgiven(self):
         path = _recording(1000.0, 3600.0)
@@ -568,6 +769,7 @@ class TestKeptOverlaps:
             lambda paths, names: paths[1].__setitem__(
                 5, paths[1][5]._replace(lat=51.0)
             ),
+            lambda paths, names: paths[1].__setitem__(5, paths[1][5]._replace(alt=9.0)),
             lambda paths, names: names.reverse(),
         ],
     )
@@ -756,7 +958,7 @@ class TestAntimeridian:
 
     def test_two_recordings_of_a_crossing_count_once(self):
         """Obfuscated, so lined up by where they were; one starts after the
-        line, the other before it."""
+        line, the other before it, and holds more of the flight."""
         coarse = _wrapped(_recording(1000.0, 3600.0, **self.START))
         fine = _wrapped(
             [
@@ -765,7 +967,7 @@ class TestAntimeridian:
             ]
         )
         assert fine[0].lon < 0
-        assert _drop([coarse, fine]) == {2025: [1]}
+        assert _drop([coarse, fine]) == {2025: [0]}
 
     def test_another_way_across_is_another_flight(self):
         out = _wrapped(_recording(1000.0, 3600.0, **self.START))

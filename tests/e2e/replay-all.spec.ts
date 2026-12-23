@@ -14,6 +14,7 @@ import {
   toastMessage,
   toggleStatsPanel,
 } from "./helpers";
+import { getZoom, waitForMapReady, wheelZoomIn } from "./map";
 
 const CLOCK = /^\d+(:\d{2}){2} into every flight$/;
 
@@ -30,6 +31,18 @@ function drawn(page: Page): Promise<{ frames: number; time: number } | null> {
 /** The tilt of the map, which the replay sets while it plays */
 function pitch(page: Page): Promise<number> {
   return page.evaluate(() => window.mapApp!.map!.getPitch());
+}
+
+/** The camera of the map, rounded past the noise of a move there and back */
+function camera(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const map = window.mapApp!.map!;
+    const { lat, lng } = map.getCenter();
+    return [lat, lng, map.getZoom(), map.getBearing(), map.getPitch()]
+      .map((value) => (value + 0).toFixed(3))
+      .join(" ")
+      .replaceAll("-0.000", "0.000");
+  });
 }
 
 test.describe("Replay all flights", () => {
@@ -84,6 +97,7 @@ test.describe("Replay all flights", () => {
   test("pauses with the clock held, and gives the page back as it was", async ({
     page,
   }) => {
+    const before = await camera(page);
     const button = page.locator("#replay-all-btn");
     await button.click();
     const panel = page.locator("#replay-all-controls");
@@ -94,6 +108,7 @@ test.describe("Replay all flights", () => {
     });
     // Tilted, so laying it flat again below is the close's doing
     await expect.poll(() => pitch(page)).toBe(50);
+    expect(await camera(page)).not.toBe(before);
 
     // Paused, the clock holds: half a second would be over a minute
     const play = page.locator("#replay-all-play-btn");
@@ -133,8 +148,32 @@ test.describe("Replay all flights", () => {
     await expect(page.locator("#year-select")).toBeEnabled();
     expect(await drawn(page)).toBeNull();
     expect(await page.evaluate(() => window.mapApp!.replayActive)).toBe(false);
-    // Laid flat again, as it was
-    await expect.poll(() => pitch(page)).toBe(0);
+    // Flat again and over the same place, as it was
+    await expect.poll(() => camera(page)).toBe(before);
+  });
+
+  test("stays where a single notch of the wheel zoomed the map to (regression)", async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "A phone has no mouse wheel");
+    await page.locator("#replay-all-btn").click();
+    await expect(page.locator("#replay-all-controls")).toBeVisible({
+      timeout: 15000,
+    });
+    // The first use of the wheel on the page, which MapLibre starts without
+    // the event it came from
+    await waitForMapReady(page);
+    const fitted = await getZoom(page);
+    await wheelZoomIn(page);
+    await expect.poll(() => getZoom(page)).toBeGreaterThan(fitted + 0.1);
+    await waitForMapReady(page);
+    const zoomed = await getZoom(page);
+
+    await page.locator("#replay-all-close-btn").click();
+    await expect(page.locator("#replay-all-controls")).toBeHidden();
+    await waitForMapReady(page);
+    expect(await getZoom(page)).toBeCloseTo(zoomed, 3);
   });
 
   test("scrubs the clock with its slider, and builds the heat up behind the flights", async ({
@@ -183,9 +222,12 @@ test.describe("Replay all flights", () => {
     await expect.poll(async () => (await drawn(page))?.time).toBe(0);
 
     await page.locator("#replay-all-close-btn").click();
-    expect(
-      await page.evaluate(() => !!window.mapApp!.map!.getLayer("heat-cloud")),
-    ).toBe(false);
+    // Faded out over the heatmap
+    await expect
+      .poll(() =>
+        page.evaluate(() => !!window.mapApp!.map!.getLayer("heat-cloud")),
+      )
+      .toBe(false);
   });
 
   test("closes on Escape and hands focus back to its control", async ({

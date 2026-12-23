@@ -760,6 +760,8 @@ class LocationSearch {
     then: (() => void) | null,
   ): void {
     this.cancelArrival();
+    // The visitor's own move, of which the map says nothing
+    this.app.stateManager.unread = false;
     endGesture(map);
     // This move's own: the end of the one it interrupts (an earlier pick
     // still flying, a drag's inertia, the ease of a wheel) comes first

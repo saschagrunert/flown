@@ -308,6 +308,16 @@ function distanceBands(app: MapApp): string {
   );
 }
 
+/** A count of flights, its number in the figures' face, the noun in the text's */
+function countedFlights(count: number): string {
+  return (
+    formatNumber(count) +
+    ' <span class="stats-noun">' +
+    (count === 1 ? "flight" : "flights") +
+    "</span>"
+  );
+}
+
 /** Aircraft section: registration, type and flight count per aircraft */
 function aircraftSection(stats: FilteredStatistics): string {
   if (stats.num_aircraft === 0 || stats.aircraft_list.length === 0) return "";
@@ -329,11 +339,7 @@ function aircraftSection(stats: FilteredStatistics): string {
       "</span>" +
       '<span class="stats-metric-values">' +
       '<span class="stats-metric-value">' +
-      // The count in the figures' face, the noun in the text's
-      formatNumber(aircraft.flights) +
-      ' <span class="stats-noun">' +
-      (aircraft.flights === 1 ? "flight" : "flights") +
-      "</span>" +
+      countedFlights(aircraft.flights) +
       "</span>" +
       (aircraft.flight_time_str
         ? '<span class="stats-metric-alt">' +
@@ -389,6 +395,15 @@ function buildInfo(config: MapApp["config"]): string {
   if (parts.length === 0) return "";
   return '<p class="stats-build">Built ' + parts.join(" ") + "</p>";
 }
+
+/**
+ * Where the ground under the flights comes from, which the altitude profile
+ * draws and the heights above ground are measured from, with or without the
+ * 3D view. The words of the map's credit in ui/terrain.ts, which is in
+ * another bundle.
+ */
+const GROUND_CREDIT =
+  '<p class="stats-credit">Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Terrain Tiles</a> (Mapzen and others)</p>';
 
 /** Distance rows beyond the lead figure */
 function distanceMetrics(stats: FilteredStatistics): Metric[] {
@@ -795,6 +810,13 @@ export class StatsManager {
           ? markFlightTimeUnits(stats.total_flight_time_str, "stats-lead-unit")
           : escapeHtml(MISSING_VALUE),
         "Total flight time",
+        // Beside a distance and a count of all the flights, the time of
+        // some of them has to say so
+        stats.timed_paths && stats.timed_paths < stats.num_paths
+          ? formatNumber(stats.timed_paths) +
+              " of " +
+              countedFlights(stats.num_paths)
+          : "",
       ) +
       leadItem(formatNumber(stats.num_paths), "", "Flights") +
       leadItem(formatNumber(stats.num_airports), "", "Airports") +
@@ -818,6 +840,14 @@ export class StatsManager {
       pluralize(stats.total_points, "data point") +
       "</p>";
     html += buildInfo(this.app.config);
+    // A site built without the tiles has no ground to credit
+    if (
+      this.app.currentData?.path_segments.some(
+        (segment) => segment.ground_ft !== undefined,
+      )
+    ) {
+      html += GROUND_CREDIT;
+    }
 
     html += "</div>";
 

@@ -31,19 +31,19 @@ European airports.
 
 ```bash
 # Generate 1000 files (default)
-python3 scripts/generate_test_data.py
+python scripts/generate_test_data.py
 
 # Generate 10000 files
-python3 scripts/generate_test_data.py 10000
+python scripts/generate_test_data.py 10000
 
 # Generate 5000 files to custom directory
-python3 scripts/generate_test_data.py 5000 --output custom_test_data
+python scripts/generate_test_data.py 5000 --output custom_test_data
 
 # Other flights, as lines without per-point times
-python3 scripts/generate_test_data.py 100 --seed 7 --format linestring
+python scripts/generate_test_data.py 100 --seed 7 --format linestring
 
 # See all options
-python3 scripts/generate_test_data.py --help
+python scripts/generate_test_data.py --help
 ```
 
 ### Testing generated data
@@ -319,20 +319,22 @@ compares both with the checkout.
 
 Copies the third-party files the published page loads (the Latin WOFF2 files of
 Inter and IBM Plex Mono, the two modules of MapLibre GL JS with its stylesheet)
-and the licenses of the fonts and of Lucide, whose icons the bundles carry, out
-of `node_modules` into `flown/static/vendor/`, bundles the module of
-html-to-image into one file next to them (the package ships it as a dozen, and
-the page imports it with `import()` on the first export), and copies every
-country flag of `flag-icons` into `flown/static/flags/`. Both directories are
-generated and gitignored, and each build replaces them, so a file dropped from
-the list does not linger. A copy differs from its original in the closing
-`sourceMappingURL` comment, left off because the maps (five megabytes for
-MapLibre) are not shipped and every DevTools session would ask for them and get
-a 404, and the MapLibre modules in five fixes of a few characters each for what
-the app cannot do from the outside (`VENDOR_PATCHES` in `vendor.js`). Three are
-in `maplibre-gl.mjs`, for bugs: tiles of the chase view's trail culled below the
-camera on the relief, the raw data of before kept by a GeoJSON tile that loads
-empty, and, in WebKit on Linux alone (WebKitGTK as in Epiphany, and WPE,
+and the licenses of the fonts, of Lucide, whose icons the bundles carry, and of
+MapLibre, html-to-image and flag-icons, out of `node_modules` into
+`flown/static/vendor/`, bundles the module of html-to-image into one file next
+to them (the package ships it as a dozen, and the page imports it with
+`import()` on the first export), and copies every country flag of `flag-icons`
+into `flown/static/flags/`. Both directories are generated and gitignored, and
+each build replaces them, so a file dropped from the list does not linger. A
+copy differs from its original in the closing `sourceMappingURL` comment, left
+off because the maps (five megabytes for MapLibre) are not shipped and every
+DevTools session would ask for them and get a 404, and the MapLibre modules in
+six fixes of a few characters each for what the app cannot do from the outside
+(`VENDOR_PATCHES` in `vendor.js`). Four are in `maplibre-gl.mjs`, for bugs:
+tiles of the chase view's trail culled below the camera on the relief, the raw
+data of before kept by a GeoJSON tile that loads empty, the tiles of a GeoJSON
+source that was just hidden, cut again and kept by the worker after their
+removal, and, in WebKit on Linux alone (WebKitGTK as in Epiphany, and WPE,
 Playwright's WebKit), elevation tiles read into pixels on the main thread rather
 than sent to MapLibre's worker as bitmaps, which crashed or hung the page's
 process there (`LINUX_WEBKIT` in `vendor.js` tells that browser by

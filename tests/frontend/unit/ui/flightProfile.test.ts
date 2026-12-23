@@ -187,6 +187,7 @@ describe("flight profile", () => {
     document.body.innerHTML = `
       <div id="selection-chip">
         <span id="selection-chip-count"></span>
+        <button id="selection-exit-btn" hidden></button>
         <button id="selection-clear-btn"></button>
       </div>
       <div id="replay-controls">
@@ -241,9 +242,9 @@ describe("flight profile", () => {
       expect(root.querySelector(".profile-ground")!.getAttribute("d")).toMatch(
         /Z$/,
       );
-      // On the chip, ahead of its Clear
+      // On the chip, ahead of what ends it: Exit in share mode, else Clear
       expect(toggle.hidden).toBe(false);
-      expect(toggle.nextElementSibling?.id).toBe("selection-clear-btn");
+      expect(toggle.nextElementSibling?.id).toBe("selection-exit-btn");
       expect(toggle.getAttribute("aria-expanded")).toBe("true");
       expect(toggle.getAttribute("aria-controls")).toBe("flight-profile");
     });
@@ -302,7 +303,7 @@ describe("flight profile", () => {
 
       expect(root.hidden).toBe(false);
       expect(root.classList.contains("is-timed")).toBe(false);
-      expect(text(root, ".profile-axis")).toMatch(/^0 km40 km$/);
+      expect(text(root, ".profile-axis")).toMatch(/^0 km44 km$/);
       expect(text(root, ".profile-stats")).not.toContain("Below");
     });
 
@@ -652,6 +653,51 @@ describe("flight profile", () => {
     });
   });
 
+  describe("to the end of the last segment", () => {
+    /** Its last fix nine minutes after the one before, at 9:00 */
+    function sparse(): Setup {
+      const segments = flight(7);
+      segments[9]!.end_time = 1080;
+      return setup([7], {
+        currentData: createDataset([{ id: 7 }], segments),
+      });
+    }
+
+    it("runs to where the flight ends, like its flight time (regression)", () => {
+      const { root } = sparse();
+
+      expect(text(root, ".profile-axis")).toBe("0:0018:00");
+      expect(
+        root.querySelector(".profile-plot")!.getAttribute("aria-label"),
+      ).toContain("0:00 to 18:00");
+      // The last fix half way, its altitude held from there
+      const line = root.querySelector(".profile-line")!.getAttribute("d");
+      expect(line).toMatch(/L500\.0 [\d.]+H1000\.0$/);
+      expect(root.querySelector(".profile-ground")!.getAttribute("d")).toMatch(
+        /L500\.0 [\d.]+H1000\.0V100Z$/,
+      );
+    });
+
+    it("reads there, opens the replay there and follows it there", () => {
+      const { app, root, plot, followTime } = sparse();
+
+      plot.dispatchEvent(pointer("pointermove", 0.75));
+      expect(text(root, ".profile-readout")).toBe("300 ft · 0 ft AGL · 13:30");
+
+      // The replay's last segment is two minutes long, from 1,080 s on
+      plot.dispatchEvent(pointer("pointerdown", 0.75));
+      window.dispatchEvent(pointer("pointerup", 0.75));
+      expect(app.replayManager.seekReplay).toHaveBeenLastCalledWith("1140");
+
+      const follow = followTime.mock.calls[0]![0] as (
+        state: typeof app.replayState,
+      ) => void;
+      app.replayState.currentTime = 1200;
+      follow(app.replayState);
+      expect(cursorOf(root, "cursor").getAttribute("x1")).toBe("1000.0");
+    });
+  });
+
   describe("into replay", () => {
     it("opens replay paused at the moment pressed", () => {
       const { app, root, plot, followTime } = setup();
@@ -842,6 +888,17 @@ describe("flight profile", () => {
       window.dispatchEvent(pointer("pointermove", 0.75, touch));
       expect(app.replayManager.seekReplay).toHaveBeenLastCalledWith("810");
       window.dispatchEvent(pointer("pointercancel", 0.75, touch));
+    });
+
+    it("takes a finger that moved up for no tap (regression)", () => {
+      const { app, plot } = setup();
+      const at = (clientY: number) => ({ pointerType: "touch", clientY });
+
+      plot.dispatchEvent(pointer("pointerdown", 0.5, at(600)));
+      window.dispatchEvent(pointer("pointermove", 0.5, at(450)));
+      window.dispatchEvent(pointer("pointerup", 0.5, at(450)));
+
+      expect(app.replayManager.toggleReplay).not.toHaveBeenCalled();
     });
 
     it("holds a replay that plays while a drag seeks, and lets it go", () => {

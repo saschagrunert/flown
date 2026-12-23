@@ -1277,6 +1277,9 @@ class TestStripAirportSuffix:
             ("Cedar Rapids Municipal Airport", "Cedar Rapids"),
             ("Ramstein Air Base", "Ramstein"),
             ("Hospital Heliport", "Hospital"),
+            ("Duxford Aerodrome", "Duxford"),
+            ("Colmar Houssen airport", "Colmar Houssen"),
+            ("Agen international Airport", "Agen"),
             ("No Suffix Here", "No Suffix Here"),
         ],
     )

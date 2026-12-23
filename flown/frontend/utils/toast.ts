@@ -103,13 +103,38 @@ export interface ToastAction {
   run: () => boolean | void;
 }
 
+/** Longest the reload waits for the files of the page, see RELOAD_ACTION */
+const RELOAD_REFRESH_MS = 5000;
+
 /**
  * The reload a message asks for, as a button: a site added to the home
- * screen has no control of its own for it
+ * screen has no control of its own for it.
+ *
+ * A reload asks the server for the page alone. Its scripts and stylesheets,
+ * whose names stay the same in every build, came out of the browser's cache
+ * for the ten minutes GitHub Pages lets it keep them: after a deploy the old
+ * app started again and asked for the next reload. So the browser first asks
+ * whether they have changed, to the end of each file, since the reload cuts
+ * off what is still arriving.
  */
 export const RELOAD_ACTION: ToastAction = {
   label: "Reload",
-  run: () => location.reload(),
+  run: () => {
+    const signal = AbortSignal.timeout(RELOAD_REFRESH_MS);
+    const files = document.querySelectorAll<
+      HTMLScriptElement | HTMLLinkElement
+    >("script[src],[rel=modulepreload],[rel=stylesheet]");
+    void Promise.allSettled(
+      [...files].map(async (file) =>
+        (
+          await fetch("src" in file ? file.src : file.href, {
+            cache: "no-cache",
+            signal,
+          })
+        ).arrayBuffer(),
+      ),
+    ).then(() => location.reload());
+  },
 };
 
 /** How long an info toast stays on screen at least (ms) */

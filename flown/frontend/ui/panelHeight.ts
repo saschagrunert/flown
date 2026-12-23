@@ -24,7 +24,7 @@ export function followPanelHeight(
   const measure = (): void =>
     style.setProperty(property, panel.offsetHeight + "px");
   measure();
-  const unfollow = afterResize(panel, measure);
+  const unfollow = afterResize([panel], measure);
   const stop = (): void => {
     unfollow();
     style.removeProperty(property);

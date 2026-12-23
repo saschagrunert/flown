@@ -111,9 +111,9 @@ import { placeBelow } from "./glLayer";
 const CLOUD_BEFORE = MAP_LAYERS.pathsAltitudeRibbons;
 
 /**
- * How long Wrapped's cloud takes to fade out over the flat heatmap it hands
- * the dialog's map to, in ms: about as long as the heatmap takes to cut its
- * tiles, early in the camera's settle on the overview
+ * How long the cloud takes to fade out over the flat heatmap it hands the
+ * map to, in ms: about as long as the heatmap takes to cut its tiles, in
+ * Wrapped early in the camera's settle on the overview
  */
 const CLOUD_HANDOVER_MS = 1000;
 
@@ -398,13 +398,11 @@ export function followHeatCloud(app: MapApp): void {
   let clock: HeatClock | null = null;
   let aimed = 0;
   /**
-   * Whether that ended on the flat map since the last sync, where the
-   * cloud hands over to the heatmap (see sync), and when it ended in the
-   * 3D view, where the cloud eases from full strength to the one it is
-   * drawn at, dimmed for the lines that come back (0 while it does not):
-   * both over CLOUD_HANDOVER_MS
+   * When that ended in the 3D view, where the cloud eases from full strength
+   * to the one it is drawn at, dimmed for the lines that come back, over
+   * CLOUD_HANDOVER_MS (0 while it does not); on the flat map it hands over
+   * to the heatmap (see sync)
    */
-  let handing = false;
   let easing = 0;
   /**
    * The time the heat is drawn up to: the clock of growHeatCloud, or the
@@ -427,16 +425,17 @@ export function followHeatCloud(app: MapApp): void {
     wanted() && (app.forcedHeatCloud || showsHeat(app));
 
   /**
-   * When Wrapped's cloud began to hand the dialog's map over to the flat
-   * heatmap (see sync), 0 while it does not: it fades out over
+   * When the cloud began to hand the map over to the flat heatmap (see
+   * sync), Wrapped's the dialog's, 0 while it does not: it fades out over
    * CLOUD_HANDOVER_MS, drawn as it was, over the heatmap, which shows at
    * once and has the time to cut its tiles. Taken off at once, it left
    * the map without heat for the frames those took.
    */
   let leaving = 0;
   let left: ReturnType<typeof setTimeout> | undefined;
-  /** Wrapped's cloud was on as the store last changed */
+  /** Wrapped's cloud was on, and Wrapped open, as the store last changed */
   let wasForced = false;
+  let wasWrapped = false;
 
   const style = (): HeatCloudStyle | null => {
     if (!shown() && !leaving) return null;
@@ -598,10 +597,7 @@ export function followHeatCloud(app: MapApp): void {
     },
     level,
     grow: (to, zoom) => {
-      if (!to && clock) {
-        if (app.threeDVisible) easing = performance.now();
-        else handing = true;
-      }
+      if (!to && clock && app.threeDVisible) easing = performance.now();
       clock = to;
       aimed = zoom;
       sync();
@@ -694,13 +690,22 @@ export function followHeatCloud(app: MapApp): void {
     // Wrapped's cloud hands its map over to the flat heatmap as its intro
     // ends (ui/wrappedIntro.ts), fading out over it, unless the 3D view
     // keeps a cloud there, and so does the cloud of the intro of a link
-    // to shared flights on the flat map. A close takes it off at once:
-    // the page's map shows the user's own heat.
+    // to shared flights on the flat map, and the page's own as the 3D view
+    // or the replay of all flights ends, while the heatmap is what shows
+    // after it. A close of Wrapped takes it off at once: the page's map
+    // shows the user's own heat.
     const forced = app.forcedHeatCloud;
-    if (forced || wanted() || !(app.wrappedVisible || handing)) {
+    const wrapped = app.wrappedVisible;
+    // Whether it was there as the store last changed
+    const was = app.heatCloud;
+    const own =
+      (was || leaving) &&
+      showsHeat(app) &&
+      !(wasWrapped || wasForced || app.replayActive || broken);
+    if (forced || wanted() || !(wrapped || own)) {
       clearTimeout(left);
       leaving = 0;
-    } else if ((wasForced || handing) && drawn) {
+    } else if (was && drawn) {
       leaving = performance.now();
       left = setTimeout(() => {
         leaving = 0;
@@ -708,7 +713,7 @@ export function followHeatCloud(app: MapApp): void {
       }, CLOUD_HANDOVER_MS);
     }
     wasForced = forced;
-    handing = false;
+    wasWrapped = wrapped;
     place();
     // The flat heatmap steps aside while the layer is there to draw
     app.heatCloud = wanted();

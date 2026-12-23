@@ -558,6 +558,10 @@ describe("ReplayManager display", () => {
         point: 1,
       });
       replayManager.state.lastBearing = 45;
+      replayManager.state.headingTail = {
+        path: replayManager.state.segments[0]!.path_id,
+        at: [48.15, 16.15],
+      };
       replayManager.state.currentTime = 65;
       const iconDiv = airplane()
         .getElement()

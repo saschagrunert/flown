@@ -208,6 +208,35 @@ test("an Escape in a select of the cross-section keeps its line in the phone lay
   await expect(panel).toBeHidden();
 });
 
+test("a line drawn low on a phone held sideways stays in sight @desktop", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 932, height: 370 });
+  await gotoApp(page);
+  await page.evaluate(() => {
+    window.mapApp!.toggleCrossSection();
+  });
+  const panel = page.locator("#cross-section");
+  await expect(panel.locator(".section-hint")).toBeVisible();
+  const top = (await panel.boundingBox())!.y;
+
+  // Just above the panel, which grows over it with the chart
+  await page.mouse.click(280, top - 16);
+  await page.mouse.click(560, top - 30);
+
+  await expect(panel.locator(".section-plot")).toBeVisible();
+  const handles = page.locator(".section-handle");
+  await expect(handles).toHaveCount(2);
+  for (const handle of await handles.all()) await handle.click({ trial: true });
+  const grown = (await panel.boundingBox())!.y;
+  expect(grown).toBeLessThan(top);
+  for (const handle of await handles.all()) {
+    const box = (await handle.boundingBox())!;
+    expect(box.y).toBeGreaterThan(0);
+    expect(box.y + box.height).toBeLessThan(grown);
+  }
+});
+
 test("its controls stay in the window at 400% zoom @desktop", async ({
   page,
 }) => {

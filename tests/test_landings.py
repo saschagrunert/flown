@@ -599,6 +599,31 @@ class TestTheRules:
             found = _detect(_landing_on(ends[flown], 322.0), field_index())
             assert found.touchdowns == [("EDAU", "30")]
 
+    def test_a_parallel_strip_beyond_the_touchdown_does_not_take_it(self):
+        """A grass strip that begins 1 km past the threshold, 60 m to the
+        right, and a track that is nearer to its centreline (regression)."""
+        # 1.5 km through the reference point, and 0.7 km 1 km further west
+        north = 50.0 + 60 / 111_320
+        field = FIELD._replace(
+            runways=(
+                *_strip(50.0, 8.0, 90, 1500, True),
+                *(
+                    end._replace(designator=f"{end.designator}{side}")
+                    for end, side in zip(
+                        _strip(north, 7.9916, 90, 700, True), "LR", strict=True
+                    )
+                ),
+            )
+        )
+        flight = Flight(lat=north, lon=8.0565, alt_ft=LOGGED_GROUND_FT + 750)
+        flight.leg(90, 70, -500).stop()
+        # On the strip itself it is the strip's
+        on_strip = Flight(lat=north, lon=8.0420, alt_ft=LOGGED_GROUND_FT + 750)
+        on_strip.leg(90, 70, -500).stop()
+
+        assert _detect(flight, FieldIndex([field])).touchdowns == [("EXMP", "27")]
+        assert _detect(on_strip, FieldIndex([field])).touchdowns == [("EXMP", "27R")]
+
     @pytest.mark.parametrize(
         ("placed", "strip_lon", "strip_placed"),
         [

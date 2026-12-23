@@ -45,13 +45,17 @@ describe("wrappedHtml", () => {
       airport_names: ["EDDF", "EDDH"],
       num_aircraft: 2,
       aircraft_list: [],
-      max_altitude_m: 11000,
-      max_altitude_ft: 36090,
+      max_altitude_ft: 36089.5,
       max_groundspeed_knots: 450,
+      total_flight_time_seconds: 445500,
     };
 
     it("generates stats HTML without timing data", () => {
-      const html = generateStatsHtml(mockYearStats, mockFilteredStats, false);
+      const html = generateStatsHtml(mockYearStats, {
+        ...mockFilteredStats,
+        total_flight_time_seconds: 0,
+        max_groundspeed_knots: 0,
+      });
 
       expect(html).toContain('<div class="stat-card">');
       expect(html).toContain('<div class="stat-value">42</div>');
@@ -65,9 +69,9 @@ describe("wrappedHtml", () => {
       expect(html).toContain(
         '<div class="stat-label">Distance</div><div class="stat-alt">22,864.2 km</div>',
       );
-      // 11000 m in feet, grouped, with the unit in its own element
+      // Grouped, with the unit in its own element
       expect(html).toContain(
-        '<div class="stat-value">36,089<span class="stat-unit">ft</span></div>',
+        '<div class="stat-value">36,090<span class="stat-unit">ft</span></div>',
       );
       expect(html).toContain(
         '<div class="stat-label">Max altitude</div><div class="stat-alt">11,000 m above sea level</div>',
@@ -79,7 +83,7 @@ describe("wrappedHtml", () => {
     });
 
     it("generates stats HTML with timing data", () => {
-      const html = generateStatsHtml(mockYearStats, mockFilteredStats, true);
+      const html = generateStatsHtml(mockYearStats, mockFilteredStats);
 
       expect(html).toContain(
         '123<span class="stat-unit">h</span> 45<span class="stat-unit">min</span>',
@@ -94,7 +98,7 @@ describe("wrappedHtml", () => {
     });
 
     it("leaves out the altitude card without statistics", () => {
-      const html = generateStatsHtml(mockYearStats, null, false);
+      const html = generateStatsHtml(mockYearStats, null);
 
       expect(html).toContain("42");
       expect(html).not.toContain("Max altitude");
@@ -104,27 +108,24 @@ describe("wrappedHtml", () => {
     it("leaves out the altitude card when no path has an altitude", () => {
       const withoutAltitude: FilteredStatistics = {
         ...mockFilteredStats,
-        max_altitude_m: undefined,
+        max_altitude_ft: undefined,
       };
 
-      const html = generateStatsHtml(mockYearStats, withoutAltitude, false);
+      const html = generateStatsHtml(mockYearStats, withoutAltitude);
 
       expect(html).not.toContain("Max altitude");
     });
 
-    it("handles missing max_groundspeed_knots", () => {
-      const statsWithoutGroundspeed: FilteredStatistics = {
+    it("leaves out the flight time alone where only that is unknown (regression)", () => {
+      // The file gave when the flight began and ended, but no time per
+      // point: the card said 0 min
+      const html = generateStatsHtml(mockYearStats, {
         ...mockFilteredStats,
-        max_groundspeed_knots: undefined,
-      };
+        total_flight_time_seconds: 0,
+      });
 
-      const html = generateStatsHtml(
-        mockYearStats,
-        statsWithoutGroundspeed,
-        true,
-      );
-
-      expect(html).toContain('0<span class="stat-unit">kt</span>');
+      expect(html).not.toContain("Flight time");
+      expect(html).toContain('450<span class="stat-unit">kt</span>');
     });
 
     it("formats distance like the statistics panel", () => {
@@ -133,7 +134,7 @@ describe("wrappedHtml", () => {
         total_distance_nm: 9999.999,
       };
 
-      const html = generateStatsHtml(stats, mockFilteredStats, false);
+      const html = generateStatsHtml(stats, mockFilteredStats);
 
       // One decimal and grouped digits, so the card and the panel agree
       expect(html).toContain("10,000.0");

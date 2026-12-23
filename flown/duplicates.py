@@ -8,9 +8,12 @@ every statistic. Two recordings are of one flight when, with the clock of
 one moved against the other's, they overlap in time by more than half of
 the shorter one, and at the times they share they are in the same place
 (``same_flight``). One of them is left out, with a warning that names both
-files: the one that does not name the aircraft, when only one does (a phone
+files. A recording that holds a part of the flight never replaces the one
+that holds more of it (``_MAX_LOST``). Of two that hold about the same, the
+one that does not name the aircraft is left out, when only one does (a phone
 log without a registration, next to the file of the panel GPS), and
-otherwise the one with fewer points (the coarser recording).
+otherwise the one with fewer points (the coarser recording). A recording
+that stays without naming the aircraft takes its name from the one left out.
 
 Only recordings with timed points are compared; a line without times has
 nothing to tell two flights over the same route apart. Two recordings on
@@ -37,20 +40,21 @@ from array import array
 from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from heapq import merge
 from math import ceil, cos, floor, nan, radians, sqrt
+from operator import itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from .cache import CACHE_DIR, load_entry, source_fingerprint, store_entry
-from .constants import MAX_KM_PER_SECOND
+from .constants import MAX_KM_PER_SECOND, METERS_TO_FEET
 from .date_tokens import near_jan_first
-from .geometry import KM_PER_DEGREE, haversine_distance
+from .geometry import KM_PER_DEGREE, gains_quickly, haversine_distance
 from .logger import logger
 from .path_content import aircraft_known, without_paths
+from .spikes import altitude_spikes, smoothed_altitudes
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from .types import FlightPath, FlightPathGroup, PathMetadata
 
@@ -70,6 +74,13 @@ MIN_TIME_OVERLAP = 0.5
 DUPLICATE_DISTANCE_KM = 0.3
 _MOMENTS = 20
 _MAX_APART = _MOMENTS // 10
+# A recording gives way to the others of its flight when they miss no more
+# than this part of the time it was in motion: a logger started after the
+# takeoff, or stopped before the landing. Where they miss more, leaving it
+# out would take miles, airports or a whole flight off the site. A drive to
+# the field or home from it is no time in motion (see _Timed.in_motion): the
+# log of a phone left on would replace the clean recording for it.
+_MAX_LOST = 0.1
 
 # DUPLICATE_DISTANCE_KM in degrees of latitude, the size of the cells the
 # lines between the fixes of a recording are indexed in, at points along
@@ -134,7 +145,7 @@ _ENDS_SHARE = 0.15
 # holds the places of the paths in their year and nothing of them.
 OVERLAPS_CACHE_DIR = CACHE_DIR / "overlaps"
 # Bump whenever what an entry holds changes
-_OVERLAPS_FORMAT = 2
+_OVERLAPS_FORMAT = 3
 # The modules whose code decides which recordings are of one flight
 _OVERLAPS_MODULES = (
     "constants",
@@ -144,6 +155,7 @@ _OVERLAPS_MODULES = (
     "geometry",
     "helpers",
     "path_content",
+    "spikes",
     "types",
 )
 # The metadata of a path the comparison reads (see _one_file, _two_aircraft
@@ -179,6 +191,7 @@ class _Timed:
     times: list[float]
     lats: list[float]
     lons: list[float]
+    alts: list[float | None]
     # Whether the clock is the real one: an obfuscated file starts its
     # flight at midnight on January 1st, and so a recording that starts in
     # the days after it may have any clock (see _clock_known)
@@ -211,13 +224,19 @@ class _Timed:
 
     @classmethod
     def of(cls, path: FlightPath) -> _Timed | None:
+        # Not by the altitude, which may be None
         points = sorted(
-            (point.ts, point.lat, point.lon) for point in path if point.ts is not None
+            (
+                (point.ts, point.lat, point.lon, point.alt)
+                for point in path
+                if point.ts is not None
+            ),
+            key=itemgetter(0, 1, 2),
         )
         if len(points) < 2 or points[-1][0] <= points[0][0]:
             return None
-        times, lats, lons = (list(column) for column in zip(*points, strict=True))
-        return cls(times, lats, _unwrapped(lons), _clock_known(times[0]))
+        times, lats, lons, alts = (list(column) for column in zip(*points, strict=True))
+        return cls(times, lats, _unwrapped(lons), alts, _clock_known(times[0]))
 
     @property
     def middle_lon(self) -> float:
@@ -275,10 +294,14 @@ class _Timed:
             self._moving = self._find_moving()
         return self._moving
 
-    def _find_moving(self) -> _Timed | None:
+    def _fast(self) -> Iterator[tuple[int, int]]:
+        """The fixes from which it went faster than ``_MOVING_KM_PER_S``.
+
+        By their indices, each with that of the fix it is measured to,
+        ``_MOVING_WINDOW_S`` later.
+        """
         times, lats, lons = self.times, self.lats, self.lons
         speed = _MOVING_KM_PER_S / KM_PER_DEGREE
-        first = last = None
         later = 0
         for index, time in enumerate(times):
             while later < len(times) and times[later] < time + _MOVING_WINDOW_S:
@@ -288,14 +311,85 @@ class _Timed:
             north = lats[later] - lats[index]
             east = (lons[later] - lons[index]) * self.lon_scale
             if north * north + east * east > (speed * (times[later] - time)) ** 2:
-                if first is None:
-                    first = index
-                last = later
+                yield index, later
+
+    def _find_moving(self) -> _Timed | None:
+        first = last = None
+        for index, later in self._fast():
+            if first is None:
+                first = index
+            last = later
         if first is None or last is None:
             return None
-        end = last + 1
+        part = slice(first, last + 1)
         return _Timed(
-            times[first:end], lats[first:end], lons[first:end], self.clock_known
+            self.times[part],
+            self.lats[part],
+            self.lons[part],
+            self.alts[part],
+            self.clock_known,
+        )
+
+    def in_motion(self) -> list[tuple[float, float]]:
+        """The times it was in motion, from fix to fix.
+
+        Without the stops ``moving`` keeps: a phone log that ran over two
+        flights stood on the ground between them. And without the fast
+        stretches before the first one that climbs or sinks like an aircraft
+        and after the last: a phone log left on follows the car home. Where
+        none does (a log of the cruise alone, or without altitudes), all count.
+        """
+        stretches: list[list[tuple[int, int]]] = []
+        for index, later in self._fast():
+            if not stretches or stretches[-1][-1][0] != index - 1:
+                stretches.append([])
+            stretches[-1].append((index, later))
+        # With the glitches where nothing climbs without them: of a low flight
+        # with few fixes the smoothing can take the climb itself for one
+        for heights in (self._smoothed_heights(), self._heights()):
+            flown = [
+                place
+                for place, stretch in enumerate(stretches)
+                if self._climbs_or_sinks(heights, stretch[0][0], stretch[-1][1])
+            ]
+            if flown:
+                stretches = stretches[flown[0] : flown[-1] + 1]
+                break
+        times = self.times
+        return [
+            (times[index], times[index + 1])
+            for stretch in stretches
+            for index, _ in stretch
+        ]
+
+    def _heights(self) -> dict[int, float]:
+        """The altitudes by the index of their fix."""
+        return {index: alt for index, alt in enumerate(self.alts) if alt is not None}
+
+    def _smoothed_heights(self) -> dict[int, float]:
+        """``_heights`` without the glitches of the logger (see
+        ``spikes.altitude_spikes``): one of them on a level road would pass
+        for a climb."""
+        known = self._heights()
+        alts = list(known.values())
+        spikes = altitude_spikes(
+            [alt * METERS_TO_FEET for alt in alts],
+            [self.times[index] for index in known],
+        )
+        return dict(zip(known, smoothed_altitudes(alts, spikes), strict=True))
+
+    def _climbs_or_sinks(
+        self, heights: Mapping[int, float], first: int, last: int
+    ) -> bool:
+        """Whether it did between two fixes, faster than most cars do: a road
+        that climbs 2 percent at 100 km/h for three minutes passes as well."""
+        part = [
+            (self.times[index], heights[index])
+            for index in range(first, last + 1)
+            if index in heights
+        ]
+        return gains_quickly(part) or gains_quickly(
+            [(time, -alt) for time, alt in part]
         )
 
     def time_near(self, lat: float, lon: float) -> float | None:
@@ -601,8 +695,9 @@ def _one_flight(
     second: _Timed,
     one_clock: bool = False,
     two_aircraft: bool = False,
-) -> bool:
-    """Whether two recordings are of one flight.
+) -> float | None:
+    """How far the clock of ``second`` runs ahead of the clock of ``first``
+    where the two recordings are of one flight, None where they are not.
 
     Two real clocks agree, or are off by what real clocks are off by (see
     ``_real_clock_shift``): the recordings are compared as they are, then
@@ -617,16 +712,16 @@ def _one_flight(
     circuit an hour apart line up as well as one flight on two clocks.
     """
     if two_aircraft:
-        return False
+        return None
     real_clocks = first.clock_known and second.clock_known
     if real_clocks:
         if _apart_in_time(first, second):
-            return False
+            return None
         if same_flight(first, second):
-            return True
+            return 0.0
     first_moving, second_moving = first.moving(), second.moving()
     if first_moving is None or second_moving is None:
-        return False
+        return None
     south, north, west, east = first_moving.box
     box = second_moving.box
     # The two boxes on one copy of the world, should either cross the line
@@ -635,19 +730,20 @@ def _one_flight(
         - second_moving.middle_lon
     )
     if box[0] > north or box[1] < south or box[2] + turn > east or box[3] + turn < west:
-        return False
+        return None
     # The moments are spread over the shorter one, most of which the other
     # one shares if they are of one flight
     shorter, longer = sorted(
         (first_moving, second_moving), key=lambda recording: recording.duration
     )
     if real_clocks and not _clocks_may_line_up(shorter, longer, one_clock):
-        return False
-    return any(
-        same_flight(shorter, longer, shift, _LINED_UP_DISTANCE_KM)
-        for shift in _clock_shifts(shorter, longer)
-        if not real_clocks or _real_clock_shift(shift, shorter, longer, one_clock)
-    )
+        return None
+    for shift in _clock_shifts(shorter, longer):
+        if real_clocks and not _real_clock_shift(shift, shorter, longer, one_clock):
+            continue
+        if same_flight(shorter, longer, shift, _LINED_UP_DISTANCE_KM):
+            return shift if shorter is first_moving else -shift
+    return None
 
 
 def _one_file(first: PathMetadata, second: PathMetadata) -> bool:
@@ -692,21 +788,25 @@ def _names(metadata: Sequence[PathMetadata], *indices: int) -> list[str]:
 def drop_overlapping_paths(
     paths_by_year: Mapping[int, list[int]],
     all_path_groups: FlightPathGroup,
-    all_path_metadata: Sequence[PathMetadata],
+    all_path_metadata: list[PathMetadata],
     exported: Mapping[int, object],
 ) -> dict[int, list[int]]:
     """Leave out every exported path that records a flight another one does.
 
     ``exported`` holds the indices of the exported paths (see
     ``path_content.exported_contents``). Of two recordings of one flight
-    the one that names the aircraft stays: its registration first, then its
-    type (see ``aircraft_known``). Of two that name as much, the one with
-    more points stays, and of two with as many the first in input order, so
-    the choice does not depend on the order they are compared in. Every
+    the one that holds more of it stays, and where they hold about the same
+    (``_MAX_LOST``) the one that names the aircraft: its registration first,
+    then its type (see ``aircraft_known``). Of two that name as much, the
+    one with more points stays, and of two with as many the one whose points
+    sort first, so the choice depends neither on the order of the input nor
+    on the order they are compared in (see ``_pair_recordings``). One that
+    stays without naming the aircraft takes the name of the one it replaces:
+    its entry in ``all_path_metadata`` is replaced (``_name_aircraft``). Every
     recording of a year is compared with every other one: those on real
     clocks by time, and the others with every one whose area they touch
     (see the module). Two on real clocks that are further apart in time
-    than two real clocks are off by are not compared at all: the kept ones
+    than two real clocks are off by are not compared at all: the earlier ones
     are gone through in the order they started, and one that ended long
     before a recording on a real clock started did so before every later
     one. Then the recordings around each New Year are compared: two
@@ -745,8 +845,7 @@ def drop_overlapping_paths(
     for year, indices in compared.items():
         found = _kept_pairs(digests[year], indices)
         if found is None:
-            found = []
-            _pair_recordings(timed(year), all_path_metadata, found, dropped)
+            found = _pair_recordings(timed(year), all_path_metadata)
             _keep_pairs(digests[year], indices, found)
         dropped.update(drop for drop, _ in found)
         pairs.extend(found)
@@ -759,27 +858,32 @@ def drop_overlapping_paths(
         )
         found = _kept_pairs(key, indices)
         if found is None:
-            found = []
             around = _around_new_year(timed(year), timed(year + 1), year + 1, dropped)
-            if around:
-                _pair_recordings(around, all_path_metadata, found, dropped)
+            found = _pair_recordings(around, all_path_metadata) if around else []
             _keep_pairs(key, indices, found)
         dropped.update(drop for drop, _ in found)
         pairs.extend(found)
+    kept_for: dict[int, list[int]] = {}
     for drop, keep in pairs:
+        kept_for.setdefault(drop, []).append(keep)
+    for drop, keeps in kept_for.items():
+        skipped, *stay = _names(all_path_metadata, drop, *keeps)
         logger.warning(
             "Skipping a flight in %s: the same flight as in %s, recorded twice",
-            *_names(all_path_metadata, drop, keep),
+            skipped,
+            " and ".join(dict.fromkeys(stay)),
         )
+    _name_aircraft(pairs, all_path_metadata)
     return without_paths(paths_by_year, dropped, exported)
 
 
 def _input_order(indices: Sequence[int]) -> list[int]:
     """The places in ``indices``, from the first path in input order on.
 
-    The comparison reads the order of the paths in the input (of two alike
-    the first stays) and nothing else of their indices, so an entry kept by
-    the places of its paths holds for the same paths under other indices.
+    The comparison reads the order of the paths in the input (of two with
+    the same points the first stays) and nothing else of their indices, so
+    an entry kept by the places of its paths holds for the same paths under
+    other indices.
     """
     return sorted(range(len(indices)), key=indices.__getitem__)
 
@@ -794,8 +898,8 @@ def _year_key(
     """A digest of everything the comparison of a year reads of its inputs.
 
     The code that compares, the exported paths of the year in their order
-    with the metadata it looks at, and their points with their times to the
-    last bit: two builds that compare the same have the same digest.
+    with the metadata it looks at, and their points with their altitudes and
+    times to the last bit: two builds that compare the same have the same digest.
     """
     digest = hashlib.blake2b(
         f"{_OVERLAPS_FORMAT}:{fingerprint}:{year}".encode(), digest_size=16
@@ -814,7 +918,14 @@ def _year_key(
     for index in indices:
         values = array("d")
         for point in all_path_groups[index]:
-            values.extend((point.lat, point.lon, nan if point.ts is None else point.ts))
+            values.extend(
+                (
+                    point.lat,
+                    point.lon,
+                    nan if point.alt is None else point.alt,
+                    nan if point.ts is None else point.ts,
+                )
+            )
         digest.update(len(values).to_bytes(8, "little"))
         digest.update(values.tobytes())
     return digest.hexdigest()
@@ -900,22 +1011,136 @@ def _around_new_year(
     return ending | starting
 
 
+def _name_aircraft(
+    pairs: Sequence[tuple[int, int]], all_path_metadata: list[PathMetadata]
+) -> None:
+    """Give a recording that stays the aircraft one it replaces names.
+
+    A complete phone log stays rather than a part of the flight from the
+    panel GPS, whose file says which aircraft flew. Not where those it
+    replaces name two aircraft: it ran over a flight of each.
+    """
+    replaced: dict[int, list[PathMetadata]] = {}
+    for drop, keep in pairs:
+        replaced.setdefault(keep, []).append(all_path_metadata[drop])
+    for keep, others in replaced.items():
+        kept = all_path_metadata[keep]
+        named = min(others, key=aircraft_known)
+        if aircraft_known(named) >= aircraft_known(kept) or any(
+            _two_aircraft(named, other) for other in others
+        ):
+            continue
+        # A copy, as the caller may hold the entry elsewhere
+        kept = kept.copy()
+        kept["aircraft_registration"] = named.get("aircraft_registration")
+        kept["aircraft_type"] = named.get("aircraft_type") or kept.get("aircraft_type")
+        all_path_metadata[keep] = kept
+
+
 def _pair_recordings(
+    timed: Mapping[int, _Timed], all_path_metadata: Sequence[PathMetadata]
+) -> list[tuple[int, int]]:
+    """The recordings among ``timed`` to leave out, each with one that stays.
+
+    One left out for two that stay (a phone log over two flights, each with
+    a file of its own) is paired with both. First goes, from the one that
+    says least on, every recording the others hold nearly all of (see
+    ``_covered``). Of those that are of one flight still, neither holding
+    the other (the first and the last two thirds of a flight), the one that
+    was in motion longer stays. So a part of a flight never replaces the
+    whole, and one left out for a recording that then went itself is back
+    unless another that stays is of the same flight.
+    """
+    # The one that says most of the aircraft and the way first
+    ranked = sorted(
+        timed,
+        key=lambda index: (
+            aircraft_known(all_path_metadata[index]),
+            -len(timed[index].times),
+            timed[index].times,
+            timed[index].lats,
+            timed[index].lons,
+            index,
+        ),
+    )
+    shifts = _same_flights(timed, all_path_metadata, ranked)
+    motion = {index: timed[index].in_motion() for index in ranked if index in shifts}
+    longest = sorted(
+        motion, key=lambda index: -sum(end - begin for begin, end in motion[index])
+    )
+    covered: set[int] = set()
+    for index in reversed(motion):
+        # The longest first, and no two of one flight: the first and the
+        # last two thirds of a flight do not both stay for the whole
+        others: list[int] = []
+        for other in longest:
+            if (
+                other in shifts[index]
+                and other not in covered
+                and shifts[other].keys().isdisjoint(others)
+            ):
+                others.append(other)
+        spans = [
+            (
+                timed[other].times[0] - shifts[index][other],
+                timed[other].times[-1] - shifts[index][other],
+            )
+            for other in others
+        ]
+        if spans and _covered(motion[index], spans):
+            covered.add(index)
+    kept: set[int] = set()
+    for index in sorted(longest, key=covered.__contains__):
+        if shifts[index].keys().isdisjoint(kept):
+            kept.add(index)
+    return [
+        (index, other)
+        for index in sorted(shifts)
+        if index not in kept
+        for other in sorted(kept.intersection(shifts[index]))
+    ]
+
+
+def _covered(
+    motion: Sequence[tuple[float, float]], spans: Sequence[tuple[float, float]]
+) -> bool:
+    """Whether other recordings hold nearly all of the time one was in motion.
+
+    ``motion`` are those times (see ``_Timed.in_motion``) and ``spans`` the
+    first and the last moment of the others, all on one clock. All but
+    ``_MAX_LOST`` of the time is nearly all of it.
+    """
+    in_order = sorted(spans)
+    flown = held = 0.0
+    for begin, end in motion:
+        flown += end - begin
+        position = begin
+        for first, last in in_order:
+            start, stop = max(first, position), min(last, end)
+            if stop > start:
+                held += stop - start
+                position = stop
+    return held >= (1 - _MAX_LOST) * flown
+
+
+def _same_flights(
     timed: Mapping[int, _Timed],
     all_path_metadata: Sequence[PathMetadata],
-    pairs: list[tuple[int, int]],
-    dropped: set[int],
-) -> None:
-    """Add the recordings of one flight among ``timed`` to ``pairs``.
+    ranked: Sequence[int],
+) -> dict[int, dict[int, float]]:
+    """The recordings of the same flight as each, where there is one.
 
-    The one dropped of each pair goes into ``dropped`` as well; no
-    recording is compared with one in it. The recordings lose their cells
-    again: held for every year until the last one was compared, those of a
-    thousand flights took 1 GB, most of the peak of a build.
+    With how far the clock of the other runs ahead (see ``_one_flight``).
+    The recordings lose their cells again: held for every year until the
+    last one was compared, those of a thousand flights took 1 GB, most of
+    the peak of a build.
     """
+    shifts: dict[int, dict[int, float]] = {}
     # The order the recordings started in, and a recording's place in it
-    started = {index: (recording.times[0], index) for index, recording in timed.items()}
-    # The kept recordings, each in the order they started: those on
+    started = {
+        index: (timed[index].times[0], place) for place, index in enumerate(ranked)
+    }
+    # The recordings so far, each in the order they started: those on
     # real clocks, of which the first ``open_from`` ended too long ago
     # for any later one on a real clock, and the others
     real: list[int] = []
@@ -930,30 +1155,20 @@ def _pair_recordings(
                 > _MAX_CLOCK_OFFSET_S
             ):
                 open_from += 1
-            candidates = merge(other_clocks, real[open_from:], key=started.__getitem__)
+            candidates = [*other_clocks, *real[open_from:]]
         else:
-            candidates = merge(other_clocks, real, key=started.__getitem__)
-        for other in list(candidates):
-            if other in dropped or not _one_flight(
+            candidates = other_clocks + real
+        for other in candidates:
+            shift = _one_flight(
                 timed[other],
                 recording,
                 _one_file(all_path_metadata[other], all_path_metadata[index]),
                 _two_aircraft(all_path_metadata[other], all_path_metadata[index]),
-            ):
-                continue
-            keep, drop = sorted(
-                (other, index),
-                key=lambda i: (
-                    aircraft_known(all_path_metadata[i]),
-                    -len(timed[i].times),
-                    i,
-                ),
             )
-            dropped.add(drop)
-            pairs.append((drop, keep))
-            if drop == index:
-                break
-        if index not in dropped:
-            (real if recording.clock_known else other_clocks).append(index)
+            if shift is not None:
+                shifts.setdefault(other, {})[index] = shift
+                shifts.setdefault(index, {})[other] = -shift
+        (real if recording.clock_known else other_clocks).append(index)
     for recording in timed.values():
         recording.forget_index()
+    return shifts

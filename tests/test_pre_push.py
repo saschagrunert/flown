@@ -590,6 +590,7 @@ class TestRefNames:
             "refs/heads/flight-1430z",
             "refs/heads/flights-260101_1430",
             "refs/heads/christmas-flight",
+            "refs/heads/flight-1755350000",
         ],
     )
     def test_refuses_a_branch_with_a_compact_date(self, repo, branch, capsys):
@@ -597,6 +598,28 @@ class TestRefNames:
         lines = [f"refs/heads/x {sha} {branch} {pre_push.ZERO_SHA}"]
         assert run_check(repo, lines) == 1
         assert f"ref {branch}: " in capsys.readouterr().err
+
+    def test_warns_of_a_possible_date_in_a_name_or_a_message(self, repo, capsys):
+        """As in the name of a file, which refuses nothing either."""
+        sha = commit(repo, {"data/2.kml": CLEAN_KML}, "Add the August tour 2026")
+        name = "refs/heads/august-tour-2026"
+        lines = [
+            f"refs/heads/x {sha} {name} {pre_push.ZERO_SHA}",
+            tag_of(repo, "trip1", "Let 16. kolovoza 2026"),
+        ]
+        assert run_check(repo, lines) == 0
+        err = capsys.readouterr().err
+        assert "Possible dates to look at (not refused):" in err
+        assert f"  {sha[:7]} commit message: August tour 2026\n" in err
+        assert f"  ref {name}: august-tour-2026\n" in err
+        assert "  tag trip1 message: 16. kolovoza 2026\n" in err
+        assert "Push refused" not in err
+
+    def test_no_possible_date_in_the_name_of_a_branch_of_code(self, repo, capsys):
+        sha = commit(repo, {"README.md": "x"}, "Plan the August tour 2026")
+        lines = [f"refs/heads/x {sha} refs/heads/august-tour-2026 {pre_push.ZERO_SHA}"]
+        assert run_check(repo, lines) == 0
+        assert capsys.readouterr().err == ""
 
     def test_refuses_a_dated_branch_with_flights_outside_data(self, repo):
         sha = commit(repo, {"flights/2.kml": CLEAN_KML})
@@ -802,6 +825,12 @@ class TestCheckRange:
         sha = commit(repo, {"data/2.kml": CLEAN_KML}, "Add flight 16082026")
         assert pre_push.check_range(repo, base, sha) == 1
         assert f"{sha[:7]} commit message: 16082026" in capsys.readouterr().err
+
+    def test_refuses_a_unix_time_in_a_message(self, repo, capsys):
+        base = git(repo, "rev-parse", "HEAD")
+        sha = commit(repo, {"data/2.kml": CLEAN_KML}, "Add flight 1755350000")
+        assert pre_push.check_range(repo, base, sha) == 1
+        assert f"{sha[:7]} commit message: 1755350000" in capsys.readouterr().err
 
     def test_lists_possible_dates_apart_after_the_refusal(self, repo, capsys):
         """A warning is no refusal: its own block, after the refusal, with

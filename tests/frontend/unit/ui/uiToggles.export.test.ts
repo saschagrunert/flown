@@ -18,6 +18,7 @@ import {
   UIToggles,
 } from "../../../../flown/frontend/ui/uiToggles";
 import {
+  CANVAS_HIDDEN_MESSAGE,
   EXPORT_SHARE_FRAME_MS,
   EXPORT_SHARE_WAIT_MS,
   MAX_CANVAS_PIXELS,
@@ -278,12 +279,19 @@ describe("UIToggles export and share", () => {
   });
 
   describe("exportMap", () => {
+    /** What the page reads of a canvas: the black it filled it with */
+    const getImageData = vi.fn<() => { data: number[] }>();
     let clickSpy: AnyMock;
     let createObjectURL: AnyMock;
     let revokeObjectURL: AnyMock;
 
     beforeEach(() => {
       vi.useFakeTimers();
+      getImageData.mockReturnValue({ data: [0, 0, 0, 255, 0, 0, 0, 255] });
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+        fillRect: vi.fn(),
+        getImageData,
+      } as unknown as CanvasRenderingContext2D);
       clickSpy = vi
         .spyOn(HTMLAnchorElement.prototype, "click")
         .mockImplementation(() => {});
@@ -453,6 +461,7 @@ describe("UIToggles export and share", () => {
           fillText,
           fillRect: vi.fn(),
           drawImage: vi.fn(),
+          getImageData,
         } as unknown as CanvasRenderingContext2D);
         vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
           "data:image/jpeg;base64,aGVsbG8=",
@@ -541,6 +550,43 @@ describe("UIToggles export and share", () => {
       });
 
       it.each([
+        ["heat-legend", null],
+        ["altitude-legend", "Colours: altitude, 0 ft to 9,800 ft"],
+        ["airspeed-legend", "Colours: groundspeed, ≤ 8 kt to ≥ 144 kt"],
+      ])(
+        "says what the colours of the map stand for: %s",
+        async (shown, text) => {
+          // As in map_template.html; hidden by its style while Wrapped is open
+          const legend = (id: string, title: string, ends: string[]) =>
+            `<div id="${id}" class="color-legend" style="display:none"${id === shown ? "" : " hidden"}>` +
+            `<div class="legend-title">${title}</div><div class="labels">` +
+            `<span>${ends[0]}</span><span>median</span><span>${ends[1]}</span></div></div>`;
+          el("map").insertAdjacentHTML(
+            "beforeend",
+            legend("altitude-legend", "Altitude", [
+              "0 ft\n(0 m)",
+              "9,800 ft\n(2,987 m)",
+            ]) +
+              legend("airspeed-legend", "Groundspeed", [
+                "≤ <span>8 kt\n(15 km/h)</span>",
+                "≥ <span>144 kt\n(267 km/h)</span>",
+              ]) +
+              legend("heat-legend", "Time spent", ["Less", "More"]),
+          );
+          await exportPoster(
+            asMapApp(app),
+            Date.now(),
+            new AbortController().signal,
+          );
+          expect(
+            fillText.mock.calls
+              .map(([t]) => t)
+              .filter((t) => t.startsWith("Colours")),
+          ).toEqual(text ? [text] : []);
+        },
+      );
+
+      it.each([
         ["all", "2026 · Flights from EDAQ"],
         ["D-EAGJ", "2026 · D-EAGJ · Flights from EDAQ"],
       ])(
@@ -583,6 +629,36 @@ describe("UIToggles export and share", () => {
         await result;
         expect(share).toHaveBeenCalledTimes(1);
         expect(toast()?.textContent).toBe("Poster shared");
+      });
+
+      it("saves no poster where the browser hides the pixels, and says why", async () => {
+        getImageData.mockReturnValue({ data: [201, 14, 96, 77] });
+
+        await exportPoster(
+          asMapApp(app),
+          Date.now(),
+          new AbortController().signal,
+        );
+
+        expect(clickSpy).not.toHaveBeenCalled();
+        expect(toast()?.textContent).toBe(CANVAS_HIDDEN_MESSAGE);
+      });
+
+      it("says nothing when the visitor closes the share sheet", async () => {
+        const abort = new Error("cancelled");
+        abort.name = "AbortError";
+        const share = shareSheet();
+        share.mockRejectedValue(abort);
+
+        await exportPoster(
+          asMapApp(app),
+          Date.now(),
+          new AbortController().signal,
+        );
+
+        expect(share).toHaveBeenCalledTimes(1);
+        expect(clickSpy).not.toHaveBeenCalled();
+        expect(toast()).toBeNull();
       });
 
       it("cancels a pending capture when the cards change", async () => {
@@ -712,6 +788,37 @@ describe("UIToggles export and share", () => {
       expect(el("map").querySelector("img")).toBeNull();
     });
 
+    it.each([
+      ["clamped as it was", false, "resolves"],
+      ["expanded as it was", true, "resolves"],
+      ["clamped as it was after a failure", false, "rejects"],
+    ])(
+      "captures the whole credit and leaves it %s",
+      async (_, expanded, outcome) => {
+        // A phone clamps it to two lines, which cut the credit of the
+        // satellite imagery off in the picture
+        const credit = document.createElement("details");
+        credit.className = "maplibregl-ctrl-attrib";
+        credit.classList.toggle("is-expanded", expanded);
+        el("map").append(credit);
+        const seen: boolean[] = [];
+        installHtmlToImage(
+          vi.fn(() => {
+            seen.push(credit.classList.contains("is-expanded"));
+            return outcome === "resolves"
+              ? Promise.resolve("data:image/jpeg;base64,aGVsbG8=")
+              : Promise.reject(new Error("tainted"));
+          }),
+        );
+
+        uiToggles.exportMap();
+        await finishExport();
+
+        expect(seen).toEqual([true]);
+        expect(credit.classList.contains("is-expanded")).toBe(expanded);
+      },
+    );
+
     it("puts the canvas back when the capture fails", async () => {
       const canvas = app.map!.getCanvas();
       installHtmlToImage(vi.fn().mockRejectedValue(new Error("tainted")));
@@ -783,6 +890,30 @@ describe("UIToggles export and share", () => {
       expect(toast()?.textContent).toBe(EXPORT_FAILED_MESSAGE);
       expect(toJpeg).not.toHaveBeenCalled();
       expect(el("map").contains(app.map!.getCanvas())).toBe(true);
+    });
+
+    it("saves no image where the browser hides the pixels, and says why", async () => {
+      // Firefox's resistFingerprinting: the export was nothing but stripes
+      getImageData.mockReturnValue({ data: [201, 14, 96, 77] });
+      const toJpeg = installHtmlToImage();
+
+      uiToggles.exportMap();
+      await finishExport();
+
+      expect(toJpeg).not.toHaveBeenCalled();
+      expect(clickSpy).not.toHaveBeenCalled();
+      expect(toast()?.textContent).toBe(CANVAS_HIDDEN_MESSAGE);
+      expect(toast()?.classList.contains("toast-error")).toBe(true);
+    });
+
+    it("exports where the browser adds a faint noise to what is read", async () => {
+      getImageData.mockReturnValue({ data: [1, 0, 2, 254] });
+      installHtmlToImage();
+
+      uiToggles.exportMap();
+      await finishExport();
+
+      expect(toast()?.textContent).toBe("Map exported");
     });
 
     it("captures the page as it is when there is no map", async () => {
@@ -1300,7 +1431,13 @@ describe("UIToggles export and share", () => {
           }
         },
       );
-      const write = vi.fn().mockResolvedValue(undefined);
+      const control = document.createElement("button");
+      control.dataset["action"] = "shareLink";
+      document.body.append(control);
+      // As the browser's, done once it has the text
+      const write = vi.fn(async ([item]: typeof items) => {
+        await item!.data["text/plain"];
+      });
       const writeText = vi.fn().mockResolvedValue(undefined);
       defineNavigatorProperty("clipboard", { write, writeText });
       window.history.replaceState(null, "", "/?y=2025");
@@ -1314,14 +1451,20 @@ describe("UIToggles export and share", () => {
         const done = uiToggles.shareLink();
         // Within the press, before the code has come
         expect(write).toHaveBeenCalledTimes(1);
+        // The control says so once that takes a moment
+        await vi.waitFor(() =>
+          expect(control.getAttribute("aria-busy")).toBe("true"),
+        );
         arrive();
         await done;
+        expect(control.hasAttribute("aria-busy")).toBe(false);
 
         const text = await (await items[0]!.data["text/plain"]!).text();
         expect(resolvedLink(text).get("y")).toBe("2025");
         expect(writeText).not.toHaveBeenCalled();
         expect(toast()?.textContent).toBe("Link copied");
       } finally {
+        control.remove();
         vi.unstubAllGlobals();
         resetExtrasLoader(importExtras);
         await loadExtras();
@@ -1384,22 +1527,102 @@ describe("UIToggles export and share", () => {
       expect(window.location.search).toBe("?y=2025&p=a5&sv=4");
     });
 
-    it("leaves the statistics the sender has open out of a link in share mode", async () => {
-      window.history.replaceState(null, "", "/?y=2025&p=a5&sv=4");
+    it.each([true, false])(
+      "leaves the statistics the sender has open out of a link to flights (share mode: %s)",
+      async (isolateSelection) => {
+        window.history.replaceState(null, "", "/?y=2025&p=a5&sv=4");
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        defineNavigatorProperty("clipboard", { writeText });
+        app.isolateSelection = isolateSelection;
+        app.stateManager.flush.mockReturnValue({
+          ...sharedState(true),
+          isolateSelection,
+          altitudeVisible: true,
+        });
+
+        await uiToggles.shareLink();
+
+        const link = resolvedLink(writeText.mock.calls[0]![0] as string);
+        const shared = parseUrlParams(link)!;
+        expect(shared.statsPanelVisible).toBe(false);
+        expect(link.has("l")).toBe(false);
+        // The layers, share mode and its flights are what the link is for
+        expect(shared.altitudeVisible).toBe(true);
+        expect(shared.isolateSelection).toBe(isolateSelection);
+        expect(shared.selectedPathIds).toEqual([365]);
+      },
+    );
+
+    it("keeps the statistics in a link without flights, which may be to show them", async () => {
       const writeText = vi.fn().mockResolvedValue(undefined);
       defineNavigatorProperty("clipboard", { writeText });
-      app.isolateSelection = true;
-      app.stateManager.flush.mockReturnValue(sharedState(true));
+      app.isolateSelection = false;
+      app.stateManager.flush.mockReturnValue({
+        ...sharedState(true),
+        isolateSelection: false,
+        selectedPathIds: [],
+      });
 
       await uiToggles.shareLink();
 
       const link = resolvedLink(writeText.mock.calls[0]![0] as string);
-      const shared = parseUrlParams(link)!;
-      expect(shared.statsPanelVisible).toBe(false);
-      expect(link.has("l")).toBe(false);
-      // Share mode and its flights are what the link is for
-      expect(shared.isolateSelection).toBe(true);
-      expect(shared.selectedPathIds).toEqual([365]);
+      expect(parseUrlParams(link)!.statsPanelVisible).toBe(true);
+      expect(link.get("l")).toBe("1");
+    });
+
+    describe("on the start view", () => {
+      /** The centre and zoom of the link copied of `state` */
+      const viewOf = async (
+        state: Partial<SavedState>,
+      ): Promise<(string | null)[]> => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        defineNavigatorProperty("clipboard", { writeText });
+        app.isolateSelection = !!state.isolateSelection;
+        app.stateManager.flush.mockReturnValue({
+          schemaVersion: 4,
+          selectedYear: "2025",
+          selectedPathIds: [365],
+          center: { lat: 50, lng: 8 },
+          zoom: 7,
+          ...state,
+        });
+        await uiToggles.shareLink();
+        const link = resolvedLink(writeText.mock.calls[0]![0] as string);
+        return ["lat", "lng", "z"].map((key) => link.get(key));
+      };
+      const start = ["50.000000", "8.000000", "7.00"];
+
+      it("leaves the view out of a link to flights, which opens on them (regression)", async () => {
+        app.isStartView.mockReturnValue(true);
+
+        expect(await viewOf({})).toEqual([null, null, null]);
+        // The map's own zoom, one below the link's
+        expect(app.isStartView).toHaveBeenCalledWith({
+          center: { lat: 50, lng: 8 },
+          zoom: 6,
+          bearing: 0,
+          pitch: 0,
+        });
+      });
+
+      it.each<[string, Partial<SavedState>]>([
+        ["nothing selected", { selectedPathIds: [] }],
+        ["share mode, whose intro starts from it", { isolateSelection: true }],
+        [
+          "a cross-section",
+          { crossSectionLine: "51.50000,12.10000,51.60000,12.30000" },
+        ],
+      ])("keeps it with %s", async (_case, state) => {
+        app.isStartView.mockReturnValue(true);
+
+        expect(await viewOf(state)).toEqual(start);
+      });
+
+      it("keeps a view the sender moved to", async () => {
+        app.isStartView.mockReturnValue(false);
+
+        expect(await viewOf({})).toEqual(start);
+      });
     });
 
     it("copies the long link in share mode where the token has no room", async () => {

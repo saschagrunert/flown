@@ -624,9 +624,9 @@ def _time_lines_by_points(
     stays without: what stands apart there may be the midnight a logger writes
     until its clock is set, or the end of the day, and either may tick. A hop
     that short before or after a long stop, which cannot be told from them,
-    costs the line its times as well. The obfuscator does not look for
-    either among Points, and counted from the one or up to the other the
-    flight would give its time of day away. The gap is looked for in the times
+    costs the line its times as well. The obfuscator only warns of either
+    among Points, and counted from the one or up to the other the flight
+    would give its time of day away. The gap is looked for in the times
     in order, as the midnight need not be the first Point, and before
     ``timed_path`` drops one: in an obfuscated file, where the flight starts
     at midnight on January 1st, it takes neither for stale.

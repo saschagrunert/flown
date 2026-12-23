@@ -52,7 +52,11 @@ as well, with `timed`: a track continues the one before only when its times
 begin when the one before ended or later, so the times of the joined flight stay
 in order, and it may start further than 50 m away by what
 `MAX_GROUNDSPEED_KNOTS` covers in the gap between them, unless it starts on the
-ground: that is the next flight, after one whose recording stopped on final.
+ground: that is the next flight, after one whose recording stopped on final. A
+flight that climbs from 8,000 ft, or comes back down there, looks by its
+altitudes as if it were on the ground, so neither track is where the aircraft
+flew on (`_flies_on`): at 45 kt or more over the last ten seconds of the one,
+the first ten of the other and all the time between them, for up to two minutes.
 
 tar1090, the map of ADS-B Exchange and of many private receivers, starts a new
 `gx:Track` whenever the aircraft takes off or lands. Those on the ground hold 0
@@ -102,7 +106,7 @@ flown an hour apart to within 25 s with as many laps at the same pace, would
 still count once. Only Nepal and the Chatham Islands keep a time zone off by a
 quarter hour; a logger there writing the local time as UTC counts its flight
 twice. Recordings on real clocks more than 15 hours apart are never compared:
-the kept ones are gone through in the order they started, and one that ended
+the earlier ones are gone through in the order they started, and one that ended
 that long before a recording started is passed over for it and every later one
 (`_MAX_CLOCK_OFFSET_S`). That took a year of 8,000 flights from one field from
 17.8 s to 1.5 s, where every recording was compared with every other before.
@@ -128,9 +132,25 @@ The flights of `data/` all start at the same moment, and the two of them that
 come closest to one flight (two flights of D-EAGJ at EDAQ) are still apart at 11
 of the 20 moments. A copy of each of them with 11 m of noise and a clock of its
 own is found for all 103, and for 98 of them when it keeps every tenth fix only.
-The recording that names the aircraft stays, its registration first and then its
-type, and of two that name as much the one with more points; the warning names
-both files. Recordings without times are not compared.
+Recordings without times are not compared.
+
+Of the recordings of one flight, `_pair_recordings` leaves out, from the one
+that says least on, every one the others hold at least nine tenths of
+(`_MAX_LOST`), measured by the time it was in motion (`_Timed.in_motion`), not
+by how long the logger ran. The stretches faster than taxiing before the first
+that climbs or sinks 300 ft within three minutes (`gains_quickly` in
+`flown/geometry.py`, once the altitude glitches are smoothed over), and those
+after the last, are left out of it: a drive to the field or home from it on a
+phone log left on. Where none does, all count. A recording that names the
+aircraft says more than one that does not, its registration first and then its
+type, and of two that name as much the one with more points does. So a dense or
+named log of the last quarter of a flight does not replace the whole one, and a
+phone log over two flights gives way only when both have files of their own.
+Where two recordings of one flight each hold a part the other lacks, the one
+that was in motion longer stays. A recording that stays without naming the
+aircraft takes the name from the one it replaces (`_name_aircraft`), unless
+those name two aircraft. The warning names the files, and the order of the input
+plays no part.
 
 Both drops run in `select_exported_paths` in `flown/data_exporter.py`, before
 `_export_site` in `flown/pipeline.py` takes the map extent and the airports from

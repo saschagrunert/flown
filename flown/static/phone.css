@@ -365,6 +365,7 @@
     color: var(--color-text-secondary);
     cursor: pointer;
   }
+  .mobile-sheet:focus-visible,
   .sheet-close:focus-visible {
     outline: var(--focus-ring);
     outline-offset: -2px;
@@ -403,6 +404,14 @@
   }
   body:has(.mobile-sheet.is-open, .popup-airport) #selection-chip {
     visibility: hidden;
+  }
+}
+/* Upright, a toast over the bar covered the rows of the sheet it is about,
+   and took their taps until it was closed: it stands over the dimmed map
+   above the sheet, below the line of the selection chip */
+@media (min-height: 480.02px) {
+  body:has(.mobile-sheet.is-open) .toast-stack {
+    top: calc(var(--safe-top) + var(--space-lg) + var(--btn-min-height));
   }
 }
 /* A toast, centred on the window, covered the sheet's rows: it is centred

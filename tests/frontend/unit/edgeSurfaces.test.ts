@@ -85,7 +85,7 @@ describe("the surfaces across the map's edges on a phone", () => {
   });
 
   it("draws the statistics sheet opaque, with the rounded corners that let it", () => {
-    const [sheet, ...others] = rulesFor("#stats-rail:not([hidden])", PHONE);
+    const [sheet, ...others] = rulesFor("#stats-rail", PHONE);
     expect(others).toEqual([]);
     expect(sheet!.style.getPropertyValue("background-color")).toBe(
       "var(--color-bg-secondary)",

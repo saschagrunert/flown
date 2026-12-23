@@ -436,6 +436,10 @@ describe("URL state management", () => {
       expect(window.location.search).toBe(link);
       // Whose flights they are stays with the history's entry for a reload
       expect(window.history.state).toEqual({ visiting: true });
+      // And so does that nobody has changed what a copied link shows
+      window.history.replaceState({ unread: true }, "", "/" + link + "&i=1");
+      takeShareIntro();
+      expect(window.history.state).toEqual({ unread: true, visiting: true });
       // A reload of it plays nothing
       expect(takeShareIntro()).toBe(false);
     });

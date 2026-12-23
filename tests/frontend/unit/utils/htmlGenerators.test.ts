@@ -164,12 +164,12 @@ describe("htmlGenerators", () => {
       expect(html).toContain('class="popup-container popup-airport"');
       // Focus lands on it, so it has a name a screen reader can say
       expect(html).toContain('role="group"');
-      expect(html).toContain('class="popup-header popup-header-airport"');
+      expect(html).toContain('class="popup-header"');
       expect(html).toContain("Frankfurt EDDF");
       expect(html).toContain('href="https://www.google.com/maps?q=50.1,8.67"');
       expect(html).toContain('class="popup-link"');
       expect(html).toContain(params.latDms);
-      expect(html).toContain('class="popup-metric-label">Flights shown');
+      expect(html).toContain('class="popup-metric-label">Flights<');
       expect(html).toContain('class="popup-metric-value popup-accent">20');
       expect(html).not.toContain("style=");
       expect(html).not.toContain("HOME");
@@ -178,12 +178,6 @@ describe("htmlGenerators", () => {
     it("renders the home badge for the home base", () => {
       const html = generateAirportPopupHtml({ ...params, isHomeBase: true });
       expect(html).toContain('<span class="popup-home-badge">HOME</span>');
-      // Its header in the home colour, like its marker and badge, where it
-      // was in the green of every other airport's (regression)
-      expect(html).toContain("popup-header-home");
-      expect(generateAirportPopupHtml(params)).not.toContain(
-        "popup-header-home",
-      );
     });
 
     it("escapes the name and falls back to Unknown", () => {
@@ -247,18 +241,14 @@ describe("htmlGenerators", () => {
       );
     });
 
-    it("rounds altitude to 50 ft steps", () => {
+    it("gives the altitude as the profile and the replay do (regression)", () => {
+      // Rounded to 50 ft it read 3,850 ft beside their 3,860 ft
       const html = generateSegmentPopupHtml({
         ...fullParams,
-        segment: { ...fullParams.segment, altitude_ft: 3024 },
+        segment: { ...fullParams.segment, altitude_ft: 3860 },
       });
-      expect(html).toContain("3,000 ft");
-
-      const html2 = generateSegmentPopupHtml({
-        ...fullParams,
-        segment: { ...fullParams.segment, altitude_ft: 3026 },
-      });
-      expect(html2).toContain("3,050 ft");
+      expect(html).toContain("3,860 ft");
+      expect(html).toContain("(1,177 m)");
     });
 
     it("uses default title and icon", () => {

@@ -12,6 +12,11 @@
  * either: not under the reduced motion the suite runs with, where Wrapped
  * plays no intro over the heat cloud of the feature bundle.
  */
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { extname, join } from "node:path";
 import { test, expect } from "./fixtures";
 import {
   gotoApp,
@@ -27,6 +32,7 @@ import {
 import { mapPopup, openAirportPopup } from "./map";
 import { PHONE_LAYOUT_QUERY } from "../../flown/frontend/utils/device";
 import type { Page } from "./fixtures";
+import { SITES } from "./sites";
 
 const FEATURES = "features.bundle.js";
 const FEATURES_CSS = "features.css";
@@ -41,6 +47,14 @@ const EXTRAS = "extras.bundle.js";
 /** The phone's bar and sheet, which only the phone layout fetches */
 const PHONE = "phone.bundle.js";
 const PHONE_CSS = "phone.css";
+
+/** The types a browser is strict about */
+const CONTENT_TYPES: Readonly<Record<string, string>> = {
+  ".css": "text/css",
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+};
 
 /** The requests the page made so far for a bundle, retries included */
 function trackBundleRequests(page: Page, name: string): string[] {
@@ -252,7 +266,8 @@ test.describe("the lazy bundles", () => {
 
     await page.locator("#replay-all-btn").click();
     await page.locator("#search-btn").click();
-    await page.locator("#location-search-input").pressSequentially("Lei");
+    // Too short to ask for places, which would leave the site
+    await page.locator("#location-search-input").pressSequentially("Le");
     // Marked after a moment: its end says nothing before that
     await expect(page.locator("#replay-all-btn")).toHaveAttribute(
       "aria-busy",
@@ -408,6 +423,97 @@ test.describe("the lazy bundles", () => {
     await page.locator("#replay-all-btn").click();
     await expect(toastMessage(page, "The site was updated")).toHaveCount(1);
     expect(requests).toBe(1);
+  });
+
+  // The switches ask for the bundle on their own, and said to check the
+  // connection beside it
+  for (const id of ["three-d-btn", "satellite-btn"]) {
+    test(`offer that reload alone for #${id} @desktop`, async ({ page }) => {
+      await gotoApp(page);
+      await waitForAppReady(page);
+      await page.route(`**/${FEATURES}*`, (route) =>
+        route.fulfill({
+          contentType: "text/javascript",
+          body: 'export const BUILD = "000000000000";',
+        }),
+      );
+
+      for (let press = 0; press < 2; press++) {
+        await page.locator(`#${id}`).click();
+        await expect(toastMessage(page, "The site was updated")).toHaveCount(1);
+        await expect(page.locator(`#${id}`)).toHaveAttribute(
+          "aria-pressed",
+          "false",
+        );
+        await expect(page.locator(".toast-error")).toHaveCount(0);
+      }
+    });
+  }
+
+  test("run the new build after that reload, whatever the browser's cache holds @desktop", async ({
+    browser,
+  }) => {
+    // GitHub Pages lets the browser keep every file for ten minutes. A
+    // server and a context of its own: a route of Playwright's, which every
+    // other spec has, switches the browser's cache off. Third parties are
+    // out of reach through a proxy that is not there.
+    let deployed = false;
+    const server = createServer((request, response) => {
+      const name = request.url!.split("?", 1)[0]!.slice(1) || "index.html";
+      const path = join(SITES.docs.dir, name);
+      if (!existsSync(path)) {
+        response.writeHead(404).end();
+        return;
+      }
+      let body = readFileSync(path);
+      if (deployed && name === "mapApp.bundle.js") {
+        body = Buffer.from(
+          String(body).replace(/^.*?\*\//, "/* flown build 000000000000 */"),
+        );
+      } else if (deployed && name === "shared.bundle.js") {
+        body = Buffer.concat([body, Buffer.from("\nwindow.isNewBuild=true;")]);
+      } else if (deployed && name === FEATURES) {
+        body = Buffer.from("undefined.map();");
+      }
+      const headers = {
+        "Cache-Control": "max-age=600",
+        "Content-Type": CONTENT_TYPES[extname(name)] ?? "text/plain",
+        ETag: `"${createHash("sha256").update(body).digest("hex")}"`,
+      };
+      if (request.headers["if-none-match"] === headers.ETag) {
+        response.writeHead(304, headers).end();
+      } else response.writeHead(200, headers).end(body);
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const { port } = server.address() as AddressInfo;
+    const context = await browser.newContext({
+      proxy: { server: "http://127.0.0.1:9", bypass: "127.0.0.1" },
+    });
+    try {
+      const page = await context.newPage();
+      await gotoApp(page, `http://127.0.0.1:${port}/`);
+      await waitForAppReady(page);
+      const isNewBuild = () => page.evaluate(() => "isNewBuild" in window);
+      expect(await isNewBuild()).toBe(false);
+
+      deployed = true;
+      await page.locator("#replay-all-btn").click();
+      const reloaded = page.waitForEvent("load");
+      await toastMessage(page, "The site was updated")
+        .getByRole("button", { name: "Reload" })
+        // The first message fades out as the loader's caller says it again
+        .last()
+        .click();
+      await reloaded;
+
+      await expect.poll(isNewBuild).toBe(true);
+    } finally {
+      await context.close();
+      server.closeAllConnections();
+      server.close();
+    }
   });
 
   test("bring Wrapped's stylesheet, and neither panel shows before", async ({

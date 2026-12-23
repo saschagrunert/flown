@@ -582,6 +582,7 @@ vi.mock("../../../../flown/frontend/services/featureLoader", async () => {
         ? new Promise<never>(() => {})
         : Promise.resolve(featureBundle.available ? bundle : null),
     ),
+    wasSiteUpdated: () => false,
   };
 });
 

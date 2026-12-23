@@ -30,12 +30,14 @@ import {
   withoutValidation,
 } from "../../../../flown/frontend/utils/mapHelpers";
 import {
+  LngLat,
   Map as MockMap,
   Popup as MockPopup,
   mockControl,
   resetMapLibreMock,
 } from "../../../mocks/maplibre-gl";
 import { measureSafeArea, expectGestureEndedBefore } from "../../testHelpers";
+import { mercatorY } from "../../../../flown/frontend/utils/mercator";
 import { resetSafeArea } from "../../../../flown/frontend/utils/safeArea";
 import { logError } from "../../../../flown/frontend/utils/logger";
 
@@ -646,8 +648,62 @@ describe("mapHelpers", () => {
       });
       // The popup sits on [8, 50], which was in the middle of the map
       const place = map.project([8, 50]);
-      expect(place.x).toBeCloseTo(36, 6);
-      expect(place.y).toBeCloseTo(10, 6);
+      // The mock map draws every degree as high, Mercator the northern ones
+      // a little higher
+      expect(place.x).toBeCloseTo(36, 1);
+      expect(place.y).toBeCloseTo(10, 1);
+    });
+
+    it("takes a long way on a tilted map in Mercator, where a degree grows towards the pole", () => {
+      const map = mapStub({ center: [8, 50], pitch: 60 });
+      map.unproject.mockReturnValue(new LngLat(8, 40));
+      panPopupIntoView(map, openPopup(map, rect(100, -200, 300, 90)), 16);
+
+      // As far north of 50 on the map as that is of 40
+      const [, lat] = map.panTo.mock.lastCall![0] as [number, number];
+      expect(lat).toBeLessThan(59);
+      expect(mercatorY(lat) - mercatorY(50)).toBeCloseTo(
+        mercatorY(50) - mercatorY(40),
+        9,
+      );
+    });
+
+    describe("on a map too low for the popup under its place", () => {
+      /** Where the popup sticks out at the bottom, until it is hung over */
+      function lowPopup(map: MapLibreMap & MockMap): {
+        popup: MapLibrePopup;
+        hangOver: () => void;
+      } {
+        const popup = openPopup(map, rect(100, 200, 300, 700));
+        const element = popup.getElement();
+        element.classList.add("maplibregl-popup-anchor-top");
+        const hangOver = vi.fn(() => {
+          element.className = "maplibregl-popup maplibregl-popup-anchor-bottom";
+          vi.mocked(element.getBoundingClientRect).mockReturnValue(
+            rect(100, -314, 300, 186),
+          );
+        });
+        return { popup, hangOver };
+      }
+
+      it("brings the place down under it on a tilted map, away from the horizon", () => {
+        const map = mapStub({ center: [8, 50], pitch: 60 });
+        const { popup, hangOver } = lowPopup(map);
+        panPopupIntoView(map, popup, 16, false, false, false, hangOver);
+
+        expect(hangOver).toHaveBeenCalledOnce();
+        expect(map.panTo).toHaveBeenCalledOnce();
+        expect(map.project([8, 50]).y).toBeGreaterThan(300);
+      });
+
+      it("leaves the popup under it on a flat map", () => {
+        const map = mapStub({ center: [8, 50] });
+        const { popup, hangOver } = lowPopup(map);
+        panPopupIntoView(map, popup, 16, false, false, false, hangOver);
+
+        expect(hangOver).not.toHaveBeenCalled();
+        expect(map.panBy).toHaveBeenCalledWith([0, 116], { animate: false });
+      });
     });
 
     it("does the same on a globe", () => {

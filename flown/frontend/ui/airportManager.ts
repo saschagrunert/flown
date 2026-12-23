@@ -228,6 +228,8 @@ export class AirportManager {
     onMapReady(app, "Airport labels", (map) => {
       if (this.destroyed) return;
       this.subscriptions = [map.on("moveend", this.handleMoveEnd)];
+      // A link or a reload opens on a tilted view without a move
+      this.updateFarAirports();
       // The room of the codes is there to be written now; what was written
       // while the WebGL context was lost had no source to go to
       this.updateLabels();
@@ -419,10 +421,9 @@ export class AirportManager {
       return;
     }
     extras.listFlights(this.app, this.popup, name, flightTotals);
-    // The side the popup hangs on was chosen for the height it had before
-    // the list; setting the same position chooses again
-    this.popup.setLngLat(this.popup.getLngLat());
-    this.panPopup(pressed);
+    // The pan would end the flight back to the user's view on its way
+    if (this.app.replayState.returningTo) this.panPopupAtRest();
+    else this.panPopup(pressed);
   }
 
   /**
@@ -447,9 +448,12 @@ export class AirportManager {
    * had come to, and the tour's own turn over a place. So it waits for a
    * move under way, and is left out while a mode holds the map. Nor does it
    * take the map back from where a hand has moved it meanwhile, or from
-   * where the move it `waited` for has left the popup behind.
+   * where the move it `waited` for has left the popup behind. After a turn
+   * of the phone as well (MapApp.followWindowSize), which can leave the
+   * popup under the bar, unless the user had moved the map away from it
+   * (popupWasWithin).
    */
-  private panPopupAtRest(waited = false): void {
+  panPopupAtRest(waited = false): void {
     const { map, mapHeld } = this.app;
     if (!map || mapHeld || !this.popup.isOpen()) return;
     if (map.isMoving()) {
@@ -461,15 +465,48 @@ export class AirportManager {
     }
   }
 
+  /**
+   * Whether the airport of the open popup was on the map while that had the
+   * size `width` by `height`: a resize keeps the centre and the zoom, so
+   * only the edges have moved since
+   */
+  popupWasWithin(width: number, height: number): boolean {
+    const { map } = this.app;
+    if (!map || !this.popup.isOpen()) return false;
+    const { x, y } = map.project(this.popup.getLngLat());
+    const now = map.getContainer();
+    return (
+      Math.abs(2 * x - now.clientWidth) <= width &&
+      Math.abs(2 * y - now.clientHeight) <= height
+    );
+  }
+
   /** Pan the map until the popup shows in full, if it is open */
   private panPopup(pressed = false): void {
+    this.hangPopup();
     panPopupIntoView(
       this.app.map!,
       this.popup,
       POPUP_PAN_PADDING_PX,
       !prefersReducedMotion(),
       pressed,
+      false,
+      () => this.hangPopup("bottom"),
     );
+  }
+
+  /**
+   * Hang the popup on the side of its airport that has the room, chosen for
+   * the height it has now: before its list it was lower, and the map may
+   * have been another. Or on the side given, whatever the room.
+   */
+  private hangPopup(side?: PositionAnchor): void {
+    const { popup } = this;
+    if (side) popup.options.anchor = side;
+    else delete popup.options.anchor;
+    this.placePopupTip();
+    // The same position again, which lays the popup out
+    popup.setLngLat(popup.getLngLat());
   }
 
   /**
@@ -538,6 +575,8 @@ export class AirportManager {
     this.visibleAirports = visibleAirports;
     this.labelledCounts = counts;
     this.applyVisibility();
+    // Markers that came after the map was ready
+    if (always) this.updateFarAirports();
   }
 
   /** The airports the filter and the selection show of `data` */
@@ -568,7 +607,8 @@ export class AirportManager {
     const far = new Set<string>();
     if (
       map.getPitch() > AIRPORT_ALL_NEAR_PITCH &&
-      map.getProjection()?.type !== "globe"
+      // The map may be a globe only after this (MapOrientation)
+      !this.app.globeVisible
     ) {
       for (const airport of siteAirports()) {
         const place = { lng: airport.lon, lat: airport.lat };
@@ -671,11 +711,16 @@ export class AirportManager {
     return ranked;
   }
 
-  /** Point the popup past its airport's code, wherever that is now */
+  /**
+   * Point the popup past its airport's code, wherever that is now. Not on a
+   * side it was given for the want of room (hangPopup): on a tilted map a
+   * code can be a hundred pixels off, and took the popup off the map.
+   */
   private placePopupTip(): void {
     const name = this.openAirport;
     if (name === null) return;
-    this.popup.setOffset(popupOffsets(this.codes?.placeOf(name) ?? null));
+    const place = this.popup.options.anchor ? null : this.codes?.placeOf(name);
+    this.popup.setOffset(popupOffsets(place ?? null));
   }
 
   updateAirportMarkerSizes(): void {

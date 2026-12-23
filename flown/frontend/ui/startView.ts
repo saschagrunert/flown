@@ -67,6 +67,18 @@ export function startViewPadding(
   return padding;
 }
 
+/**
+ * The least height of a window the start view is fitted to again, in
+ * pixels: below it, as over the keyboard of a phone held sideways, the bar
+ * and the padding leave so little that the fit is a view of the world. The
+ * map's own limits move that one as the window grows, and it is none of the
+ * start view any more.
+ */
+const REFIT_MIN_HEIGHT_PX = 240;
+
+/** The size of the window, to tell whether it has changed */
+export const windowSize = (): string => `${innerWidth}x${innerHeight}`;
+
 /** The start view of `app`, and Reset view, which goes back to it */
 export class StartView {
   /**
@@ -75,6 +87,8 @@ export class StartView {
    * Undefined for a map that has no room to fit anything into.
    */
   private camera: ReturnType<MapLibreMap["cameraForBounds"]>;
+  /** The size of the window at that fit (windowSize) */
+  private fittedTo = "";
 
   constructor(private readonly app: MapApp) {}
 
@@ -127,6 +141,8 @@ export class StartView {
     // the moves of its animation end in the camera it aims at.
     const map = app.map;
     if (!map) return;
+    // Also where only the camera had left the start view
+    app.stateManager.unread = false;
     endGesture(map);
     map.fitBounds(this.measure(map), {
       padding: startViewPadding(map.getContainer()),
@@ -135,12 +151,45 @@ export class StartView {
   }
 
   /** The bounds of the start view, and where a fit to them will end */
-  measure(map: MapLibreMap): LngLatBoundsLike {
+  measure(map: MapLibreMap, size = windowSize()): LngLatBoundsLike {
     const bounds = toBounds(this.app.config.bounds);
+    this.fittedTo = size;
     this.camera = map.cameraForBounds(bounds, {
       padding: startViewPadding(map.getContainer()),
     });
     return bounds;
+  }
+
+  /**
+   * Fit a map still on the start view to a window of another size, as a
+   * phone turned has: at the zoom of the one held upright the flights ran
+   * out of the one held sideways, and Reset view had nothing to reset. Not
+   * while the flights of a link are to be framed (followLinkedFlights),
+   * which a move of the map would end. A window too small for it
+   * (REFIT_MIN_HEIGHT_PX) keeps the fit of before for the next size. So does
+   * a map the statistics stand beside: fitted to what they leave of it, the
+   * flights stood off the middle once they closed, which resizes the map and
+   * fits it then.
+   * @param size - The window the map has taken on the size of, which may
+   *   have changed again since
+   */
+  refit(map: MapLibreMap, size: string): void {
+    if (
+      this.fittedTo === size ||
+      map.isMoving() ||
+      this.app.stateManager.unframed ||
+      (!isPhoneLayout() && document.body.classList.contains("stats-open")) ||
+      !this.isShown(map)
+    )
+      return;
+    const { camera, fittedTo } = this;
+    this.measure(map, size);
+    if (this.camera && innerHeight >= REFIT_MIN_HEIGHT_PX) {
+      map.jumpTo(this.camera);
+    } else {
+      this.camera = camera;
+      this.fittedTo = fittedTo;
+    }
   }
 
   /**
@@ -163,8 +212,9 @@ export class StartView {
    * Whether `view` is where the last fit to the start view took the camera,
    * north up and flat. Compared within what a link rounds it to
    * (state/urlState.ts), so a link to the start view, or a reload of it,
-   * still opens on it; a pan, a zoom, a turn or a tilt leaves it, and a
-   * resize or Wrapped's round trip does not.
+   * still opens on it; a pan, a zoom, a turn or a tilt leaves it, and
+   * Wrapped's round trip does not, nor a window of another size, to which
+   * it is fitted again (refit).
    */
   isStartView(view: CameraView): boolean {
     const start = this.camera;
@@ -177,6 +227,16 @@ export class StartView {
       Math.abs(zoom - start.zoom!) < 0.01 &&
       Math.abs(bearing) + Math.abs(pitch) < 0.2
     );
+  }
+
+  /** Whether `map` is at the start view now */
+  private isShown(map: MapLibreMap): boolean {
+    return this.isStartView({
+      center: map.getCenter(),
+      zoom: map.getZoom(),
+      bearing: map.getBearing(),
+      pitch: map.getPitch(),
+    });
   }
 
   /**
@@ -197,12 +257,7 @@ export class StartView {
       !app.crossSectionLine &&
       !featurePart(app, "crossSection")?.isOpen() &&
       TOGGLE_KEYS.every((key) => app[key] === defaults[key]) &&
-      this.isStartView({
-        center: map.getCenter(),
-        zoom: map.getZoom(),
-        bearing: map.getBearing(),
-        pitch: map.getPitch(),
-      })
+      this.isShown(map)
     );
   }
 

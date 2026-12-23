@@ -68,7 +68,7 @@ import {
 } from "../utils/mapHelpers";
 import { loadedFeatures, loadFeatures } from "../services/featureLoader";
 import { TRY_AGAIN } from "../services/lazyImport";
-import { dismissToast, showToast } from "../utils/toast";
+import { dismissToast } from "../utils/toast";
 import {
   isLiftedAt,
   reliefLevel,
@@ -76,6 +76,7 @@ import {
 } from "../calculations/liftZoom";
 import type { FeatureModule } from "../features";
 import { emphasis } from "../calculations/datasetIndex";
+import { reportUnavailable } from "./lazyBundles";
 import { PathHover, type DrawnRuns, type RunsOnLayer } from "./pathHover";
 import {
   CONFIGS,
@@ -813,7 +814,7 @@ export class LayerManager implements PathHitTester {
    * the cut at the end of the zoom, and lets go of the ribbons that cannot
    * stay on the relief until then
    * (see followsLevel) or are out of sight. The globe leaves the relief out
-   * (MapLibre 6.10 breaks the ribbons up on it) and only shades it
+   * (it breaks the ribbons up since MapLibre 6.10) and only shades it
    * (reliefShaded), over the flat ground the ribbons stand on there. Its
    * code, and the code that cuts the ribbons, come with the feature
    * bundle, which is fetched the first time the 3D view is wanted, on the
@@ -845,9 +846,11 @@ export class LayerManager implements PathHitTester {
           // draw, and the next press asks again. Turned off, it draws the
           // flights flat, which the cut awaited by now was, with the tilt
           // and the altitude colours of the press taken back.
-          this.app.threeDVisible = false;
-          this.app.mapOrientation?.undoThreeD();
-          showToast(THREE_D_UNAVAILABLE_MESSAGE, "error");
+          this.app.stateManager.changeBy(false, () => {
+            this.app.threeDVisible = false;
+            this.app.mapOrientation?.undoThreeD();
+          });
+          reportUnavailable(THREE_D_UNAVAILABLE_MESSAGE);
         }
         if ((features && this.syncTerrain()) || this.cutAwaited) {
           this.redrawVisibleModes();

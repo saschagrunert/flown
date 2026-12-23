@@ -132,12 +132,12 @@ here, not an oversight: adding the parentheses back is undone on the next
   builds the site from the sources and `data/` and publishes it to GitHub Pages,
   in its `site` and `deploy` jobs. The site is built alongside the tests, and
   `deploy` publishes it only once every test job has passed and only while the
-  commit is still the head of `main` (a re-run of an older run does not
-  publish). The `unit` job builds its own copy, and the `e2e-sites` job the two
-  the e2e jobs test: one with a dummy tile API key and, for the specs that
-  depend on it, one without. The repository's Pages source has to be "GitHub
-  Actions" (Settings > Pages). Set it by hand: the workflow token is not allowed
-  to change it.
+  commit is still the head of `main` (a re-run of an older run does not publish;
+  one of its `deploy` job alone fails). The `unit` job builds its own copy, and
+  the `e2e-sites` job the two the e2e jobs test: one with a dummy tile API key
+  and, for the specs that depend on it, one without. The repository's Pages
+  source has to be "GitHub Actions" (Settings > Pages). Set it by hand: the
+  workflow token is not allowed to change it.
 - **The other settings made by hand.** A ruleset on `main` (Settings > Rules)
   requires a pull request, merged by rebase (the only merge method the
   repository allows), and the `checks` status, the last job of the `test`

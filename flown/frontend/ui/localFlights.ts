@@ -43,18 +43,20 @@ import {
   type StoredFileWithBytes,
 } from "../services/localStore";
 import { setUnavailable } from "../utils/buttonState";
+import { isPhoneLayout } from "../utils/device";
 import { escapeHtml } from "../utils/escape";
 import { formatFileSize } from "../utils/formatters";
 import { icon } from "../utils/icons";
 import { FIELDS, isPageEscape } from "../utils/mapHelpers";
 import { logError } from "../utils/logger";
 import { storedFlag, storeFlag } from "../utils/storedFlag";
-import { showToast } from "../utils/toast";
+import { dismissToast, showToast } from "../utils/toast";
 import { askReopen, LOCAL_FLIGHTS_KEY } from "../state/localFlags";
 import { trustedHtml } from "../utils/trustedHtml";
 import { droppedOf } from "./fileDropWatch";
 import { DROP_IN_WRAPPED_MESSAGE } from "./fileDrop";
 import {
+  BUILT_KEY,
   EMPTIED_KEY,
   forgetLocalState,
   framed,
@@ -62,6 +64,7 @@ import {
   NO_TERRAIN_KEY,
   noTerrain,
   REMOVED_KEY,
+  SAID_KEY,
   showable,
   siteBuild,
   siteFlags,
@@ -101,6 +104,7 @@ import {
   shownMessage,
   STORAGE_FAILED_MESSAGE,
   storageMessage,
+  SWITCH_FAILED_MESSAGE,
   tooLargeMessage,
   unreadableMessage,
   unsupportedMessage,
@@ -219,6 +223,8 @@ export class LocalFlights {
   private readonly firstNote: HTMLElement;
   /** The name of the button while nothing builds (setBuilding) */
   private idleLabel = "";
+  /** What a build or a switch failed with last (sayFailed) */
+  private failure = "";
   private files: StoredFile[] = [];
   private info: LocalInfo | null;
   private building = false;
@@ -391,11 +397,15 @@ export class LocalFlights {
     click("before", () => {
       // Another tab's build may have cleared it: the start would build
       storeFlag(STOPPED_KEY, true);
+      this.clearAlert();
       this.switchTo(true);
     });
     click("again", () => void this.buildAgainNow());
     click("cancel", () => this.cancel());
-    click("site", () => this.switchTo(false));
+    click("site", () => {
+      this.clearAlert();
+      this.switchTo(false);
+    });
     // Twice: once, and again while it asks (CONFIRM_CLEAR_LABEL), since
     // it lets go of everything, a long build among it, with no way back
     click("clear", (event) => {
@@ -414,19 +424,17 @@ export class LocalFlights {
     });
     // The page's Escape, after whatever is open inside it took its own
     // (doc/features.md, "Keyboard"): wherever the focus is, but not in a
-    // text field of the page, whose Escape is its own
-    document.addEventListener(
-      "keydown",
-      (event) => {
-        const inside =
-          event.target instanceof Node && panel.contains(event.target);
-        if (this.isOpen() && isPageEscape(event, inside ? "" : FIELDS)) {
-          event.preventDefault();
-          this.close();
-        }
-      },
-      listen,
-    );
+    // text field of the page, whose Escape is its own. One from inside is
+    // taken on the panel, ahead of a replay's listener on the document,
+    // which was there first where files were dropped during the replay
+    const escape = (besides: string) => (event: KeyboardEvent) => {
+      if (this.isOpen() && isPageEscape(event, besides)) {
+        event.preventDefault();
+        this.close();
+      }
+    };
+    panel.addEventListener("keydown", escape(""), listen);
+    document.addEventListener("keydown", escape(FIELDS), listen);
     document.addEventListener(
       "pointerdown",
       (event) => {
@@ -459,6 +467,13 @@ export class LocalFlights {
     );
     app.signal.addEventListener("abort", () => this.destroy(), listen);
     this.render();
+    try {
+      // What the page before said of the drop (switchTo)
+      this.say(sessionStorage.getItem(SAID_KEY) ?? "", true);
+      sessionStorage.removeItem(SAID_KEY);
+    } catch {
+      // Nothing was kept
+    }
   }
 
   isOpen(): boolean {
@@ -798,8 +813,33 @@ export class LocalFlights {
     if (error) this.status.textContent = "";
   }
 
+  /**
+   * Say an error of a build or of its flights, with a toast as well where it
+   * is unseen, in a panel that is closed or held under Wrapped: one that
+   * stays while the map is held, which holds the panel inert
+   */
+  private sayFailed(message: string): void {
+    this.failure = message;
+    this.say(message, true);
+    if (!this.isOpen() || this.app.mapHeld) {
+      showToast(message, "error", {
+        label: "Show",
+        run: () => (this.app.mapHeld ? false : this.open()),
+      });
+    }
+  }
+
   private clearAlert(): void {
     this.alert.textContent = "";
+  }
+
+  /**
+   * The alert, for the page after a reload to say again: of the drop, and
+   * not what a build failed with, once one after it made the flights
+   */
+  private get saidOfDrop(): string {
+    const said = this.alert.textContent;
+    return said === this.failure ? "" : said;
   }
 
   /**
@@ -1103,6 +1143,7 @@ export class LocalFlights {
   private async clear(kind: "all" | "last" | "remote" = "all"): Promise<void> {
     this.stopAsking();
     this.clearAlert();
+    dismissToast(READY_MESSAGE);
     this.generation++;
     this.buildAgain = false;
     this.reveal = false;
@@ -1191,17 +1232,48 @@ export class LocalFlights {
     if (kind !== "remote" && this.app.config.localFlights) this.switchTo(false);
   }
 
-  /** Reload the page on the dataset, or back on the site's flights */
-  private switchTo(local: boolean): void {
+  /**
+   * Reload the page on the dataset, or back on the site's flights. Not
+   * without the flag that says to show the dataset: the page would only
+   * come back on the site's flights, without a word. `reopen`: with the
+   * panel open again, and what it said of the drop, which goes with this
+   * page; a toast says what is shown otherwise
+   */
+  private switchTo(local: boolean, reopen = true): void {
     storeFlag(LOCAL_FLIGHTS_KEY, local);
-    askReopen();
+    if (local && !storedFlag(LOCAL_FLIGHTS_KEY)) {
+      this.render();
+      this.sayFailed(SWITCH_FAILED_MESSAGE);
+      return;
+    }
+    if (reopen) {
+      askReopen();
+      try {
+        sessionStorage.setItem(SAID_KEY, this.saidOfDrop);
+      } catch {
+        // The panel then opens without it
+      }
+    } else storeFlag(BUILT_KEY, true);
     this.reload();
   }
 
-  /** Show the dataset just built: the state of the last one goes */
+  /**
+   * Show the dataset just built: the state of the last one goes. On a phone
+   * the panel would come back over the flights it built, so it does only
+   * where it has more to say: what the build left out or went without, or
+   * an alert about the drop
+   */
   private showBuilt(): void {
     forgetLocalState(this.app);
-    this.switchTo(true);
+    const info = this.info;
+    this.switchTo(
+      true,
+      !isPhoneLayout() ||
+        !!this.saidOfDrop ||
+        !!info?.skipped?.length ||
+        !!info?.warnings?.length ||
+        !!info?.degraded?.length,
+    );
   }
 
   /**
@@ -1223,6 +1295,8 @@ export class LocalFlights {
       return;
     }
     this.setBuilding(true);
+    // Its Show would reload the page in the middle of this build
+    dismissToast(READY_MESSAGE);
     this.buildAgain = false;
     storeFlag(STOPPED_KEY, false);
     const run = ++this.run;
@@ -1373,16 +1447,7 @@ export class LocalFlights {
             : error instanceof Error
               ? error.message
               : String(error);
-        this.say(message, true);
-        // Unseen in a panel that is closed or held under Wrapped, where a
-        // build that got through says so with a toast as well; one that
-        // stays while the map is held, which holds the panel inert
-        if (!this.isOpen() || this.app.mapHeld) {
-          showToast(message, "error", {
-            label: "Show",
-            run: () => (this.app.mapHeld ? false : this.open()),
-          });
-        }
+        this.sayFailed(message);
       }
       if (this.buildAgain) await this.build(BUILDING_MESSAGE, false);
     }

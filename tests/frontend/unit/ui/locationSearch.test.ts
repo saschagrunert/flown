@@ -864,6 +864,8 @@ describe("a pick", () => {
       animate: true,
     });
     expectGestureEndedBefore(map.stop, map.fitBounds);
+    // The visitor's own move, saved from here on also of a copied link
+    expect(app.stateManager.unread).toBe(false);
     // Clear of the panels over the map
     expect(Object.keys(options["padding"] as object).sort()).toEqual([
       "bottom",

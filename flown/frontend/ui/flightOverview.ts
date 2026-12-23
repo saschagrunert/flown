@@ -43,9 +43,7 @@ export function followFlightOverview(app: MapApp): void {
     const selected = app.selectedPathIds.size > 0;
     const aircraft =
       selected || app.selectedAircraft === "all" ? "" : app.selectedAircraft;
-    const scope = selected
-      ? ", selected"
-      : (all ? ", all years" : " " + year) + (aircraft && " · " + aircraft);
+    const scope = selected ? ", selected" : all ? ", all years" : " " + year;
     const phoneScope = aircraft || (all ? "" : year);
     const count = pluralFlights(paths.length);
     const fields =
@@ -53,8 +51,16 @@ export function followFlightOverview(app: MapApp): void {
       (airports.size === 1 ? " airport" : " airports");
     for (const summary of summaries) {
       const phone = summary.parentElement?.id === "phone-summary";
-      summary.querySelector(".overview-label")!.textContent =
-        (seconds ? "Flight time" : "Distance") + scope;
+      // On its own, as the plain columns leave it out (see styles.css)
+      const plane = document.createElement("span");
+      plane.className = "overview-aircraft";
+      plane.textContent = aircraft && " · " + aircraft;
+      summary
+        .querySelector(".overview-label")!
+        .replaceChildren(
+          new Text((seconds ? "Flight time" : "Distance") + scope),
+          plane,
+        );
       summary.querySelector(".overview-time")!.textContent = seconds
         ? formatFlightTime(seconds)
         : distance;

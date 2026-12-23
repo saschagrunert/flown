@@ -26,6 +26,7 @@ import {
 import { toMapBearing, toMapCenter, toMapPitch } from "../utils/geometry";
 import { mapZoomToState } from "../utils/mapHelpers";
 import { flightsKey, STATE_KEY } from "../state/localFlags";
+import { userView } from "./replayState";
 
 /**
  * Whether the page started on the visitor's flights (setLocalStateMode),
@@ -151,13 +152,23 @@ export class StateManager {
    */
   visiting = entryState().visiting === true;
   /**
-   * Whether the page opened on the defaults in place of a shared link that
-   * could not be read, and the visitor has changed nothing since but the
-   * panel they look at: the view they saved must not go for defaults they
-   * never asked for. Kept in the history's entry as well, as a reload finds
-   * those in the address bar.
+   * Whether the page opened from a copied link (resolveShareToken), or on
+   * the defaults in place of one that could not be read, and the visitor
+   * has changed nothing since but the panel they look at: the view they
+   * saved must not go for one they only followed a link to, nor for
+   * defaults they never asked for. Kept in the history's entry, as a reload
+   * finds an ordinary link in the address bar.
+   *
+   * The visitor's: a move of the map by hand (onHandMove) or by a control
+   * (Reset view, the compass, the search), a pick in the filters
+   * (runAction), taking the map over from the hotspot tour, and any change
+   * of a key saved, but for those of the app: what the first load sets,
+   * what Wrapped, a replay or the tour changes for as long as it runs, and
+   * a switch the app takes back itself (changeBy).
    */
-  unread = followedUnreadLink() || entryState().unread === true;
+  unread = entryState().unread === true;
+  /** Whose change is being made, where somebody says so (changeBy) */
+  private byVisitor: boolean | null = null;
   /**
    * Whether the state of the page came from its address (loadState). A
    * link may leave its view out, and then opens on its flights
@@ -190,13 +201,32 @@ export class StateManager {
       app.store.subscribe(key, () => {
         this.changed.add(key);
         // The first load sets keys of its own accord, as Wrapped's intro
-        // does, and a look at a panel is no choice of what is behind it
-        if (!app.isInitializing && !PANEL_KEYS.has(key) && !app.wrappedVisible)
+        // does, and a look at a panel is no choice of what is behind it. Nor
+        // is the line of a cross-section that closes for a replay.
+        if (
+          (this.byVisitor ?? !app.isInitializing) &&
+          !PANEL_KEYS.has(key) &&
+          !(key === "crossSectionLine" ? app.mapHeld : app.wrappedVisible)
+        )
           this.unread = false;
         // A year picked since is a choice, and so are all years after it
         if (app.selectedYear !== "all") app.yearStandsIn = false;
         this.scheduleSave();
       });
+    }
+  }
+
+  /**
+   * Make a change to the store and say whose it is, for `unread`: the
+   * visitor's while the flights load, when every other one is the load's,
+   * or the app's own after that, when every other one is the visitor's.
+   */
+  changeBy(visitor: boolean, change: () => void): void {
+    this.byVisitor = visitor;
+    try {
+      change();
+    } finally {
+      this.byVisitor = null;
     }
   }
 
@@ -252,16 +282,12 @@ export class StateManager {
     // the hotspot tour with the 3D view and the heatmap it turns on.
     const wrapped = this.app.wrappedManager?.userMapView() ?? this.app.tourView;
     const kept: Partial<ToggleFlags> = wrapped ?? {};
-    const view = wrapped ??
-      this.app.replayManager?.userMapView() ?? {
-        center: this.app.map.getCenter(),
-        zoom: this.app.map.getZoom(),
-        // Not the turn nor the tilt the replay of every flight gave the map
-        // for a while
-        bearing:
-          this.app.replayState.bearingBefore ?? this.app.map.getBearing(),
-        pitch: this.app.replayState.pitchBefore ?? this.app.map.getPitch(),
-      };
+    const view =
+      wrapped ??
+      this.app.replayManager?.userMapView() ??
+      // Not what the replay of every flight made of it for a while, nor a
+      // place on the way back to it
+      userView(this.app)!;
     // Panning across the antimeridian takes the longitude past 180. The
     // wrapped one is the same place, and what a link is expected to carry;
     // wrapped by the rule a saved centre is read back with. The map's own
@@ -321,8 +347,9 @@ export class StateManager {
    * visit has are left out, so the next one has its own: saved as the page
    * opened, they held a visitor who had pressed nothing on last year once
    * the site had flights of a new one. A selection and an aircraft are of
-   * the year they were picked in, and keep it. The link always names both,
-   * as it is to show what it was copied from.
+   * the year they were picked in, and keep it. The address names both, as
+   * it is to show what it was copied from; Copy link may leave the view to
+   * the flights selected (UIToggles.shareLink).
    */
   private forNextVisit(state: SavedState, startView: boolean): SavedState {
     const { defaultYear, yearStandsIn } = this.app;

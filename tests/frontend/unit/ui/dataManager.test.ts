@@ -206,16 +206,16 @@ describe("DataManager", () => {
    */
   const HEAT_POINTS = [
     [8.0, 50.0],
-    [8.1, 50.1],
+    [8.001, 50.001],
     [10.0, 52.0],
   ];
   /** Every fix of baseData's segments, `[lng, lat]` */
   const ALL_FIXES = [
     [8.0, 50.0],
-    [8.1, 50.1],
-    [8.2, 50.2],
+    [8.001, 50.001],
+    [8.002, 50.002],
     [10.0, 52.0],
-    [11.0, 53.0],
+    [10.001, 52.001],
   ];
   /** The `[lng, lat]` points the heat line source draws, each once */
   const heatLinePoints = (): [number, number][] => {
@@ -256,13 +256,20 @@ describe("DataManager", () => {
         },
       ],
       [
-        createSegment({ path_id: 1, altitude_ft: 1000 }),
+        createSegment({
+          path_id: 1,
+          altitude_ft: 1000,
+          coords: [
+            [50.0, 8.0],
+            [50.001, 8.001],
+          ],
+        }),
         createSegment({
           path_id: 1,
           altitude_ft: 5000,
           coords: [
-            [50.1, 8.1],
-            [50.2, 8.2],
+            [50.001, 8.001],
+            [50.002, 8.002],
           ],
         }),
         createSegment({
@@ -270,7 +277,7 @@ describe("DataManager", () => {
           altitude_ft: 3000,
           coords: [
             [52.0, 10.0],
-            [53.0, 11.0],
+            [52.001, 10.001],
           ],
         }),
       ],
@@ -1049,13 +1056,13 @@ describe("DataManager", () => {
 
       expect(heatPoints()).toEqual([
         [8.0, 50.0],
-        [8.1, 50.1],
+        [8.001, 50.001],
       ]);
       // The heat lines draw the same flights, to their ends
       expect(heatLinePoints()).toEqual([
         [8.0, 50.0],
-        [8.1, 50.1],
-        [8.2, 50.2],
+        [8.001, 50.001],
+        [8.002, 50.002],
       ]);
     });
 
@@ -1259,7 +1266,7 @@ describe("DataManager", () => {
       expect(drawnHeatPoints()).toEqual([[10.0, 52.0]]);
       expect(heatLinePoints()).toEqual([
         [10.0, 52.0],
-        [11.0, 53.0],
+        [10.001, 52.001],
       ]);
       // The heat legend follows the exposure of the heat drawn
       const exposureOf = (keep: (pathId: number) => boolean): number => {
@@ -1382,6 +1389,30 @@ describe("DataManager", () => {
 
       dataManager.destroy();
       expect(URL.revokeObjectURL).toHaveBeenLastCalledWith(second);
+    });
+
+    it("does not send the same heat again for a filter that keeps every flight", async () => {
+      const data = baseData();
+      // Kilometres long, so with points of its own along it
+      data.path_segments.push(
+        createSegment({
+          path_id: 2,
+          coords: [
+            [52.001, 10.001],
+            [52.1, 10],
+          ],
+        }),
+      );
+      for (const info of data.path_info) info.aircraft_registration = "D-ABCD";
+      mockApp.currentData = data;
+      await answered();
+
+      mockApp.selectedAircraft = "D-ABCD";
+      await answered();
+
+      expect(heatPoints().length).toBeGreaterThan(data.path_segments.length);
+      expect(decoder.drawHeat).toHaveBeenCalledOnce();
+      expect(heatSource().setData).toHaveBeenCalledOnce();
     });
 
     it("keeps the heat and the legend of before until the worker has drawn the new heat", async () => {
@@ -1544,7 +1575,7 @@ describe("DataManager", () => {
       expect(decoder.drawHeat).toHaveBeenCalledTimes(3);
       expect(heatPoints()).toEqual([
         [8.0, 50.0],
-        [8.1, 50.1],
+        [8.001, 50.001],
       ]);
 
       // Only the last few are kept
@@ -1577,8 +1608,8 @@ describe("DataManager", () => {
       expect(lines.setData).toHaveBeenCalledOnce();
       expect(heatLinePoints()).toEqual([
         [8.0, 50.0],
-        [8.1, 50.1],
-        [8.2, 50.2],
+        [8.001, 50.001],
+        [8.002, 50.002],
       ]);
     });
 
@@ -1781,8 +1812,8 @@ describe("DataManager", () => {
       await answered();
       expect(heatLinePoints()).toEqual([
         [8.0, 50.0],
-        [8.1, 50.1],
-        [8.2, 50.2],
+        [8.001, 50.001],
+        [8.002, 50.002],
       ]);
     });
 
@@ -1833,16 +1864,16 @@ describe("DataManager", () => {
             time: 60,
             groundspeed_knots: 80,
             coords: [
-              [50.1, 8.1],
-              [50.2, 8.2],
+              [50.001, 8.001],
+              [50.002, 8.002],
             ],
           }),
           createSegment({
             time: 90,
             groundspeed_knots: 90,
             coords: [
-              [50.2, 8.2],
-              [50.3, 8.3],
+              [50.002, 8.002],
+              [50.003, 8.003],
             ],
           }),
         ],
@@ -1942,13 +1973,32 @@ describe("DataManager", () => {
       expect(heatSource().setData).toHaveBeenCalledTimes(2);
       expect(heatPoints()).toEqual([
         [8.0, 50.0],
-        [8.1, 50.1],
+        [8.001, 50.001],
       ]);
       expect(heatLinePoints()).toEqual([
         [8.0, 50.0],
-        [8.1, 50.1],
-        [8.2, 50.2],
+        [8.001, 50.001],
+        [8.002, 50.002],
       ]);
+    });
+
+    it("steps the heatmap back for a colour layer switched on during the loss", async () => {
+      mockApp.heatmapLayer.setVisible(true);
+      mockApp.currentData = baseData();
+      await answered();
+      const opacity = (): unknown =>
+        (heatLayer().paint["heatmap-opacity"] as unknown[])[4];
+      const full = opacity() as number;
+      const restore = loseContext();
+      const getLayer = mockApp.map!.getLayer.getMockImplementation()!;
+      mockApp.map!.getLayer.mockImplementation(() => undefined);
+
+      mockApp.altitudeVisible = true;
+      expect(opacity()).toBe(full);
+      mockApp.map!.getLayer.mockImplementation(getLayer);
+      restore();
+
+      expect(opacity()).toBeLessThan(full);
     });
 
     it("leaves the heat and its lines the restored sources hold as they are, the last written", async () => {
@@ -2027,10 +2077,10 @@ describe("DataManager", () => {
 
   describe("heatmapPoints", () => {
     const start: [number, number] = [50, 8];
-    const mid: [number, number] = [50.1, 8.1];
-    const end: [number, number] = [50.2, 8.2];
+    const mid: [number, number] = [50.001, 8.001];
+    const end: [number, number] = [50.002, 8.002];
     const other: [number, number] = [52, 10];
-    const otherEnd: [number, number] = [53, 11];
+    const otherEnd: [number, number] = [52.001, 10.001];
     const segments = [
       createSegment({ path_id: 1, coords: [start, mid], time: 0 }),
       createSegment({ path_id: 1, coords: [mid, end], time: 8 }),
@@ -2061,8 +2111,8 @@ describe("DataManager", () => {
           createSegment({
             path_id: pathId,
             coords: [
-              [50 + (i * step) / 1000, 8],
-              [50 + ((i + 1) * step) / 1000, 8],
+              [50 + (i * step) / 10000, 8],
+              [50 + ((i + 1) * step) / 10000, 8],
             ],
             time: i * step,
           }),
@@ -2078,6 +2128,46 @@ describe("DataManager", () => {
       expect(heat(often)).toBeCloseTo(18 / 4);
       expect(heat(seldom)).toBeCloseTo(15 / 4);
       // Counted by the fix, the one would weigh 9 and the other 3
+    });
+
+    it("shares the heat of a long segment out along it", () => {
+      // 1 km in 20 s, across the antimeridian: the same steady cruise the
+      // short segments of another logger are
+      const step = 1 / 111.32 / 2;
+      const [[lat, east], [, west]] = [
+        [0, 180 - step],
+        [0, step - 180],
+      ] as const;
+      const long = createSegment({
+        path_id: 1,
+        coords: [
+          [lat, east],
+          [lat, west],
+        ],
+        time: 0,
+        end_time: 20,
+      });
+      const { points, weights } = heatmapPoints([long], () => true, byTime);
+
+      expect(points).toHaveLength(3);
+      expect(points[0]).toBe(long.coords[0]);
+      expect(points[1]![1]).toBeCloseTo(180 - step / 3);
+      expect(points[2]![1]).toBeCloseTo(step / 3 - 180);
+      for (const weight of weights) expect(weight).toBeCloseTo(20 / 4 / 3);
+
+      // However long it is: a broken log's jump to the far side of the world
+      const jump = createSegment({
+        path_id: 1,
+        coords: [
+          [0, 0],
+          [0, 170],
+        ],
+      });
+      const world = heatmapPoints([jump], () => true, byTime);
+      expect(world.points).toHaveLength(300);
+      expect(world.weights.reduce((a, b) => a + b)).toBeCloseTo(
+        byTime(jump, undefined) / 4,
+      );
     });
 
     it("keeps only the paths the filter accepts", () => {

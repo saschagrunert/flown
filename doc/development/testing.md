@@ -64,7 +64,9 @@ The tests run in another order every time (pytest-randomly), so a test that only
 passes after another one fails sooner or later rather than never. The header of
 a run names its seed; `pytest --randomly-seed=<seed>` repeats that order, and
 `-p no:randomly` turns the shuffling off. CI runs the Vitest suite shuffled as
-well (`--sequence.shuffle`; repeat an order with `--sequence.seed=<seed>`).
+well (`--sequence.shuffle`; repeat an order with `--sequence.seed=<seed>`). Each
+file has a window of its own, so a test that fails in one order only was left
+something by another test of its file: run that file alone with the seed.
 
 A test that reads named flights of `data/` is marked `repo_data`, and
 `FLOWN_OWN_FLIGHTS=1` skips it, for a copy of the repository whose `data/` holds
@@ -232,13 +234,13 @@ The published site is built on every push to `main` by the `site` job of the
 `coverage` to pass (a new advisory for a test dependency or an outage of
 Pyodide's CDN must not hold back new flights, and the weekly run reports either
 anyway; `coverage` only sends the reports of the `unit` job to Codecov) and
-skips a commit that is no longer the head of `main`. The `site` job runs the
-same steps as `make build`: the frontend bundle, then
-`python -m flown "$FLOWN_INPUT_DIR"` (`data/` unless the repository variable
-names another directory), with the airport database and the ground of every
-flight required (`FLOWN_REQUIRE_AIRPORT_DB`, `FLOWN_REQUIRE_TERRAIN`), stable
-modification times (`FLOWN_STABLE_MTIMES`), the site's address for the link
-previews (`FLOWN_SITE_URL`) and the options of the repository variable
+skips a commit that is no longer the head of `main`; a re-run of that job alone
+fails on one. The `site` job runs the same steps as `make build`: the frontend
+bundle, then `python -m flown "$FLOWN_INPUT_DIR"` (`data/` unless the repository
+variable names another directory), with the airport database and the ground of
+every flight required (`FLOWN_REQUIRE_AIRPORT_DB`, `FLOWN_REQUIRE_TERRAIN`),
+stable modification times (`FLOWN_STABLE_MTIMES`), the site's address for the
+link previews (`FLOWN_SITE_URL`) and the options of the repository variable
 `FLOWN_ARGS`, none unless a copy sets it (see
 [Hosting](../hosting.md#keeping-it-out-of-search-engines)). See
 [Repository rules](../../CONTRIBUTING.md#repository-rules) for what is not
@@ -256,7 +258,7 @@ profiles and random deviations across Germany, up to 100k+ flights. Build a site
 from them as from `data/`:
 
 ```bash
-python3 scripts/generate_test_data.py 10000
+python scripts/generate_test_data.py 10000
 make build INPUT_DIR=kml_test_10000
 ```
 

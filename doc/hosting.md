@@ -166,6 +166,8 @@ revalidation. Everything the page runs on has to be revalidated on every load: a
 bundle the browser keeps for an hour next to the year files of a new build,
 written in a newer format, cannot read them, and a reload does not help, since
 the browser takes the bundle from its cache again without asking the server.
+Only the Reload button of the page's own messages ("The site was updated") first
+has the browser ask for the files the page runs on.
 
 | Path                                                                                                     | Cache policy                                                                                                      |
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |

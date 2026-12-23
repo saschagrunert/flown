@@ -228,7 +228,10 @@ function pack(params: URLSearchParams): string {
     ends.forEach((end, i) => writeFixed(out, end, LINE[i]!));
   }
   if (has("p")) writeSelection(out, selectionOf(params));
-  const body = out.toString();
+  let body = out.toString();
+  // Android ends a link in a text before a "-" and Markdown before a "_",
+  // which cut the token short; six zeros more read as the end of it
+  if (/[-_]$/.test(body)) body += "A";
   return BASE64URL[FORMAT_VERSION]! + checksum(body) + body;
 }
 

@@ -49,7 +49,7 @@ some more languages next to a day or a year ("16. kolovoza", "Ağustos 2026",
 Names lose more than that (``strip_dates``): a day and month without the
 year ("16 Aug", "16. Mai", "augusztus 16.", "16.08.", "16. 8.", "26.08",
 "16.8", "16/08", "16-08", "16_08", "16-8", "16 8 26", "8月16日", "Okt 3",
-"16.III.", "16-III", "16 III") and a
+"16.III.", "16-III") and a
 calendar week without it ("KW33", "KW-33", "KW33/26", "KW 33-34", "CW33",
 "Week 33", "Wk 33", "Woche 33", "vecka 33", "33. KW", "33. týden"), which the year of
 the flight completes, six digits that are a date ("260816", "log_260816",
@@ -144,6 +144,7 @@ __all__ = [
     "epoch_spans",
     "field_may_be_date",
     "find_date_tokens",
+    "find_day_tokens",
     "find_holiday_tokens",
     "find_named_date_parts",
     "find_partial_date_tokens",
@@ -224,6 +225,22 @@ _DAY_2 = r"(?:0[1-9]|[12]\d|3[01])"
 _MONTH_2 = r"(?:0[1-9]|1[0-2])"
 # A time of day of four digits, or six with the seconds: 1430, 143015
 _HHMM = r"(?:[01]\d|2[0-3])[0-5]\d(?:[0-5]\d)?"
+# What the parts of a date that a name may hold have in common at their edges.
+# A shape found alone has to be found next to a time or a word as well
+# ("260816_14-30", "16-08-EDDS"), so take these for a new one rather than a
+# guard of its own; test_a_part_of_a_date_next_to_a_time_or_a_word tries them.
+# The time that may follow it after a hyphen, an underscore or a space ...
+_CLOCK = r"(?:[01]\d|2[0-3])[:._hH-]?[0-5]\d(?:[:._-]?[0-5]\d)?(?!\d)"
+# ... and what may not after a hyphen or a slash, as it makes the number one of
+# a row, a range or a code: any other number ...
+_MORE_DIGITS = rf"(?!{_CLOCK})\d"
+# ... or one or two letters ("08/26-L")
+_MORE = rf"(?:{_MORE_DIGITS}|[^\W\d_]{{1,2}}(?![^\W_]))"
+# A hyphen or a slash before one only after a letter, as in a route or the name
+# of a branch ("EDDS-08-2026", "refs/heads/flight-16-08", "flights/16-08"):
+# after a digit it is the rest of a range, a heading or a type ("270-15",
+# "PA-28-181")
+_PART_START = r"(?:(?<![^\W_]|[./-])|(?<=[^\W\d_][/-]))"
 # No unit after a number, which makes it an amount ("2026 0930 ft")
 _UNIT_AFTER = r"(?![\s_]*(?i:ft|feet|m|hpa|mb|kg|lbs?|nm|km|kts?)(?![^\W\d_]))"
 _NO_UNIT_AFTER = re.compile(_UNIT_AFTER)
@@ -722,19 +739,19 @@ _ROMAN_DATE = re.compile(
     rf"(?P=sep3)(?P<day3>{_DAY})\.?(?![^\W_]|[.,]?\d)"
 )
 _ROMAN_DAY_MONTH = re.compile(
-    rf"(?<![\w.])(?:(?P<day1>{_DAY})"
+    rf"(?<![^\W_]|\.)(?:(?P<day1>{_DAY})"
     rf"(?:\.(?P<month1>{_ROMAN_CAPITALS_RE})\.?|\.\s(?P<month2>{_ROMAN_CAPITALS_RE})\.))"
-    r"(?![\w]|\.?\d)|"
+    r"(?![^\W_]|\.?\d)|"
     # "16-VIII" and "16/VIII" as well, but not after a hyphen ("Mk-16-II")
-    rf"(?<![\w./-])(?P<day3>{_DAY})[/-](?P<month3>{_ROMAN_CAPITALS_RE})"
-    r"(?![\w]|[./-]?\d)"
+    rf"(?<![^\W_]|[./-])(?P<day3>{_DAY})[/-](?P<month3>{_ROMAN_CAPITALS_RE})"
+    rf"(?![^\W_]|\.\d|[/-]{_MORE_DIGITS})"
 )
 _ROMAN_MONTH_YEAR = re.compile(
-    rf"(?<![\w./-])(?P<month1>{_ROMAN_CAPITALS_RE})[/.](?P<year1>{_YEAR_RE})"
-    r"(?![\w/]|[.,]\d)|"
-    rf"(?<![\w./-])(?P<year2>{_YEAR_RE})"
+    rf"(?<![^\W_]|[./-])(?P<month1>{_ROMAN_CAPITALS_RE})[/.](?P<year1>{_YEAR_RE})"
+    rf"(?![^\W_]|/{_MORE}|[.,]\d)|"
+    rf"(?<![^\W_]|[./-])(?P<year2>{_YEAR_RE})"
     rf"(?:[/.](?P<month2>{_ROMAN_CAPITALS_RE})\.?|\.\s(?P<month3>{_ROMAN_CAPITALS_RE})\.)"
-    r"(?![\w/]|[.,]?\d)"
+    rf"(?![^\W_]|/{_MORE}|[.,]\d)"
 )
 # A day and month in German notation, "16.08." and "16. 8." (DIN 5008), with
 # the year left out, and "26.08" or "16.8" without the last dot when the day
@@ -763,14 +780,12 @@ _VERSION_WORD = re.compile(
 # range such as 5-10 has a single digit more often), with the year left
 # out; which of them is a date is up to _is_day_month. With a month of one
 # digit after the hyphen or the underscore only a day that can be no month
-# ("16-8", "25_7"): a range goes up, "8-16" is one. A slash or a hyphen
-# before them only after a letter, as in the name of a branch
-# ("refs/heads/flight-16-08", "flights/16-08"): after a digit they are the
-# rest of a range, a heading or a type ("270-15", "PA-28-181").
+# ("16-8", "25_7"): a range goes up, "8-16" is one.
 _DAY_MONTH_SLASHED = re.compile(
-    r"(?:(?<![^\W_]|[./-])|(?<=[^\W\d_][/-]))(?:(?P<first>\d{1,2})/(?P<second>\d{1,2})|"
+    rf"{_PART_START}(?:(?P<first>\d{{1,2}})/(?P<second>\d{{1,2}})|"
     r"(?P<first_h>\d{2})[-_](?P<second_h>\d{2})|"
-    r"(?P<first_d>1[3-9]|2\d|3[01])[-_](?P<second_d>[1-9]))(?![^\W_]|[/-]|\.\d)"
+    r"(?P<first_d>1[3-9]|2\d|3[01])[-_](?P<second_d>[1-9]))"
+    rf"(?![^\W_]|[/-]{_MORE}|\.\d)"
 )
 # Their month and day without the year ("8月16日", "8월 16일") and their year
 # and month without the day ("2026年8月"), which go as the other parts of a
@@ -798,12 +813,13 @@ _TYPE_DATE = re.compile(
 # A day, a month and a two-digit year with single spaces alone, "16 8 26" and
 # "8 16 26" (with a year of four digits it is one of the numeric shapes):
 # only a real day and month, not both of one digit, no other number right
-# before or after (a row of numbers is no date) and no unit after the year.
+# before or after but a time (a row of numbers is no date) and no unit after the
+# year.
 _SPACED_SHORT_YEAR = re.compile(
-    r"(?<![\w.,:/-])(?<!\d )"
+    rf"{_PART_START}(?<![,:])(?<!\d )"
     rf"(?=(?:{_DAY} {_MONTH}|{_MONTH} {_DAY})(?!\d))"
     r"(?!\d \d(?!\d))"
-    r"\d{1,2} \d{1,2} \d{2}(?![\w.,:/-]| \d)"
+    rf"\d{{1,2}} \d{{1,2}} \d{{2}}(?![^\W_]|(?:[.:]|,? ){_MORE_DIGITS}|[/-]{_MORE})"
     r"(?!\s*(?i:kts?|kn|km|nm|mi|mph|ft|m|kg|lbs?|%|mins?|hrs?|h)(?![^\W\d_]))"
 )
 # Six digits that are a date with a two-digit year, the year first as in the
@@ -814,21 +830,20 @@ _SPACED_SHORT_YEAR = re.compile(
 # "refs/heads/260816"), but no digit before the hyphen or the slash (the
 # "0345-120816" of a phone number) and no dot (a decimal, a version). The
 # time of day may follow, with a hyphen or an underscore ("260816-1430",
-# "260816_14:30") or right after the year first ("2608161430"; see
+# "260816_14:30", "260816_14-30") or right after the year first ("2608161430"; see
 # _six_digit_spans), and a zone after it ("260816-1430Z"): only a digit
 # more ends it being one.
 _YYMMDD = rf"\d{{2}}{_MONTH_2}{_DAY_2}"
-_SIX_DIGIT_TIME = r"(?:[01]\d|2[0-3]):?[0-5]\d(?::?[0-5]\d)?(?!\d)"
 _SIX_DIGIT_DATE = re.compile(
     r"(?<![^\W_]|\.)(?<!\d[/-])"
     rf"(?:(?P<with_time>{_YYMMDD})(?=(?:[01]\d|2[0-3])[0-5]\d(?!\d))|"
     rf"(?:{_YYMMDD}|{_DAY_2}{_MONTH_2}\d{{2}})"
-    rf"(?:(?=[-_]{_SIX_DIGIT_TIME})|(?![^\W_]|/|[-_]\d|\.\d)))"
+    rf"(?:(?=[-_]{_CLOCK})|(?![^\W_]|[/_-]\d|\.\d)))"
 )
 # The date of flight of an ICAO flight plan, which the obfuscator's check
 # reports in any document: "DOF/260816", YYMMDD
 _FLIGHT_PLAN_DATE = re.compile(
-    r"\bDOF/(?P<year>\d{2})(?P<month>0[1-9]|1[0-2])(?P<day>0[1-9]|[12]\d|3[01])"
+    r"(?<![^\W_])DOF/(?P<year>\d{2})(?P<month>0[1-9]|1[0-2])(?P<day>0[1-9]|[12]\d|3[01])"
     r"(?!\d)"
 )
 # A date-time group, the day, the time, its zone, the month and the year in one
@@ -850,27 +865,33 @@ _RUNWAY_WORD = re.compile(r"(?i:\b(?:rwys?|rw|runways?|piste|(?:lande)?bahn)\b)"
 # a month of two digits: 2026.3 is a version number and 3.2026 a decimal. A
 # decimal such as 12.2026 or 2026.12 goes as well, which a name rarely has.
 _MONTH_YEAR = re.compile(
-    r"(?<![\w./])(?:(?:0?[1-9]|1[0-2])/|(?:0[1-9]|1[0-2])\.)(?:19|20)\d{2}"
-    r"(?![\w/]|\.\d)|"
-    r"(?<![\w./])(?:19|20)\d{2}/(?:0?[1-9]|1[0-2])(?![\w/]|\.\d)|"
+    r"(?<![^\W_]|[./])(?:(?:0?[1-9]|1[0-2])/|(?:0[1-9]|1[0-2])\.)(?:19|20)\d{2}"
+    rf"(?![^\W_]|/{_MORE}|\.\d)|"
+    # No word after an underscore: "2025/10_DEHYL_DA40.kml" is the tenth file in
+    # the directory of a year
+    rf"(?<![^\W_]|[./])(?:19|20)\d{{2}}/(?:0?[1-9]|1[0-2])"
+    rf"(?![^\W_]|_(?!{_CLOCK})|/{_MORE}|\.\d)|"
     # "08-2026" and the "08_2026" of a file name, two digits for the month
-    r"(?<![^\W_]|[./-])(?:0[1-9]|1[0-2])[-_](?:19|20)\d{2}(?![^\W_]|[/-]|\.\d)|"
+    rf"{_PART_START}(?:0[1-9]|1[0-2])[-_](?:19|20)\d{{2}}(?![^\W_]|[/-]{_MORE}|\.\d)|"
     # "2026.08" and "2026_08", two digits as well; with the dot not after a
-    # word that names a version (see _month_year_spans)
-    r"(?<![^\W_]|[./-])(?P<year_first>(?:19|20)\d{2})(?P<sep>[._])(?:0[1-9]|1[0-2])"
-    r"(?![^\W_]|[./-]|,\d)"
+    # word that names a version (see _month_year_spans), and "2026-08" where a
+    # word or a time joined to it hides it from the numeric shapes
+    rf"{_PART_START}(?P<year_first>(?:19|20)\d{{2}})(?P<sep>[._-])(?:0[1-9]|1[0-2])"
+    rf"(?![^\W_]|[/-]{_MORE}|[.,]\d)"
 )
 # An ordinal date with a dot or with nothing between the year and the day,
-# "2026.228" and "2026228" (2026-228 is one of the numeric shapes above),
-# which only names hold as often: in a coordinate "2026.228" is a height.
-# The dot not after a word that names a version (see _ordinal_spans).
+# "2026.228" and "2026228" (2026-228 is one of the numeric shapes above, and only
+# found here where a word or a time is joined to it), which only names hold as
+# often: in a coordinate "2026.228" is a height. The dot not after a word that
+# names a version (see _ordinal_spans).
 _ORDINAL_DATE = re.compile(
-    r"(?<![^\W_]|[./-])(?:19|20)\d{2}(?P<sep>\.?)"
-    r"(?P<day>00[1-9]|0[1-9]\d|[12]\d\d|3[0-5]\d|36[0-6])(?![^\W_]|[./-]?\d|,\d)"
+    rf"{_PART_START}(?:19|20)\d{{2}}(?P<sep>[.-]?)"
+    r"(?P<day>00[1-9]|0[1-9]\d|[12]\d\d|3[0-5]\d|36[0-6])"
+    rf"(?![^\W_]|[/-]{_MORE_DIGITS}|[.,]\d)"
 )
 # A season, a quarter or a half of a year with its year: "Summer 2026",
 # "summer of 2026", "summer2026", "Summer '26", "Sommer26", "Sommer 2026",
-# "Spätsommer 2026", "Frühjahr 2026", "Winter 2025/26", "été 2026", the
+# "Spätsommer 2026", "Frühjahr 2026", "Winter 2025/26" and "2025-26", "été 2026", the
 # year first ("2026 Summer", "2026. nyár"), "Q3 2026", "Q3/2026", "Q3/26",
 # "Q3-26", "2026 Q3", "2026-Q3", "3Q26", "H2 2026", "H2/26", "2H/26" and
 # "1H 2026". Without the year they stay: a
@@ -885,15 +906,15 @@ _SEASON_RE = (
 )
 _PART_OF_YEAR = r"(?:(?i:q)[1-4]|H[12])"
 _QUARTER_FIRST = r"[1-4](?i:q)"
-_AFTER_A_YEAR = r"(?![^\W_]|[/-]|[.,]\d)"
+_AFTER_A_YEAR = rf"(?![^\W_]|[/-]{_MORE}|[.,]\d)"
 _SEASON_YEAR = re.compile(
     rf"(?<![^\W\d_]){_SEASON_RE}(?:[\s_/,-]*(?:(?i:of|roku)\s+|(?i:r)\.\s*)?{_YEAR_RE}"
-    rf"(?:/(?:\d{{2}}){{1,2}})?{_YEAR_WORD}|\s?['\u2018\u2019]\d{{2}}|\d{{2}}){_AFTER_A_YEAR}|"
+    rf"(?:[/-](?:\d{{2}}){{1,2}})?{_YEAR_WORD}|\s?['\u2018\u2019]\d{{2}}|\d{{2}}){_AFTER_A_YEAR}|"
     rf"(?<![^\W_]){_PART_OF_YEAR}(?:[\s_/'-]+{_YEAR_RE}|[/'-]\d{{2}}){_AFTER_A_YEAR}|"
-    rf"(?<![^\W_]|[./-])(?:{_QUARTER_FIRST}(?:[\s_/'-]*{_YEAR_RE}|[/'-]?\d{{2}})"
+    rf"{_PART_START}(?:{_QUARTER_FIRST}(?:[\s_/'-]*{_YEAR_RE}|[/'-]?\d{{2}})"
     rf"|[12]H(?:[\s_/'-]*{_YEAR_RE}|[/'-]\d{{2}})){_AFTER_A_YEAR}|"
-    rf"(?<![^\W_]|[./-]){_YEAR_RE}[\s_/-]?{_PART_OF_YEAR}(?![^\W_])|"
-    rf"(?<![^\W_]|[./-]){_YEAR_RE}{_YEAR_FIRST_SEP}{_SEASON_RE}(?![^\W\d_])"
+    rf"{_PART_START}{_YEAR_RE}[\s_/-]?{_PART_OF_YEAR}(?![^\W_])|"
+    rf"{_PART_START}{_YEAR_RE}{_YEAR_FIRST_SEP}{_SEASON_RE}(?![^\W\d_])"
 )
 # ... and its quarters and halves in words, "3rd quarter 2026", "first half of
 # 2026", "3. Quartal 2026", "Quartal 3 2026" and "2026 3rd quarter"
@@ -904,9 +925,9 @@ _PART_IN_WORDS = (
     r"|(?:quarter|quartal|halbjahr)[\s_-]?[1-4])"
 )
 _PART_IN_WORDS_YEAR = re.compile(
-    rf"(?<![^\W_]|[./-]){_PART_IN_WORDS}[\s_/,-]+(?:(?i:of)\s+)?{_YEAR_RE}"
+    rf"{_PART_START}{_PART_IN_WORDS}[\s_/,-]+(?:(?i:of)\s+)?{_YEAR_RE}"
     rf"{_AFTER_A_YEAR}{_UNIT_AFTER}|"
-    rf"(?<![^\W_]|[./-]){_YEAR_RE}[\s_/,-]{{1,3}}{_PART_IN_WORDS}(?![^\W_])"
+    rf"{_PART_START}{_YEAR_RE}[\s_/,-]{{1,3}}{_PART_IN_WORDS}(?![^\W_])"
 )
 _TRIP_RE = "(?i:" + "|".join(sorted(TRIP_WORDS, key=len, reverse=True)) + ")"
 # A season or a quarter with a word for a flight between it and the year, which
@@ -936,13 +957,6 @@ _TRIP_MONTH_RE = _names_re(
 _MONTH_TRIP = re.compile(
     rf"(?<![^\W\d_])(?P<month>{_TRIP_MONTH_RE})s?{_TRIP_RE}(?![^\W\d_])"
 )
-# The first quarter and half, and the winter, hold January 1st (not the
-# "podzim" of Czech, the autumn)
-_SEASON_NEAR_JAN_FIRST = re.compile(
-    r"(?i:winter|vinter|hiver|invierno|inverno|(?<!pod)zim|\u0437\u0438\u043c|talv"
-    r"|t[eé]l|[qh]1(?!\d)|(?<!\d)1(?:\.|st)?[\s_-]?[qh]|first|erste"
-    r"|(?:quarter|quartal|halbjahr)[\s_-]?1(?!\d))"
-)
 
 
 def _version_word_ends(text: str) -> frozenset[int]:
@@ -971,7 +985,7 @@ def _ordinal_spans(text: str) -> list[tuple[int, int]]:
     return [
         match.span()
         for match in matches
-        if not match["sep"] or match.start() not in versions
+        if match["sep"] != "." or match.start() not in versions
     ]
 
 
@@ -1128,8 +1142,9 @@ _CLOCK_WORD_LENGTH = 12
 # with the dot: "50 KW" is the power of an engine). "W33" alone stays: it is
 # the code of an airport in the US as often.
 _WEEK_ONLY = re.compile(
-    rf"(?<![A-Za-z\d]){_WEEK_WORD}{_WEEK}(?:\s?[/&+-]\s?\d{{1,2}}(?!\d))?(?![\w])|"
-    rf"(?<![\w.]){_WEEK}\.\s?(?:KW|(?i:kalenderwoche|woche|h[ée]t|t[yý]den"
+    rf"(?<![A-Za-z\d]){_WEEK_WORD}{_WEEK}"
+    rf"(?:\s?(?:[/&+]|[_-](?!{_CLOCK}))\s?\d{{1,2}}(?!\d))?(?![^\W_])|"
+    rf"(?<![^\W_]|\.){_WEEK}\.\s?(?:KW|(?i:kalenderwoche|woche|h[ée]t|t[yý]den"
     r"|t[yý][zž]de[nň]|tydzie[nń]|teden|uge|uke|viikko))(?![^\W\d_])"
 )
 # Some of the weeks are airports in the US as well, by their code in
@@ -1433,7 +1448,7 @@ _WEEKDAY_DAY = re.compile(
     + "|".join(sorted(_WEEKDAY_FORMS, key=len, reverse=True))
     + r")(?P<mark>\.?,?)(?P<gap>[\s_]*)"
     + rf"(?P<day>{_DAY})(?P<ending>(?i:st|nd|rd|th)|\.(?!\d))?"
-    + r"(?![^\W_]|[.,:/-]?\d)"
+    + rf"(?![^\W_]|[.,:/]?\d|-{_MORE_DIGITS})"
 )
 # The abbreviations of English and German as _WEEKDAY_FORMS has them, which
 # go before a day on their own ("Sa 16", "SAT 16") ...
@@ -2059,7 +2074,9 @@ def _partial_near_jan_first(kind: str, text: str) -> bool:
         week, *rest = numbers
         return week == 1 and ("/" in text or all(number == 1 for number in rest))
     if kind == "season":
-        return _SEASON_NEAR_JAN_FIRST.search(text) is not None
+        # The winter and the first quarter hold January 1st, but the obfuscator
+        # never writes one
+        return False
     if kind == "trip":
         trip = _MONTH_TRIP.fullmatch(text)
         assert trip is not None  # noqa: S101 - the spans are its matches
@@ -2218,6 +2235,26 @@ def find_times_after_jan_first(text: str, *, skip_midnight: bool = False) -> lis
     _, times = _around_jan_first_days(plain)
     found = [text[start:end].strip("-_, \t") for start, end in times]
     return [token for token in found if not (skip_midnight and _is_midnight(token))]
+
+
+def find_day_tokens(text: str, *, skip_midnight: bool = False) -> list[str]:
+    """Everything in a text that gives the day or the time of a flight away.
+
+    What the checks refuse in the name of a directory, a branch or a tag and in
+    the message of a commit, as in the name of a file: the one list of the
+    finders, so that none of these misses one. ``skip_midnight`` is that of
+    ``find_time_tokens``. What only may be a date is
+    ``find_possible_date_tokens``'.
+    """
+    return (
+        find_date_tokens(text, skip_near_jan_first=True)
+        + find_partial_date_tokens(text)
+        + find_weekday_tokens(text)
+        + find_holiday_tokens(text)
+        + find_time_tokens(text, skip_midnight=skip_midnight)
+        + find_times_after_jan_first(text, skip_midnight=skip_midnight)
+        + [text[start:end] for start, end in epoch_spans(text)]
+    )
 
 
 def stray_date_spans(text: str) -> list[tuple[int, int]]:

@@ -5,7 +5,8 @@
  * The profile runs along the flight's time where it has one, and along the
  * distance flown where it has none. Each point is a segment: its altitude
  * and the ground under it, at the time (or the distance) it starts, as the
- * replay reads a segment's time (see ReplayRenderer.placeAirplane).
+ * replay reads a segment's time (see ReplayRenderer.placeAirplane). The last
+ * one is held to where the flight ends (ProfileLeg.end).
  */
 import { heightsAboveGround, segmentDistance } from "./statistics";
 import { calculateDistance, type Coordinate } from "../utils/geometry";
@@ -50,9 +51,22 @@ export function cameDownUnmarked(
   );
 }
 
+/** A flight of a profile */
+export interface ProfileLeg {
+  /** Its first and its last segment in the profile */
+  first: number;
+  last: number;
+  /** Where along x its last segment ends, and the flight with it */
+  end: number;
+  /** Whether it has times, and can be replayed */
+  timed: boolean;
+}
+
 export interface FlightProfile {
   /** The flight's segments, in the order they were flown */
   segments: readonly PathSegment[];
+  /** The flight, or each of several one after another (joinProfiles) */
+  legs: readonly ProfileLeg[];
   /** Whether `x` is seconds into the flight, rather than km along it */
   timed: boolean;
   /** Where each segment starts: its time, or the km flown before it */
@@ -140,6 +154,15 @@ export function flightProfile(
   }
   return {
     segments,
+    legs: [
+      {
+        first: 0,
+        last: count - 1,
+        // Older exports have no logged end
+        end: timed ? (last.end_time ?? last.time!) : along,
+        timed,
+      },
+    ],
     timed,
     x,
     altitudeFt,
@@ -174,7 +197,8 @@ export interface ProfilePoint {
 /**
  * The point where `valueOf`, which grows with the index over `count`
  * segments, reaches `value`: the last segment that starts at or before it,
- * and how far on to the start of the next one. Clamped to the ends.
+ * and how far on to the start of the next one, or for the last one to its
+ * end, which `valueOf` gives for `count`. Clamped to the ends.
  */
 export function locate(
   count: number,
@@ -188,23 +212,20 @@ export function locate(
     if (valueOf(mid) <= value) lo = mid;
     else hi = mid - 1;
   }
-  if (lo >= count - 1) return { index: Math.max(0, count - 1), fraction: 0 };
-  // The next segment starts after `value`, so the span is never empty
   const start = valueOf(lo);
-  const fraction = (value - start) / (valueOf(lo + 1) - start);
+  const span = valueOf(lo + 1) - start;
+  // The last segment may end where it starts
+  const fraction = span > 0 ? (value - start) / span : 0;
   return { index: lo, fraction: Math.min(1, Math.max(0, fraction)) };
 }
 
 /** The value `valueOf` has at a point, between two segments' starts */
 export function valueAt(
   valueOf: (index: number) => number,
-  count: number,
   { index, fraction }: ProfilePoint,
 ): number {
   const start = valueOf(index);
-  return index + 1 < count
-    ? start + (valueOf(index + 1) - start) * fraction
-    : start;
+  return start + (valueOf(index + 1) - start) * fraction;
 }
 
 /**
@@ -227,20 +248,6 @@ export function flightOrder(
 /** Share of the flights' own span the gap between two of them takes */
 export const LEG_GAP_SHARE = 0.03;
 
-/** A flight of a joined profile, see joinProfiles */
-export interface ProfileLeg {
-  /** Its first and its last segment in the joined profile */
-  first: number;
-  last: number;
-  /** Whether it has times, and can be replayed */
-  timed: boolean;
-}
-
-/** The profile of several flights one after another, see joinProfiles */
-export interface JoinedProfile extends FlightProfile {
-  legs: ProfileLeg[];
-}
-
 /**
  * The profiles `parts` of several flights as one, each after the one
  * before with a gap of LEG_GAP_SHARE of all their spans between them: a
@@ -250,21 +257,23 @@ export interface JoinedProfile extends FlightProfile {
  * from 0. The figures are those of all of them: the highest altitude, the
  * lowest height en route, and the time spent low added up.
  */
-export function joinProfiles(parts: readonly FlightProfile[]): JoinedProfile {
+export function joinProfiles(parts: readonly FlightProfile[]): FlightProfile {
   const timed = parts.every((part) => part.timed);
-  // Each flight's own x, from 0: its seconds, or the km flown
+  // Each flight's own x, from 0: its seconds, or the km flown; its end last
   const spans = parts.map((part) => {
-    const own = new Float64Array(part.x.length);
+    const count = part.x.length;
+    const own = new Float64Array(count + 1);
     let along = 0;
     part.segments.forEach((segment, i) => {
       own[i] = timed ? part.x[i]! - part.x[0]! : along;
       along += segmentDistance(segment);
     });
+    own[count] = timed ? part.legs[0]!.end - part.x[0]! : along;
     return own;
   });
   const total = spans.reduce((sum, own) => sum + own[own.length - 1]!, 0);
   const gap = (total || 1) * LEG_GAP_SHARE;
-  const count = spans.reduce((sum, own) => sum + own.length, 0);
+  const count = spans.reduce((sum, own) => sum + own.length - 1, 0);
   const x = new Float64Array(count);
   const altitudeFt = new Float64Array(count);
   const groundFt = new Float64Array(count);
@@ -275,17 +284,19 @@ export function joinProfiles(parts: readonly FlightProfile[]): JoinedProfile {
   parts.forEach((part, k) => {
     const own = spans[k]!;
     const first = segments.length;
-    for (let i = 0; i < own.length; i++) x[first + i] = start + own[i]!;
+    const end = start + own[own.length - 1]!;
+    part.x.forEach((_, i) => (x[first + i] = start + own[i]!));
     altitudeFt.set(part.altitudeFt, first);
     groundFt.set(part.groundFt, first);
     segments.push(...part.segments);
-    legs.push({ first, last: segments.length - 1, timed: part.timed });
-    start += own[own.length - 1]! + gap;
+    legs.push({ first, last: segments.length - 1, end, timed: part.timed });
+    start = end + gap;
     const low = part.lowestEnRouteFt;
     if (low !== null && (lowest === null || low < lowest)) lowest = low;
   });
   return {
     segments,
+    legs,
     timed,
     x,
     altitudeFt,
@@ -296,29 +307,24 @@ export function joinProfiles(parts: readonly FlightProfile[]): JoinedProfile {
     lowSeconds: timed
       ? parts.reduce((sum, part) => sum + part.lowSeconds!, 0)
       : null,
-    legs,
   };
 }
 
 /**
- * Where `value` along the x of a joined profile is on one of its `legs`:
- * itself where it is on one, and the nearer end of the two around it where
- * it is in the gap between them, which has no flight to read
+ * The point of a profile where its x reaches `value`: of several flights
+ * the nearer end of the two around it where it is in the gap between them,
+ * which has no flight to read
  */
-export function snapToLegs(
-  x: Float64Array,
-  legs: readonly ProfileLeg[],
+export function locateOnLegs(
+  { x, legs }: Pick<FlightProfile, "x" | "legs">,
   value: number,
-): number {
-  let snapped = x[legs[0]!.first]!;
-  for (const { first, last } of legs) {
-    const from = x[first]!;
-    const to = x[last]!;
-    if (value < from) {
-      // In the gap before this flight, or before the first
-      return from - value < value - snapped ? from : snapped;
-    }
-    snapped = Math.min(value, to);
+): ProfilePoint {
+  let k = 0;
+  while (legs[k + 1] && x[legs[k + 1]!.first]! - value < value - legs[k]!.end) {
+    k++;
   }
-  return snapped;
+  const { first, last, end } = legs[k]!;
+  const count = last - first + 1;
+  const point = locate(count, (i) => (i < count ? x[first + i]! : end), value);
+  return { index: first + point.index, fraction: point.fraction };
 }

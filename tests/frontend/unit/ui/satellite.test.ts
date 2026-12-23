@@ -23,6 +23,7 @@ import {
 import { syncToggleButton } from "../../../../flown/frontend/utils/buttonState";
 import {
   asMapApp,
+  openCopiedLink,
   createMockApp,
   el,
   mountElements,
@@ -36,8 +37,10 @@ vi.mock("../../../../flown/frontend/utils/toast", () => toast);
 // The feature bundle, as far as the imagery takes it
 const featureBundle = vi.hoisted(() => ({
   available: true,
+  siteUpdated: false,
   followSatellite: vi.fn(),
 }));
+const noticeSiteUpdate = vi.hoisted(() => vi.fn());
 vi.mock("../../../../flown/frontend/services/featureLoader", () => ({
   loadedFeatures: () => null,
   loadFeatures: vi.fn(() =>
@@ -47,6 +50,8 @@ vi.mock("../../../../flown/frontend/services/featureLoader", () => ({
         : null,
     ),
   ),
+  noticeSiteUpdate,
+  wasSiteUpdated: () => featureBundle.siteUpdated,
 }));
 
 /** Let the promises of a load and of `mapReady` settle */
@@ -140,10 +145,14 @@ describe("the satellite switch", () => {
     featureBundle.available = false;
     followSatelliteSwitch(asMapApp(app));
 
+    const state = openCopiedLink(app);
     app.satelliteVisible = true;
+    state.unread = true;
     await settle();
 
     expect(app.satelliteVisible).toBe(false);
+    // Of itself, not for the visitor of a copied link
+    expect(state.unread).toBe(true);
     expect(toast.showToast).toHaveBeenCalledWith(
       SATELLITE_UNAVAILABLE_MESSAGE,
       "error",
@@ -158,6 +167,23 @@ describe("the satellite switch", () => {
     expect(toast.dismissToast).toHaveBeenCalledWith(
       SATELLITE_UNAVAILABLE_MESSAGE,
     );
+  });
+
+  it("offers the reload alone when the site was updated meanwhile", async () => {
+    featureBundle.available = false;
+    featureBundle.siteUpdated = true;
+    followSatelliteSwitch(asMapApp(app));
+    try {
+      app.satelliteVisible = true;
+      await settle();
+
+      expect(app.satelliteVisible).toBe(false);
+      expect(noticeSiteUpdate).toHaveBeenCalledOnce();
+      // To check the connection and try again would never help
+      expect(toast.showToast).not.toHaveBeenCalled();
+    } finally {
+      featureBundle.siteUpdated = false;
+    }
   });
 
   it("says nothing when the code fails after the switch is off again", async () => {

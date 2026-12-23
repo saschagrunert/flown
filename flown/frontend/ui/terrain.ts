@@ -6,9 +6,9 @@
  * manager decides when, and for which level (terrainActive, reliefLevel),
  * in the task it cuts the ribbons on their ground; this module makes the
  * map follow. The globe only shades the relief (reliefShaded) and leaves
- * the relief itself out, whose mesh MapLibre 6.10 breaks the ribbons up
- * on. It comes with the feature bundle: most visits never turn the 3D
- * view on.
+ * the relief itself out, whose mesh has broken the ribbons up since
+ * MapLibre 6.10. It comes with the feature bundle: most visits never turn
+ * the 3D view on.
  *
  * The elevation tiles are AWS's Terrarium tiles, the ones the build samples
  * the ground from (flown/terrain.py), so the relief and the ground
@@ -158,7 +158,7 @@ export function followTerrain(app: MapApp): void {
     // map's moves and would stay where the ground was until the next one,
     // an airport a few dozen pixels off its field. A "terrain" event has
     // them follow every frame until the map has loaded, as when the relief
-    // is switched on (MapLibre 6.10's markers). Not for every frame of
+    // is switched on (MapLibre's markers since 6.10). Not for every frame of
     // the replay's camera, which rests of its own: it updates the whole
     // style. The far labels follow that camera, which a chase flies for
     // minutes without a rest, but are walked only once it has reached

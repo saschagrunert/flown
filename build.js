@@ -462,28 +462,28 @@ function compareBundles(before, after, names) {
 // the chunk, so the sum is what counts). What the map draws cannot move to a
 // lazy bundle, since a link may open turned, as a globe or in 3D; what only
 // a panel or a mode shows can. The reading of a shared link's token stays
-// here too: it is resolved before anything reads the state. 182.69 KB and
-// 64.45 KB gzipped.
-const BUDGET_APP = { raw: 185 * 1024, gzip: 65.5 * 1024 };
+// here too: it is resolved before anything reads the state. 187.25 KB and
+// 66.26 KB gzipped.
+const BUDGET_APP = { raw: 188 * 1024, gzip: 66.75 * 1024 };
 // The feature bundle: replay and Replay all, the 3D view (relief, ribbons,
 // heat cloud), the imagery, the flight profile, the cross-section, the
 // hotspot tour and the intro of a link to shared flights. Fetched only when
 // one of them is first used (or ahead of a press that needs it), so no part
-// of a first visit. 165.5 KB and 63.36 KB gzipped.
-const BUDGET_FEATURES = { raw: 166.5 * 1024, gzip: 64 * 1024 };
+// of a first visit. 166.6 KB and 63.94 KB gzipped.
+const BUDGET_FEATURES = { raw: 168 * 1024, gzip: 64.75 * 1024 };
 // The Wrapped bundle: the Wrapped dialog with its intro, and the statistics
 // rail, fetched the first time either opens. It shares nothing with the
-// feature bundle that the app does not have as well. 46.12 KB and 15.97 KB
+// feature bundle that the app does not have as well. 47.49 KB and 16.38 KB
 // gzipped.
-const BUDGET_WRAPPED = { raw: 47 * 1024, gzip: 16.5 * 1024 };
+const BUDGET_WRAPPED = { raw: 48.5 * 1024, gzip: 16.75 * 1024 };
 // The search bundle: the panel of the search of airports and places, the
 // matching of the site's airports and the client of Photon, fetched the
 // first time the search opens. 13.39 KB and 5.35 KB gzipped.
 const BUDGET_SEARCH = { raw: 14 * 1024, gzip: 5.75 * 1024 };
 // The extras bundle: the packing of the tokens of shared links, the
 // export of the map as an image and the airport popup's list of flights,
-// fetched by every page once it has a moment. 10.08 KB and 4.73 KB gzipped.
-const BUDGET_EXTRAS = { raw: 11 * 1024, gzip: 5.25 * 1024 };
+// fetched by every page once it has a moment. 10.98 KB and 5.07 KB gzipped.
+const BUDGET_EXTRAS = { raw: 11.5 * 1024, gzip: 5.5 * 1024 };
 // The phone bundle: the phone's bar and its sheets, fetched as a phone's
 // page starts and as a window turns into the phone layout, and by no other
 // page. 16.05 KB and 5.32 KB gzipped.
@@ -492,8 +492,8 @@ const BUDGET_PHONE = { raw: 16.75 * 1024, gzip: 5.625 * 1024 };
 // store in the browser and the page's side of the build worker, fetched
 // the first time the panel opens or a file is dragged over the page, and at
 // start by a page that shows those flights. Includes the checks that keep
-// Remove all and browser writes consistent across tabs. 30.84 KB and
-// 11.03 KB gzipped.
+// Remove all and browser writes consistent across tabs. 31.59 KB and
+// 11.26 KB gzipped.
 const BUDGET_LOCAL = { raw: 32 * 1024, gzip: 11.5 * 1024 };
 // The worker of Your flights, which runs the site's Python in Pyodide and
 // fetches and decodes the elevation tiles for it (services/localTiles.ts);
@@ -521,7 +521,7 @@ const BUDGET_YEAR_PRELOAD = { raw: 2.5 * 1024, gzip: 1.5 * 1024 };
 // of room: with 1 %, its minor releases went over three times from October
 // to December 2026, which failed the jobs that build the site and kept the
 // e2e tests from running against the release at all. maplibre-gl 6.22.0
-// comes to 1,665,308 B raw and 459,603 B gzipped with the fixes and the
+// comes to 1,665,354 B raw and 459,603 B gzipped with the fixes and the
 // strip.
 const BUDGET_MAPLIBRE = { raw: 1702 * 1024, gzip: 469 * 1024 };
 // html-to-image 1.11.13, bundled into one module and loaded on the first

@@ -430,7 +430,8 @@ class TestOutputHandling:
             try:
                 os.kill(os.getpid(), signal.SIGTERM)
             finally:
-                cleaned.append(True)
+                # What a second one does now: end a cleanup that is stuck
+                cleaned.append(signal.getsignal(signal.SIGTERM))
 
         # What the test runner has set, not to be killed where main() sets none
         def ignore(*_args):
@@ -448,7 +449,7 @@ class TestOutputHandling:
             handler = signal.signal(signal.SIGTERM, before)
         assert exc_info.value.code == 143
         assert capsys.readouterr().err == "Error: Terminated\n"
-        assert cleaned == [True]
+        assert cleaned == [signal.SIG_DFL]
         # Back to the one before the run
         assert handler is ignore
 

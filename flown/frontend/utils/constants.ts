@@ -250,17 +250,19 @@ export const MAP_LAYERS = {
  * hold 6 * 12 * 2^(12 - z) / 235 = 0.31 * 2^(12 - z) fixes, while a point
  * weighs 0.0375 / 2^(12 - z). The zoom cancels: a cluster of a lone track
  * weighs about 0.0115 at every zoom, and where flights overlap it weighs
- * more. That holds for fixes as close as a flight logger writes them. A
- * fix without a neighbour in reach stays a point of its own, which is why
- * the weight of the heat layer has a floor (see heatmapWeight in
- * ui/heatmapPaint.ts).
+ * more. Where the fixes are further apart the points between them are not,
+ * 350 m at most (see heatmapPoints in ui/dataManager.ts), and share the
+ * heat of the fix. A point without a neighbour in reach stays one of its
+ * own, which is why the weight of the heat layer has a floor (see
+ * heatmapWeight in ui/heatmapPaint.ts).
  */
 export const HEATMAP_CLUSTER = { radius: 6, maxZoom: 8 } as const;
 
 /**
- * Where the heatmap hands over to the heat lines. The fixes of a track are
+ * Where the heatmap hands over to the heat lines. The points of a track are
  * about 235 m apart, which is 10 px at zoom 11, 20 px at zoom 12 and 40 px
- * at zoom 13: however far a point reaches (see HEATMAP_RADIUS_PX), a track
+ * at zoom 13, and up to half as far again (see heatmapPoints in
+ * ui/dataManager.ts): however far a point reaches (see HEATMAP_RADIUS_PX), a track
  * falls apart into beads from about 12 on, and further in into scattered
  * dots. The heat lines draw the flights as lines instead, coloured by the
  * time spent around them (see calculations/heatLines.ts), so the busy

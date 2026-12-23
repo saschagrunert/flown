@@ -25,6 +25,7 @@ import { logError } from "../utils/logger";
 import { storedFlag, storeFlag } from "../utils/storedFlag";
 import { showToast } from "../utils/toast";
 import {
+  BUILT_KEY,
   EMPTIED_KEY,
   forgetLocalState,
   framed,
@@ -48,6 +49,7 @@ import {
   holdsFlights,
   LINK_OPENED_SITE_MESSAGE,
   REBUILDING_MESSAGE,
+  shownMessage,
 } from "./localMessages";
 
 /** The controls that copy a link to the site (ui/uiToggles.ts, shareLink) */
@@ -334,5 +336,9 @@ export function reopenAfterSwitch(
   else if (app.config.localFlights) {
     // The button says the page shows the visitor's flights
     document.getElementById(LOCAL_BUTTON_ID)?.classList.add("active");
+    if (storedFlag(BUILT_KEY)) {
+      storeFlag(BUILT_KEY, false);
+      showToast(shownMessage(app.config.localFlights));
+    }
   }
 }

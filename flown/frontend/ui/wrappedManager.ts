@@ -691,20 +691,12 @@ export class WrappedManager {
 
     this.renderTitle();
 
-    // Check if we have timing data (flight time and groundspeed)
-    const hasTimingData =
-      filteredStats.max_groundspeed_knots !== undefined &&
-      filteredStats.max_groundspeed_knots > 0;
-
-    // Build stats grid (conditionally include flight time and max groundspeed)
-    const statsHtml = generateStatsHtml(
-      yearStats,
-      filteredStats,
-      hasTimingData,
-    );
-
     const statsEl = domCache.get("wrapped-stats");
-    if (statsEl) statsEl.innerHTML = trustedHtml(statsHtml);
+    if (statsEl) {
+      statsEl.innerHTML = trustedHtml(
+        generateStatsHtml(yearStats, filteredStats),
+      );
+    }
     domCache.get("wrapped-poster")?.removeAttribute("hidden");
 
     // Build fun facts section with dynamic, varied facts

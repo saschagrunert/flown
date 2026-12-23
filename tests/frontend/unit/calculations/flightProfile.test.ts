@@ -13,7 +13,7 @@ import {
   joinProfiles,
   LEG_GAP_SHARE,
   locate,
-  snapToLegs,
+  locateOnLegs,
   valueAt,
   type FlightProfile,
 } from "../../../../flown/frontend/calculations/flightProfile";
@@ -98,6 +98,25 @@ describe("flightProfile", () => {
     );
   });
 
+  it.each([
+    [90, 1200],
+    [110, 110],
+  ])(
+    "takes a low point %i ft up for an unmarked field below 100 ft only",
+    (height, lowest) => {
+      const altitudes = [...ALTITUDES];
+      altitudes[3] = 300 + height;
+
+      const profile = flightProfile(
+        flight({ altitudes }),
+        [],
+        undefined,
+        true,
+      )!;
+      expect(profile.lowestEnRouteFt).toBe(lowest);
+    },
+  );
+
   it("measures a field far off in latitude not at all", () => {
     const profile = flightProfile(flight(), [[51, 8]])!;
 
@@ -141,6 +160,18 @@ describe("flightProfile", () => {
     expect(profile.x[0]).toBe(0);
     expect(profile.x[1]).toBeCloseTo(STEP_KM, 2);
     expect(profile.x[9]).toBeCloseTo(9 * STEP_KM, 1);
+    expect(profile.legs[0]!.end).toBeCloseTo(10 * STEP_KM, 1);
+  });
+
+  it("ends where the last segment does, not where it starts (regression)", () => {
+    const segments = flight();
+    segments[9]!.end_time = 1080;
+
+    expect(flightProfile(segments, [])!.legs).toEqual([
+      { first: 0, last: 9, end: 1080, timed: true },
+    ]);
+    // Older exports have no end
+    expect(flightProfile(flight(), [])!.legs[0]!.end).toBe(540);
   });
 
   it("takes a flight whose times never move on as one without", () => {
@@ -203,7 +234,8 @@ describe("heightsAboveGround", () => {
 });
 
 describe("locate and valueAt", () => {
-  const xs = [0, 10, 20, 40];
+  /** Four segments, the last of which ends at 50 */
+  const xs = [0, 10, 20, 40, 50];
   const x = (i: number): number => xs[i]!;
 
   it("finds the segment a value falls in, and how far on", () => {
@@ -215,15 +247,17 @@ describe("locate and valueAt", () => {
   it("stops at either end", () => {
     expect(locate(4, x, -5)).toEqual({ index: 0, fraction: 0 });
     expect(locate(4, x, 40)).toEqual({ index: 3, fraction: 0 });
-    expect(locate(4, x, 400)).toEqual({ index: 3, fraction: 0 });
-    expect(locate(1, x, 5)).toEqual({ index: 0, fraction: 0 });
+    expect(locate(4, x, 45)).toEqual({ index: 3, fraction: 0.5 });
+    expect(locate(4, x, 400)).toEqual({ index: 3, fraction: 1 });
+    // A last segment that ends where it starts
+    expect(locate(1, () => 5, 5)).toEqual({ index: 0, fraction: 0 });
   });
 
   it("gives the value between two starts back", () => {
-    expect(valueAt(x, 4, { index: 1, fraction: 0.5 })).toBe(15);
-    expect(valueAt(x, 4, locate(4, x, 33))).toBe(33);
-    // The last segment has no next start to go towards
-    expect(valueAt(x, 4, { index: 3, fraction: 0.5 })).toBe(40);
+    expect(valueAt(x, { index: 1, fraction: 0.5 })).toBe(15);
+    expect(valueAt(x, locate(4, x, 33))).toBe(33);
+    // The last segment goes towards its end
+    expect(valueAt(x, { index: 3, fraction: 0.5 })).toBe(45);
   });
 });
 
@@ -256,8 +290,8 @@ describe("joinProfiles", () => {
 
     expect(joined.timed).toBe(true);
     expect(joined.legs).toEqual([
-      { first: 0, last: 9, timed: true },
-      { first: 10, last: 12, timed: true },
+      { first: 0, last: 9, end: 540, timed: true },
+      { first: 10, last: 12, end: joined.x[12], timed: true },
     ]);
     expect(joined.segments).toHaveLength(13);
     expect([...joined.x.slice(0, 10)]).toEqual([
@@ -268,6 +302,18 @@ describe("joinProfiles", () => {
     expect(joined.x[12]).toBeCloseTo(540 + GAP_S + 120, 9);
     expect(joined.altitudeFt[11]).toBe(4000);
     expect(joined.groundFt[11]).toBe(300);
+  });
+
+  it("puts a flight after the end of the one before (regression)", () => {
+    const segments = flight();
+    segments[9]!.end_time = 600;
+    const joined = joinProfiles([flightProfile(segments, [])!, second()]);
+
+    expect(joined.legs[0]!.end).toBe(600);
+    expect(joined.x[10]).toBeCloseTo(600 + 720 * LEG_GAP_SHARE, 9);
+    // Within the last segment, and at the nearer end in the gap
+    expect(locateOnLegs(joined, 570)).toEqual({ index: 9, fraction: 0.5 });
+    expect(locateOnLegs(joined, 601)).toEqual({ index: 9, fraction: 1 });
   });
 
   it("gives the figures of all the flights", () => {
@@ -291,18 +337,18 @@ describe("joinProfiles", () => {
     expect(joined.lowSeconds).toBeNull();
     // The timed one by its km as well
     expect(joined.x[1]).toBeCloseTo(STEP_KM, 2);
-    const gap = 18 * STEP_KM * LEG_GAP_SHARE;
-    expect(joined.x[10]).toBeCloseTo(9 * STEP_KM + gap, 1);
+    const gap = 20 * STEP_KM * LEG_GAP_SHARE;
+    expect(joined.x[10]).toBeCloseTo(10 * STEP_KM + gap, 1);
   });
 
   it("finds the nearer flight in a gap", () => {
     const joined = joinProfiles([first(), second()]);
-    const { x, legs } = joined;
+    const at = (value: number) => locateOnLegs(joined, value);
 
-    expect(snapToLegs(x, legs, 300)).toBe(300);
-    expect(snapToLegs(x, legs, 545)).toBe(540);
-    expect(snapToLegs(x, legs, 540 + GAP_S - 1)).toBe(x[10]);
-    expect(snapToLegs(x, legs, -10)).toBe(0);
-    expect(snapToLegs(x, legs, 5000)).toBe(x[12]);
+    expect(at(300)).toEqual({ index: 5, fraction: 0 });
+    expect(at(545)).toEqual({ index: 9, fraction: 0 });
+    expect(at(540 + GAP_S - 1)).toEqual({ index: 10, fraction: 0 });
+    expect(at(-10)).toEqual({ index: 0, fraction: 0 });
+    expect(at(5000)).toEqual({ index: 12, fraction: 0 });
   });
 });

@@ -51,12 +51,15 @@ output-dir/
 ├── favicon-192.png
 ├── favicon-512.png
 ├── apple-touch-icon.png
-├── vendor/                # The fonts, MapLibre GL JS, html-to-image and the licenses of the fonts and the icons
+├── vendor/                # The fonts, MapLibre GL JS, html-to-image and the licenses
 │   ├── inter.woff2              # Inter, Latin subset
 │   ├── plex-mono.woff2          # IBM Plex Mono, Latin subset
 │   ├── inter-license.txt
 │   ├── plex-mono-license.txt
 │   ├── lucide-license.txt       # The icons, bundled into the app
+│   ├── maplibre-license.txt
+│   ├── html-to-image-license.txt
+│   ├── flag-icons-license.txt   # The country flags, in flags/
 │   ├── maplibre-gl.mjs
 │   ├── maplibre-gl-worker.mjs   # Started by maplibre-gl.mjs as a module worker
 │   ├── maplibre-gl.css
@@ -169,14 +172,14 @@ flight is selected, the year's when the map shows a year of every aircraft with
 nothing selected, and the address of the map otherwise, whose preview is the
 site's. The link carries the view as its token (`f/<id>.html?c=<token>`), which
 the page passes on to the map, so it opens on the camera, the layers and the
-filter it was copied with. The few lines that do so are written into the page,
-which allows them by their hash in its own CSP, so it needs no other file to go
-on. A browser without scripts follows a meta refresh to the plain year or
-flight. The page of a flight that left the input is gone, and the link to it
-ends on `404.html`, which sends it on to the map in the same way; GitHub Pages
-serves that file by itself, another host has to be told (see
-[Hosting](hosting.md#any-static-host)). At any other missing address `404.html`
-stays, with a link to the map.
+filter it was copied with, or framed on the flight where Copy link leaves out
+the view. The few lines that do so are written into the page, which allows them
+by their hash in its own CSP, so it needs no other file to go on. A browser
+without scripts follows a meta refresh to the plain year or flight. The page of
+a flight that left the input is gone, and the link to it ends on `404.html`,
+which sends it on to the map in the same way; GitHub Pages serves that file by
+itself, another host has to be told (see [Hosting](hosting.md#any-static-host)).
+At any other missing address `404.html` stays, with a link to the map.
 
 The images are 1200 by 630 pixels: the tracks as a glow, brighter where more
 time was spent, in the colours of the 3D view's heat cloud, exposed so that the
@@ -205,9 +208,10 @@ The tool exports all flight data without downsampling:
   earlier one (the same export under two names) is skipped with a warning naming
   both files, so it is not counted twice. So is the same flight recorded twice
   (two devices or two tools), told apart by where each recording was when: the
-  one that names the aircraft, or else the one with more points, is kept.
-  Recordings with different aircraft registrations stay separate even if every
-  point is identical
+  one that holds more of the flight is kept, and of two that hold about the same
+  the one that names the aircraft, or else the one with more points. Recordings
+  with different aircraft registrations stay separate even if every point is
+  identical
 - **Split tracks joined**: The `LineString`s a logger split one flight into are
   one path again (see [Troubleshooting](usage.md#troubleshooting))
 - **Plausible speeds**: A groundspeed above 600 kt comes from timestamp jitter,
@@ -250,26 +254,27 @@ it, or, for a paramotor or a balloon that never gets as fast over the ground,
 does not count in a flight with a faster takeoff. The runway is the track over
 the last 30 seconds, snapped to the nearest runway end of the field. Of parallel
 runways it is the one whose centreline between the thresholds of the list the
-touchdown is nearest to; where the list does not place them, or they lie within
-40 m of each other, no side is guessed and the landing is on their number alone
-(`26`). A touchdown belongs to the nearest field, unless its track lines up with
-no runway of that one and with one of another field beside it. After a late turn
-to final the track is still that of the base leg, so a touchdown on a runway of
-the nearest field that the list places stays there, unless it is on one of the
-other field as well. A runway end is named by its number (`09`, `27L`, with the
-letter of a true heading, `16T`, or of a strip for gliders or ultralights,
-`09G`, `27U`), or, at many small strips, by the compass point it faces (`N`,
-`NE`); water lanes and helipads are no runways. A strip for gliders or
-ultralights, or one named by a compass point, that lies beside a numbered runway
-(within 10 degrees of it) is left out, as its heading does not tell the two
-apart and the list seldom places it: a landing there keeps the runway's name.
-The heading of an end is the true one the list gives, unless that is far off the
-line between the thresholds or the heading the designator names (the list has
-the other end's for some), else the line between the thresholds, else the
-designator's. Heliports and airports the database lists as closed are no fields:
-many have numbered runways, some a few hundred metres from an open field, and a
-touchdown there would be credited to them. A landing at a field closed since is
-therefore not counted, and the field does not name the flight's airports.
+touchdown is nearest to, leaving out a strip that begins or ends more than 500 m
+from it; where the list does not place them, or they lie within 40 m of each
+other, no side is guessed and the landing is on their number alone (`26`). A
+touchdown belongs to the nearest field, unless its track lines up with no runway
+of that one and with one of another field beside it. After a late turn to final
+the track is still that of the base leg, so a touchdown on a runway of the
+nearest field that the list places stays there, unless it is on one of the other
+field as well. A runway end is named by its number (`09`, `27L`, with the letter
+of a true heading, `16T`, or of a strip for gliders or ultralights, `09G`,
+`27U`), or, at many small strips, by the compass point it faces (`N`, `NE`);
+water lanes and helipads are no runways. A strip for gliders or ultralights, or
+one named by a compass point, that lies beside a numbered runway (within 10
+degrees of it) is left out, as its heading does not tell the two apart and the
+list seldom places it: a landing there keeps the runway's name. The heading of
+an end is the true one the list gives, unless that is far off the line between
+the thresholds or the heading the designator names (the list has the other end's
+for some), else the line between the thresholds, else the designator's.
+Heliports and airports the database lists as closed are no fields: many have
+numbered runways, some a few hundred metres from an open field, and a touchdown
+there would be credited to them. A landing at a field closed since is therefore
+not counted, and the field does not name the flight's airports.
 
 Without the database the site is still generated, with the airport names as the
 KML files spell them, without countries and without landings. Set
@@ -294,7 +299,8 @@ drawn), so the ground a flight is measured against and the ground it is drawn on
 are the same model (apart from the seas, which the relief draws at their depth).
 Zoomed out the map draws it from the tiles of a coarser level, and the page
 smooths the sampled ground along each flight as much before it stands the flight
-on it.
+on it. The statistics panel credits the tiles with or without the 3D view, for
+the ground in the altitude profile and the heights above it.
 
 The tiles are downloaded on the first run, eight at a time, and kept in the
 [cache directory](#cache-directory); how many the flights in this repository

@@ -79,9 +79,9 @@ export const CRUISE_SPEED_MS = 51.4;
  * The heat of a segment, as the heatmap, its lines and the heat cloud all
  * count it: the seconds spent on it (segmentSeconds). A track without
  * times or speeds counts as flown at CRUISE_SPEED_MS rather than not at
- * all, and no segment adds more than MAX_SEGMENT_S: the heatmap puts it on
- * one point and the lines on its ends, so a leg of a planned route
- * kilometres long would otherwise glow at its corners.
+ * all, and no segment adds more than MAX_SEGMENT_S: the lines put it on
+ * its ends, so a leg of a planned route kilometres long would otherwise
+ * glow at its corners.
  */
 export function heatWeight(
   segment: PathSegment,

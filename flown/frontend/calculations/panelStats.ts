@@ -10,7 +10,6 @@
 import {
   CRUISE_ALTITUDE_THRESHOLD_FT,
   FEET_TO_METERS,
-  METERS_TO_FEET,
   NAUTICAL_MILES_TO_KM,
 } from "../utils/constants";
 import { includeSegmentTime } from "./flightTotals";
@@ -188,7 +187,9 @@ export function landingTotals(paths: PathInfo[]): LandingTotals | undefined {
  * summed over the paths that have a segment here.
  * @param segments - Array of segment objects
  * @param paths - Path info carrying the exact per-path altitude range and gain
- * @returns Altitude statistics in meters
+ * @returns Altitude statistics in feet, as the export has them: over metres
+ * and back, 3,870.5 ft came out below the half and rounded down, a foot under
+ * the flight list and the profile
  */
 export function calculateAltitudeStats(
   segments: PathSegment[],
@@ -208,11 +209,7 @@ export function calculateAltitudeStats(
     gainFt += byId.get(segment.path_id)?.altitude_gain_ft ?? 0;
   }
 
-  return {
-    min: range.min * FEET_TO_METERS,
-    max: range.max * FEET_TO_METERS,
-    gain: gainFt * FEET_TO_METERS,
-  };
+  return { ...range, gain: gainFt };
 }
 
 /**
@@ -403,7 +400,11 @@ function* statisticsSteps(
   const longestFlight = calculateLongestFlight(filteredSegments);
   yield;
   let flightTime = 0;
-  for (const secs of secondsByPath.values()) flightTime += secs;
+  let timedPaths = 0;
+  for (const secs of secondsByPath.values()) {
+    flightTime += secs;
+    if (secs > 0) timedPaths++;
+  }
 
   // Unit conversions
   // A filter without any altitude reports none instead of 0 m, so that a
@@ -411,8 +412,6 @@ function* statisticsSteps(
   // path has altitudes is in its info (see altitudeRangeFt): the segments
   // of one without carry 0 ft, like those at sea level.
   const hasAltitude = altitudeRangeFt(filteredSegments, filteredPaths) !== null;
-  const maxAltitudeFt = altitudeStats.max * METERS_TO_FEET;
-  const totalAltitudeGainFt = altitudeStats.gain * METERS_TO_FEET;
   const longestFlightNm = longestFlight / NAUTICAL_MILES_TO_KM;
 
   // Format flight time
@@ -479,9 +478,8 @@ function* statisticsSteps(
     aircraft_list: aircraftList,
     total_distance_km: totalDistanceKm,
     total_distance_nm: totalDistanceKm / NAUTICAL_MILES_TO_KM,
-    max_altitude_m: hasAltitude ? altitudeStats.max : undefined,
-    max_altitude_ft: hasAltitude ? maxAltitudeFt : undefined,
-    total_altitude_gain_ft: hasAltitude ? totalAltitudeGainFt : undefined,
+    max_altitude_ft: hasAltitude ? altitudeStats.max : undefined,
+    total_altitude_gain_ft: hasAltitude ? altitudeStats.gain : undefined,
     max_groundspeed_knots: speedStats.max,
     avg_groundspeed_knots: speedStats.avg,
     cruise_speed_knots: cruiseHours > 0 ? cruiseNm / cruiseHours : undefined,
@@ -491,6 +489,7 @@ function* statisticsSteps(
     longest_flight_nm: longestFlightNm,
     total_flight_time_seconds: flightTime,
     total_flight_time_str: flightTimeStr,
+    timed_paths: timedPaths,
     most_common_cruise_altitude_ft: cruiseAltitudeFt,
     most_common_cruise_altitude_m:
       cruiseAltitudeFt && cruiseAltitudeFt * FEET_TO_METERS,
