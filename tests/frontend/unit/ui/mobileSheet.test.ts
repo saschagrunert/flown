@@ -9,6 +9,7 @@ import {
   MobileSheet,
   type SheetRow,
 } from "../../../../flown/frontend/ui/mobileSheet";
+import { stubCloseWatcher } from "../../testHelpers";
 
 function rows(sheet: MobileSheet): HTMLElement[] {
   return Array.from(sheet.root.querySelectorAll<HTMLElement>(".sheet-row"));
@@ -53,6 +54,8 @@ describe("MobileSheet", () => {
   let sheet: MobileSheet;
 
   beforeEach(() => {
+    // jsdom has none
+    Element.prototype.scrollIntoView = vi.fn();
     sheet = new MobileSheet("test-sheet");
     sheet.mount(document.body);
   });
@@ -108,6 +111,24 @@ describe("MobileSheet", () => {
         "Layers",
       );
       expect(rows(sheet)).toHaveLength(1);
+    });
+
+    it("marks whether more rows are below, and starts at the first one", () => {
+      const body = sheet.root.querySelector<HTMLElement>(".sheet-body")!;
+      let rowsHeight = 400;
+      Object.defineProperty(body, "clientHeight", { value: 200 });
+      Object.defineProperty(body, "scrollHeight", { get: () => rowsHeight });
+      body.scrollTop = 200;
+
+      sheet.openWith("Layers", []);
+
+      expect(body.scrollTop).toBe(0);
+      expect(body.classList.contains("is-at-end")).toBe(false);
+
+      // A hint that goes makes the rows fit
+      rowsHeight = 200;
+      sheet.refresh();
+      expect(body.classList.contains("is-at-end")).toBe(true);
     });
 
     it("moves focus into the sheet and returns it on close", () => {
@@ -215,11 +236,33 @@ describe("MobileSheet", () => {
       expect(sheet.isOpen()).toBe(true);
     });
 
+    it("closes on Android's Back, once per opening", () => {
+      const back = stubCloseWatcher();
+      try {
+        const onClose = vi.fn();
+        // Swapped for another tab's, which leaves nothing of the first
+        sheet.openWith("Layers", []);
+        sheet.openWith("Filter", [], onClose);
+
+        expect(back.press()).toBe(true);
+        expect(sheet.isOpen()).toBe(false);
+        expect(onClose).toHaveBeenCalledTimes(1);
+        // The next one is the browser's
+        expect(back.press()).toBe(false);
+
+        sheet.openWith("Layers", []);
+        pressEscape();
+        expect(sheet.isOpen()).toBe(false);
+        expect(back.press()).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it("stops taking taps the moment it closes", () => {
-      // `hidden` alone leaves the sheet hit-testable: the stylesheet gives
-      // `.mobile-sheet` a display of its own, and the slide-out delays
-      // `visibility` by the whole transition, so a tap landing where a row
-      // used to be still fired that row
+      // `hidden` alone leaves the sheet hit-testable for the slide-out, which
+      // keeps its `display`, so a tap landing where a row used to be still
+      // fired that row
       sheet.root.querySelector<HTMLButtonElement>(".sheet-close")!.click();
 
       expect(sheet.root.hasAttribute("inert")).toBe(true);
@@ -469,6 +512,29 @@ describe("MobileSheet", () => {
       expect(sheet.root.style.transform).toBe("");
     });
   });
+
+  it.each([true, false])(
+    "scrolls a row the keyboard reaches out of the fade, not a tapped one (%s)",
+    (keyboard) => {
+      sheet.openWith("Layers", [
+        {
+          kind: "action",
+          id: "a",
+          label: "A",
+          icon: "stats",
+          onSelect: vi.fn(),
+        },
+      ]);
+      const reached = row(sheet, "a");
+      const scroll = vi.fn();
+      reached.scrollIntoView = scroll;
+      vi.spyOn(reached, "matches").mockReturnValue(keyboard);
+
+      reached.focus();
+
+      expect(scroll).toHaveBeenCalledTimes(keyboard ? 1 : 0);
+    },
+  );
 
   describe("switch rows", () => {
     let on: boolean;

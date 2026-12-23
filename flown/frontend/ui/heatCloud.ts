@@ -84,7 +84,8 @@ import {
   whenContextRestored,
 } from "../utils/mapHelpers";
 import { dimmedHeatmapOpacity } from "./dataManager";
-import { dimsHeatCloud } from "./layerVisibility";
+import { emphasis } from "../calculations/datasetIndex";
+import { dimsHeatCloud, showsHeat } from "./layerVisibility";
 import {
   HEAT_CLOUD_LAYER,
   HeatCloudLayer,
@@ -136,16 +137,17 @@ const CLOUD_KEYS: readonly (keyof StoreState)[] = [
   "altitudeVisible",
   "airspeedVisible",
   "aviationVisible",
+  "tourView",
 ];
 
 /**
  * Whether the selection is isolated in the cloud: as in the heatmap, but
- * not in Wrapped's (`forced`), whose cards describe every flight of the
- * filters
+ * not in Wrapped's, the intro's (`forced`) or the 3D view's in the dialog,
+ * whose cards describe every flight of the filters (see emphasis)
  */
 function isolatesIn(app: MapApp, forced: boolean): boolean {
   // Share mode ends with its last flight (AppStore.settle)
-  return !forced && app.isolateSelection;
+  return !forced && emphasis(app).isolate;
 }
 
 /**
@@ -420,9 +422,9 @@ export function followHeatCloud(app: MapApp): void {
   /** Whether the layer is on the map */
   const wanted = (): boolean =>
     (app.threeDVisible || app.forcedHeatCloud || growing()) && !broken;
-  /** Whether it draws: Wrapped's whatever the Heatmap switch says */
+  /** Whether it draws: the intro's whatever the Heatmap switch says */
   const shown = (): boolean =>
-    wanted() && (app.forcedHeatCloud || app.heatmapVisible);
+    wanted() && (app.forcedHeatCloud || showsHeat(app));
 
   /**
    * When Wrapped's cloud began to hand the dialog's map over to the flat

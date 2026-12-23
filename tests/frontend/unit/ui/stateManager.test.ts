@@ -8,6 +8,11 @@ import {
 import { LngLat } from "../../../mocks/maplibre-gl";
 import { createDefaultState } from "../../../../flown/frontend/state/store";
 import { TOGGLE_KEYS } from "../../../../flown/frontend/state/toggles";
+import {
+  resetSiteData,
+  siteData,
+} from "../../../../flown/frontend/state/siteData";
+import type { Metadata } from "../../../../flown/frontend/types";
 import { createMockApp, asMapApp, type MockApp } from "../../testHelpers";
 
 const unreadLink = vi.hoisted(() => ({ followed: false }));
@@ -433,6 +438,81 @@ describe("StateManager", () => {
       expect(savedState()["isolateSelection"]).toBe(true);
       expect(stateManager.visiting).toBe(false);
     });
+
+    it("goes on after a reload, by the history's entry, until share mode ends", () => {
+      mockApp.selectedPathIds = new Set([7]);
+      mockApp.isolateSelection = true;
+      stateManager.visiting = true;
+      stateManager.saveMapState();
+      const entry: unknown = vi.mocked(history.replaceState).mock.calls[0]![0];
+      expect(entry).toMatchObject({ visiting: true });
+
+      // The reloaded page has the entry and no mark in the address
+      vi.stubGlobal("history", { state: entry, replaceState: vi.fn() });
+      const reloaded = new StateManager(asMapApp(mockApp));
+      reloaded.saveMapState();
+      expect(localStorage.setItem).not.toHaveBeenCalled();
+
+      mockApp.isolateSelection = false;
+      reloaded.saveMapState();
+      expect(savedState()["selectedPathIds"]).toEqual([7]);
+      expect(history.replaceState).toHaveBeenLastCalledWith(
+        null,
+        "",
+        expect.any(String),
+      );
+    });
+  });
+
+  describe("a visit from a shared link that could not be read", () => {
+    beforeEach(() => {
+      unreadLink.followed = true;
+      stateManager = new StateManager(asMapApp(mockApp));
+    });
+
+    afterEach(() => {
+      unreadLink.followed = false;
+    });
+
+    it("leaves the saved view alone while the page only shows the defaults", () => {
+      // What the first load sets by itself, and the save it schedules
+      mockApp.isInitializing = true;
+      mockApp.selectedYear = "2025";
+      mockApp.isInitializing = false;
+
+      stateManager.flush();
+
+      expect(localStorage.setItem).not.toHaveBeenCalled();
+      expect(history.replaceState).toHaveBeenCalledWith(
+        expect.objectContaining({ unread: true }),
+        "",
+        expect.stringContaining("y=2025"),
+      );
+    });
+
+    it("leaves it alone after a reload, which finds the defaults in the address", () => {
+      stateManager.saveMapState();
+      const entry: unknown = vi.mocked(history.replaceState).mock.calls[0]![0];
+      unreadLink.followed = false;
+      vi.stubGlobal("history", { state: entry, replaceState: vi.fn() });
+
+      new StateManager(asMapApp(mockApp)).saveMapState();
+
+      expect(localStorage.setItem).not.toHaveBeenCalled();
+    });
+
+    it("saves from the visitor's first change on", () => {
+      mockApp.heatmapVisible = false;
+
+      stateManager.flush();
+
+      expect(savedState()["heatmapVisible"]).toBe(false);
+      expect(history.replaceState).toHaveBeenCalledWith(
+        null,
+        "",
+        expect.any(String),
+      );
+    });
   });
 
   describe("saveMapState", () => {
@@ -611,15 +691,16 @@ describe("StateManager", () => {
       expect(url).toContain("&b=-40.3&t=35&g=1");
     });
 
-    it("saves and links the tilt from before the replay of every flight tilted the map", () => {
-      mockApp.map!.jumpTo({ pitch: 50 });
+    it("saves and links the turn and tilt from before the replay of every flight moved the map", () => {
+      mockApp.map!.jumpTo({ bearing: 40, pitch: 50 });
+      mockApp.replayState.bearingBefore = 0;
       mockApp.replayState.pitchBefore = 0;
 
       stateManager.saveMapState();
 
-      expect(savedState()).toMatchObject({ pitch: 0 });
+      expect(savedState()).toMatchObject({ bearing: 0, pitch: 0 });
       const url = String(vi.mocked(history.replaceState).mock.calls[0]![2]);
-      expect(url).not.toMatch(/[?&]t=/);
+      expect(url).not.toMatch(/[?&][bt]=/);
     });
 
     it("saves a reset view as a first visit's and links it without the flags", () => {
@@ -690,7 +771,7 @@ describe("StateManager", () => {
       expect(history.replaceState).toHaveBeenCalledWith(
         null,
         "",
-        "?y=2025&p=1%2C2&sv=4&lat=50.000000&lng=8.000000&z=10.00",
+        "?y=2025&p=1,2&sv=4&lat=50.000000&lng=8.000000&z=10.00",
       );
     });
 
@@ -761,6 +842,108 @@ describe("StateManager", () => {
 
       expect(() => stateManager.saveMapState()).not.toThrow();
       expect(history.replaceState).toHaveBeenCalled();
+    });
+  });
+
+  describe("what a first visit opens on by itself", () => {
+    const written = (): URLSearchParams =>
+      new URLSearchParams(
+        String(vi.mocked(history.replaceState).mock.lastCall![2]).slice(1),
+      );
+
+    beforeEach(() => {
+      mockApp.selectedYear = mockApp.defaultYear = "2025";
+      siteData.metadata = { available_years: [2024, 2025] } as Metadata;
+    });
+
+    afterEach(() => resetSiteData());
+
+    it("saves the newest year as none, and links it", () => {
+      const state = stateManager.saveMapState();
+
+      expect(savedState()).not.toHaveProperty("selectedYear");
+      expect(written().get("y")).toBe("2025");
+      expect(state!.selectedYear).toBe("2025");
+
+      mockApp.selectedYear = "2024";
+      stateManager.saveMapState();
+      expect(savedState()["selectedYear"]).toBe("2024");
+    });
+
+    it("saves the newest year with a selection or an aircraft of it", () => {
+      mockApp.selectedPathIds = new Set([7]);
+      stateManager.saveMapState();
+      expect(savedState()["selectedYear"]).toBe("2025");
+
+      mockApp.selectedPathIds = new Set();
+      mockApp.selectedAircraft = "D-ABCD";
+      stateManager.saveMapState();
+      expect(savedState()["selectedYear"]).toBe("2025");
+    });
+
+    it("saves the start view as none, and links it", () => {
+      mockApp.isStartView.mockReturnValue(true);
+
+      stateManager.saveMapState();
+
+      for (const key of ["center", "zoom", "bearing", "pitch"]) {
+        expect(savedState()).not.toHaveProperty(key);
+      }
+      expect(written().get("lat")).toBe("50.000000");
+      expect(written().get("z")).toBe("10.00");
+    });
+
+    it("names no year while the list of them is on its way", () => {
+      // The store holds all years then, the dropdown the newest
+      mockApp.selectedYear = "all";
+      mockApp.defaultYear = "";
+      siteData.metadata = null;
+
+      const state = stateManager.saveMapState();
+
+      expect(savedState()).not.toHaveProperty("selectedYear");
+      expect(written().has("y")).toBe(false);
+      expect(state).not.toHaveProperty("selectedYear");
+    });
+
+    it("keeps all years of the last visit while the list is on its way, and without one", () => {
+      mockApp.selectedYear = "all";
+      mockApp.restoredYearFromState = true;
+      siteData.metadata = null;
+
+      for (const defaultYear of ["", "all"]) {
+        mockApp.defaultYear = defaultYear;
+        stateManager.saveMapState();
+        expect(savedState()["selectedYear"]).toBe("all");
+        expect(written().get("y")).toBe("all");
+      }
+    });
+
+    it("saves the year the page ships with as none without the list", () => {
+      siteData.metadata = null;
+
+      stateManager.saveMapState();
+
+      expect(savedState()).not.toHaveProperty("selectedYear");
+      expect(written().get("y")).toBe("2025");
+    });
+
+    it("links all years shown for want of the list, and saves them once they are picked", () => {
+      mockApp.selectedYear = mockApp.defaultYear = "all";
+      mockApp.yearStandsIn = true;
+      siteData.metadata = null;
+
+      stateManager.saveMapState();
+      expect(savedState()).not.toHaveProperty("selectedYear");
+      expect(written().get("y")).toBe("all");
+
+      // The list came late: the newest year, and all years again
+      mockApp.defaultYear = "2025";
+      siteData.metadata = { available_years: [2024, 2025] } as Metadata;
+      mockApp.selectedYear = "2025";
+      mockApp.selectedYear = "all";
+      stateManager.saveMapState();
+      expect(savedState()["selectedYear"]).toBe("all");
     });
   });
 
@@ -849,6 +1032,26 @@ describe("StateManager", () => {
     });
   });
 
+  it("leaves the start view out of the link while its flights are still to be framed", () => {
+    // Reloaded meanwhile, the link passed for one with a view of its own
+    mockApp.selectedPathIds = new Set([7]);
+    stateManager.unframed = true;
+
+    const shared = stateManager.saveMapState();
+
+    const link = String(vi.mocked(history.replaceState).mock.calls[0]![2]);
+    const params = new URLSearchParams(link.slice(1));
+    expect(params.has("p")).toBe(true);
+    for (const key of ["lat", "lng", "z"]) expect(params.has(key)).toBe(false);
+    // Nor does Copy link, nor the next visit, get it
+    expect(shared).not.toHaveProperty("center");
+    expect(savedState()).not.toHaveProperty("center");
+
+    stateManager.unframed = false;
+    stateManager.saveMapState();
+    expect(savedState()).toHaveProperty("center");
+  });
+
   describe("updateUrl", () => {
     it("never writes the mark of the intro of shared flights back", () => {
       // A link opened with it, if the app had not taken it off yet
@@ -871,6 +1074,42 @@ describe("StateManager", () => {
         null,
         "",
         "?y=2025&z=9.00",
+      );
+    });
+
+    it("keeps a selection the address has no room for in the history's entry", () => {
+      // The longest ids there are
+      const ids = Array.from({ length: 1000 }, (_, i) => 2 ** 40 - 1 - i);
+      mockApp.selectedPathIds = new Set(ids);
+      mockApp.isolateSelection = true;
+      mockApp.selectedYear = "2025";
+
+      stateManager.saveMapState();
+
+      const call = vi.mocked(history.replaceState).mock.lastCall!;
+      const [entry, , link] = call as [unknown, string, string];
+      const params = new URLSearchParams(link.slice(1));
+      expect(params.get("y")).toBe("2025");
+      for (const key of ["p", "sv", "v"]) expect(params.has(key)).toBe(false);
+
+      // A reload has them from the entry, a visit from the address does not
+      setLocation(link);
+      vi.stubGlobal("history", { state: entry, replaceState: vi.fn() });
+      expect(stateManager.loadState()).toMatchObject({
+        selectedYear: "2025",
+        selectedPathIds: ids,
+        isolateSelection: true,
+      });
+      vi.stubGlobal("history", { state: null, replaceState: vi.fn() });
+      expect(stateManager.loadState()).not.toHaveProperty("selectedPathIds");
+
+      // Once there is room, the address has it again
+      mockApp.selectedPathIds = new Set([7]);
+      stateManager.saveMapState();
+      expect(history.replaceState).toHaveBeenLastCalledWith(
+        null,
+        "",
+        expect.stringContaining("p=7&"),
       );
     });
 
@@ -941,6 +1180,20 @@ describe("StateManager", () => {
       });
       // Anything but a flag is dropped
       expect(sanitizeSavedState({ satelliteVisible: "1" })).toEqual({});
+    });
+
+    it("says whether the state came from the address", () => {
+      mockLocalStorage[KEY] = JSON.stringify({
+        schemaVersion: 4,
+        selectedPathIds: [7],
+      });
+      // The last visit's, whose view is missing where it was the start view
+      expect(stateManager.loadState()).toEqual({ selectedPathIds: [7] });
+      expect(stateManager.linked).toBe(false);
+
+      setLocation("?p=7&sv=4");
+      expect(stateManager.loadState()).toEqual({ selectedPathIds: [7] });
+      expect(stateManager.linked).toBe(true);
     });
 
     it("returns null if no state is available", () => {

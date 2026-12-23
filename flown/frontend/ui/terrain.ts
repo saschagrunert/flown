@@ -100,6 +100,10 @@ export function followTerrain(app: MapApp): void {
     signal: app.signal,
   });
   const apply = (): void => {
+    // Without its context the map has no style, and would start an empty
+    // one for the shading, which then stands in for the one to be restored
+    // (see hasLostContext); the restore calls this again
+    if (hasLostContext(map)) return;
     const active = app.terrainActive;
     const shaded = app.reliefShaded;
     if (active || shaded) addSource(map);

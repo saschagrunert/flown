@@ -80,15 +80,10 @@ package = false
 # days never reaches. Here and not on the command line of `make lock`: uv
 # records it in uv.lock, and `uv sync --locked` without the same option
 # takes the lock for out of date. A security fix younger than that needs an
-# entry in exclude-newer-package for its package.
+# entry in exclude-newer-package for its package, to be removed once the
+# cutoff has passed its date: scripts/check_pins.py warns about it in the
+# lint job from then on, and fails in the weekly run.
 exclude-newer = "7 days"
-# urllib3 2.8.1 fixes GHSA-rhw4-jf8v-p749, GHSA-8qhf-47q9-4g2j,
-# GHSA-3964-798m-7ccq and GHSA-c576-wqhc-7pm8. Drop the entry once that
-# release is a week old, from 2026-12-22 07:00 UTC (it was uploaded at 06:58
-# on the 15th), then run `uv lock`. Dropped sooner, uv locks 2.8.0 again.
-# scripts/check_pins.py fails the lint job on the entry from 2026-12-23,
-# 00:00 UTC.
-exclude-newer-package = { urllib3 = "2026-12-16T00:00:00Z" }
 
 [tool.setuptools.dynamic]
 version = {attr = "flown.__version__"}

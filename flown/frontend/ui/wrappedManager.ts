@@ -3,7 +3,7 @@
  */
 import type { FitBoundsOptions } from "maplibre-gl";
 import type { MapApp } from "../mapApp";
-import type { Airport, MapCenter } from "../types";
+import type { Airport, UserMapView } from "../types";
 import { domCache } from "../utils/domCache";
 import { hideControls, restoreControls } from "./wrappedChrome";
 import { toLngLat, whenMapComplete } from "../utils/mapHelpers";
@@ -106,21 +106,6 @@ function introSeen(key: string, year: string): void {
   }
 }
 
-/**
- * The user's map view: app-shaped center, zoom in the map's own unit, and
- * the globe and 3D switches, put back as the dialog closes: the intro
- * turns the globe on while it plays (see ui/wrappedIntro.ts). Without the
- * intro the overview keeps the projection the user chose.
- */
-export interface UserMapView {
-  center: MapCenter;
-  zoom: number;
-  bearing: number;
-  pitch: number;
-  globeVisible: boolean;
-  threeDVisible: boolean;
-}
-
 const coordinatesByAirports = new WeakMap<Airport[], Map<string, Coordinate>>();
 
 /**
@@ -154,6 +139,8 @@ export class WrappedManager {
   private originalMapNext: Element | null;
   private savedControlDisplays: Map<HTMLElement, string> = new Map();
   private escapeHandler: ((e: KeyboardEvent) => void) | null = null;
+  /** Android's Back closes the dialog (see watchBack in ui/mobileSheet.ts) */
+  private backWatcher: CloseWatcher | null = null;
   private previouslyFocused: HTMLElement | null = null;
   private inertElements: Element[] = [];
   private inertObserver: MutationObserver | null = null;
@@ -458,10 +445,16 @@ export class WrappedManager {
     // is not the dialog's as well
     this.escapeHandler = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
+        // Nor what the watcher below or one under the dialog would take
+        e.preventDefault();
         this.closeWrapped();
       }
     };
     document.addEventListener("keydown", this.escapeHandler);
+    if (window.CloseWatcher) {
+      this.backWatcher = new window.CloseWatcher();
+      this.backWatcher.onclose = () => this.closeWrapped();
+    }
 
     // The map is moved in two frames from now, and its tiles land after
     // that. Until then the panel would be an empty rectangle taking up most
@@ -582,8 +575,9 @@ export class WrappedManager {
   }
 
   /**
-   * Title the dialog for the selected year, or for all of them, and the
-   * intro that opens on the same words (see ui/wrappedIntro.ts)
+   * Title the dialog for the selected year, or for all of them, with the
+   * aircraft it is of while one is selected, and the intro that opens on
+   * the same words (see ui/wrappedIntro.ts)
    */
   private renderTitle(): void {
     // The card is titled by its words alone: a sparkle emoji ignored the
@@ -601,6 +595,15 @@ export class WrappedManager {
     ] as const) {
       const el = domCache.get(id);
       if (el) el.textContent = text;
+    }
+    // The figures are of its flights alone. Emptied too, as the name of the
+    // dialog reads it out hidden as well.
+    const aircraft = this.app.selectedAircraft;
+    for (const id of ["wrapped-aircraft", "wrapped-intro-aircraft"]) {
+      const el = domCache.get(id);
+      if (!el) continue;
+      el.hidden = aircraft === "all";
+      el.textContent = el.hidden ? "" : aircraft;
     }
   }
 
@@ -951,6 +954,7 @@ export class WrappedManager {
       document.removeEventListener("keydown", this.escapeHandler);
       this.escapeHandler = null;
     }
+    this.backWatcher?.destroy();
     this.inertObserver?.disconnect();
     this.inertObserver = null;
   }
@@ -1030,10 +1034,11 @@ export class WrappedManager {
     this.setWrappedVisible(false);
     this.releaseFocus();
 
-    // Remove Escape key handler
+    // Remove Escape key handler, and Back's
     if (this.escapeHandler) {
       document.removeEventListener("keydown", this.escapeHandler);
       this.escapeHandler = null;
     }
+    this.backWatcher?.destroy();
   }
 }

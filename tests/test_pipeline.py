@@ -31,7 +31,11 @@ from flown.exceptions import (
     InvalidInputError,
     OutputRefusedError,
 )
-from flown.export_pipeline import without_altitude_spikes
+from flown.export_pipeline import (
+    path_duration,
+    process_path_segments,
+    without_altitude_spikes,
+)
 from flown.geometry import CoordinateExtent, trim_span
 from flown.landings import FlightLandings
 from flown.listing import list_flights
@@ -887,6 +891,30 @@ class TestTrimPaths:
         assert drawn == [smoothed[span]]
         assert smoothed[span][end].alt == path[span][end].alt
 
+    @pytest.mark.parametrize("share", [None, 0.5])
+    def test_a_line_without_times_keeps_its_speed(self, share):
+        """Its time span is the whole flight's: of a trimmed path, it made
+        the flight slower the more was trimmed."""
+        path = [TrackPoint(50.0 + i * 0.001, 8.5, 500.0) for i in range(200)]
+        metadata: PathMetadata = {
+            "start_point": [50.0, 8.5, 500.0],
+            "airport_name": "EDDF - EDDM",
+            "timestamp": "2025-01-01T10:00:00Z",
+            "end_timestamp": "2025-01-01T10:06:00Z",
+        }
+        if share is not None:
+            metadata["span_share"] = share
+        _, whole, _ = process_path_segments(path, path_duration(metadata))
+
+        [trimmed], [cut], _ = trim_paths([path], [metadata], 3000)
+        _, rows, _ = process_path_segments(trimmed, path_duration(cut))
+
+        assert len(rows) < len(whole) - 40
+        assert {row[3] for row in rows} == {row[3] for row in whole}
+        assert whole[0][3] > 0
+        # The parse's own metadata stays as it was
+        assert metadata.get("span_share") == share
+
     def test_no_trim_leaves_the_smoothing_to_the_export(self):
         path, metadata = self._flight("91_DELGD_C182.kml")
 
@@ -938,15 +966,15 @@ class TestExportSite:
 
     def test_exports_and_excludes_yearless_paths(self, tmp_path, parse_data):
         coords = [
-            TrackPoint(50.0, 8.0, 100.0),
-            TrackPoint(51.0, 9.0, 200.0),
+            TrackPoint(50.0, 8.5, 100.0),
+            TrackPoint(50.9, 7.1, 200.0),
             TrackPoint(52.0, 10.0, 1.0),
         ]
         paths = [coords[:2], [coords[2], TrackPoint(52.1, 10.1, 2.0)]]
         metadata: list[PathMetadata] = [
             {
                 "year": 2025,
-                "start_point": [50.0, 8.0, 100.0],
+                "start_point": [50.0, 8.5, 100.0],
                 "airport_name": "EDDF Frankfurt Main - EDDK Cologne Bonn",
                 "aircraft_registration": "D-EAGJ",
                 "aircraft_type": "DA20",
@@ -965,7 +993,7 @@ class TestExportSite:
         )
 
         # The map is fitted to the exported path only
-        assert _map_bounds(out) == [[50.0, 8.0], [51.0, 9.0]]
+        assert _map_bounds(out) == [[50.0, 7.1], [50.9, 8.5]]
         assert result.years == [2025]
         site_metadata = parse_data(out / "data" / "metadata.json")
         assert site_metadata["aircraft_models"] == {"D-EAGJ": "Katana"}
@@ -1016,7 +1044,7 @@ class TestExportSite:
     def test_airports_leave_out_excluded_paths(self, tmp_path, parse_data):
         """A path without an export must not publish its location either."""
         paths = [
-            [TrackPoint(50.0, 8.0, 100.0), TrackPoint(51.0, 9.0, 200.0)],
+            [TrackPoint(50.0, 8.5, 100.0), TrackPoint(50.9, 7.1, 200.0)],
             # A single point (a waypoint placemark with an altitude)
             [TrackPoint(49.5678, 10.1234, 320.0)],
             # A recording that never moved
@@ -1025,7 +1053,7 @@ class TestExportSite:
         metadata: list[PathMetadata] = [
             {
                 "year": 2025,
-                "start_point": [50.0, 8.0, 100.0],
+                "start_point": [50.0, 8.5, 100.0],
                 "airport_name": "EDDF Frankfurt Main - EDDK Cologne Bonn",
             },
             {
@@ -1235,31 +1263,31 @@ class TestExportSite:
         before it somewhere else, is dropped: its start must not widen the
         map or publish an airport either."""
         start = 1748736000.0  # 2025-06-01T00:00:00Z
-        # East from EDDF at 97 kt for an hour, a fix every 10 s
+        # East at 97 kt for an hour, a fix every 10 s, to EDDF
         panel = [
             TrackPoint(
-                50.0, 8.0 + 0.007 * i, 100.0 if i == 0 else 500.0, start + i * 10
+                50.0, 6.04 + 0.007 * i, 100.0 if i == 0 else 500.0, start + i * 10
             )
             for i in range(361)
         ]
         # Started 20 minutes before, 50 km away, then the same flight
         phone = [
-            TrackPoint(49.5, 7.5, 100.0, start - 1200),
-            TrackPoint(49.75, 7.75, 500.0, start - 600),
+            TrackPoint(49.5, 5.54, 100.0, start - 1200),
+            TrackPoint(49.75, 5.79, 500.0, start - 600),
             *panel,
         ]
         metadata: list[PathMetadata] = [
             {
                 "year": 2025,
-                "start_point": [50.0, 8.0, 100.0],
-                "airport_name": "EDDF Frankfurt Main - EDDK Cologne Bonn",
+                "start_point": [50.0, 6.04, 100.0],
+                "airport_name": "Home strip - EDDF Frankfurt Main",
                 "aircraft_registration": "D-EAGJ",
                 "filename": "panel.kml",
             },
             {
                 "year": 2025,
-                "start_point": [49.5, 7.5, 100.0],
-                "airport_name": "EDFE Egelsbach - EDDK Cologne Bonn",
+                "start_point": [49.5, 5.54, 100.0],
+                "airport_name": "Other strip - EDDF Frankfurt Main",
                 "filename": "phone.kml",
             },
         ]
@@ -1269,30 +1297,30 @@ class TestExportSite:
 
         year = parse_data(out / "data" / "2025" / "data.json")
         assert len(year["path_info"]) == 1
-        assert _map_bounds(out) == [[50.0, 8.0], [50.0, 10.52]]
+        assert _map_bounds(out) == [[50.0, 6.04], [50.0, 8.56]]
         airports = parse_data(out / "data" / "airports.json")["airports"]
         assert [airport["name"] for airport in airports] == [
+            "Home strip",
             "EDDF Frankfurt Main",
-            "EDDK Cologne Bonn",
         ]
 
     def test_a_skipped_copy_adds_no_airport(self, tmp_path, parse_data):
         """The same flight under another file name and route name."""
         path = [
-            TrackPoint(50.0, 8.0, 100.0),
-            TrackPoint(50.5, 8.5, 500.0),
-            TrackPoint(51.0, 9.0, 100.0),
+            TrackPoint(50.0, 8.5, 100.0),
+            TrackPoint(50.5, 7.8, 500.0),
+            TrackPoint(50.9, 7.1, 100.0),
         ]
         metadata: list[PathMetadata] = [
             {
                 "year": 2025,
-                "start_point": [50.0, 8.0, 100.0],
+                "start_point": [50.0, 8.5, 100.0],
                 "airport_name": "EDDF Frankfurt Main - EDDK Cologne Bonn",
                 "filename": "a.kml",
             },
             {
                 "year": 2025,
-                "start_point": [50.0, 8.0, 100.0],
+                "start_point": [50.0, 8.5, 100.0],
                 "airport_name": "EDFE Egelsbach - EDDK Cologne Bonn",
                 "filename": "copy of a.kml",
             },
@@ -2110,6 +2138,15 @@ class TestLinkPreviews:
         assert isinstance(failure.value, InvalidInputError)
         assert not out.exists()
 
+    def test_another_name_for_the_page_fails_before_any_work(self, tmp_path):
+        """It parsed and exported everything, then found no index.html."""
+        out = tmp_path / "out"
+
+        with pytest.raises(InvalidInputError, match="always index"):
+            build_site(self._inputs(tmp_path), str(out / "map.html"), str(out / "data"))
+
+        assert not out.exists()
+
 
 class TestServeHint:
     def test_serves_the_directory_of_the_site(self):
@@ -2119,10 +2156,10 @@ class TestServeHint:
             "docs, then open http://127.0.0.1:8000/"
         )
 
-    def test_another_page_and_a_directory_with_a_space(self):
-        assert _serve_hint("my site/map.html") == (
+    def test_a_directory_with_a_space(self):
+        assert _serve_hint("my site/index.html") == (
             "View it over HTTP: python -m http.server 8000 --bind 127.0.0.1 -d "
-            "'my site', then open http://127.0.0.1:8000/map.html"
+            "'my site', then open http://127.0.0.1:8000/"
         )
 
 
@@ -2188,6 +2225,48 @@ class TestListFlights:
         listing = list_flights(files, trim_ends=600)
         assert listing.failing_files == files[1:]
         assert listing.rows[1].skipped == "stays on one spot"
+
+    @pytest.mark.usefixtures("bundle")
+    def test_a_slow_flight_keeps_its_airport_after_a_drive(self, tmp_path, parse_data):
+        """At 38 kt only its landings tell it from the drive home, 25 km from
+        the field: the list and the build name the arrival from them."""
+        lat, lon, alt = 51.552223, 12.053889, 106.0
+        fixes = []
+        # Seconds, knots north and east, and metres up: a wait, a round trip,
+        # a wait and the drive
+        for seconds, north, east, up in (
+            (300, 0, 0, 0),
+            (600, 38, 0, 500),
+            (600, -38, 0, -500),
+            (300, 0, 0, 0),
+            (1500, 0, 32, 0),
+        ):
+            for _ in range(seconds // 5):
+                lat += north * 5 * 1.852 / 3600 / 111.2
+                lon += east * 5 * 1.852 / 3600 / 69.1
+                alt += up * 5 / seconds
+                fixes.append((lon, lat, alt))
+        track = "".join(
+            f"<when>2025-01-01T{i // 720:02d}:{i // 12 % 60:02d}:{i % 12 * 5:02d}Z"
+            f"</when><gx:coord>{lon:.6f} {lat:.6f} {alt:.0f}</gx:coord>"
+            for i, (lon, lat, alt) in enumerate(fixes)
+        )
+        kml = _write_kml(
+            tmp_path / "1_DEAGJ_DA20.kml",
+            template=PARKED_KML.replace("<name>EDAQ<", "<name>EDAQ - EDAQ<").partition(
+                "<when>"
+            )[0]
+            + track
+            + "</gx:Track></Placemark></Document></kml>",
+        )
+        out = tmp_path / "out"
+
+        assert list_flights([kml]).rows[0].airports == (
+            "EDAQ Halle-Oppin - EDAQ Halle-Oppin"
+        )
+        build_site([kml], str(out / "index.html"), str(out / "data"))
+        (info,) = parse_data(out / "data" / "2025" / "data.json")["path_info"]
+        assert info["end_airport"] == "EDAQ Halle-Oppin"
 
     def test_names_the_airports_without_a_code(self, tmp_path):
         """The airports the build would publish, of the published paths only."""

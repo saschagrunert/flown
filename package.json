@@ -67,8 +67,9 @@
       "eslint": "$eslint"
     }
   },
-  "//allowScripts": "npm 11 skips dependency install scripts unless listed here. esbuild's postinstall checks its platform binary; esbuild runs the whole build anyway, so its script is trusted by name rather than pinned to one version that Dependabot bumps past",
+  "//allowScripts": "With strict-allow-scripts in .npmrc npm refuses to install a dependency whose install script is not listed here. esbuild's postinstall checks its platform binary; esbuild runs the whole build anyway, so its script is trusted by name rather than pinned to one version that Dependabot bumps past. fsevents, which npm installs on macOS alone, ships the module its script would compile anew, so that one is skipped",
   "allowScripts": {
-    "esbuild": true
+    "esbuild": true,
+    "fsevents": false
   }
 }

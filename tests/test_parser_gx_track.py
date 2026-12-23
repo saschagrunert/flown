@@ -253,6 +253,32 @@ class TestParseGxTrack:
         assert path[1].ts is None
         assert kept == whens[2:]
 
+    def test_a_midnight_before_the_clock_is_set_is_dropped(self):
+        """Kept, every time of the flight was its time of day (regression)."""
+        real = [f"2026-08-16T14:30:{s:02d}Z" for s in range(0, 50, 5)]
+        whens = ["2026-08-16T00:00:00Z"] * 2 + real
+        coords = [f"{8.5 + i * 0.001} 50.0 300" for i in range(len(whens))]
+        path, kept = parse_gx_tracks([_track(_document(), coords, whens)], "t.kml", [])
+        assert [p.ts is None for p in path] == [True, True] + [False] * len(real)
+        assert kept == real
+
+    @pytest.mark.parametrize(
+        ("first", "then"),
+        [
+            # January 1st: an obfuscated recording with a gap after its first fix
+            ("2026-01-01T00:00:00Z", "2026-01-01T14:30:{:02d}Z"),
+            # A first fix at midnight with no gap to speak of
+            ("2026-08-16T00:00:00Z", "2026-08-16T00:09:{:02d}Z"),
+            # Not at midnight
+            ("2026-08-16T00:00:01Z", "2026-08-16T14:30:{:02d}Z"),
+        ],
+    )
+    def test_a_real_first_fix_before_a_gap_is_kept(self, first, then):
+        whens = [first, *(then.format(s) for s in range(0, 50, 5))]
+        coords = [f"{8.5 + i * 0.001} 50.0 300" for i in range(len(whens))]
+        _, kept = parse_gx_tracks([_track(_document(), coords, whens)], "t.kml", [])
+        assert kept == whens
+
     def test_a_stamp_more_than_a_week_from_the_median_is_dropped(self):
         """Seven days: a logger left running for days keeps its stamps."""
         base = datetime(2025, 6, 1, 10, 0, tzinfo=UTC)

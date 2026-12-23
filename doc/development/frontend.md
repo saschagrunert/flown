@@ -12,10 +12,13 @@ the flights is in [Rendering](rendering.md) and [Heat](heat.md), the tests in
   - `mapApp.ts` - The app of the first visit, built as `mapApp.bundle.js` from
     `appEntry.ts`, which only imports it (so the bundle re-exports nothing): it
     owns the map and its life, runs the first load, dispatches clicks on the map
-    and fetches the lazy bundles. What it sets up once and then leaves to the
-    store lives beside it: the base style and its fallback (`baseStyle.ts`), the
-    saved state put back at start (`ui/stateRestore.ts`), the controls that
-    follow the store (`ui/appChrome.ts`) and what the app says when a lazy
+    and fetches the lazy bundles. What needs none of its private state lives
+    beside it: the base style, its fallback and its retries (`baseStyle.ts`,
+    `baseStyleLoader.ts`), the saved state put back at start
+    (`ui/stateRestore.ts`), the flights of a link brought into view
+    (`ui/linkedFlights.ts`), the start view and Reset view (`ui/startView.ts`),
+    whether the selection can be replayed (`ui/replayButton.ts`), the controls
+    that follow the store (`ui/appChrome.ts`) and what the app says when a lazy
     bundle cannot be fetched (`ui/lazyBundles.ts`), with the parts of the lazy
     features each app keeps once made (`featurePart`). `features.ts`,
     `wrapped.ts`, `search.ts`, `phone.ts`, `extras.ts` and `local.ts` are the
@@ -32,7 +35,8 @@ the flights is in [Rendering](rendering.md) and [Heat](heat.md), the tests in
     written when, with the modes and the cut into runs in `ui/pathRuns.ts`, the
     look of a selection, the colour ranges and the legends in `ui/pathLook.ts`,
     the cut of the ribbons of the 3D view in `ui/pathRibbons.ts`, which comes
-    with the feature bundle, and what is under the pointer in `ui/pathHover.ts`
+    with the feature bundle, and what is under the pointer in `ui/pathHover.ts`,
+    for the ribbons by where they are drawn (`ui/ribbonPick.ts`)
   - `utils/` - Formatters, colour scales, geometry helpers and the icon set.
     Every mark in the interface is an inline SVG: an icon font is out (the
     page's CSP allows no external font), and emoji render at a different weight,
@@ -41,14 +45,24 @@ the flights is in [Rendering](rendering.md) and [Heat](heat.md), the tests in
     writes each icon's plain paths as one (`lucidePathsPlugin` in `build.js`);
     the GitHub mark and the top-down aircraft are drawn in `utils/icons.ts`
     because Lucide carries neither
+
+  `calculations/`, `utils/`, `state/` and `services/` do not import `ui/` or
+  `mapApp.ts`, not even a type, which ESLint checks; a type both sides need goes
+  into `types.ts`
+
 - **Stylesheets** in `flown/static/` (`styles.css`, `features.css`,
   `wrapped.css`, `search.css`, `local.css`, `phone.css` and `extras.css`, see
   [Stylesheets](#stylesheets))
+- **`start.js`** in `flown/static/`, a classic script published as it is, which
+  says that a page opened as a file does not start and that the app could not be
+  loaded or did not run: it runs where the app's module does not. Should it not
+  arrive itself, `styles.css` shows `#stall-hint` after half a minute without a
+  map
 - **Build output** in `flown/static/` (`mapApp.bundle.js`, `features.bundle.js`,
   `wrapped.bundle.js`, `search.bundle.js`, `phone.bundle.js`,
   `extras.bundle.js`, `local.bundle.js`, `shared.bundle.js`,
-  `yearWorker.bundle.js`, `localWorker.bundle.js`, their source maps, `vendor/`
-  and `flags/`)
+  `yearWorker.bundle.js`, `localWorker.bundle.js`, `yearPreload.bundle.js`,
+  their source maps, `vendor/` and `flags/`)
 - **Build scripts** `build.js` and `scripts/*.js`, plain JavaScript with JSDoc
   types that `tsconfig.node.json` checks (`npm run typecheck`). The type checks
   run TypeScript 7 (the `typescript7` alias of `package.json`, called by path
@@ -110,9 +124,10 @@ once it has a moment and pointing at a share control fetches ahead (a press
 before it hands the clipboard a promise of the link with its token); the export
 of the map as an image (`ui/mapExport.ts`), which the first export fetches, the
 Export control's busy state staying in the app; and the list of flights of an
-airport's popup (`ui/airportFlights.ts`). The feature bundle is fetched ahead of
-a press as well, once a pointer has rested for 300 ms on a control that needs it
-(Replay, the tour, the cross-section, 3D, Satellite, in the columns or the
+airport's popup (`ui/airportFlights.ts`), with what a click on a flight says
+over the heat alone (`ui/pickingHint.ts`). The feature bundle is fetched ahead
+of a press as well, once a pointer has rested for 300 ms on a control that needs
+it (Replay, the tour, the cross-section, 3D, Satellite, in the columns or the
 phone's sheet) or on a row that picks a flight, or the keyboard focuses one, and
 once a pointer rests on a flight on the map or a tap shows one's values
 (`prepareOnIntent` in `ui/lazyBundles.ts`, `HoverPaths.prepare`), rather than
@@ -122,21 +137,23 @@ rules hold for Wrapped's button and the share controls. The reading of a token
 (`state/shareToken.ts`) is the first visit's: a link with one is read before
 anything else reads it. `local.bundle.js` holds Your flights
 (`ui/localFlights.ts`, what it says in `ui/localMessages.ts`): the panel that
-takes the KML files a visitor drops on the page, the store of those files and of
-what is built from them in the browser (`services/localStore.ts`), the page's
-side of the build (`services/localBuild.ts`), the sheet over the map while files
-are dragged across it (`ui/fileDrop.ts`) and the configuration a page that shows
-those flights starts with; the app carries the button, its row in the More
-sheet, the watch for a drag of files (`ui/fileDropWatch.ts`), the start that
-asks for that configuration (`startApp` in `mapApp.ts`) and the flags both share
-(`state/localFlags.ts`). `shared.bundle.js` is the app itself and everything the
-lazy bundles use of it. `yearWorker.bundle.js` is a build of its own, which
-decodes the year files and writes the heat sources off the main thread (see
-[The year worker](data.md#the-year-worker)). `localWorker.bundle.js` is another,
-the worker that builds the visitor's flights: it imports Pyodide from its CDN,
-loads lxml and the package's own Python from `flown-src.zip` next to the page
-(`site_assets.py` writes it, without the modules of the command line,
-`NOT_IN_THE_PAGE`), and runs `flown.browser.build` on the files, with the
+takes the KML files a visitor drops on the page, the reading of a drop with the
+folders in it (`ui/localDrop.ts`), the store of those files and of what is built
+from them in the browser (`services/localStore.ts`), the page's side of the
+build (`services/localBuild.ts`), the sheet over the map while files are dragged
+across it (`ui/fileDrop.ts`) and the start of a page that shows those flights
+(`ui/localStart.ts`), which has what it asks about the dataset kept in common
+with the panel (`ui/localDataset.ts`); the app carries the button, its row in
+the More sheet, the watch for a drag of files (`ui/fileDropWatch.ts`), the start
+that asks for that configuration (`startApp` in `mapApp.ts`) and the flags both
+share (`state/localFlags.ts`). `shared.bundle.js` is the app itself and
+everything the lazy bundles use of it. `yearWorker.bundle.js` is a build of its
+own, which decodes the year files and writes the heat sources off the main
+thread (see [The year worker](data.md#the-year-worker)). `localWorker.bundle.js`
+is another, the worker that builds the visitor's flights: it imports Pyodide
+from its CDN, loads lxml and the package's own Python from `flown-src.zip` next
+to the page (`site_assets.py` writes it, without the modules of the command
+line, `NOT_IN_THE_PAGE`), and runs `flown.browser.build` on the files, with the
 airport database it fetches kept in a directory mounted on IndexedDB. The
 elevation tiles the build needs it does not fetch itself: it names those its
 cache has not, the worker fetches them eight at a time and decodes them with the
@@ -146,6 +163,15 @@ Policy does not reach a worker started from a file of the site, which gets the
 policy of that file's response; a host that sends one would have to allow the
 CDN in it.
 
+`yearPreload.bundle.js` (`yearPreload.ts`) is a build of its own as well, and
+the one classic script among them: the page runs it right after `map_config.js`,
+ahead of the modules, and it preloads the file of the year the page opens on,
+which the app would only ask for once MapLibre and the map's style have loaded.
+It reads the year as the app will (`StateManager.loadState`), from a shared
+link's token, the link, or the saved state, and takes a few lines of
+`state/shareToken.ts` along for it. Every visit waits for it, so nothing else
+belongs in there.
+
 ### Pyodide
 
 The worker loads a pinned release of Pyodide (`PYODIDE_VERSION` in
@@ -153,9 +179,9 @@ The worker loads a pinned release of Pyodide (`PYODIDE_VERSION` in
 when the release was pinned (`PYODIDE_INTEGRITY`). Neither Dependabot nor
 `scripts/check_pins.py` sees them, so a new release is taken by hand:
 
-1. Take a release of the Python in `.python-version`: Pyodide names its releases
-   after it since 314 (`314.0.8` runs Python 3.14), and its lock file has to
-   carry lxml.
+1. Take a release for the minor version of Python that `.python-version` names
+   (3.14; the patch release may differ): Pyodide names its releases after it
+   since 314 (`314.0.8` runs Python 3.14), and its lock file has to carry lxml.
 2. Set `PYODIDE_VERSION`, and the five hashes from the files of that release,
    which the npm package `pyodide` of the same version holds byte for byte:
 
@@ -256,7 +282,8 @@ opaque, since the labels of the map showed through it at 0.99, and its rounded
 top corners keep Chrome from taking it for such an edge.
 
 Whatever has the keyboard's focus is ringed with `--focus-ring`, a token of
-`styles.css` that the other stylesheets use as well.
+`styles.css` that the other stylesheets use as well. On the map's markers it
+stands on a dark band, as the heat below them is of the ring's own light blue.
 
 ## Build output
 

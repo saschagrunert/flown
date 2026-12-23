@@ -8,6 +8,7 @@ import {
   DOUBLE_TAP_MS,
   FIELDS,
   firstSymbolLayerId,
+  followContextLoss,
   fromLngLat,
   isBehindGlobe,
   isOnMarker,
@@ -219,6 +220,57 @@ describe("mapHelpers", () => {
     });
   });
 
+  describe("onMapReady during a lost WebGL context", () => {
+    it("runs once the style is back, once however often it is lost", async () => {
+      const map = mapStub();
+      await whenStyleReady(map);
+      followContextLoss(map);
+      const lifetime = new AbortController();
+      const app = { mapReady: Promise.resolve(map), signal: lifetime.signal };
+      const ready = vi.fn();
+      map.emit("webglcontextlost");
+      onMapReady(app, "Test", ready);
+      await Promise.resolve();
+      expect(ready).not.toHaveBeenCalled();
+
+      // Lost again before the style was back
+      map.emit("webglcontextrestored");
+      map.emit("webglcontextlost");
+      expect(ready).not.toHaveBeenCalled();
+      map.emit("webglcontextrestored");
+      map.emit("style.load");
+      expect(ready).toHaveBeenCalledTimes(1);
+      expect(ready).toHaveBeenCalledWith(map);
+
+      map.emit("webglcontextlost");
+      const late = vi.fn();
+      onMapReady(app, "Test", late);
+      await Promise.resolve();
+      lifetime.abort();
+      map.emit("webglcontextrestored");
+      map.emit("style.load");
+      expect(ready).toHaveBeenCalledTimes(1);
+      // Not for an app that is gone by then
+      expect(late).not.toHaveBeenCalled();
+    });
+
+    it("runs though the context was lost and is on its way back", async () => {
+      // MapLibre has said it is restored, and loads the style a frame after
+      const map = mapStub();
+      await whenStyleReady(map);
+      followContextLoss(map);
+      map.emit("webglcontextlost");
+      map.emit("webglcontextrestored");
+      const ready = vi.fn();
+      onMapReady({ mapReady: Promise.resolve(map) }, "Test", ready);
+      await Promise.resolve();
+      expect(ready).not.toHaveBeenCalled();
+
+      map.emit("style.load");
+      expect(ready).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("whenContextRestored", () => {
     it("calls back once the style is back after a lost context, until the signal aborts", () => {
       const map = mapStub();
@@ -385,6 +437,45 @@ describe("mapHelpers", () => {
       expect(map.panBy).toHaveBeenCalledWith([-66, 0], { animate: true });
     });
 
+    it("never pans the start of a taller popup out for its end (regression)", () => {
+      // It opened with its title in view, and the pan for what stuck out at
+      // the bottom took the title and the close button off the screen
+      const map = mapStub();
+      panPopupIntoView(map, openPopup(map, rect(100, 100, 300, 900)), 16);
+
+      expect(map.panBy).toHaveBeenCalledWith([0, 84], { animate: true });
+    });
+
+    it("puts a popup in the middle of a map without room for the padding", () => {
+      const map = mapStub();
+      // 40 px beside it on either side of the 800, and 16 at the least
+      panPopupIntoView(map, openPopup(map, rect(5, 100, 725, 300)), 50);
+      expect(map.panBy).toHaveBeenLastCalledWith([-35, 0], { animate: true });
+      panPopupIntoView(map, openPopup(map, rect(5, 100, 795, 300)), 50);
+      expect(map.panBy).toHaveBeenLastCalledWith([-11, 0], { animate: true });
+    });
+
+    it("keeps a popup above the phone's bar", () => {
+      const bar = document.createElement("nav");
+      bar.id = "mobile-bar";
+      document.body.append(bar);
+      const box = vi.spyOn(bar, "getBoundingClientRect");
+      try {
+        const map = mapStub();
+        box.mockReturnValue(rect(0, 544, 800, 600));
+        panPopupIntoView(map, openPopup(map, rect(100, 300, 300, 560)), 16);
+        expect(map.panBy).toHaveBeenLastCalledWith([0, 32], { animate: true });
+
+        // Hidden in the wide layout, it has no box
+        box.mockReturnValue(rect(0, 0, 0, 0));
+        map.panBy.mockClear();
+        panPopupIntoView(map, openPopup(map, rect(100, 300, 300, 560)), 16);
+        expect(map.panBy).not.toHaveBeenCalled();
+      } finally {
+        bar.remove();
+      }
+    });
+
     it("does nothing for a closed popup", () => {
       const map = mapStub();
       const popup = openPopup(map, rect(-50, 100, 900, 300));
@@ -504,6 +595,17 @@ describe("mapHelpers", () => {
       expect(isBehindGlobe(map, { lng: -170, lat: -50 })).toBe(false);
       // No projection means Mercator, and costs no look at the map
       expect(map.project).not.toHaveBeenCalled();
+    });
+
+    it("asks nothing of a map without its WebGL context", () => {
+      // MapLibre throws, having no style to ask for the projection
+      const map = globe();
+      followContextLoss(map);
+      map.emit("webglcontextlost");
+      map.getProjection.mockClear();
+
+      expect(isBehindGlobe(map, { lng: -170, lat: 50 })).toBe(false);
+      expect(map.getProjection).not.toHaveBeenCalled();
     });
 
     it("tells the near side of a globe from the far side", () => {

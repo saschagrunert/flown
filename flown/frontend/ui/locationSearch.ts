@@ -433,22 +433,31 @@ class LocationSearch {
   }
 
   /**
-   * Beside the Search button where it is shown, at the top otherwise.
-   * Measured only while the panel is open: the page is laid out to ask.
+   * Beside the Search button where it is shown, at the top otherwise. In
+   * the wide layout the button looks like a field of its own (its hint
+   * shows): the panel lies over that box, in place of it, as a second
+   * field next to the first left two of them. Measured only while the
+   * panel is open: the page is laid out to ask.
    */
   private place(): void {
     if (!this.isOpen()) return;
     const button = document.getElementById(SEARCH_BUTTON_ID);
     const box = button?.getBoundingClientRect();
     const anchored = !!box && box.width > 0 && !button!.closest("[hidden]");
+    const hint = button?.querySelector(".search-hint");
+    const field =
+      anchored && hint?.getClientRects().length
+        ? hint.closest(".control-group")!.getBoundingClientRect()
+        : null;
     this.panel.classList.toggle("is-anchored", anchored);
+    this.panel.classList.toggle("is-over", !!field);
     if (anchored) {
-      this.panel.style.setProperty(
-        "--search-left",
-        `${Math.round(box.right + PANEL_GAP_PX)}px`,
-      );
-      this.panel.style.setProperty("--search-top", `${Math.round(box.top)}px`);
+      const set = (name: string, px: number): void =>
+        this.panel.style.setProperty(name, `${Math.round(px)}px`);
+      set("--search-left", field?.left ?? box.right + PANEL_GAP_PX);
+      set("--search-top", (field ?? box).top);
     }
+    this.panel.style.width = field ? `${Math.round(field.width)}px` : "";
   }
 
   private setButtonExpanded(expanded: boolean): void {

@@ -135,8 +135,9 @@ export class LocalBuilder {
   }
 
   private answer(response: WorkerMessage): void {
-    // Another tab's Remove all deleted the cache, which the worker let go
-    // of and does not build with again: the next build starts another
+    // Another tab deleted the cache as files were removed there, which the
+    // worker let go of and does not build with again: the next build
+    // starts another
     if ("cacheGone" in response) {
       this.fail(new Error(CACHE_GONE_MESSAGE));
       return;

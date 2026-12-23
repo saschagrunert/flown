@@ -28,10 +28,12 @@ import {
   MAP_LAYERS,
 } from "../../../../flown/frontend/utils/constants";
 import { HEAT_CLOUD_LAYER } from "../../../../flown/frontend/ui/heatCloudLayer";
-import { REPLAY_PANEL_HEIGHT_VAR } from "../../../../flown/frontend/ui/replayManager";
+import { MapOrientation } from "../../../../flown/frontend/ui/mapOrientation";
+import { REPLAY_PANEL_HEIGHT_VAR } from "../../../../flown/frontend/ui/panelHeight";
 import {
   restingPitch,
   returnToView,
+  userView,
 } from "../../../../flown/frontend/ui/replayState";
 import {
   groundedFlights,
@@ -760,6 +762,58 @@ describe("the replay of all flights", () => {
       expect(map().fire).toHaveBeenLastCalledWith("moveend");
     });
 
+    it("turns the camera round a paused replay, whose clock stands still", () => {
+      vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(false);
+      void player.start();
+      frames.run();
+      frames.run(100, 2);
+      player.pause();
+      expect(frames.pending()).toBe(0);
+      const { time } = player;
+      const changes = vi.fn();
+      player.onChange = changes;
+
+      player.orbit = true;
+      frames.run();
+      frames.run(100, 10);
+
+      expect(map().getBearing()).toBeCloseTo(3, 6);
+      expect(player.time).toBe(time);
+      expect(changes).not.toHaveBeenCalled();
+
+      // Playing and pausing again leaves the turn alone, one frame at a time
+      player.resume();
+      expect(frames.pending()).toBe(1);
+      frames.run(100, 5);
+      player.pause();
+      frames.run(100, 5);
+      expect(map().getBearing()).toBeCloseTo(6, 6);
+      expect(player.time).toBeGreaterThan(time);
+
+      player.orbit = false;
+      frames.run();
+      expect(frames.pending()).toBe(0);
+      expect(map().fire).toHaveBeenLastCalledWith("moveend");
+    });
+
+    it("goes on turning the camera once every flight has landed", () => {
+      vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(false);
+      void player.start({ speed: 1000 });
+      player.orbit = true;
+      frames.run();
+      frames.run(100, 60);
+      expect(player.finished).toBe(true);
+      expect(player.playing).toBe(false);
+      const bearing = map().getBearing();
+
+      frames.run(100, 10);
+
+      expect(map().getBearing()).toBeCloseTo(bearing + 3, 6);
+
+      player.stop();
+      expect(frames.pending()).toBe(0);
+    });
+
     it("does not turn the camera under reduced motion", () => {
       vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(true);
       void player.start();
@@ -1191,6 +1245,85 @@ describe("the replay of all flights", () => {
       map().emit("movestart", { originalEvent: new MouseEvent("mousedown") });
       expect(controls.player.orbit).toBe(false);
       expect(orbit.getAttribute("aria-pressed")).toBe("false");
+    });
+
+    it("turns the map back from its orbit as it closes, unless the user turned it", () => {
+      vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(false);
+      const orbitFor = (times: number): void => {
+        document.getElementById("replay-all-orbit-btn")!.click();
+        frames.run();
+        frames.run(100, times);
+      };
+      map().jumpTo({ pitch: 30 });
+      controls.show();
+      orbitFor(10);
+      expect(map().getBearing()).toBeCloseTo(3, 6);
+      expect(app.replayState.bearingBefore).toBe(0);
+
+      controls.close();
+
+      // The tilt was the user's, and nothing lays it back
+      expect(map().easeTo).toHaveBeenLastCalledWith({ bearing: 0 });
+      expect(app.replayState.bearingBefore).toBeNull();
+      // Half way back, what opens then keeps where the map is going, and
+      // not once it is there: turned by hand since, it is as it is
+      map().jumpTo({ bearing: 2 });
+      expect(userView(asMapApp(app))).toMatchObject({ bearing: 0, pitch: 30 });
+      map().emit("moveend");
+      expect(userView(asMapApp(app))?.bearing).toBe(2);
+
+      // Turned by hand after the orbit: theirs
+      controls.show();
+      orbitFor(10);
+      const byHand = { originalEvent: new MouseEvent("mousedown") };
+      map().emit("movestart", byHand);
+      map().emit("rotatestart", byHand);
+      map().jumpTo({ bearing: 25 });
+      map().easeTo.mockClear();
+      controls.close();
+      expect(map().easeTo).not.toHaveBeenCalled();
+
+      // An orbit after that goes back to it, with the tilt
+      map().jumpTo({ pitch: 0 });
+      controls.show();
+      map().jumpTo({ bearing: 25 });
+      orbitFor(10);
+      controls.close();
+      expect(map().easeTo).toHaveBeenLastCalledWith({ pitch: 0, bearing: 25 });
+    });
+
+    it("leaves the map north up and flat as it closes once the compass was pressed", () => {
+      vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(false);
+      const orientation = new MapOrientation(asMapApp(app));
+      const orbit = (): void => {
+        document.getElementById("replay-all-orbit-btn")!.click();
+        frames.run();
+        frames.run(100, 10);
+      };
+      map().jumpTo({ pitch: 5 });
+      controls.show();
+      map().jumpTo({ bearing: -80 });
+      orbit();
+      expect(app.replayState.bearingBefore).toBe(-80);
+
+      orientation.resetNorth();
+      map().easeTo.mockClear();
+      controls.close();
+
+      expect(map().easeTo).not.toHaveBeenCalled();
+      expect(map().getBearing()).toBe(0);
+      expect(map().getPitch()).toBe(0);
+
+      // An orbit that goes on turning after it goes back to north
+      controls.show();
+      map().jumpTo({ bearing: -80 });
+      orbit();
+      orientation.resetNorth();
+      frames.run(100, 10);
+      expect(map().getBearing()).toBeCloseTo(3, 6);
+      controls.close();
+      expect(map().easeTo).toHaveBeenLastCalledWith({ bearing: 0 });
+      orientation.destroy();
     });
 
     it("keeps the orbit off under reduced motion, and says why as it is pressed", () => {

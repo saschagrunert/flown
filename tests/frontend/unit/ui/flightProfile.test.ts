@@ -14,9 +14,10 @@ import {
 import { DAY_MAX_FLIGHTS } from "../../../../flown/frontend/utils/constants";
 import { flightOrder } from "../../../../flown/frontend/calculations/flightProfile";
 import type { ReplayCurve } from "../../../../flown/frontend/features/replay";
-import { REPLAY_PANEL_HEIGHT_VAR } from "../../../../flown/frontend/ui/replayManager";
+import { REPLAY_PANEL_HEIGHT_VAR } from "../../../../flown/frontend/ui/panelHeight";
 import { toggleCrossSection } from "../../../../flown/frontend/ui/crossSection";
 import { holdControls } from "../../../../flown/frontend/ui/heldControls";
+import { featurePart } from "../../../../flown/frontend/ui/lazyBundles";
 import * as toast from "../../../../flown/frontend/utils/toast";
 import {
   resetSiteData,
@@ -298,6 +299,29 @@ describe("flight profile", () => {
       expect(text(root, ".profile-stats")).toContain(
         "Lowest en route 1,200 ft AGL",
       );
+    });
+
+    it("takes in the airports that come after the flight is drawn (regression)", () => {
+      // It kept the figures worked out without the fields until the
+      // selection changed
+      const { app, root, toggle } = setup();
+      expect(text(root, ".profile-stats")).toContain(
+        "Lowest en route 800 ft AGL",
+      );
+      const line = root.querySelector(".profile-line")!;
+      const drawn = vi.spyOn(line, "setAttribute");
+
+      siteData.airports = [{ name: "Middle", lat: 50.04, lon: 8 }];
+      const strip = featurePart(asMapApp(app), "flightProfile")!;
+      strip.refresh();
+
+      expect(text(root, ".profile-stats")).toContain(
+        "Lowest en route 1,200 ft AGL",
+      );
+      expect(toggle.hidden).toBe(false);
+      // Nor anew for what does not concern it, as the list of years
+      strip.refresh();
+      expect(drawn).toHaveBeenCalledOnce();
     });
 
     it("is drawn anew for another dataset", () => {
@@ -645,6 +669,19 @@ describe("flight profile", () => {
       expect(cursor.getAttribute("x1")).toBe("500.0");
     });
 
+    it("keeps its cursor as the airports come during a paused replay", () => {
+      const { app, root } = setup();
+      app.replayManager.toggleReplay();
+      app.replayState.currentTime = 540;
+
+      siteData.airports = [{ name: "Middle", lat: 50.04, lon: 8 }];
+      featurePart(asMapApp(app), "flightProfile")!.refresh();
+
+      const cursor = cursorOf(root, "cursor");
+      expect(cursor.getAttribute("visibility")).toBe("visible");
+      expect(cursor.getAttribute("x1")).toBe("500.0");
+    });
+
     it("goes back to its own place as replay closes", () => {
       const { app, root, followTime } = setup();
       app.replayManager.toggleReplay();
@@ -768,6 +805,31 @@ describe("flight profile", () => {
       window.dispatchEvent(pointer("pointercancel", 0.75, touch));
     });
 
+    it("holds a replay that plays while a drag seeks, and lets it go", () => {
+      const { app, plot } = setup();
+      openReplay(app);
+      app.replayActive = true;
+      const { hold, letGo } = app.replayManager;
+
+      plot.dispatchEvent(pointer("pointerdown", 0.5));
+      expect(hold).toHaveBeenCalled();
+      expect(letGo).not.toHaveBeenCalled();
+
+      window.dispatchEvent(pointer("pointerup", 0.5));
+      expect(letGo).toHaveBeenCalledOnce();
+    });
+
+    it("does not hold the replay a tap opens", () => {
+      const { app, plot } = setup();
+      const touch = { pointerType: "touch" };
+
+      plot.dispatchEvent(pointer("pointerdown", 0.5, touch));
+      window.dispatchEvent(pointer("pointerup", 0.5, touch));
+
+      expect(app.replayManager.seekReplay).toHaveBeenCalled();
+      expect(app.replayManager.hold).not.toHaveBeenCalled();
+    });
+
     it("fetches replay first when it is not there yet", async () => {
       const { app, plot } = setup();
       const manager = app.replayManager;
@@ -775,6 +837,21 @@ describe("flight profile", () => {
 
       plot.dispatchEvent(pointer("pointerdown", 0.5));
       window.dispatchEvent(pointer("pointerup", 0.5));
+
+      await vi.waitFor(() =>
+        expect(manager.seekReplay).toHaveBeenCalledWith("540"),
+      );
+    });
+
+    it("opens it at the moment pressed though the airports came meanwhile", async () => {
+      const { app, plot } = setup();
+      const manager = app.replayManager;
+      (app as { replayManager: unknown }).replayManager = undefined;
+
+      plot.dispatchEvent(pointer("pointerdown", 0.5));
+      window.dispatchEvent(pointer("pointerup", 0.5));
+      siteData.airports = [{ name: "Middle", lat: 50.04, lon: 8 }];
+      featurePart(asMapApp(app), "flightProfile")!.refresh();
 
       await vi.waitFor(() =>
         expect(manager.seekReplay).toHaveBeenCalledWith("540"),

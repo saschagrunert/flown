@@ -480,6 +480,85 @@ describe("layer visibility", () => {
     });
   });
 
+  describe("in Wrapped and the hotspot tour", () => {
+    const tour = {} as NonNullable<MockApp["tourView"]>;
+    const highlight = (): unknown => visibility(MAP_LAYERS.selectionHighlight);
+    /** What the user chose, which neither may change */
+    const chosen = () => ({
+      selected: [...app.selectedPathIds],
+      isolate: app.isolateSelection,
+      heatmap: app.heatmapVisible,
+      altitude: app.altitudeVisible,
+      pressed: el("heatmap-btn").getAttribute("aria-pressed"),
+    });
+
+    it.each([false, true])(
+      "stresses no selection in Wrapped (share mode %s), and does again after it",
+      (share) => {
+        app.store.batch(() => {
+          app.selectedPathIds = new Set([1]);
+          app.isolateSelection = share;
+        });
+        followLayerVisibility(asMapApp(app));
+        const before = chosen();
+        expect(highlight()).toBe("visible");
+
+        app.wrappedVisible = true;
+        expect(highlight()).toBe("none");
+        expect(dimsHeatmap(asMapApp(app))).toBe(false);
+        expect(chosen()).toEqual(before);
+
+        app.wrappedVisible = false;
+        expect(highlight()).toBe("visible");
+        expect(chosen()).toEqual(before);
+      },
+    );
+
+    it("shows the heat in Wrapped where no layer would, and keeps its switch off", async () => {
+      app.heatmapVisible = false;
+      followLayerVisibility(asMapApp(app));
+      await app.mapReady;
+      const before = chosen();
+      const faded = (): unknown => app.map!.getGlobalState()[HEAT_SHOWN_STATE];
+      expect(shown()["heatmap"]).toBe("none");
+
+      app.wrappedVisible = true;
+      expect(shown()["heatmap"]).toBe("visible");
+      expect(faded()).toBe(true);
+      expect(chosen()).toEqual(before);
+
+      // A colour layer shows the flights by itself
+      app.altitudeVisible = true;
+      expect(shown()).toMatchObject({ heatmap: "none", altitude: "visible" });
+      app.altitudeVisible = false;
+
+      app.wrappedVisible = false;
+      expect(shown()["heatmap"]).toBe("none");
+      expect(faded()).toBe(false);
+      expect(chosen()).toEqual(before);
+    });
+
+    it("draws the heat of the tour at full strength over a selection, and share mode as it is", () => {
+      app.selectedPathIds = new Set([1]);
+      followLayerVisibility(asMapApp(app));
+      expect(dimsHeatCloud(asMapApp(app))).toBe(true);
+
+      // It ranks every flight of the filter, and flew over a dimmed cloud
+      app.tourView = tour;
+      expect(highlightsSelection(asMapApp(app))).toBe(false);
+      expect(dimsHeatCloud(asMapApp(app))).toBe(false);
+      expect(highlight()).toBe("none");
+      app.tourView = null;
+      expect(highlight()).toBe("visible");
+
+      app.isolateSelection = true;
+      app.tourView = tour;
+      expect(highlightsSelection(asMapApp(app))).toBe(true);
+      expect(dimsHeatCloud(asMapApp(app))).toBe(true);
+      expect(highlight()).toBe("visible");
+    });
+  });
+
   describe("setColorLayer", () => {
     it("switches the other colour layer off in the same update", () => {
       app.airspeedVisible = true;

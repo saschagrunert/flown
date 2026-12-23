@@ -880,6 +880,33 @@ class TestList:
         assert not (tmp_path / "docs").exists()
         assert sorted(path.name for path in flights.iterdir()) == before
 
+    def test_names_an_archive_that_needs_a_newer_zip_version(self, tmp_path, capsys):
+        """One damaged byte in the directory of a KMZ, next to a good file."""
+        flights = tmp_path / "flights"
+        flights.mkdir()
+        shutil.copy(FIXTURE_FLIGHTS / "1_DEAGJ_DA20.kml", flights)
+        kmz = flights / "2_DEAGJ_DA20.kmz"
+        with zipfile.ZipFile(kmz, "w") as archive:
+            archive.write(FIXTURE_FLIGHTS / "1_DEAGJ_DA20.kml", "doc.kml")
+        data = bytearray(kmz.read_bytes())
+        data[data.index(b"PK\x01\x02") + 6] = 128
+        kmz.write_bytes(bytes(data))
+
+        with (
+            patch("sys.argv", ["flown", "--list", "-q", str(flights)]),
+            patch("flown.terrain_fetch.TerrariumTiles"),
+            pytest.raises(SystemExit) as exit_info,
+        ):
+            main()
+
+        assert exit_info.value.code == 2
+        out = capsys.readouterr().out
+        assert [line.split()[:2] for line in out.splitlines()[1:3]] == [
+            ["ok", "1_DEAGJ_DA20.kml"],
+            ["!!", "2_DEAGJ_DA20.kmz"],
+        ]
+        assert "fails the build: failed to parse" in out
+
     def test_a_copy_in_another_year_is_an_exact_copy(self):
         """drop_duplicate_paths compares the copies across the years."""
         selection = ExportSelection({2025: [0]}, {0: b"same", 1: b"same"})

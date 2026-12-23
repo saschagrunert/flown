@@ -21,6 +21,7 @@ import {
 import {
   HEAT_LINES,
   HEATMAP_CLUSTER,
+  MAP_BACKGROUND,
   MAP_LAYERS,
   MAP_SOURCES,
 } from "./utils/constants";
@@ -493,7 +494,8 @@ export const HEAT_SHOWN_STATE = "heatShown";
 /** The global state that says the aviation chart is on (see above) */
 export const AVIATION_SHOWN_STATE = "aviationShown";
 const HEAT_LABEL_OPACITY = 0.78;
-const HEAT_LABEL_HALO = { color: "rgba(14, 14, 14, 0.9)", width: 1.6 } as const;
+/** The base map's own colour, at 0.9 (e6) */
+const HEAT_LABEL_HALO = { color: `${MAP_BACKGROUND}e6`, width: 1.6 } as const;
 
 /**
  * The wide grey band CARTO draws along a country's border (8 px at half
@@ -604,7 +606,7 @@ export function withDataLayers(
     if (layer.type === "background")
       return {
         ...layer,
-        paint: { ...layer.paint, "background-color": "#0b111a" },
+        paint: { ...layer.paint, "background-color": MAP_BACKGROUND },
       };
     if (layer.type === "fill" && layer.id === "water")
       return { ...layer, paint: { ...layer.paint, "fill-color": "#1c2a38" } };

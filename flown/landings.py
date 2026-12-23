@@ -22,7 +22,15 @@ The rules, per timed fix of a flight:
   not settled yet), which the median over the flight evens out.
 - The aircraft is airborne once its groundspeed passes ``TAKEOFF_KNOTS``
   and it is ``TAKEOFF_CLIMB_FT`` above the field ``TAKEOFF_CHECK_SECONDS``
-  later.
+  later. A paramotor or a balloon never gets that fast over the ground: it
+  is airborne as well once it stays more than ``SLOW_TAKEOFF_FT`` above the
+  field, or above where it stood where the database has none, for as long,
+  and climbed that much within ``SLOW_TAKEOFF_CLIMB_SECONDS``. A car on a
+  road of 4 % climbs as quickly, so this only counts in a flight that never
+  got as fast on the ground (see ``detect_path_landings``): in any other, it
+  is the drive to the field or home from it. A recording that starts in the
+  air at ``TAKEOFF_KNOTS`` counts as one of those, so a paramotor recorded
+  from there on, with the wind behind it, loses its later takeoffs.
 - A touchdown only counts once the aircraft has climbed ``ARMED_CLIMB_FT``
   above its takeoff (or its last touch-and-go): otherwise every takeoff
   roll would read as a touch-and-go.
@@ -33,6 +41,13 @@ The rules, per timed fix of a flight:
   well: a gap in the timestamps reads as a stop wherever it is. Within
   means above or below: a logger that loses its altitude for a while
   reports the aircraft hundreds of feet under the ground.
+- A touchdown is at the nearest field, unless its track lines up with no
+  runway of that one and with one of another field it may as well have been
+  at: the reference point of a strip beside the end of a runway is closer to
+  the threshold than the runway's own. The track of an aircraft that turned
+  final late lines up with none either. So a touchdown on a runway of the
+  nearest field, where the list places it, only goes to another field when it
+  is on a runway the list places there as well.
 - A touch-and-go rolls: the track stays within ``ROLL_FT`` of its lowest
   point for ``ROLL_SECONDS``, and that point is no more than
   ``ROLL_SPREAD_FT`` above the lowest points of the flight's earlier rolls
@@ -55,7 +70,10 @@ The rules, per timed fix of a flight:
   touchdown, snapped to the nearest runway end of the field in the
   OurAirports runway list (``airport_lookup.load_runway_database``). A
   constant magnetic variation would only hold in one part of the world;
-  the true headings of the runway list hold everywhere.
+  the true headings of the runway list hold everywhere. Of parallels it is
+  the one whose centreline the touchdown is nearest to; where the list does
+  not place them, or they lie too close together to tell, it is their
+  number alone.
 
 The detection runs with the parse of every file, in the parse workers
 (see ``path_landings``), and the parse cache keeps what it found with the
@@ -87,6 +105,7 @@ from .constants import (
 from .date_tokens import strip_dates
 from .geometry import (
     METRES_PER_DEGREE,
+    TRIM_CLIMB_SECONDS,
     heading_difference,
     planar_km,
     true_bearing,
@@ -98,7 +117,7 @@ from .spikes import altitude_spikes, smoothed_altitudes
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    from .airport_lookup import AirportRecord, RunwayEnd
+    from .airport_lookup import AirportRecord, RunwayEnd, RunwayLine
     from .types import FlightPath, PathMetadata
 
 __all__ = [
@@ -121,6 +140,12 @@ FIELD_RADIUS_KM = 5.0
 TAKEOFF_KNOTS = 45.0
 TAKEOFF_CHECK_SECONDS = 30.0
 TAKEOFF_CLIMB_FT = 150.0
+# Height above the ground it stood on, for TAKEOFF_CHECK_SECONDS, that is a
+# takeoff at any speed when it was climbed this quickly (see
+# geometry.TRIM_CLIMB_SECONDS). A drive up a road of 4 % climbs as quickly, so
+# it only counts in a flight without a takeoff roll of TAKEOFF_KNOTS
+SLOW_TAKEOFF_FT = 300.0
+SLOW_TAKEOFF_CLIMB_SECONDS = TRIM_CLIMB_SECONDS
 # Climb after a takeoff or a touch-and-go before the next touchdown counts
 ARMED_CLIMB_FT = 400.0
 # Height above the field's ground that is a touchdown, at no less than this
@@ -145,6 +170,22 @@ APPROACH_SECONDS = 30.0
 APPROACH_MIN_METRES = 200.0
 # A runway end further off the track than this is not the one it used
 RUNWAY_MAX_OFF_DEGREES = 30.0
+# Runway ends whose headings are no further apart are parallels, which the
+# track does not tell apart: a drift on the approach is as much
+PARALLEL_DEGREES = 10.0
+# Centrelines closer together than this are too close to tell which one the
+# aircraft was on, by GPS and by the thresholds of the list (30 and 30L at
+# EDAU are 25 m apart)
+PARALLEL_MIN_METRES = 40.0
+# A touchdown is on a runway the list places when it is no further than this
+# from its centreline (the landings of the sample flights at EDAQ are 70 m
+# beside that of the list) and than this from the stretch between its
+# thresholds: at CONTACT_FT on a flat approach the aircraft is as far before it
+ON_RUNWAY_METRES = 200.0
+ON_RUNWAY_BEFORE_METRES = 500.0
+# ... and on one the list does not place, of a field that is not the nearest,
+# when it is no further than this from the reference point of that field
+OTHER_FIELD_MAX_KM = 2.0
 # Fewer timed fixes than this say nothing about landings
 MIN_TIMED_FIXES = 10
 
@@ -233,6 +274,17 @@ class FieldIndex:
             if distance <= radius_km and (best is None or distance < best[1]):
                 best = (candidate, distance)
         return best
+
+    def within(
+        self, lat: float, lon: float, radius_km: float = FIELD_RADIUS_KM
+    ) -> list[tuple[Field, float]]:
+        """The fields within ``radius_km`` and their distances."""
+        return [
+            (candidate, distance)
+            for candidate in self._around(*self._cell(lat, lon), radius_km)
+            if (distance := planar_km(lat, lon, candidate.lat, candidate.lon))
+            <= radius_km
+        ]
 
 
 def field_index(
@@ -349,9 +401,39 @@ def _groundspeeds(fixes: Sequence[_Fix], times: Sequence[float]) -> list[float |
     ]
 
 
+def _taxiing(
+    fixes: Sequence[_Fix], times: Sequence[float], speeds: Sequence[float | None]
+) -> list[bool]:
+    """Whether the aircraft taxied, at every fix.
+
+    Slower than ``LANDING_STOP_KNOTS`` between the ends of the window its
+    groundspeed is measured over (``speeds``), and along the track between
+    them as well: a glider circling in a thermal is back where it was after
+    some twenty seconds, which reads as slow, and counted as taxiing its
+    thermals put the ground thousands of feet up.
+    """
+    flown = [0.0]
+    for a, b in pairwise(fixes):
+        flown.append(flown[-1] + planar_km(a.lat, a.lon, b.lat, b.lon))
+    # The distance flown stands in for the latitude, so that the window is
+    # the one of the groundspeeds
+    along = window_knots(
+        [fix._replace(lat=km) for fix, km in zip(fixes, flown, strict=True)],
+        times,
+        lambda km0, _lon0, km1, _lon1: km1 - km0,
+    )
+    return [
+        speed is not None
+        and speed < LANDING_STOP_KNOTS
+        and track is not None
+        and track < LANDING_STOP_KNOTS
+        for speed, track in zip(speeds, along, strict=True)
+    ]
+
+
 def _logger_offset_ft(
     fixes: Sequence[_Fix],
-    speeds: Sequence[float | None],
+    taxiing: Sequence[bool],
     nearest: Sequence[tuple[Field, float] | None],
 ) -> float:
     """How far the logger's altitudes are above the published elevations.
@@ -361,18 +443,15 @@ def _logger_offset_ft(
     """
     offsets = [
         fix.alt_ft - near[0].elevation_ft
-        for fix, speed, near in zip(fixes, speeds, nearest, strict=True)
-        if speed is not None
-        and speed < LANDING_STOP_KNOTS
-        and near is not None
-        and near[0].elevation_ft is not None
+        for fix, taxied, near in zip(fixes, taxiing, nearest, strict=True)
+        if taxied and near is not None and near[0].elevation_ft is not None
     ]
     return median(offsets) if offsets else 0.0
 
 
 def _taxi_grounds_ft(
     fixes: Sequence[_Fix],
-    speeds: Sequence[float | None],
+    taxiing: Sequence[bool],
     nearest: Sequence[tuple[Field, float] | None],
 ) -> dict[str, float]:
     """The ground of each field the database has no elevation for.
@@ -380,15 +459,77 @@ def _taxi_grounds_ft(
     The median altitude the logger recorded while taxiing there.
     """
     altitudes: dict[str, list[float]] = {}
-    for fix, speed, near in zip(fixes, speeds, nearest, strict=True):
-        if (
-            speed is not None
-            and speed < LANDING_STOP_KNOTS
-            and near is not None
-            and near[0].elevation_ft is None
-        ):
+    for fix, taxied, near in zip(fixes, taxiing, nearest, strict=True):
+        if taxied and near is not None and near[0].elevation_ft is None:
             altitudes.setdefault(near[0].ident, []).append(fix.alt_ft)
     return {ident: median(values) for ident, values in altitudes.items()}
+
+
+def _approach_track(
+    fixes: Sequence[_Fix], times: Sequence[float], touchdown: int
+) -> float | None:
+    """The track from the fix ``APPROACH_SECONDS`` before a touchdown to it.
+
+    None when that is too short a way for a heading.
+    """
+    end = fixes[touchdown]
+    start = fixes[bisect_left(times, end.t - APPROACH_SECONDS, 0, touchdown)]
+    if planar_km(start.lat, start.lon, end.lat, end.lon) * 1000 < APPROACH_MIN_METRES:
+        return None
+    return true_bearing(start.lat, start.lon, end.lat, end.lon)
+
+
+def _fitting_ends(track: float, at: Field) -> list[RunwayEnd]:
+    """The runway ends of a field a track lines up with, the closest first.
+
+    That is the nearest one by its heading and its parallels.
+    """
+    ends = sorted(
+        at.runways,
+        key=lambda end: (heading_difference(track, end.heading), end.designator),
+    )
+    if not ends or heading_difference(track, ends[0].heading) > RUNWAY_MAX_OFF_DEGREES:
+        return []
+    return [
+        end
+        for end in ends
+        if heading_difference(end.heading, ends[0].heading) <= PARALLEL_DEGREES
+    ]
+
+
+def _from_threshold(fix: _Fix, line: RunwayLine) -> tuple[float, float]:
+    """How many metres a fix is past the threshold of a runway end, and to the
+    right of its centreline; below 0 before it and to its left."""
+    off = math.radians(
+        true_bearing(line.lat, line.lon, fix.lat, fix.lon) - line.bearing
+    )
+    metres = planar_km(line.lat, line.lon, fix.lat, fix.lon) * 1000
+    return metres * math.cos(off), metres * math.sin(off)
+
+
+def _beside_metres(fix: _Fix, end: RunwayEnd) -> float | None:
+    """How far a fix is to the right of the centreline of a runway end, or to
+    its left below 0; None when the list does not place it."""
+    return None if end.line is None else _from_threshold(fix, end.line)[1]
+
+
+def _on_runway_metres(fix: _Fix, ends: Iterable[RunwayEnd]) -> float | None:
+    """How far a fix is from the centreline of the nearest runway it is on.
+
+    Of those of ``ends`` the list places; None when it is on none of them.
+    The centreline goes on for ever: beside it is not on the runway.
+    """
+    beside = [
+        abs(right)
+        for end in ends
+        if end.line is not None
+        for past, right in (_from_threshold(fix, end.line),)
+        if abs(right) <= ON_RUNWAY_METRES
+        and -ON_RUNWAY_BEFORE_METRES
+        <= past
+        <= end.line.length_m + ON_RUNWAY_BEFORE_METRES
+    ]
+    return min(beside, default=None)
 
 
 def _runway(
@@ -396,21 +537,36 @@ def _runway(
 ) -> str | None:
     """The runway end the aircraft touched down on, None when unknown.
 
-    The track from the fix ``APPROACH_SECONDS`` before the touchdown to the
-    touchdown, snapped to the nearest runway end of the field.
+    The track to the touchdown (``_approach_track``), snapped to the nearest
+    runway end of the field. Of parallels, the one whose centreline the
+    touchdown is nearest to; the number they share when that does not tell.
     """
-    if not at.runways:
+    track = _approach_track(fixes, times, touchdown)
+    ends = [] if track is None else _fitting_ends(track, at)
+    if not ends:
         return None
-    end = fixes[touchdown]
-    start = fixes[bisect_left(times, end.t - APPROACH_SECONDS, 0, touchdown)]
-    if planar_km(start.lat, start.lon, end.lat, end.lon) * 1000 < (APPROACH_MIN_METRES):
-        return None
-    track = true_bearing(start.lat, start.lon, end.lat, end.lon)
-    off, designator = min(
-        (heading_difference(track, runway.heading), runway.designator)
-        for runway in at.runways
+    beside = [_beside_metres(fixes[touchdown], end) for end in ends]
+    nearest = min(
+        (metres for metres in beside if metres is not None), key=abs, default=0.0
     )
-    return designator if off <= RUNWAY_MAX_OFF_DEGREES else None
+    # Those it may have been: one the list does not place always may
+    ends = [
+        end
+        for end, metres in zip(ends, beside, strict=True)
+        if metres is None or abs(metres - nearest) < PARALLEL_MIN_METRES
+    ]
+    # Of two numbers (09 beside 08) the heading tells
+    number = _number(ends[0])
+    designators = {end.designator for end in ends if _number(end) == number}
+    return designators.pop() if len(designators) == 1 else number
+
+
+def _number(end: RunwayEnd) -> str:
+    """The designator of a runway end without its letter: 30 for 30L, and the
+    compass point NE for NEL."""
+    if end.designator[0].isdigit():
+        return end.designator[:2]
+    return end.designator.rstrip("LCR")
 
 
 @dataclass
@@ -433,14 +589,23 @@ class _Detector:
     ended on.
     """
 
-    def __init__(self, fixes: list[_Fix], fields: FieldIndex) -> None:
-        """Measure the fixes and tell whether the recording starts on the ground."""
+    def __init__(
+        self, fixes: list[_Fix], fields: FieldIndex, *, slow_takeoffs: bool
+    ) -> None:
+        """Measure the fixes and tell whether the recording starts on the ground.
+
+        ``slow_takeoffs`` for an aircraft that takes off slower than
+        ``TAKEOFF_KNOTS`` (see ``_rolling``).
+        """
+        self.slow_takeoffs = slow_takeoffs
         self.fixes = fixes
         self.times = [fix.t for fix in fixes]
         self.speeds = _groundspeeds(fixes, self.times)
+        self.fields = fields
         self.nearest = [fields.nearest(fix.lat, fix.lon) for fix in fixes]
-        self.offset = _logger_offset_ft(fixes, self.speeds, self.nearest)
-        self.taxi_grounds = _taxi_grounds_ft(fixes, self.speeds, self.nearest)
+        taxiing = _taxiing(fixes, self.times, self.speeds)
+        self.offset = _logger_offset_ft(fixes, taxiing, self.nearest)
+        self.taxi_grounds = _taxi_grounds_ft(fixes, taxiing, self.nearest)
         self.result = FlightLandings()
         # The recording starts on the ground when it starts slow or close to
         # the ground of a field. Either can be wrong at the first fixes of a
@@ -456,8 +621,14 @@ class _Detector:
         # Starting in the air, the logger missed the takeoff: a touchdown
         # counts
         self.armed = not self.on_ground
-        # The altitude the climb that arms the next touchdown is measured from
+        # Whether the aircraft is one that takes off at TAKEOFF_KNOTS: it was
+        # as fast in a roll, or in the air where the recording started
+        self.fast = not self.on_ground
+        # The altitude the aircraft stood at, which the climb that arms the
+        # next touchdown is measured from
         self.base_ft = fixes[0].alt_ft
+        # The field it last stood at, None where the database has none
+        self.stood_at: Field | None = None
         # The first fix of a touchdown that has not stopped or climbed away
         self.contact: int | None = None
         # The altitudes of the lowest points of the rolls so far, by field
@@ -486,6 +657,36 @@ class _Detector:
         if stopped:
             self.result.arrival = at.ident
 
+    def _landed_at(self, index: int, nearest: Field) -> Field:
+        """The field of a touchdown at the fix at ``index``.
+
+        The nearest one, unless the track fits another alone (see the
+        module): the one whose runway is closest then. The track says less
+        than the place: on a runway of the nearest field, only a runway of
+        the other one at the same place outweighs it.
+        """
+        track = _approach_track(self.fixes, self.times, index)
+        if track is None or not nearest.runways or _fitting_ends(track, nearest):
+            return nearest
+        fix = self.fixes[index]
+        on_nearest = _on_runway_metres(fix, nearest.runways) is not None
+        found: list[tuple[float, Field]] = []
+        for other, km in self.fields.within(fix.lat, fix.lon):
+            ground = self.ground_ft(other)
+            ends = _fitting_ends(track, other)
+            if ground is None or abs(fix.alt_ft - ground) > CONTACT_FT or not ends:
+                continue
+            beside = _on_runway_metres(fix, ends)
+            if beside is not None:
+                found.append((beside / 1000, other))
+            elif (
+                not on_nearest
+                and all(end.line is None for end in ends)
+                and km <= OTHER_FIELD_MAX_KM
+            ):
+                found.append((km, other))
+        return min(found, key=lambda entry: entry[0])[1] if found else nearest
+
     def step(self, index: int, fix: _Fix) -> None:
         """Read one fix."""
         speed = self.speeds[index]
@@ -501,7 +702,7 @@ class _Detector:
             self.approach = None
             return
         if self.on_ground:
-            self._rolling(fix, speed, at, ground)
+            self._rolling(index, fix, speed, at, ground)
         elif self.contact is not None and self.contact_at is not None:
             self._after_contact(index, fix, speed, self.contact, self.contact_at)
         elif not self.armed:
@@ -513,27 +714,63 @@ class _Detector:
             self._near_field(index, speed, at, fix.alt_ft - ground)
 
     def _rolling(
-        self, fix: _Fix, speed: float, at: Field | None, ground: float | None
+        self,
+        index: int,
+        fix: _Fix,
+        speed: float,
+        at: Field | None,
+        ground: float | None,
     ) -> None:
-        """On the ground: a takeoff once it is fast and climbs after."""
-        if speed < TAKEOFF_KNOTS:
-            return
+        """On the ground: a takeoff once it is fast and climbs after or, with
+        ``slow_takeoffs``, once it is well above the ground at any speed."""
+        if ground is not None and abs(fix.alt_ft - ground) <= CONTACT_FT:
+            self.stood_at = at
         later = bisect_left(self.times, fix.t + TAKEOFF_CHECK_SECONDS)
         if later >= len(self.fixes):
             return
-        reference = ground if ground is not None else fix.alt_ft
-        if self.fixes[later].alt_ft - reference >= TAKEOFF_CLIMB_FT:
-            self.on_ground = False
-            self.armed = False
-            self.base_ft = reference
-            self.approach = None
-            self.result.takeoffs += 1
-            # The field of the first takeoff alone, which stays None where the
-            # database has none: a later one is no departure. And a takeoff
-            # after a full stop leaves for a field the landings may never see.
-            if self.result.takeoffs == 1 and at is not None:
-                self.result.departure = at.ident
-            self.result.arrival = None
+        if speed >= TAKEOFF_KNOTS:
+            reference = ground if ground is not None else fix.alt_ft
+            if self.fixes[later].alt_ft - reference >= TAKEOFF_CLIMB_FT:
+                # Only at the height of the ground is it a roll: above it, a
+                # slow aircraft that had left before got this fast with the
+                # wind, or its pilot drives home on a road above the field
+                stood_ft = ground if ground is not None else self.base_ft
+                self.fast = self.fast or fix.alt_ft - stood_ft <= CONTACT_FT
+                self._take_off(reference, at)
+            return
+        if not self.slow_takeoffs:
+            return
+        # Not above this fix where the field is unknown, as for a roll: no
+        # climb would show against it
+        reference = ground if ground is not None else self.base_ft
+        if (
+            all(
+                self.fixes[i].alt_ft - reference > SLOW_TAKEOFF_FT
+                for i in range(index, later + 1)
+            )
+            and fix.alt_ft - self._lowest_before(index) > SLOW_TAKEOFF_FT
+        ):
+            # Up there the nearest field need not be the one it left
+            self._take_off(reference, self.stood_at)
+
+    def _lowest_before(self, index: int) -> float:
+        """The lowest altitude of the ``SLOW_TAKEOFF_CLIMB_SECONDS`` up to a fix."""
+        start = bisect_left(self.times, self.times[index] - SLOW_TAKEOFF_CLIMB_SECONDS)
+        return min(fix.alt_ft for fix in self.fixes[start : index + 1])
+
+    def _take_off(self, reference: float, at: Field | None) -> None:
+        """Leave the ground at ``reference`` of the field ``at``."""
+        self.on_ground = False
+        self.armed = False
+        self.base_ft = reference
+        self.approach = None
+        self.result.takeoffs += 1
+        # The field of the first takeoff alone, which stays None where the
+        # database has none: a later one is no departure. And a takeoff
+        # after a full stop leaves for a field the landings may never see.
+        if self.result.takeoffs == 1 and at is not None:
+            self.result.departure = at.ident
+        self.result.arrival = None
 
     def _after_contact(
         self, index: int, fix: _Fix, speed: float, contact: int, contact_at: Field
@@ -552,6 +789,7 @@ class _Detector:
             self.touch_down(contact, contact_at, stopped=True)
             self._rolled_at(contact_at, self._lowest(contact, index + 1))
             self.on_ground = True
+            self.base_ft, self.stood_at = contact_ground, contact_at
             self.contact = self.contact_at = None
         elif fix.alt_ft - self.fixes[contact].alt_ft >= CLIMB_AWAY_FT:
             self.contact = self.contact_at = None
@@ -619,12 +857,15 @@ class _Detector:
         if height <= CONTACT_FT:
             if speed < LANDING_STOP_KNOTS:
                 # Down and stopped between two fixes
+                at = self._landed_at(index, at)
                 self.result.landings += 1
                 self.touch_down(index, at, stopped=True)
                 self._rolled_at(at, index)
                 self.on_ground = True
+                self.base_ft = self.fixes[index].alt_ft - height
+                self.stood_at = at
             elif speed >= CONTACT_KNOTS:
-                self.contact, self.contact_at = index, at
+                self.contact, self.contact_at = index, self._landed_at(index, at)
             self.approach = None
             return
         self._approach(index, at, height)
@@ -655,14 +896,25 @@ def detect_path_landings(path: FlightPath, fields: FieldIndex) -> FlightLandings
     """What one flight did at the fields it came to (see the module).
 
     None for a flight without enough timed fixes to tell.
+
+    Read once more for the slow takeoffs when no takeoff roll shows an
+    aircraft that gets fast on the ground. A second time and not on the way:
+    the drive up to the field, which looks like one, comes before the roll.
     """
     fixes = _timed_fixes(path)
     if len(fixes) < MIN_TIMED_FIXES:
         return None
-    detector = _Detector(fixes, fields)
+    detector = _walk(fixes, fields, slow_takeoffs=False)
+    if not detector.fast:
+        detector = _walk(fixes, fields, slow_takeoffs=True)
+    return detector.finish()
+
+
+def _walk(fixes: list[_Fix], fields: FieldIndex, *, slow_takeoffs: bool) -> _Detector:
+    detector = _Detector(fixes, fields, slow_takeoffs=slow_takeoffs)
     for index, fix in enumerate(fixes):
         detector.step(index, fix)
-    return detector.finish()
+    return detector
 
 
 # The fields of the databases this process loaded, with those databases: at

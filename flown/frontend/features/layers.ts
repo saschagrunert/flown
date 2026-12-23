@@ -191,35 +191,60 @@ export function calculateAirspeedRange(
   segments: PathSegment[],
   defaultRange: Range = DEFAULT_AIRSPEED_RANGE,
 ): Range {
+  const held = airspeedRanges.get(segments);
+  if (held) return held;
+  // Only the values the scale reads are put in their place, see selectRanks
+  const speeds = positiveSpeeds(segments);
+  const last = speeds.length - 1;
+  // Not kept: the range of the metadata may come after the flights
+  if (last < 0) return defaultRange;
+  const low = Math.floor(AIRSPEED_RANGE_TAIL * last);
+  const high = Math.ceil((1 - AIRSPEED_RANGE_TAIL) * last);
+  selectRanks(speeds, [low, high]);
+  let min = speeds[low]!;
+  let max = speeds[high]!;
+  let from = AIRSPEED_RANGE_TAIL;
+  if (min === max) {
+    from = 0;
+    for (const speed of speeds) {
+      if (speed < min) min = speed;
+      else if (speed > max) max = speed;
+    }
+  }
+  let ranks: number[] | undefined;
+  const range: Range = {
+    min,
+    max,
+    get ranks() {
+      if (!ranks) {
+        const sorted = positiveSpeeds(segments);
+        selectRanks(sorted, rankIndices(last, from, 1 - from));
+        ranks = rankValues(sorted, min, max, from, 1 - from);
+      }
+      return ranks;
+    },
+  };
+  airspeedRanges.set(segments, range);
+  return range;
+}
+
+/** The speeds of the segments that have one, in their order */
+function positiveSpeeds(segments: readonly PathSegment[]): Float64Array {
   let count = 0;
   const speeds = new Float64Array(segments.length);
   for (const segment of segments) {
     const speed = segment.groundspeed_knots;
     if (speed > 0) speeds[count++] = speed;
   }
-  if (count === 0) return defaultRange;
-  // Only the values the scale reads are put in their place, see selectRanks
-  const sorted = speeds.subarray(0, count);
-  const last = count - 1;
-  const low = Math.floor(AIRSPEED_RANGE_TAIL * last);
-  const high = Math.ceil((1 - AIRSPEED_RANGE_TAIL) * last);
-  const tail = [AIRSPEED_RANGE_TAIL, 1 - AIRSPEED_RANGE_TAIL] as const;
-  selectRanks(
-    sorted,
-    [low, high, ...rankIndices(last, ...tail)].sort((a, b) => a - b),
-  );
-  const min = sorted[low]!;
-  const max = sorted[high]!;
-  if (min < max) {
-    return { min, max, ranks: rankValues(sorted, min, max, ...tail) };
-  }
-  sorted.sort();
-  return {
-    min: sorted[0]!,
-    max: sorted[last]!,
-    ranks: rankValues(sorted, sorted[0]!, sorted[last]!),
-  };
+  return speeds.subarray(0, count);
 }
+
+/**
+ * calculateAirspeedRange of each segment array, its ranks worked out once
+ * they are read, as those of altitudeRanges: every switch of the year took
+ * them anew, 10 ms on a desktop and 30 on a phone, with the speed layer off
+ */
+const airspeedRanges = new WeakMap<readonly PathSegment[], Range>();
 
 /**
  * The value in the middle of a colour range's ramp: its median where the

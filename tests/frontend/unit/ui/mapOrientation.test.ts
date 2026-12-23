@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import type { Map as MapLibreMap } from "maplibre-gl";
 import {
   MapOrientation,
   THREE_D_HINT_MESSAGE,
@@ -6,7 +7,10 @@ import {
   THREE_D_TIP_STORAGE_KEY,
 } from "../../../../flown/frontend/ui/mapOrientation";
 import { HEAT_LINES } from "../../../../flown/frontend/utils/constants";
-import { REPLAY_CAMERA_MOVE } from "../../../../flown/frontend/utils/mapHelpers";
+import {
+  followContextLoss,
+  REPLAY_CAMERA_MOVE,
+} from "../../../../flown/frontend/utils/mapHelpers";
 import {
   asMapApp,
   createMockApp,
@@ -165,6 +169,17 @@ describe("MapOrientation", () => {
       expect(app.map!.getPitch()).toBe(0);
     });
 
+    it("leaves the replay of all flights no turn or tilt to take back", () => {
+      turn({ bearing: -68, pitch: 50 });
+      app.replayState.bearingBefore = -80;
+      app.replayState.pitchBefore = 5;
+
+      orientation.resetNorth();
+
+      expect(app.replayState.bearingBefore).toBeNull();
+      expect(app.replayState.pitchBefore).toBeNull();
+    });
+
     it("hands focus to the map when the floating compass hides under it", () => {
       turn({ bearing: 40 });
       floating().focus();
@@ -203,6 +218,26 @@ describe("MapOrientation", () => {
       orientation.toggleGlobe();
       expect(app.globeVisible).toBe(false);
       expect(app.map!.getProjection()).toEqual({ type: "mercator" });
+    });
+
+    it("applies a switch made while the WebGL context was lost once the style is back", async () => {
+      const map = app.map!;
+      // As MapApp does it, before anyone else listens to the map
+      orientation.destroy();
+      followContextLoss(map as unknown as MapLibreMap);
+      orientation = new MapOrientation(asMapApp(app));
+      await app.mapReady;
+      map.emit("webglcontextlost");
+      map.getProjection.mockClear();
+
+      orientation.toggleGlobe();
+      // MapLibre has no style to ask or to set it on
+      expect(map.getProjection).not.toHaveBeenCalled();
+      expect(map.setProjection).not.toHaveBeenCalled();
+
+      map.emit("webglcontextrestored");
+      map.emit("style.load");
+      expect(map.getProjection()).toEqual({ type: "globe" });
     });
 
     it("opens a restored globe as soon as the map has a style", async () => {
@@ -872,6 +907,26 @@ describe("MapOrientation", () => {
           vi.advanceTimersByTime(THREE_D_TIP_MS);
           expect(dismissToast).toHaveBeenCalledOnce();
           expect(map().listenerCount("movestart")).toBe(0);
+        });
+
+        it("makes room for a sheet or the statistics opened over it", async () => {
+          // On the More sheet it covered two rows, and its 3D button took
+          // the taps meant for them
+          orientation.dropTip();
+          expect(dismissToast).not.toHaveBeenCalled();
+          await pick();
+          orientation.dropTip();
+          expect(dismissToast).toHaveBeenCalledOnce();
+          expect(map().listenerCount("movestart")).toBe(0);
+
+          localStorage.clear();
+          revisit();
+          await pick();
+          app.store.set("statsPanelVisible", true);
+          expect(dismissToast).toHaveBeenCalledTimes(2);
+          // Gone, it is not taken away again
+          orientation.dropTip();
+          expect(dismissToast).toHaveBeenCalledTimes(2);
         });
 
         it("stays while the focus is on it, and goes a while after it left", async () => {

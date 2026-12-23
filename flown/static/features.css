@@ -8,14 +8,14 @@
    classes styles.css defines; nothing in styles.css may depend on a rule
    here, because this file is absent until that bundle is first fetched. It
    is appended after styles.css, so a rule here wins a tie on specificity:
-   do not set a property here that styles.css relies on winning,
-   `.initially-hidden` in particular (see the note on it there).
+   do not set a property here that styles.css relies on winning.
    wrapped.css and search.css are fetched by the other lazy bundles and may
    land before or after this file, so no two of them may style the same
    elements. */
 
 /* `.btn-surface` in styles.css sets a display of its own, so the play and
-   pause controls need the attribute selector to outrank it. */
+   pause controls need the attribute selector to outrank it. Until this
+   sheet is in, the whole panel is hidden. */
 .replay-btn[hidden] {
   display: none;
 }
@@ -69,8 +69,8 @@
      box, so the glyph has to fill it: drawn at its own 24px it sat in the
      top left corner, four pixels off the position it marks, and swung
      around a point outside itself on every change of heading. */
-  filter: drop-shadow(0 3px 6px var(--shadow-color-strong))
-    drop-shadow(0 0 5px rgba(var(--color-accent-blue-rgb), 0.8));
+  filter: drop-shadow(0 1px 3px var(--shadow-color-strong))
+    drop-shadow(0 0 8px var(--color-accent-blue));
   /* Rotation is animated here; the marker root is positioned by MapLibre */
   transform-origin: center center;
   will-change: transform;
@@ -119,7 +119,7 @@
 #replay-time-display {
   color: var(--color-text);
   font-size: var(--text-base);
-  font-weight: 600;
+  font-weight: 500;
   font-family: var(--font-mono);
   text-align: center;
   min-width: 120px;
@@ -195,6 +195,7 @@
   min-height: 44px;
   background: transparent;
   border: none;
+  border-radius: var(--radius-control);
   box-shadow: none;
   color: var(--color-text-secondary);
   cursor: pointer;
@@ -234,8 +235,10 @@
 }
 /* On the narrowest phones (320 px) the time of several flights lost its
    clock to the ellipsis, and GROUNDSPEED ran into TRACK: the time wraps
-   onto a second line there, and the labels drop their spacing */
-@media (max-width: 339.98px) {
+   onto a second line there, and the labels drop their spacing. The panel is
+   as narrow beside the rail just above the breakpoint. */
+@media (max-width: 339.98px),
+  (min-width: 768px) and (min-height: 480.02px) and (max-width: 819.98px) {
   #replay-time-display {
     white-space: normal;
     max-width: 100%;
@@ -255,23 +258,43 @@
 @media (min-width: 768px) and (min-height: 480.02px) {
   body.stats-open #replay-controls {
     left: calc(50% + var(--stats-rail-w) / 2);
-    /* Just above the breakpoint the map beside the rail (452 px at 768 px)
-       is narrower than the panel, which hung past both of its edges */
-    max-width: calc(100% - var(--stats-rail-w) - 2 * var(--edge-gap));
+    /* Just above the breakpoint the map beside the rail (398 px at 768 px)
+       is narrower than the panel, which hung past both of its edges, and
+       up to about 1000 px it covered the icons of the right column and the
+       GitHub link. It stops short of the link, the wider of the two
+       (38 px), and centred, as far from the rail. */
+    max-width: calc(100% - var(--stats-rail-w) - 2 * (var(--edge-gap) + 42px));
+    min-width: 0;
+    /* It gives up some of its padding for that, and its row what it keeps
+       clear for the close, which stands beside the heading above it here:
+       with less room the controls take another line, and the taller panel
+       reached the selection chip in a low window */
+    padding-inline: var(--space-md);
+  }
+  .stats-open.replay-tools #replay-buttons {
+    padding-right: 0;
+  }
+}
+/* From here the right column has its labels and is 172 px wide (styles.css):
+   the wider panel of several flights covered its buttons */
+@media (min-width: 1280px) and (min-height: 480.02px) {
+  body.stats-open #replay-controls {
+    max-width: calc(100% - var(--stats-rail-w) - 2 * (var(--edge-gap) + 176px));
   }
 }
 /* The legend keeps its corner beside the panel as long as the two fit side
    by side, and stands on top of the panel only in windows too narrow for
    that: the panel covered the scale's labels there. With the panel about
    540 px wide (its row of controls for a flight of an hour or more) and the
-   legend up to 225 px (41,000 ft labels), they meet below about 1030 px,
-   and below about 1380 px beside the rail, where the panel is centred on
-   the narrower map. ReplayManager measures --replay-panel-h. The lift is a
-   property rather than the legend's `bottom` (styles.css adds it to both):
-   the left column has to stop above the legend wherever it stands, and its
-   groups ran over the lifted legend's title and scale in any window under
-   about 900 px tall. The profile and the cross-section below lift it the
-   same way. */
+   legend up to 225 px (41,000 ft labels), they meet below about 1030 px.
+   Beside the rail the panel is centred on the narrower map and some 470 px
+   wide, and they meet below about 1336 px; the lift goes on to 1434 px for the
+   wider panel of several flights. ReplayManager measures --replay-panel-h. The
+   lift is a property rather than the legend's `bottom` (styles.css adds it to
+   both): the left column has to stop above the legend wherever it stands, and
+   its groups ran over the lifted legend's title and scale in any window under
+   about 900 px tall. The profile and the cross-section below lift it the same
+   way. */
 @media (min-width: 768px) and (max-width: 1029.98px) and (min-height: 480.02px) {
   body.replay-active {
     --legend-lift: calc(
@@ -279,7 +302,7 @@
     );
   }
 }
-@media (min-width: 1030px) and (max-width: 1379.98px) and (min-height: 480.02px) {
+@media (min-width: 1030px) and (max-width: 1433.98px) and (min-height: 480.02px) {
   body.stats-open.replay-active {
     --legend-lift: calc(
       var(--space-lg) + var(--replay-panel-h, 0px) - var(--attribution-h)
@@ -309,15 +332,6 @@ body.replay-all-active .toast-stack {
       var(--space-lg) + var(--safe-bottom) + var(--replay-panel-h, 0px) +
         var(--space-sm) + var(--replay-legend-h, 0px) + var(--space-sm)
     );
-  }
-}
-
-/* Centred beside the rail, the panel covers the GitHub link in the bottom
-   right corner until the window is about 900 px wide. The link steps aside
-   for the replay there, as it does on a phone. */
-@media (min-width: 768px) and (max-width: 899.98px) and (min-height: 480.02px) {
-  body.stats-open.replay-active #github-footer {
-    visibility: hidden;
   }
 }
 
@@ -351,7 +365,7 @@ body.replay-all-active .toast-stack {
 }
 #replay-all-clock {
   color: var(--color-text);
-  font-weight: 600;
+  font-weight: 500;
   font-family: var(--font-mono);
   white-space: nowrap;
 }
@@ -362,16 +376,23 @@ body.replay-all-active .toast-stack {
   width: 240px;
   min-width: 80px;
 }
-/* The colour legends say nothing of these trails */
-body.replay-all-active .color-legend {
+/* The colour legends say nothing of these trails, and the panel, as wide as
+   the map beside the rail, lies over the GitHub link */
+body.replay-all-active .color-legend,
+body.replay-all-active #github-footer {
   visibility: hidden;
 }
 @media (min-width: 768px) and (min-height: 480.02px) {
-  body.stats-open #replay-all-controls {
+  .stats-open #replay-all-controls {
     left: calc(50% + var(--stats-rail-w) / 2);
     /* Beside the rail the map can be narrower than the row of the slider */
     max-width: calc(100% - var(--stats-rail-w) - 2 * var(--edge-gap));
     box-sizing: border-box;
+  }
+  /* What a finger's buttons leave of their row on a tablet held upright: at
+     240 px the slider pushed the close onto a third row */
+  .stats-open #replay-all-time {
+    width: min(240px, 100vw - 640px);
   }
 }
 
@@ -502,9 +523,11 @@ body.replay-all-active .color-legend {
 .profile-axis {
   display: flex;
   justify-content: space-between;
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--color-text-muted);
+}
+.profile-axis span {
+  font-family: var(--font-mono);
 }
 /* The toasts go above the strip, as they go above the replay panel */
 body.profile-open .toast-stack {
@@ -538,40 +561,46 @@ body.profile-open .toast-stack {
   outline: var(--focus-ring);
   outline-offset: 2px;
 }
-/* The toggle on the selection chip, beside its Clear */
+/* The toggle on the selection chip, beside its Clear. The chip styles it as
+   its other buttons (styles.css), by its id, which the colour that says it
+   is on has to outrank. */
 .profile-toggle {
-  display: flex;
-  align-items: center;
   justify-content: center;
   min-width: 28px;
-  min-height: 28px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-bg-raised);
-  color: var(--color-text-secondary);
-  cursor: pointer;
 }
-.profile-toggle[hidden] {
-  display: none;
-}
-.profile-toggle[aria-expanded="true"] {
+#selection-chip .profile-toggle[aria-expanded="true"] {
   color: var(--color-accent-blue);
 }
 .profile-toggle:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;
 }
-@media (hover: hover) {
-  .profile-toggle:hover {
-    background-color: var(--color-bg-active);
-    color: var(--color-text);
-  }
-}
 @media (min-width: 768px) and (min-height: 480.02px) {
   body.stats-open #flight-profile {
     left: calc(50% + var(--stats-rail-w) / 2);
     width: clamp(240px, calc(100vw - var(--stats-rail-w) - 600px), 560px);
+  }
+}
+/* Above the toolbar of the map overview (--above-tools in styles.css), whose
+   query and selector these are */
+@media (min-width: 1050px) and (min-height: 650px) {
+  body:not(
+    .stats-open,
+    .replay-active,
+    .replay-all-active,
+    .cross-section-open,
+    .hotspot-tour-active
+  ) {
+    /* 30 px or more from the flight overview in the corner below 1220 px */
+    & #flight-profile {
+      bottom: var(--above-tools);
+      width: clamp(240px, calc(100vw - 660px), 560px);
+    }
+    &.profile-open .toast-stack {
+      bottom: calc(
+        var(--above-tools) + var(--flight-profile-h, 0px) + var(--space-sm)
+      );
+    }
   }
 }
 /* Narrower than that, the legend stands on top of the strip, as it does on
@@ -581,7 +610,7 @@ body.profile-open .toast-stack {
     --legend-lift: calc(var(--flight-profile-h, 0px) + var(--space-sm));
   }
 }
-@media (min-width: 840px) and (max-width: 1155.98px) and (min-height: 480.02px) {
+@media (min-width: 840px) and (max-width: 1209.98px) and (min-height: 480.02px) {
   body.stats-open.profile-open {
     --legend-lift: calc(var(--flight-profile-h, 0px) + var(--space-sm));
   }
@@ -677,24 +706,25 @@ body.profile-open .toast-stack {
 }
 .section-ticks {
   pointer-events: none;
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: 1;
   color: var(--color-text-muted);
-  /* Readable over the density it may stand on: one shadow left a line of
-     the heat through a label on a phone */
-  text-shadow:
-    0 0 3px var(--color-bg-primary),
-    0 0 3px var(--color-bg-primary);
 }
+/* On a plate of its own: the flights near the start of the line are drawn
+   where the scale stands, and a bright one ran through the figures, which
+   a shadow around them did not stop */
 .section-tick {
   position: absolute;
-  left: var(--space-xs);
-  margin-bottom: 2px;
+  left: 1px;
+  margin-bottom: 1px;
+  padding: 1px 3px;
+  border-radius: var(--radius-bar);
+  background-color: rgba(var(--color-bg-secondary-rgb), 0.9);
+  font-family: var(--font-mono);
 }
 .section-unit {
-  top: 2px;
-  right: var(--space-xs);
+  top: 1px;
+  right: 1px;
   left: auto;
 }
 /* The ends of the line on the map */
@@ -751,7 +781,7 @@ body.cross-section-open .toast-stack {
     --legend-lift: calc(var(--cross-section-h, 0px) + var(--space-sm));
   }
 }
-@media (min-width: 860px) and (max-width: 1175.98px) and (min-height: 480.02px) {
+@media (min-width: 860px) and (max-width: 1229.98px) and (min-height: 480.02px) {
   body.stats-open.cross-section-open {
     --legend-lift: calc(var(--cross-section-h, 0px) + var(--space-sm));
   }
@@ -806,9 +836,13 @@ body.cross-section-open .toast-stack {
     min-width: 0;
     width: auto;
     padding: var(--space-sm) var(--space-md);
-  }
-  #replay-buttons {
-    flex-wrap: wrap;
+    /* Taller than the window at 400% zoom, the panel ran off its top with
+       the close and the play button, and nothing scrolled */
+    max-height: calc(
+      100dvh - var(--attribution-h) - var(--space-sm) - var(--safe-bottom) -
+        var(--edge-gap)
+    );
+    overflow-y: auto;
   }
   #replay-time-display {
     min-width: 0;
@@ -873,15 +907,12 @@ body.cross-section-open .toast-stack {
     box-shadow: none;
     color: var(--color-text-secondary);
   }
-  body.replay-all-active #github-footer,
-  body.replay-all-active #stats-rail {
-    visibility: hidden;
-  }
   /* The statistics sheet is covered by the replay panel on small screens.
      Its offsets below are keyed on the bar, which replay removes from the
      document, so without this the opaque replay panel covers the lower
      third of the panel and the collapse control reappears. */
-  body.replay-active #stats-rail {
+  body.replay-active #stats-rail,
+  body.replay-all-active #stats-rail {
     visibility: hidden;
   }
   body.replay-active .toast-stack,
@@ -919,6 +950,79 @@ body.cross-section-open .toast-stack {
   }
 }
 
+/* A phone held sideways: stacked as on an upright one, the panel took three
+   quarters of the height, and the airplane flew behind it. The readout goes
+   beside the controls where there is room, clear of the close in the corner,
+   and on a line under them where there is none; the chart is lower, without
+   its figures, which the readout has. The two rows of the profile and the
+   slider keep the full width. */
+@media (max-height: 480px) and (min-width: 568px) {
+  #replay-controls-inner {
+    flex-flow: row wrap;
+    gap: var(--space-xs) var(--space-md);
+  }
+  #replay-buttons {
+    flex-wrap: nowrap;
+    min-width: 0;
+    max-width: calc(100% - 44px);
+    padding-right: 0;
+  }
+  #replay-time-display {
+    flex-basis: auto;
+    order: 0;
+  }
+  #replay-readout {
+    margin: 0 44px 0 0;
+    padding: 0;
+    border: 0;
+    gap: var(--space-md);
+  }
+  .replay-readout-cell {
+    flex: none;
+  }
+  /* As wide as "41,000 ft", so the row does not break anew as it climbs */
+  #replay-readout-altitude {
+    min-width: 9ch;
+  }
+  .replay-readout-label {
+    letter-spacing: 0;
+  }
+  #replay-controls #flight-profile,
+  #replay-slider-container {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  #replay-controls .profile-plot {
+    height: 44px;
+    margin-top: 0;
+  }
+  #replay-controls .profile-head,
+  .replay-readout-alt {
+    display: none;
+  }
+}
+/* On the smallest of them the time of several flights, which is as wide as
+   its longest route (ReplayManager sets its width), lost its clock to the
+   ellipsis beside the buttons: it has a line of its own there. That of one
+   flight fits, and the panel stays as low as it was. */
+@media (max-height: 480px) and (min-width: 568px) and (max-width: 659.98px) {
+  #replay-buttons {
+    flex-wrap: wrap;
+  }
+  #replay-time-display[style*="width"] {
+    flex-basis: 100%;
+    order: -1;
+  }
+}
+/* On a line of its own it is one line: each label beside its value */
+@media (max-height: 480px) and (min-width: 568px) and (max-width: 759.98px) {
+  .replay-readout-cell {
+    flex-direction: row;
+    align-items: baseline;
+    gap: var(--space-xs);
+  }
+}
+
 /* Raised contrast gives the panels' borders real weight (see styles.css);
    this one's rule comes after that list, so it is repeated here */
 @media (prefers-contrast: more) {
@@ -940,6 +1044,21 @@ body.cross-section-open .toast-stack {
   #replay-speed {
     padding-left: var(--space-xs);
     padding-right: var(--space-xs);
+  }
+}
+/* And below 360 px it still did. The time has a line of its own on a phone,
+   so that line alone keeps clear of the close in the corner, as tall as the
+   close reaches down, and the controls have the whole width under it. */
+@media (max-width: 359.98px) {
+  #replay-buttons {
+    justify-content: space-between;
+    padding-right: 0;
+  }
+  #replay-time-display {
+    box-sizing: border-box;
+    min-height: 40px;
+    padding: 0 44px;
+    align-content: center;
   }
 }
 /* Under 16 px iOS zooms the page into a select that takes focus */
@@ -1144,9 +1263,11 @@ body.hotspot-tour-active .toast-stack {
   background: var(--color-accent-blue);
   color: var(--color-bg-primary);
 }
-.replay-airplane-icon {
-  filter: drop-shadow(0 1px 3px var(--shadow-color-strong))
-    drop-shadow(0 0 8px var(--color-accent-blue));
+/* Its fill outranks the hover of the other buttons */
+@media (hover: hover) {
+  #replay-play-btn:hover {
+    filter: brightness(1.15);
+  }
 }
 @media (min-width: 768px) and (min-height: 480.02px) {
   .replay-heading {

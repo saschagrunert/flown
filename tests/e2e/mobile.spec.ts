@@ -27,11 +27,13 @@ import {
   openWrapped,
   playUntilProgress,
   relevantConsoleErrors,
+  selectFlightsForReplay,
   selectPathForReplay,
   settleAnimations,
   toggleLayer,
   toggleStatsPanel,
   waitForAircraftFilter,
+  waitForAppReady,
   waitForYearFilter,
   type ErrorCollector,
   toastMessage,
@@ -39,9 +41,13 @@ import {
 import {
   airportsOnMap,
   attributionControl,
+  busiestAirport,
   expectAviationTiles,
   getOrientation,
   heatmapOnMap,
+  mapPopupCloseButton,
+  mapPopupContent,
+  openAirportPopup,
   setOrientation,
   twistRotate,
 } from "./map";
@@ -182,6 +188,32 @@ test.describe("Mobile bar", () => {
       await expect(page.locator(`#mobile-tab-${id}`)).not.toHaveClass(
         /\bactive\b/,
       );
+    }
+  });
+
+  test("a sheet stands in its place at once, without a slide", async ({
+    page,
+  }) => {
+    // An iPhone was reported not to show the sheets that slid in out of
+    // `visibility: hidden` and whose rows scroll
+    for (const id of ["layers", "more"] as const) {
+      const [display, top, gap] = await page.evaluate((id) => {
+        const sheet = document.getElementById("mobile-sheet")!;
+        const { display } = getComputedStyle(sheet);
+        document.getElementById(`mobile-tab-${id}`)!.click();
+        const box = sheet.getBoundingClientRect();
+        const bar = document.getElementById("mobile-bar")!;
+        return [
+          display,
+          box.top,
+          bar.getBoundingClientRect().top - box.bottom,
+        ] as const;
+      }, id);
+      expect(display).toBe("none");
+      expect(top).toBeGreaterThan(0);
+      expect(Math.abs(gap)).toBeLessThan(2);
+      await page.locator(`#mobile-tab-${id}`).click();
+      await expect(page.locator("#mobile-sheet")).toBeHidden();
     }
   });
 
@@ -335,6 +367,8 @@ test.describe("Mobile bar", () => {
       await expect(row).toHaveAttribute("role", "switch");
       await expect(row).toHaveAttribute("aria-checked", "false");
       await expectTapTargets(page, '.sheet-row[data-row="aviation"]');
+      // The start view is further out than the charts, which the row says
+      await expect(row).toContainText("The charts show once zoomed in");
 
       await row.click();
 
@@ -488,6 +522,29 @@ test.describe("Mobile bar", () => {
     await expect(page.locator("#stats-panel .stats-body")).toBeVisible();
   });
 
+  test("an Escape in the search of the flights leaves the sheet open", async ({
+    page,
+  }) => {
+    await toggleStatsPanel(page);
+    await page.locator("#flights-tab").click();
+    const search = page.locator(".flights-search");
+    await search.fill("ED");
+
+    await search.press("Escape");
+    await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
+
+    // With nothing left to empty, it closed the sheet through the
+    // browser's CloseWatcher, a moment after the key
+    await search.press("Escape");
+    await settleAnimations(page);
+    await expect(page.locator("#stats-rail")).toBeVisible();
+    await expect(search).toBeFocused();
+    await page.locator("#flights-tab").focus();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#stats-rail")).toBeHidden();
+  });
+
   test("the Wrapped tab opens the year in review", async ({ page }) => {
     const tab = page.locator("#mobile-tab-wrapped");
     const modal = page.locator("#wrapped-modal");
@@ -503,6 +560,34 @@ test.describe("Mobile bar", () => {
 
     await expect(modal).toBeHidden();
     await expect(tab).not.toHaveClass(/\bactive\b/);
+  });
+
+  test("a sheet opened while Wrapped's code comes stays open", async ({
+    page,
+  }) => {
+    let deliver = (): void => {};
+    const held = new Promise<void>((resolve) => (deliver = resolve));
+    await page.route("**/wrapped.bundle.js*", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const tab = page.locator("#mobile-tab-wrapped");
+
+    // The tab says that something is on its way
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-busy", "true");
+
+    // Wrapped took the screen over from whatever was opened since
+    await openMobileSheet(page, "filter");
+    deliver();
+    await expect(tab).not.toHaveAttribute("aria-busy");
+    await expect(page.locator("#mobile-sheet")).toBeVisible();
+    await expect(page.locator("#wrapped-modal")).toBeHidden();
+
+    // The next press opens it as ever
+    await closeMobileSheet(page);
+    await tab.click();
+    await expect(page.locator("#wrapped-modal")).toBeVisible();
   });
 
   test.describe("Wrapped", () => {
@@ -563,6 +648,24 @@ test.describe("Mobile bar", () => {
         await expect(page.locator("#mobile-tab-wrapped")).toBeFocused();
       },
     );
+
+    test("the bar takes taps while it fades out", async ({ page }) => {
+      const modal = await openWrapped(page);
+      // The fade of a page with motion, held: closed, the dialog stays
+      // displayed over the bar for its length, seconds on a slow phone
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await modal.evaluate((el) => (el.style.transitionDuration = "60s"));
+      await modal.locator("[data-action=closeWrapped]").click();
+      await expect(modal).toHaveAttribute("hidden");
+      await expect(modal).toHaveCSS("display", "flex");
+      // By the stylesheet, since Chromium would pass the tap on without
+      await expect(modal).toHaveCSS("pointer-events", "none");
+
+      await page.locator("#mobile-tab-layers").click({ timeout: 10_000 });
+
+      await expect(page.locator("#mobile-sheet")).toBeVisible();
+      await expect(modal).toHaveCSS("display", "flex");
+    });
 
     test("reopening starts at the top", async ({ page }) => {
       const modal = await openWrapped(page);
@@ -669,6 +772,48 @@ test.describe("Mobile bar", () => {
       await expect(tab).not.toHaveClass(/\bactive\b/);
     });
 
+    test("Android's Back closes a sheet, the statistics and Wrapped", async ({
+      page,
+      browserName,
+    }) => {
+      test.skip(browserName !== "chromium", "needs CloseWatcher");
+      // Android's Back asks the browser's watchers first, Playwright's
+      // goBack does not: they are asked to close here
+      await page.addInitScript(() => {
+        const Native = window.CloseWatcher as unknown as new () => EventTarget;
+        const w = window as unknown as { watchers: EventTarget[] };
+        w.watchers = [];
+        window.CloseWatcher = class extends Native {
+          constructor() {
+            super();
+            w.watchers.push(this);
+          }
+        } as unknown as NonNullable<typeof window.CloseWatcher>;
+      });
+      await page.reload();
+      await waitForAppReady(page);
+      const back = (): Promise<void> =>
+        page.evaluate(() => {
+          const { watchers } = window as unknown as {
+            watchers: { requestClose: () => void }[];
+          };
+          // Does nothing for one that was closed another way
+          watchers.at(-1)!.requestClose();
+        });
+
+      for (const [tab, open] of [
+        ["layers", "#mobile-sheet"],
+        ["stats", "#stats-panel"],
+        ["wrapped", "#wrapped-modal"],
+      ] as const) {
+        await page.locator(`#mobile-tab-${tab}`).click();
+        await expect(page.locator(open)).toBeVisible();
+        await back();
+        await expect(page.locator(open)).toBeHidden();
+      }
+      await expect(page.locator("#mobile-bar")).toBeVisible();
+    });
+
     test("swapping sheets returns focus to the tab that swapped them", async ({
       page,
     }) => {
@@ -700,6 +845,49 @@ test.describe("Mobile bar", () => {
       await page.keyboard.press("Shift+Tab");
       await expect(rows.last()).toBeFocused();
     });
+
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [844, 390],
+    ] as const) {
+      test(`a row that takes focus stands above the fade at ${width} x ${height}`, async ({
+        page,
+      }) => {
+        // The browser scrolled it just into view, all of it in the fade
+        await page.setViewportSize({ width, height });
+        const faded: string[] = [];
+        for (const name of ["layers", "more"] as const) {
+          await openMobileSheet(page, name);
+          const count = await page.locator("#mobile-sheet .sheet-row").count();
+          for (let i = 0; i <= count; i++) {
+            await page.keyboard.press("Tab");
+            const row = await page.evaluate(() => {
+              const body = document.querySelector(".sheet-body")!;
+              const row = document.activeElement!.closest<HTMLElement>(
+                ".sheet-body .sheet-row",
+              );
+              // At the end of the list there is no fade
+              const { scrollTop, clientHeight, scrollHeight } = body;
+              if (!row || scrollTop + clientHeight >= scrollHeight - 1) {
+                return null;
+              }
+              const fade = parseFloat(
+                getComputedStyle(body).getPropertyValue("--sheet-row-h"),
+              );
+              // A pixel of a row that is taller for its hint is no loss
+              return row.getBoundingClientRect().bottom >
+                body.getBoundingClientRect().bottom - fade + 2
+                ? row.dataset["row"]!
+                : null;
+            });
+            if (row !== null) faded.push(`${name}: ${row}`);
+          }
+          await closeMobileSheet(page);
+        }
+        expect(faded).toEqual([]);
+      });
+    }
 
     test("a tap on the scrim dismisses the sheet", async ({ page }) => {
       await openMobileSheet(page, "layers");
@@ -1014,6 +1202,26 @@ test.describe("Mobile bar", () => {
     });
   });
 
+  test.describe("The tip of the 3D view and the sheets", () => {
+    test.use({ threeDTip: "fresh" });
+
+    test("goes as a sheet opens, whose rows it lay over", async ({ page }) => {
+      const tip = toastMessage(page, "Turn on 3D to lift the flights");
+      await toggleStatsPanel(page);
+      await page.locator("#flights-tab").click();
+      await page
+        .locator("#flight-list-panel tbody .flight-btn")
+        .first()
+        .click();
+      await expect(tip).toBeVisible();
+
+      await openMobileSheet(page, "more");
+
+      // Well before the eight seconds it has
+      await expect(tip).toHaveCount(0, { timeout: 3000 });
+    });
+  });
+
   test.describe("Accessibility", () => {
     test("the idle page has no WCAG A/AA violations", async ({ page }) => {
       await expect(page.locator("#mobile-bar")).toBeVisible();
@@ -1087,6 +1295,137 @@ test.describe("Mobile bar", () => {
       ).toBeVisible();
     });
 
+    test("a replay on a phone held sideways shows the aircraft above its panel", async ({
+      page,
+    }) => {
+      await activateReplay(page);
+      const panel = page.locator("#replay-controls");
+      const upright = (await panel.boundingBox())!;
+
+      // Turned while the whole flight shows, which has to come back into
+      // the little height there is
+      await page.setViewportSize({ width: 750, height: 342 });
+      await expect
+        .poll(async () => (await panel.boundingBox())!.height)
+        .toBeLessThan(upright.height * 0.6);
+      const { y: top } = (await panel.boundingBox())!;
+      expect(top).toBeGreaterThan(342 / 3);
+
+      for (const share of [0, 0.2, 0.5, 0.8]) {
+        await expect
+          .poll(() =>
+            page.evaluate((share) => {
+              const app = window.mapApp!;
+              app.replayManager!.seekReplay(
+                String(app.replayState.maxTime * share),
+              );
+              const box = document
+                .querySelector(".replay-airplane-root")!
+                .getBoundingClientRect();
+              return [box.top > 0, (box.top + box.bottom) / 2];
+            }, share),
+          )
+          .toEqual([true, expect.any(Number)]);
+        const airplane = (await page
+          .locator(".replay-airplane-root")
+          .boundingBox())!;
+        expect(
+          airplane.y + airplane.height / 2,
+          `the aircraft at ${share} of the flight`,
+        ).toBeLessThan(top);
+      }
+
+      // Its controls stand on one row, clear of the close in the corner
+      const exit = (await page.locator("#replay-exit-btn").boundingBox())!;
+      const chase = (await page.locator("#replay-chase-btn").boundingBox())!;
+      const play = (await page.locator("#replay-play-btn").boundingBox())!;
+      expect(chase.y).toBe(play.y);
+      expect(chase.x + chase.width).toBeLessThanOrEqual(exit.x);
+    });
+
+    test("the clock of several flights shows on a small phone held sideways", async ({
+      page,
+    }) => {
+      // Beside the buttons the ellipsis cut the elapsed time, which is
+      // nowhere else in the panel
+      await page.setViewportSize({ width: 568, height: 320 });
+      await selectFlightsForReplay(page, 3);
+      await openMobileSheet(page, "more");
+      await page.locator('.sheet-row[data-row="replay"]').click();
+      const time = page.locator("#replay-time-display");
+      await expect(time).toHaveText(/^1 of 3, .+: \d+:\d\d:\d\d in$/);
+      for (const width of [568, 600, 640, 667, 844]) {
+        await page.setViewportSize({ width, height: 320 });
+        expect(
+          await time.evaluate((el) => el.scrollWidth <= el.clientWidth),
+          `the time fits at ${width} px`,
+        ).toBe(true);
+      }
+    });
+
+    test("the clock of one flight stays beside the buttons on a small phone held sideways", async ({
+      page,
+    }) => {
+      // On a line of its own it took more of the little height there is
+      await page.setViewportSize({ width: 568, height: 320 });
+      await activateReplay(page);
+      const play = (await page.locator("#replay-play-btn").boundingBox())!;
+      const time = (await page.locator("#replay-time-display").boundingBox())!;
+      expect(time.x).toBeGreaterThanOrEqual(play.x + play.width);
+      expect(time.y).toBeGreaterThanOrEqual(play.y);
+      expect(time.y + time.height).toBeLessThanOrEqual(play.y + play.height);
+    });
+
+    test("the replay's controls stay reachable at 400% zoom", async ({
+      page,
+    }) => {
+      await activateReplay(page);
+      // 1280 x 1024 at 400%, the reflow case of WCAG 1.4.10: the panel is
+      // taller than the window and has to scroll itself
+      await page.setViewportSize({ width: 320, height: 256 });
+      const exit = page.locator("#replay-exit-btn");
+      const play = page.locator("#replay-play-btn");
+      await expect(exit).toBeInViewport({ ratio: 1 });
+      await expect(play).toBeInViewport({ ratio: 1 });
+      const readout = page.locator("#replay-readout");
+      await readout.scrollIntoViewIfNeeded();
+      await expect(readout).toBeInViewport({ ratio: 1 });
+      await play.click();
+      await expect(page.locator("#replay-pause-btn")).toBeVisible();
+      await exit.click();
+      await expect(page.locator("#replay-controls")).toBeHidden();
+    });
+
+    test("the replay's controls fit one row on the narrowest phone", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 320, height: 568 });
+      await activateReplay(page);
+      const boxes = await page.evaluate(() =>
+        [
+          "replay-play-btn",
+          "replay-stop-btn",
+          "replay-speed",
+          "replay-autozoom-btn",
+          "replay-chase-btn",
+          "replay-time-display",
+          "replay-exit-btn",
+        ].map((id) => {
+          const el = document.getElementById(id)!;
+          const { top, bottom } = el.getBoundingClientRect();
+          return { top, bottom, fits: el.scrollWidth <= el.clientWidth };
+        }),
+      );
+      const [play, stop, speed, zoom, chase, time, exit] = boxes;
+      for (const control of [stop, speed, zoom, chase]) {
+        expect(control!.top).toBe(play!.top);
+      }
+      // Under the close, and the time in full beside it
+      expect(play!.top).toBeGreaterThanOrEqual(exit!.bottom);
+      expect(time!.bottom).toBeLessThanOrEqual(play!.top);
+      expect(time!.fits).toBe(true);
+    });
+
     test("leaving replay hands focus back to a control that is on screen", async ({
       page,
     }) => {
@@ -1126,6 +1465,60 @@ test.describe("Mobile bar", () => {
     await expectNoA11yViolations(page, label + " (target size)", (builder) =>
       builder.withRules(["target-size"]).exclude(".airport-marker-root"),
     );
+  }
+
+  for (const [width, height] of [
+    [320, 568],
+    [360, 740],
+    [844, 390],
+  ] as const) {
+    test.describe(`An airport's popup at ${width} x ${height}`, () => {
+      test.use({ viewport: { width, height } });
+
+      test("opens with its title and its close button above the bar", async ({
+        page,
+      }) => {
+        // The pan for what stuck out at the bottom took the title off the
+        // top, and the one sideways hung the popup half off a small phone
+        await openAirportPopup(page, await busiestAirport(page));
+        const popup = mapPopupContent(page);
+        await expect(popup.locator(".popup-flight").first()).toBeVisible();
+
+        const bar = (await page.locator("#mobile-bar").boundingBox())!;
+        await expect
+          .poll(async () => {
+            const box = (await popup.boundingBox())!;
+            return (
+              box.x >= 0 &&
+              box.y >= 0 &&
+              box.x + box.width <= width &&
+              box.y + box.height <= bar.y
+            );
+          })
+          .toBe(true);
+        await mapPopupCloseButton(page).tap();
+        await expect(popup).toHaveCount(0);
+      });
+
+      test("closes with its button once a flight in its list is ticked", async ({
+        page,
+      }) => {
+        // Sideways, the selection chip came up over the popup's title, with
+        // its Clear on the close button: the tap cleared the selection
+        await openAirportPopup(page, await busiestAirport(page));
+        const popup = mapPopupContent(page);
+        await popup.locator('.popup-flights [type="checkbox"]').first().tap();
+        const chosen = (): Promise<number> =>
+          page.evaluate(() => window.mapApp!.selectedPathIds.size);
+        await expect.poll(chosen).toBe(1);
+
+        await mapPopupCloseButton(page).tap();
+
+        await expect(popup).toHaveCount(0);
+        expect(await chosen()).toBe(1);
+        await expect(page.locator("#selection-chip")).toBeVisible();
+      });
+    });
   }
 
   test.describe("Held sideways", () => {

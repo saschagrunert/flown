@@ -34,18 +34,25 @@ package to its newest release.
 file that are one flight in pieces. A line continues the one before it
 (`_continues`) when both have the same name, the one before has not landed
 (`_ends_on_ground`: it came back down to within 30 m of its lowest altitude
-after climbing 150 m above that, or its last three points stand within 15 m of
-each other), and the line starts within 50 m of where the one before ended, with
-the same time span or within 30 minutes of its end. Without times, or without a
-name, only the point of the split written twice (the same longitude, latitude
-and altitude) joins them. A document `TimeSpan` over a flight out and one back,
-or two untimed flights of a placemark named after the aircraft, stay two
-flights. The `gx:Track`s of a file's placemarks go through it as well, with
-`timed`: a track continues the one before only when its times begin when the one
-before ended or later, so the times of the joined flight stay in order, and it
-may start further than 50 m away by what `MAX_GROUNDSPEED_KNOTS` covers in the
-gap between them, unless it starts on the ground: that is the next flight, after
-one whose recording stopped on final.
+after climbing 150 m above that, or it has flown and its last three points stand
+within 15 m of each other), and the line starts within 50 m of where the one
+before ended, with the same time span or within 30 minutes of its end. Without
+times, or without a name, only the point of the split written twice (the same
+longitude, latitude and altitude) joins them. A line has flown once its
+altitudes span 50 m or it is more than 5 km long: before the takeoff every line
+of a track written fix by fix stands or taxis, and so does one that pauses at
+the holding point. Such a track is also down to 30 m above its lowest point
+before it lands, so `_join_landings` then gives a flight the lines after that
+back: one that never climbs 50 m, starts at the very point where the flight
+ended and follows it by the same rule of names and times is the rest of its
+landing and the taxi, no flight of its own. A document `TimeSpan` over a flight
+out and one back, or two untimed flights of a placemark named after the
+aircraft, stay two flights. The `gx:Track`s of a file's placemarks go through it
+as well, with `timed`: a track continues the one before only when its times
+begin when the one before ended or later, so the times of the joined flight stay
+in order, and it may start further than 50 m away by what
+`MAX_GROUNDSPEED_KNOTS` covers in the gap between them, unless it starts on the
+ground: that is the next flight, after one whose recording stopped on final.
 
 After `drop_duplicate_paths` in `flown/path_content.py` has dropped the exact
 copies, `drop_overlapping_paths` in `flown/duplicates.py` drops a recording of a
@@ -140,7 +147,38 @@ window (`outlasts_the_window`: a paused logger, a lost fix) stays out of it,
 since it would enter with all of its time and take the minute before it down to
 a few knots. Its own row takes the window around its start, or its own speed
 where that window is empty, as with a logger that writes a fix every few
-minutes. A row without times gets its share of the path's average speed.
+minutes. A row without times gets the path's average speed, which with
+`--trim-ends` stays that of the whole flight.
+
+A logger that loses its fix in flight repeats its last position for up to a
+minute or two and then writes the kilometres it missed in no time, as one jump
+or a burst of short ones. The jump is faster than any aircraft and no
+measurement, so the window held the time of the stall without its distance, and
+a steady cruise read a third too slow for two minutes. `_hand_back_catch_ups`
+gives the distance of such a run back to the segments the logger stalled in, so
+that they come to one groundspeed; one that is faster on its own already gets
+none of it.
+
+It leaves a run out, as before, where it is a position error rather than a
+catch-up. After a catch-up the track goes on from where it leads, while an error
+is taken back: by the same run (a single fix that is off), within 30 seconds by
+segments slow enough to be measured, or by another run of 0.3 km or more within
+five minutes whose jump cancels it out. Shorter ones that cancel out are what a
+logger caught up on along the opposite legs of a circuit. A run from before the
+aircraft was measured to move is the receiver finding its first position, and
+one that would make the flight more than a fifth faster than it was measured
+anywhere else (`CATCH_UP_SPEED_MARGIN`) is not the way of this aircraft. An
+error that is taken back later than that, or never, and is slow enough for the
+limit still reads as a catch-up.
+
+On `data/` it raised 12,834 of 145,398 rows and lowered none, 2,186 of them by 5
+kt or more; the rows above 1,000 ft that read more than 20 % below the distance
+over the time of the same two minutes went from 805 to 261, most of the rest in
+three flights with a disturbed receiver. Each raised row but 11 reads no more
+than a twentieth and a knot above the straight line between the positions up to
+a minute and a half either side of it, or above what the flight read elsewhere
+within five minutes. Those 11 are up to 14 kt faster, in three flights whose
+logger lost its fix again and again.
 
 ## Year file format
 

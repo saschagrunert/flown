@@ -589,6 +589,7 @@ describe("ReplayManager display", () => {
       expect(mockApp.map!.easeTo).toHaveBeenLastCalledWith({
         center: [expect.closeTo(16.1083, 3), expect.closeTo(48.1083, 3)],
         zoom: 13,
+        offset: [0, 0],
         duration: 250,
         animate: true,
       });

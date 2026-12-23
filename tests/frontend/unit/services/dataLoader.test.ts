@@ -355,6 +355,85 @@ describe("fetchJson with a progress callback", () => {
     await outcome;
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  /** A 200 whose body the test writes, and an abort errors as a browser's */
+  function openBody(): {
+    chunk: () => void;
+    end: () => void;
+    signal: () => AbortSignal;
+  } {
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    let signal!: AbortSignal;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockImplementation((_url, init) => {
+        signal = init!.signal!;
+        const stream = streamOf((controller) => (body = controller));
+        signal.addEventListener("abort", () =>
+          body.error(new DOMException("aborted", "AbortError")),
+        );
+        return Promise.resolve(new Response(stream));
+      }),
+    );
+    return {
+      chunk: () => body.enqueue(new Uint8Array(10)),
+      end: () => body.close(),
+      signal: () => signal,
+    };
+  }
+
+  it("lets a year file arrive for as long as its chunks do (regression)", async () => {
+    // A steady download on a slow line was aborted after two minutes, near
+    // its end, and every Retry at the same point
+    vi.useFakeTimers();
+    const body = openBody();
+
+    const pending = fetchBytes("data/2025/data.json");
+    for (let elapsed = 0; elapsed < 300; elapsed += 50) {
+      await vi.advanceTimersByTimeAsync(50_000);
+      body.chunk();
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    body.end();
+
+    expect((await pending).byteLength).toBe(60);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("aborts a year file that stops arriving", async () => {
+    vi.useFakeTimers();
+    const body = openBody();
+
+    const pending = fetchBytes("data/2025/data.json");
+    const outcome = expect(pending).rejects.toThrow(
+      "Timed out loading data/2025/data.json",
+    );
+    await vi.advanceTimersByTimeAsync(50_000);
+    body.chunk();
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(body.signal().aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    await outcome;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives an index file fifteen seconds in all", async () => {
+    // A stalled airports.json kept the flights off the map for two minutes
+    vi.useFakeTimers();
+    const body = openBody();
+
+    const pending = fetchJson("data/airports.json");
+    const outcome = expect(pending).rejects.toThrow(
+      "Timed out loading data/airports.json",
+    );
+    await vi.advanceTimersByTimeAsync(14_999);
+    body.chunk();
+    expect(body.signal().aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    await outcome;
+  });
 });
 
 describe("isValidYear", () => {
@@ -1402,6 +1481,40 @@ describe("DataLoader", () => {
       // Once in, the index is not asked for again, nor shown as a load
       await loader.loadMetadata();
       expect(mockShowLoading).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets go of the indicator with the year while quiet index files are on their way", async () => {
+      // It stood over the flights and said they were loading
+      const never = new Promise(() => {});
+      mockFetchJson.mockReturnValueOnce(never).mockReturnValueOnce(never);
+      void loader.loadAirports(true);
+      void loader.loadMetadata(true);
+      expect(mockShowLoading).not.toHaveBeenCalled();
+
+      defineYear(2025);
+      const loading = loader.loadData("2025");
+      request(2025).settle();
+      expect(await loading).not.toBeNull();
+
+      expect(mockShowLoading).toHaveBeenCalled();
+      expect(mockHideLoading).toHaveBeenCalledOnce();
+      // Until somebody waits for one of them, which shares the request
+      mockShowLoading.mockClear();
+      void loader.loadMetadata();
+      expect(mockShowLoading).toHaveBeenCalledOnce();
+      // The two and the year
+      expect(mockFetchJson).toHaveBeenCalledTimes(3);
+    });
+
+    it("lets go of all years nobody waits for while their list is on its way", () => {
+      mockFetchJson.mockReturnValue(new Promise(() => {}));
+      const caller = new AbortController();
+      void loader.loadData("all", caller.signal);
+      expect(mockShowLoading).toHaveBeenCalled();
+
+      caller.abort();
+
+      expect(mockHideLoading).toHaveBeenCalledOnce();
     });
 
     it("keeps the indicator up from the index to the year it names", async () => {

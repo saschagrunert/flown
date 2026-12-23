@@ -21,6 +21,7 @@ from flown.airport_lookup import (
     REQUIRE_DATABASE_ENV,
     AirportRecord,
     RunwayEnd,
+    RunwayLine,
     load_runway_database,
 )
 from flown.constants import FEET_TO_METERS
@@ -109,6 +110,40 @@ class Flight:
         return self.leg(10, 55).leg(80, 70, 700)
 
 
+def _landing_on(end, ground_ft) -> Flight:
+    """A straight-in landing on a runway end the list places."""
+    lat, lon, bearing, _ = end.line
+    # 90 seconds at 70 kt, to a touchdown 300 m past the threshold
+    metres = 90 * 70 * KNOTS_TO_METRES_PER_SECOND - 300
+    lat -= metres * math.cos(math.radians(bearing)) / 111_320
+    lon -= (
+        metres
+        * math.sin(math.radians(bearing))
+        / (111_320 * math.cos(math.radians(lat)))
+    )
+    flight = Flight(lat, lon, ground_ft + 750)
+    flight.leg(90, 70, -500, bearing, ground_ft)
+    flight.leg(10, 55, 0, bearing, ground_ft).leg(40, 10, 0, bearing, ground_ft)
+    return flight
+
+
+def _strip(lat, lon, heading, metres, placed) -> tuple[RunwayEnd, RunwayEnd]:
+    """Both ends of a runway centred on a place, which the list may not place."""
+
+    def end(towards):
+        back = math.radians(towards + 180)
+        line = RunwayLine(
+            lat + metres / 2 * math.cos(back) / 111_320,
+            lon + metres / 2 * math.sin(back) / (111_320 * math.cos(math.radians(lat))),
+            towards,
+            metres,
+        )
+        designator = f"{round(towards / 10):02d}"
+        return RunwayEnd(designator, towards, line if placed else None)
+
+    return end(heading), end(heading + 180)
+
+
 def _detect(flight_or_points, fields=FIELDS) -> FlightLandings:
     """What a timed flight did, which the detector always reads."""
     points = getattr(flight_or_points, "points", flight_or_points)
@@ -166,6 +201,118 @@ class TestTheRules:
 
         assert (found.takeoffs, found.landings) == (2, 1)
         assert found.departure is None
+
+    @pytest.mark.parametrize("knots", [25, 30, 35, 38, 42])
+    def test_an_aircraft_that_never_gets_fast_takes_off_and_lands(self, knots):
+        """A paramotor or a trike: no takeoff roll of 45 kt over the ground.
+
+        It never left the ground, so its flight had no landing (regression).
+        """
+        flight = Flight().leg(60, 5).leg(240, knots, 500).leg(600, knots)
+        flight.leg(600, knots, 0, 90).leg(300, knots, -500, 90).leg(60, 5)
+
+        found = _detect(flight)
+
+        assert (found.takeoffs, found.landings, found.touch_and_goes) == (1, 1, 0)
+        assert (found.departure, found.arrival) == ("EXMP", "EXMP")
+
+    def test_a_drive_over_a_hill_is_no_takeoff(self):
+        """To the field from a home 14 km away, 500 ft up and down again: a
+        takeoff there would make the arrival at the field a landing."""
+        flight = Flight(lon=8.2).leg(60, 0.5).leg(400, 40, 75).leg(280, 40, -110)
+        flight.leg(60, 5).takeoff().circuit().final().stop()
+
+        found = _detect(flight)
+
+        assert (found.takeoffs, found.landings) == (1, 1)
+        assert (found.departure, found.arrival) == ("EXMP", "EXMP")
+
+    def test_a_drive_up_a_steep_road_is_no_takeoff(self):
+        """Home from the field and to it on a road of 4 to 5 %, 50 km/h: 300 ft
+        in three minutes, as quickly as a paramotor climbs (regression: the
+        drive home left the flight without an arrival, the one to the field
+        without a departure and with a landing by car)."""
+        flight = Flight().takeoff().circuit().final().stop()
+        flight.leg(120, 0.5).leg(150, 27).leg(300, 27, 120).leg(120, 0.5)
+        # From a home 600 ft below the field, 8 km east of it
+        low = LOGGED_GROUND_FT - 600
+        uphill = Flight(lon=8.115, alt_ft=low).leg(60, 0.5, floor=low)
+        uphill.leg(300, 27, 120, floor=low).leg(280, 27).leg(120, 0.5)
+        uphill.takeoff().circuit().final().stop()
+
+        for found in (_detect(flight), _detect(uphill)):
+            assert (found.takeoffs, found.landings) == (1, 1)
+            assert (found.departure, found.arrival) == ("EXMP", "EXMP")
+
+    def test_a_drive_after_a_flight_recorded_from_the_air_on(self):
+        """Without its takeoff, but too fast for a paramotor: the drive home up
+        the steep road is none either."""
+        flight = Flight(alt_ft=LOGGED_GROUND_FT + 1000).circuit().final().stop()
+        flight.leg(120, 0.5).leg(150, 27).leg(300, 27, 120).leg(120, 0.5)
+
+        found = _detect(flight)
+
+        assert (found.takeoffs, found.landings) == (0, 1)
+        assert found.arrival == "EXMP"
+
+    @pytest.mark.parametrize("known", [True, False])
+    def test_a_slow_takeoff_counts_though_the_wind_makes_it_fast_later(self, known):
+        """Off the ground at 38 kt, then 50 kt with the wind over the field it
+        passes: that is no takeoff roll there."""
+        passed = FIELD._replace(ident="PASS", lon=7.8)
+        flight = Flight().leg(60, 5).leg(240, 38, 500)
+        # Climbing on past the other field, or far from any
+        flight.leg(300, 38).leg(600, 50).leg(60, 50, 500)
+        flight.leg(120, 50, 0, 90).leg(600, 50, 0, 90).leg(780, 38, 0, 90)
+        flight.leg(300, 38, -500, 90).leg(60, 5)
+
+        found = _detect(flight, FieldIndex([FIELD, passed] if known else [FIELD]))
+
+        assert found.takeoffs == 1
+        assert found.departure == "EXMP"
+
+    @pytest.mark.parametrize("height_ft", [180, 200, 290])
+    def test_a_fast_drive_home_above_the_field_keeps_a_slow_flight(self, height_ft):
+        """A paramotor's pilot drives home at 90 km/h on a road above the
+        field: no roll of a fast aircraft, which would take the flight before
+        it for a drive."""
+        flight = Flight().leg(60, 3).leg(200, 28, 300).leg(300, 30, 0, 0)
+        flight.leg(300, 30, 0, 180).leg(200, 28, -300, 90).leg(60, 3)
+        landed = _detect(flight)
+        flight.leg(60, 0.5).leg(150, 27, height_ft / 2.5, 90)
+        flight.leg(120, 48.6, 0, 0).leg(300, 27, 0, 0).leg(120, 0.5)
+
+        found = _detect(flight)
+
+        assert (landed.takeoffs, landed.landings) == (1, 1)
+        assert found.landings == 1
+        assert found.touchdowns == landed.touchdowns
+
+    def test_a_slow_aircraft_low_over_a_field_has_not_left_it(self):
+        """From a meadow 21 km away, then 46 kt with the wind 240 ft above the
+        field: that is no departure."""
+        flight = Flight(lon=8.3).leg(60, 3).leg(200, 20, 360, 270)
+        flight.leg(1200, 30, -48, 270).leg(300, 46, 0, 270)
+
+        found = _detect(flight)
+
+        assert found.departure is None
+
+    def test_a_slow_takeoff_after_a_landing_is_measured_from_its_field(self):
+        """From a strip the database lacks to the field, 1,000 ft below it,
+        and on, climbing only once it is away from the field."""
+        high = LOGGED_GROUND_FT + 1000
+        flight = Flight(lon=8.2, alt_ft=high).leg(60, 5).leg(120, 30, 500)
+        flight.leg(600, 30).leg(240, 30, -500).leg(300, 5)
+        landed = _detect(flight)
+        flight.leg(60, 30, 200).leg(400, 30).leg(120, 30, 200).leg(300, 30)
+
+        found = _detect(flight)
+
+        assert (landed.takeoffs, landed.landings) == (1, 1)
+        assert (landed.departure, landed.arrival) == (None, "EXMP")
+        assert (found.takeoffs, found.landings) == (2, 1)
+        assert (found.departure, found.arrival) == (None, None)
 
     def test_a_takeoff_after_the_last_full_stop_leaves_no_arrival(self):
         """It left for a field the landings never saw (regression)."""
@@ -347,6 +494,32 @@ class TestTheRules:
 
         assert (found.takeoffs, found.landings) == (1, 1)
 
+    @pytest.mark.parametrize("elevation_ft", [500.0, None])
+    @pytest.mark.parametrize(
+        ("knots", "bank", "fix_seconds"), [(48, 40, 2), (48, 40, 4), (38, 35, 1)]
+    )
+    def test_a_glider_in_a_thermal_does_not_taxi(
+        self, knots, bank, fix_seconds, elevation_ft
+    ):
+        """Back where it was after a circle, it read as slow, and its thermals
+        as the ground: it landed in mid-air (regression)."""
+        speed = knots * KNOTS_TO_METRES_PER_SECOND
+        turn = math.degrees(9.81 * math.tan(math.radians(bank)) / speed) * fix_seconds
+        flight = Flight(fix_seconds=fix_seconds).leg(60, 10)
+        # The winch, then four thermals with a glide back after each
+        flight.leg(12, 55).leg(40, 55, 1800)
+        for _ in range(4):
+            for circling in range(round(400 / fix_seconds)):
+                flight.leg(fix_seconds, knots, 300, circling * turn)
+            flight.leg(120, 50, -700, 90).leg(120, 50, -250, 270)
+        while flight.alt_ft > LOGGED_GROUND_FT + 700:
+            flight.leg(60, 60, -500, 90).leg(60, 60, -500, 270)
+        flight.leg(100, 50, -500).stop()
+
+        found = _detect(flight, FieldIndex([FIELD._replace(elevation_ft=elevation_ft)]))
+
+        assert (found.takeoffs, found.landings, found.touch_and_goes) == (1, 1, 0)
+
     def test_a_flight_that_starts_in_the_air_can_land(self):
         flight = Flight(alt_ft=LOGGED_GROUND_FT + 1000).circuit().final().stop()
 
@@ -369,6 +542,108 @@ class TestTheRules:
 
         found = _detect(flight, FieldIndex([field]))
 
+        assert found.touchdowns == [("EXMP", None)]
+
+    @pytest.mark.parametrize(
+        "ident", ["EDDF", "EDDP", "EDDB", "EDDM", "EDDL", "EDDK", "EDBM"]
+    )
+    def test_the_centreline_tells_parallels_apart(self, ident):
+        """Their headings do not: every landing at EDDF was on 07C or 25C
+        (regression)."""
+        elevation_m = lookup_module.lookup_airport_elevation(ident)
+        assert elevation_m is not None
+        parallels = [
+            end
+            for end in load_runway_database()[ident]
+            if end.designator.endswith(("L", "C", "R")) and end.line is not None
+        ]
+        assert parallels
+
+        found = {
+            end.designator: _detect(
+                _landing_on(end, elevation_m / FEET_TO_METERS), field_index()
+            ).touchdowns
+            for end in parallels
+        }
+
+        assert found == {end.designator: [(ident, end.designator)] for end in parallels}
+
+    def test_parallels_too_close_together_are_their_number(self):
+        """30 and 30L at EDAU are 25 m apart, closer than a GPS and the
+        thresholds of the list tell."""
+        ends = {end.designator: end for end in load_runway_database()["EDAU"]}
+
+        for flown in ("30", "30L"):
+            found = _detect(_landing_on(ends[flown], 322.0), field_index())
+            assert found.touchdowns == [("EDAU", "30")]
+
+    @pytest.mark.parametrize(
+        ("placed", "strip_lon", "strip_placed"),
+        [
+            (True, 8.0098, False),
+            (False, 8.0098, False),
+            # Across the approach, which the list tells as well
+            (True, 8.0135, True),
+        ],
+    )
+    def test_a_strip_beside_the_threshold_does_not_take_the_landing(
+        self, placed, strip_lon, strip_placed
+    ):
+        """Its reference point is 0.7 km from that of the field, and nearer to
+        the touchdown, but its runway lies across the track (regression)."""
+        # A runway of 1.5 km, east to west through the reference point
+        field = FIELD._replace(runways=_strip(50.0, 8.0, 90, 1500, placed))
+        strip = Field(
+            "NEAR",
+            50.0005,
+            strip_lon,
+            500.0,
+            _strip(50.0005, strip_lon, 20, 500, strip_placed),
+        )
+        # The first fix on the ground is just past the threshold of 27
+        flight = Flight(lon=8.0565, alt_ft=LOGGED_GROUND_FT + 750)
+        flight.leg(90, 70, -500).stop()
+
+        found = _detect(flight, FieldIndex([field, strip]))
+
+        assert (found.landings, found.touchdowns) == (1, [("EXMP", "27")])
+        assert found.arrival == "EXMP"
+        # Without the field it stays the nearest one's, on no runway of it
+        alone = _detect(flight, FieldIndex([strip]))
+        assert alone.touchdowns == [("NEAR", None)]
+
+    @pytest.mark.parametrize("final_seconds", [10, 15])
+    @pytest.mark.parametrize(
+        ("lat", "lon", "placed", "own_placed"),
+        [
+            # 1.5 km away, where the list does not place the runway
+            (50.0, 7.979, False, True),
+            # 4.2 km away, its runway on a line with the touchdown
+            (50.029, 7.963, True, True),
+            (50.029, 7.963, True, False),
+        ],
+    )
+    def test_a_late_turn_to_final_stays_at_the_field(
+        self, final_seconds, lat, lon, placed, own_placed
+    ):
+        """The track to the touchdown is that of the base leg still, which lines
+        up with a runway of another field alone (regression)."""
+        field = FIELD._replace(runways=_strip(50.0, 8.0, 90, 1000, own_placed))
+        other = Field("AWAY", lat, lon, 500.0, _strip(lat, lon, 140, 800, placed))
+        flight = Flight().leg(60, 10).leg(20, 50).leg(120, 50, 500)
+        flight.leg(60, 50, 0, 180).leg(280, 50, 0, 90)
+        # Base and final end 300 m east of the reference point, on the runway
+        base = 50
+        turn = final_seconds * 50 * KNOTS_TO_METRES_PER_SECOND
+        flight.leg(5, 50)
+        flight.lat = 50.0 - base * 50 * KNOTS_TO_METRES_PER_SECOND / 111_320
+        flight.lon = 8.0042 + turn / (111_320 * math.cos(math.radians(50.0)))
+        flight.leg(base, 50, -1000, 0).leg(final_seconds, 50, -1000)
+        flight.leg(10, 40).leg(10, 28).leg(60, 10)
+
+        found = _detect(flight, FieldIndex([field, other]))
+
+        assert (found.landings, found.arrival) == (1, "EXMP")
         assert found.touchdowns == [("EXMP", None)]
 
     def test_a_field_without_an_elevation_stands_on_its_taxiing(self):
@@ -806,7 +1081,17 @@ class TestRunwayDatabase:
     def test_the_fixture_runways(self):
         runways = load_runway_database()
 
-        assert runways["EDAQ"] == (RunwayEnd("11", 109.0), RunwayEnd("29", 289.0))
+        (low, high) = runways["EDAQ"]
+        assert low[:2] == ("11", 109.0)
+        assert high[:2] == ("29", 289.0)
+        assert low.line is not None
+        assert low.line.bearing == pytest.approx(114.7, abs=0.1)
+        assert low.line.length_m == pytest.approx(1120, abs=1)
+        assert low.line[:2] == (51.5541, 12.0453)
+        assert high.line is not None
+        assert high.line.bearing == pytest.approx(294.7, abs=0.1)
+        assert high.line.length_m == low.line.length_m
+        assert high.line[:2] == (51.5499, 12.06)
         # A closed runway is none, and neither is a helipad
         assert all(end.designator != "09" for end in runways["EDAU"])
 
@@ -906,7 +1191,8 @@ class TestRunwayDatabase:
         field = FIELD._replace(runways=runways["AAAA"])
         flight = Flight().takeoff().circuit().final().stop()
         found = _detect(flight, FieldIndex([field]))
-        assert found.touchdowns == [("EXMP", "26R")]
+        # 26 or 26R, which the list does not place: the number they share
+        assert found.touchdowns == [("EXMP", "26")]
         # A field of strips alone counts its landings on them
         field = FIELD._replace(runways=runways["EEEE"])
         found = _detect(flight, FieldIndex([field]))
@@ -939,7 +1225,12 @@ class TestRunwayDatabase:
         assert runways["EEEE"] == (RunwayEnd("16", 160.0), RunwayEnd("34", 340.0))
         assert runways["FFFF"] == (RunwayEnd("09", 90.0), RunwayEnd("27", 270.0))
         assert runways["CCCC"] == (RunwayEnd("09", 92.0), RunwayEnd("27", 272.0))
-        assert runways["DDDD"] == (RunwayEnd("09", 93.0), RunwayEnd("27", 273.0))
+        # Only thresholds that agree with the heading place the runway
+        (low, high) = runways["DDDD"]
+        assert (low.heading, high.heading) == (93.0, 273.0)
+        length_m = pytest.approx(715.0, abs=1.0)
+        assert low.line == (50.0, 8.0, pytest.approx(90.0), length_m)
+        assert high.line == (50.0, 8.01, pytest.approx(270.0), length_m)
 
     def test_ends_that_name_two_strips_keep_their_headings(self, tmp_path):
         """EBHC: arrivals on 04, departures on 13."""

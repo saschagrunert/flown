@@ -75,6 +75,7 @@ import {
   ribbonWidthZoom,
 } from "../calculations/liftZoom";
 import type { FeatureModule } from "../features";
+import { emphasis } from "../calculations/datasetIndex";
 import { PathHover, type DrawnRuns, type RunsOnLayer } from "./pathHover";
 import {
   CONFIGS,
@@ -370,6 +371,9 @@ export class LayerManager implements PathHitTester {
   private drawnRuns(map: MapLibreMap): DrawnRuns {
     const threeD = this.app.threeDVisible;
     const ribbons = threeD && this.app.relief.ribbonsShown > 0;
+    // How near a point is to a ribbon as it is drawn: the feature bundle
+    // knows, which cut them (none are drawn before it has arrived)
+    const ribbon = (ribbons && this.features?.ribbonsNear(map)) || null;
     const layers = new Map<string, RunsOnLayer>();
     let landing = false;
     for (const mode of MODES) {
@@ -378,16 +382,9 @@ export class LayerManager implements PathHitTester {
       if (!this.handleOf(mode).isVisible() || !state.segments) continue;
       const drawn = RUN_SETS.map((set) => runsOnLayer(state, set));
       RUN_SETS.forEach((set, i) => layers.set(config.layers[set], drawn[i]!));
-      if (ribbons) {
-        // How far up the screen a ribbon is drawn: the feature bundle
-        // knows, which cut them (none are drawn before it has arrived)
-        const features = this.features;
-        const lift = features
-          ? (on: MapLibreMap, properties: Partial<PathRunProperties>) =>
-              features.ribbonLiftPx(this.app, on, properties)
-          : () => 0;
+      if (ribbon) {
         RUN_SETS.forEach((set, i) =>
-          layers.set(config.ribbons[set], { ...drawn[i]!, lift }),
+          layers.set(config.ribbons[set], { ...drawn[i]!, ribbon }),
         );
       }
       for (const set of RUN_SETS) {
@@ -632,7 +629,9 @@ export class LayerManager implements PathHitTester {
     // fixes (see calculations/curves.ts). The lines of every flight are
     // written by the year worker (see services/flightLines.ts), which
     // spares the main thread their curves and MapLibre's copy of them; the
-    // selection's few here, in the frame of the click.
+    // selection's here, in the frame of the click: the lines of every
+    // flight leave them out at once (applyLook), and they would be missing
+    // until the worker answers.
     const byWorker = !ribbons && set === "main" && runs.length > 0;
     const features: GeoJSON.Feature<
       GeoJSON.LineString | GeoJSON.MultiPolygon,
@@ -749,7 +748,7 @@ export class LayerManager implements PathHitTester {
    * full range, dimmed until the selection is cleared.
    */
   private showSelection(config: LayerConfig, data: KMLDataset): void {
-    const selected = this.app.selectedPathIds;
+    const { selected } = emphasis(this.app);
     const range = resolveColorRange(this.app, this.state, config);
     this.setRuns(
       config,
@@ -946,7 +945,7 @@ export class LayerManager implements PathHitTester {
         continue;
       }
       // A new selection is a new set (see PathSelection.select)
-      if (state.shown.selected === this.app.selectedPathIds) {
+      if (state.shown.selected === emphasis(this.app).selected) {
         applyLook(this.app, this.state, config);
       } else this.showSelection(config, data);
       const main = state.tables.main;

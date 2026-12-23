@@ -3,6 +3,7 @@ import {
   activateReplay,
   gotoApp,
   playUntilProgress,
+  selectFlightsForReplay,
   toastMessage,
   toggleStatsPanel,
   waitForPathData,
@@ -64,7 +65,7 @@ test.describe("Replay", () => {
     page,
   }) => {
     // The panel is centred on the map beside the rail, and the legend
-    // stands on top of it below 1380 px: in a window as short as a laptop's
+    // stands on top of it below 1434 px: in a window as short as a laptop's
     // it stood under the column's last groups, which covered its scale
     await page.setViewportSize({ width: 1280, height: 720 });
     await toggleStatsPanel(page);
@@ -94,7 +95,7 @@ test.describe("Replay", () => {
     page,
   }) => {
     // The panel is some 540 px wide, and the legend kept its corner beside
-    // it down to 960 px (1340 px beside the rail): the panel covered the
+    // it down to 960 px (1394 px beside the rail): the panel covered the
     // right end of its scale
     await page.setViewportSize({ width: 980, height: 800 });
     await activateReplay(page);
@@ -154,6 +155,85 @@ test.describe("Replay", () => {
       .toBe("clear");
   });
 
+  for (const [flights, widths] of [
+    [1, [768, 900, 960, 1002, 1280]],
+    [3, [768, 960, 1060, 1175, 1280, 1366]],
+  ] as const) {
+    test(`beside the statistics the panel of ${flights} leaves the right column clear`, async ({
+      page,
+    }) => {
+      // Centred on the map beside the rail, it lay over the Map buttons and
+      // the GitHub link in a window as wide as half a screen
+      await page.setViewportSize({ width: 1300, height: 800 });
+      await toggleStatsPanel(page);
+      if (flights === 1) {
+        await activateReplay(page);
+      } else {
+        await selectFlightsForReplay(page, flights);
+        await page.locator("#replay-btn").click();
+      }
+      await page.locator("#replay-view-btn").click();
+      await expect(page.locator("#stats-rail")).toBeVisible();
+
+      const covered = (): Promise<string[]> =>
+        page.evaluate(() => {
+          const panel = document
+            .querySelector("#replay-controls")!
+            .getBoundingClientRect();
+          return [
+            ...document.querySelectorAll(
+              "#stats-rail, #right-buttons .control-group, #github-footer",
+            ),
+          ]
+            .filter((element) => {
+              const box = element.getBoundingClientRect();
+              return (
+                box.left < panel.right &&
+                box.right > panel.left &&
+                box.top < panel.bottom &&
+                box.bottom > panel.top
+              );
+            })
+            .map((e) => e.id || e.getAttribute("aria-labelledby")!);
+        });
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 800 });
+        await expect(page.locator("#github-footer")).toBeVisible();
+        await expect.poll(covered, `covered at ${width} px`).toEqual([]);
+        // Nor so narrow that a label of the readout runs into the next
+        const cells = page.locator("#replay-controls .replay-readout-cell");
+        expect(
+          await cells.evaluateAll((all) =>
+            all
+              .filter((cell) => cell.scrollWidth > cell.clientWidth)
+              .map((cell) => cell.textContent),
+          ),
+          `cut short at ${width} px`,
+        ).toEqual([]);
+      }
+    });
+  }
+
+  test("the panel beside the statistics keeps one row in half a screen", async ({
+    page,
+  }) => {
+    // A second row of controls made it reach the selection chip in a window
+    // that is low as well
+    await page.setViewportSize({ width: 960, height: 500 });
+    await toggleStatsPanel(page);
+    await activateReplay(page);
+    await page.locator("#replay-view-btn").click();
+
+    const play = (await page.locator("#replay-play-btn").boundingBox())!;
+    const chase = (await page.locator("#replay-chase-btn").boundingBox())!;
+    const exit = (await page.locator("#replay-exit-btn").boundingBox())!;
+    const chip = (await page.locator("#selection-chip").boundingBox())!;
+    const panel = (await page.locator("#replay-controls").boundingBox())!;
+    expect(chase.y).toBe(play.y);
+    expect(play.y).toBeGreaterThanOrEqual(exit.y + exit.height);
+    expect(panel.y).toBeGreaterThanOrEqual(chip.y + chip.height);
+  });
+
   test("replay button reflects the active state", async ({ page }) => {
     const replayBtn = page.locator("#replay-btn");
     await activateReplay(page);
@@ -207,6 +287,20 @@ test.describe("Replay", () => {
       true,
     );
     await expect(page.locator("#replay-live")).toHaveText("Replay playing");
+  });
+
+  test("Play answers the pointer as the other controls do", async ({
+    page,
+  }) => {
+    await activateReplay(page);
+    const play = page.locator("#replay-play-btn");
+    const filter = () =>
+      play.evaluate((element) => getComputedStyle(element).filter);
+    expect(await filter()).toBe("none");
+
+    await play.hover();
+
+    await expect.poll(filter).toBe("brightness(1.15)");
   });
 
   test("pauseReplay pauses animation and shows play button", async ({
@@ -312,6 +406,67 @@ test.describe("Replay", () => {
     expect(await page.evaluate(() => window.mapApp!.replayState.autoZoom)).toBe(
       false,
     );
+  });
+
+  test("auto-zoom keeps an aircraft that flies down the map above the panel", async ({
+    page,
+  }) => {
+    // The panel covers the lower half of a laptop's window
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await activateReplay(page);
+    // On the way, with the map turned so the flight heads down the screen
+    await page.evaluate(() => {
+      const app = window.mapApp!;
+      app.replayManager!.seekReplay(String(app.replayState.maxTime / 4));
+      app.map!.jumpTo({ bearing: (app.replayState.lastBearing ?? 0) + 180 });
+    });
+    await page.locator("#replay-autozoom-btn").click();
+
+    // The middle of the aircraft, and the top of the panel
+    const airplane = () =>
+      page.evaluate(() => {
+        const box = (selector: string) =>
+          document.querySelector(selector)!.getBoundingClientRect();
+        const { top, bottom } = box(".replay-airplane-root");
+        return {
+          y: (top + bottom) / 2,
+          panel: box("#replay-controls").top,
+        };
+      });
+    await expect
+      .poll(async () => {
+        const { y, panel } = await airplane();
+        return Math.abs(y - panel / 2);
+      })
+      .toBeLessThan(30);
+
+    await page.evaluate(() => {
+      const start = window.mapApp!.replayState.currentTime;
+      const seen = { lowest: -Infinity, flown: 0 };
+      Object.assign(window, { seen });
+      const look = () => {
+        const box = (selector: string) =>
+          document.querySelector(selector)!.getBoundingClientRect();
+        const { top, bottom } = box(".replay-airplane-root");
+        const below = (top + bottom) / 2 - box("#replay-controls").top;
+        seen.lowest = Math.max(seen.lowest, below);
+        seen.flown = window.mapApp!.replayState.currentTime - start;
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await playUntilProgress(page);
+    const seen = () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { seen: { lowest: number; flown: number } })
+            .seen,
+      );
+    // Four minutes of the flight, over 10 km or three times the visible map
+    await expect
+      .poll(async () => (await seen()).flown, { timeout: 30000 })
+      .toBeGreaterThan(240);
+    expect((await seen()).lowest).toBeLessThan(0);
   });
 
   test("the chase view stays off with reduced motion", async ({ page }) => {

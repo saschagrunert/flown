@@ -3,13 +3,14 @@
 # manual run on main) also builds the site, alongside the tests, and
 # publishes it to GitHub Pages, but only once every test job has passed. The
 # weekly run only repeats the security and secrets jobs, so a new advisory
-# for a pinned dependency or a leaked secret shows up without a push, runs
-# the real build of Your flights, which needs Pyodide from its CDN (the
-# pyodide job, which a push to main or a pull request runs too when it
-# changes the job's inputs), and
-# draws new examples for the property tests (the properties job); a manual
-# run does the last two as well. The checks job at the end is the one status
-# a ruleset on main requires (see there).
+# for a pinned dependency or a leaked secret shows up without a push (and in
+# the security job fails on a dated entry of pyproject.toml that is due for
+# removal), runs the real build of Your flights, which needs Pyodide from
+# its CDN (the pyodide job, which a push to main or a pull request runs too
+# when it changes the job's inputs), and draws new examples for the property
+# tests (the properties job); a manual run does the last two as well. The
+# checks job at the end is the one status a ruleset on main requires (see
+# there).
 #
 # Every job that runs Python installs from uv.lock with `uv sync --locked`,
 # which fails when the lock no longer matches pyproject.toml instead of
@@ -900,6 +901,13 @@ jobs:
           npm audit --json --package-lock-only --prefix "$base" > "$base/audit.json" || true
           npm audit --json --package-lock-only > "$RUNNER_TEMP/npm-audit.json" || true
           python scripts/new_advisories.py npm "$base/audit.json" "$RUNNER_TEMP/npm-audit.json"
+      # An exclude-newer-package entry goes stale on a day of the calendar,
+      # so the lint job only warns about it: as an error there it stopped
+      # every merge and deployment from that day on. Here it fails, where it
+      # gates nothing and is seen.
+      - name: Check for exclude-newer-package entries due for removal
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        run: python scripts/check_pins.py --strict-dates
 
   # The scan for secrets, which checks requires: a commit that carries one
   # must not merge, and must not be published. A job of its own rather than
@@ -1266,9 +1274,13 @@ jobs:
       # GitHub Pages derives the ETags from the modification times, which
       # upload-pages-artifact keeps in its tar; taken from the content, they
       # keep the browser caches of the files a deploy did not change.
+      # The repository variable FLOWN_ARGS adds options, --private say (see
+      # doc/hosting.md): unquoted, so the shell splits it into words, and
+      # through the environment, so it can be nothing but words.
       - name: Build the site
-        run: python -m flown "$FLOWN_INPUT_DIR" --output-dir site
+        run: python -m flown "$FLOWN_INPUT_DIR" --output-dir site $FLOWN_ARGS
         env:
+          FLOWN_ARGS: ${{ vars.FLOWN_ARGS }}
           FLOWN_REQUIRE_AIRPORT_DB: "1"
           FLOWN_REQUIRE_TERRAIN: "1"
           FLOWN_STABLE_MTIMES: "1"

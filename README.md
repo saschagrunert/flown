@@ -73,43 +73,65 @@ site.
 
 ## Requirements
 
-- Python 3.14 (see `.python-version`) and Node.js 26 or newer (see `.nvmrc`)
-- podman or docker for `make build`/`serve` (auto-detected, podman first)
-- To view the site: a current browser with ES modules, `fetch()` and WebGL 2,
-  and an HTTP server (`make serve`); the page does not work opened from disk
+What you need depends on what you want to do:
+
+- To look at your own flights: only a current browser. Open the
+  [live demo](https://saschagrunert.github.io/flown) and drop the files on it.
+- To build a site with `make`: git, make, and podman or docker (auto-detected,
+  podman first). The container image brings Python and Node.js along.
+- To build without containers, or to develop: Python 3.14 (see
+  `.python-version`) and Node.js 26 or newer (see `.nvmrc`), best with
+  [uv](https://docs.astral.sh/uv/) (see
+  [CONTRIBUTING.md](CONTRIBUTING.md#setup)). An older uv may not know that
+  release of Python: [Python usage](doc/usage.md#python-usage) says what to do
+- To view a built site: a current browser with ES modules, `fetch()` and WebGL
+  2, and an HTTP server (`make serve`); the page does not work opened from disk
+
+The pre-push hook of `make hooks`, which keeps real flight dates from being
+pushed, needs Python 3.14 or newer on the host, whichever way the site is built.
+
+On Windows, run the commands here in WSL (see
+[Windows](CONTRIBUTING.md#windows)); dropping your files on the demo needs no
+setup.
 
 ## Quick start
 
-Place your KML files in a `data/` directory in the repository root (the
-`Makefile` requires it to exist; in this repository it holds the published
-flights, see [Adding flights](doc/adding-flights.md)), then:
+In a clone of this repository, put your KML files into a directory of their own,
+together with an `aircraft.json` if you have one (see [KML files](#kml-files)),
+and build the site from it:
 
 ```bash
-# Build the container image and generate docs/ from data/
-make
+mkdir flights
+# Copy your KML files into flights/, then build the container image and
+# generate docs/ from them
+make INPUT_DIR=flights
 
 # Serve it over HTTP (does not rebuild)
 make serve
 # Then open http://127.0.0.1:8000/
 ```
 
+Plain `make` builds the flights of this repository from `data/`, as the live
+demo shows them. Files you add there end up in one site with those flights.
+
 The page loads its code as ES modules and its data with `fetch()`, so it has to
 be served over HTTP; opening `docs/index.html` from disk shows an empty map and,
 after a few seconds, a note that says how to serve it. The map is drawn with
 WebGL 2, which every current browser has; where it is missing or switched off,
 the page says so in place of the map. `make serve` only serves the existing
-`docs/` directory; run `make build` (or `make serve-build`) to regenerate it
-first. `docs/` is a local build output and is not committed: the published site
-is built from the sources in CI once all tests pass (see
+`docs/` directory; run `make build INPUT_DIR=flights` (or `make serve-build`
+with the same `INPUT_DIR`) to regenerate it first. `docs/` is a local build
+output and is not committed: the published site is built from the sources in CI
+once all tests pass (see
 [Your own site on GitHub Pages](doc/hosting.md#your-own-site-on-github-pages)).
 
 Your KML files are read and left alone, and nothing has to be stripped from them
 first (see [Privacy](#privacy)). To scrub the files themselves as well, pass
-`--obfuscate-inputs` or run `make obfuscate`; that rewrites them in place and
-cannot be undone, so keep a copy of the originals. `make obfuscate` runs on the
-host when `python` is Python 3.14: it needs nothing beyond its standard library,
-so nothing has to be installed for it. Without it, the target runs in the
-container image instead.
+`--obfuscate-inputs` or run `make obfuscate INPUT_DIR=flights`; that rewrites
+them in place and cannot be undone, so keep a copy of the originals.
+`make obfuscate` runs on the host when `python` is Python 3.14: it needs nothing
+beyond its standard library, so nothing has to be installed for it. Without it,
+the target runs in the container image instead.
 
 Without podman or docker, build the frontend and run the generator from the
 checkout (see [Python usage](doc/usage.md#python-usage)). The Makefile
@@ -135,7 +157,9 @@ named otherwise are still shown and counted, but belong to no aircraft. See
 ## Adding flights
 
 A new flight takes seven steps, each described in
-[Adding flights](doc/adding-flights.md):
+[Adding flights](doc/adding-flights.md). They are written for the flights of
+this repository in `data/`; your own go into a directory such as `flights/`,
+which every `make` command then needs to be told (`export INPUT_DIR=flights`):
 
 1. [Export the flight](doc/adding-flights.md#1-export-the-flight) as KML
 2. [Name the file and put it into `data/`](doc/adding-flights.md#2-name-the-file-and-put-it-into-data)

@@ -147,13 +147,45 @@ export function shownPathIds(
  * the selection, so nothing that read it asked the filter; share mode now
  * keeps the flights a filter hides (ui/filterManager.ts), and only its
  * chip and its link speak of them. The selection itself where the filter
- * shows all of it, as it does outside share mode.
+ * shows all of it, as it does outside share mode. The map asks it of the
+ * part of the selection it stresses (`selected`, see emphasis).
  */
-export function shownSelection(app: FilterState): ReadonlySet<number> {
-  const selected = app.selectedPathIds;
+export function shownSelection(
+  app: FilterState,
+  selected = app.selectedPathIds,
+): ReadonlySet<number> {
   const data = app.currentData;
   if (!data || selected.size === 0) return selected;
   const shown = shownPathIds(app, data);
   const kept = [...selected].filter((pathId) => shown.has(pathId));
   return kept.length === selected.size ? selected : new Set(kept);
+}
+
+/** The keys of the store `emphasis` is worked out from */
+interface EmphasisState {
+  readonly selectedPathIds: ReadonlySet<number>;
+  readonly isolateSelection: boolean;
+  readonly wrappedVisible: boolean;
+  readonly tourView: object | null;
+}
+
+/** One set for every answer without a selection: the layers compare sets */
+const NOTHING_SELECTED: ReadonlySet<number> = new Set();
+
+/**
+ * The selection the map stresses, and whether it draws that alone: the
+ * user's, but none in Wrapped, whose cards describe every flight of the
+ * filters, nor in the hotspot tour, which flies over the heat of them all.
+ * The tour of a share mode ranks the shared flights only, and keeps its
+ * look. Only what is drawn asks this; the selection itself stays as it is,
+ * and with it the chip, the statistics and the link.
+ */
+export function emphasis(app: EmphasisState): {
+  selected: ReadonlySet<number>;
+  isolate: boolean;
+} {
+  const isolate = app.isolateSelection;
+  return app.wrappedVisible || (app.tourView && !isolate)
+    ? { selected: NOTHING_SELECTED, isolate: false }
+    : { selected: app.selectedPathIds, isolate };
 }

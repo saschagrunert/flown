@@ -314,6 +314,44 @@ describe("opening and closing", () => {
     expect(panel().style.getPropertyValue("--search-top")).toBe("52px");
   });
 
+  it("lies over the box of the button where that looks like a field", () => {
+    const group = button().parentElement!;
+    group.className = "control-group";
+    const hint = document.createElement("span");
+    hint.className = "search-hint";
+    button().append(hint);
+    vi.spyOn(button(), "getBoundingClientRect").mockReturnValue({
+      top: 21,
+      right: 332,
+      width: 200,
+    } as DOMRect);
+    vi.spyOn(group, "getBoundingClientRect").mockReturnValue({
+      top: 20,
+      left: 20,
+      width: 325,
+    } as DOMRect);
+    const rects = vi
+      .spyOn(hint, "getClientRects")
+      .mockReturnValue([{}] as unknown as DOMRectList);
+
+    toggleSearch(asMapApp(app));
+
+    const style = panel().style;
+    expect(panel().classList.contains("is-over")).toBe(true);
+    expect(style.getPropertyValue("--search-left")).toBe("20px");
+    expect(style.getPropertyValue("--search-top")).toBe("20px");
+    expect(style.width).toBe("325px");
+
+    // Beside it again once the columns are plain, as the statistics open
+    rects.mockReturnValue([] as unknown as DOMRectList);
+    window.dispatchEvent(new Event("resize"));
+
+    expect(panel().classList.contains("is-over")).toBe(false);
+    expect(style.getPropertyValue("--search-left")).toBe("340px");
+    expect(style.getPropertyValue("--search-top")).toBe("21px");
+    expect(style.width).toBe("");
+  });
+
   it("spans the top of the map where the button is hidden", () => {
     document.getElementById("left-buttons")!.hidden = true;
 

@@ -4,37 +4,30 @@
  *
  * MapApp owns the map and its life: it creates the map and the handles of
  * its layers, starts the managers, runs the first load, dispatches clicks
- * on the map, fetches the lazy bundles as their controls are first used,
- * puts the view back on Reset view and takes everything down again in
- * `destroy()`. What it sets up once and then leaves to the store lives
- * next to it: the base style and its fallback (baseStyle.ts), the saved
- * state put back at start (ui/stateRestore.ts), the controls that follow
- * the store (ui/appChrome.ts) and what the app says when a lazy bundle
- * cannot be fetched (ui/lazyBundles.ts). The last three take the app as an
- * argument and use its public state only; what stays here is what needs
- * the app's private state.
+ * on the map, fetches the lazy bundles as their controls are first used
+ * and takes everything down again in `destroy()`. What needs none of its
+ * private state lives next to it: the base style, its fallback and its
+ * retries (baseStyle.ts, baseStyleLoader.ts), the saved state put back at
+ * start (ui/stateRestore.ts), the flights of a link brought into view
+ * (ui/linkedFlights.ts), the start view and Reset view (ui/startView.ts),
+ * whether the selection can be replayed
+ * (ui/replayButton.ts), the controls that follow the store
+ * (ui/appChrome.ts) and what the app says when a lazy bundle cannot be
+ * fetched (ui/lazyBundles.ts). Those in ui/ take the app as an argument and
+ * use its public state only. For Reset view and Replay the app keeps
+ * methods of one line, which the managers and the lazy bundles call.
  */
 
-import type {
-  LngLat,
-  LngLatBoundsLike,
-  MapMouseEvent,
-  MapTouchEvent,
-  PaddingOptions,
-  StyleSpecification,
-} from "maplibre-gl";
+import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import { AttributionControl, Map as MapLibreMap } from "./utils/maplibre";
 import { DataManager } from "./ui/dataManager";
 import type { StateManager } from "./ui/stateManager";
 import { LayerManager } from "./ui/layerManager";
 import { FilterManager } from "./ui/filterManager";
-import {
-  CONTROL_COLUMNS,
-  mapChromePadding,
-  PathSelection,
-} from "./ui/pathSelection";
+import { PathSelection } from "./ui/pathSelection";
 import { AirportManager } from "./ui/airportManager";
 import { MapOrientation } from "./ui/mapOrientation";
+import { pixelDistance } from "./ui/pathHover";
 
 import { UIToggles } from "./ui/uiToggles";
 import {
@@ -45,22 +38,14 @@ import { followSelectionHighlight } from "./ui/selectionHighlight";
 import { followHeatLegend } from "./ui/heatLegend";
 import { followStatsPanel } from "./ui/statsPanel";
 import type { MobileBar } from "./ui/mobileBar";
-import {
-  STILL_LOADING_MESSAGE,
-  bindActions,
-  failStart,
-  startFailure,
-} from "./ui/actions";
+import { bindActions, failStart, showLoading } from "./ui/actions";
 import { loadInitialData } from "./appInitializer";
 import { logError } from "./utils/logger";
 import { dismissToast, RELOAD_ACTION, showToast } from "./utils/toast";
-import { setUnavailableFor } from "./utils/buttonState";
 import { domCache } from "./utils/domCache";
 import { applyGradientTokens } from "./utils/colors";
 import { renderControlIcons } from "./utils/icons";
 import {
-  cssVar,
-  endGesture,
   DOUBLE_TAP_MS,
   followContextLoss,
   isOnMarker,
@@ -87,15 +72,9 @@ import {
   MAP_MAX_ZOOM,
   MAP_MIN_ZOOM,
 } from "./utils/constants";
-import {
-  addDataLayers,
-  setBaseStyle,
-  AirportLayerHandle,
-  MapLayerHandle,
-} from "./mapLayers";
+import { addDataLayers, AirportLayerHandle, MapLayerHandle } from "./mapLayers";
 import {
   AppStore,
-  createDefaultState,
   DEFAULT_AIRSPEED_RANGE,
   DEFAULT_ALTITUDE_RANGE,
   defineStoreAccessors,
@@ -107,6 +86,7 @@ import { siteData, type SiteData } from "./state/siteData";
 import { ReliefState } from "./ui/reliefState";
 import { watchScrollEnd, type ScrollEndWatcher } from "./utils/scrollFade";
 import {
+  loadedExtras,
   loadExtras,
   loadFeatures,
   loadLocal,
@@ -119,16 +99,10 @@ import type { LocalInfo } from "./services/localStore";
 import { LOCAL_FLIGHTS_KEY, wantsReopen } from "./state/localFlags";
 import { storedFlag } from "./utils/storedFlag";
 import { watchFileDrops } from "./ui/fileDropWatch";
-import {
-  BASE_STYLE_RETRY_MS,
-  BASE_STYLE_UNAVAILABLE_MESSAGE,
-  cartoStyleUrl,
-  cartoTransformRequest,
-  FALLBACK_STYLE,
-} from "./baseStyle";
+import { cartoTransformRequest, FALLBACK_STYLE } from "./baseStyle";
+import { followBaseStyle } from "./baseStyleLoader";
 import {
   CROSS_SECTION_UNAVAILABLE_MESSAGE,
-  featurePart,
   followSearchKey,
   loadLazyBundle,
   LOCAL_UNAVAILABLE_MESSAGE,
@@ -151,12 +125,9 @@ import {
   setupButtonSync,
   setupStatsRail,
 } from "./ui/appChrome";
-import { segmentsForPathIds } from "./calculations/statistics";
-import {
-  REPLAY_HIDDEN_MESSAGE,
-  REPLAY_PRECONDITION_MESSAGE,
-  REPLAY_TOO_MANY_MESSAGE,
-} from "./ui/replayButton";
+import { followLinkedFlights } from "./ui/linkedFlights";
+import { canReplay, replayHint } from "./ui/replayButton";
+import { StartView, startViewPadding } from "./ui/startView";
 import {
   datasetIndex,
   shownSelection,
@@ -184,6 +155,7 @@ import type {
   PathInfo,
   PathSegment,
   AppState,
+  CameraView,
 } from "./types";
 import { trustedHtml } from "./utils/trustedHtml";
 
@@ -194,6 +166,8 @@ export interface MapConfig {
   bounds: [[number, number], [number, number]];
   cartoApiKey?: string | undefined;
   dataDir: string;
+  /** The years with flights, ascending (see yearPreload.ts) */
+  years?: number[] | undefined;
   /** The day the site was built, "YYYY-MM-DD" in UTC */
   builtOn?: string | undefined;
   /** Short hash of the commit the site was built from, "" when unknown */
@@ -207,48 +181,11 @@ export interface MapConfig {
   generator?: string | undefined;
   /**
    * Where the data files come from when not from the site: the flights a
-   * visitor dropped, kept in the browser (ui/localFlights.ts)
+   * visitor dropped, kept in the browser (ui/localStart.ts)
    */
   dataSource?: Pick<DataLoaderOptions, "fetchJson" | "fetchBytes"> | undefined;
   /** What is known about those flights while the page shows them */
   localFlights?: LocalInfo | undefined;
-}
-
-/**
- * Room around the flights, beyond the panels over the map, when the view is
- * fitted to all of them (startViewPadding). The heat's glow reaches about
- * 18 pixels (HEATMAP_RADIUS_PX) past the outermost fix, and at 30 the edge
- * of the map cut it off at the farthest airport.
- */
-const START_VIEW_PADDING = 48;
-
-/**
- * The padding of a fit to the start view: clear of the control columns, as
- * a selection's fit is. A flat 48 pixels left the tracks at the left edge
- * under the left column on a narrow window. The columns alone: the legend
- * and the chip come and go with the data and the selection, and counted,
- * Reset view landed on another camera than the first visit had. On a
- * phone clear as well of the bar, by its height in the stylesheet: the
- * first view is fitted before the bar is on the page.
- */
-export function startViewPadding(
-  container: HTMLElement,
-): Required<PaddingOptions> {
-  // At overview width the search field is short. Use the fixed summary
-  // and the filters to measure the two sides, even with Layers collapsed.
-  const overview = document.querySelector(".flight-overview");
-  const wide = overview && getComputedStyle(overview).position === "fixed";
-  const padding = mapChromePadding(
-    { getContainer: () => container },
-    START_VIEW_PADDING,
-    wide ? ".flight-overview, #right-buttons" : CONTROL_COLUMNS,
-  );
-  if (wide)
-    padding.left = padding.right = Math.max(padding.left, padding.right);
-  // --mobile-bar-h stays a plain px value: a calc() would read as 0 here
-  if (isPhoneLayout())
-    padding.bottom += parseFloat(cssVar("--mobile-bar-h")) || 0;
-  return padding;
 }
 
 /** Delay before a Wrapped panel restored from state opens again */
@@ -316,18 +253,18 @@ export class MapApp {
   private readonly lifetime = new AbortController();
   /** Set while a click on Replay waits for the feature bundle */
   private pendingReplayToggle: Promise<void> | null = null;
-  /** The toggles of a lazy bundle a click waits for the bundle for */
-  private readonly pendingToggles = new Set<
+  /**
+   * The toggles of a lazy bundle a click waits for the bundle for. Wrapped
+   * reads them, whose press may be the later one (showWrapped in
+   * ui/actions.ts).
+   */
+  readonly pendingToggles = new Set<
     FeatureToggle | "toggleSearch" | "toggleLocalFlights"
   >();
   /** Files dropped on the page before the bundle of Your flights arrived */
   private readonly pendingDrops: (File | FileSystemEntry)[] = [];
-  /**
-   * Where the last fit to the start view takes the camera: the one of a
-   * first visit, measured as the map opens, then that of every Reset view.
-   * Undefined for a map that has no room to fit anything into.
-   */
-  private startCamera: ReturnType<MapLibreMap["cameraForBounds"]>;
+  /** The view a first visit opens on, which Reset view goes back to */
+  private readonly startView = new StartView(this);
   /** The map events setupEventHandlers() listens to, kept to remove them */
   private mapHandlers: {
     moveend?: (e: object) => void;
@@ -359,12 +296,6 @@ export class MapApp {
   );
   private resolveMapReady!: (map: MapLibreMap) => void;
   private rejectMapReady!: (reason: unknown) => void;
-  /** Where the request for the base style stands; "idle" before and between */
-  private baseStyle: "idle" | "loading" | "loaded" = "idle";
-  /** Whether the one timed retry of the base style has been spent */
-  private baseStyleRetried = false;
-  /** Whether its failure has been said, which happens once a page */
-  private baseStyleToast = false;
   /** Takes back `keepMarkerTapsFromZoom`, set with the map */
   private releaseMarkerTaps: (() => void) | null = null;
   /**
@@ -403,8 +334,17 @@ export class MapApp {
   // Saved state
   savedState: AppState | null;
   restoredYearFromState: boolean;
-  /** The year a first visit opens on: the newest one, see resolveYearSelection */
-  defaultYear = "all";
+  /**
+   * The year a first visit opens on: the newest one, see resolveYearSelection.
+   * Empty until the list of years has come, or failed to: the one the page
+   * ships with then.
+   */
+  defaultYear = "";
+  /**
+   * Whether the page shows all years for want of any year to name, which is
+   * no choice of the visitor's (see applyMetadata); a year picked since is
+   */
+  yearStandsIn = false;
 
   // Managers, created by initialize() and there from then on
   stateManager!: StateManager;
@@ -572,24 +512,28 @@ export class MapApp {
     restoreState(this);
     if (intro) {
       // The sender's flights, not the visitor's: their next visit without a
-      // link opens on their own (StateManager.visiting). Nor does the link
+      // link opens on their own (StateManager.visiting, which a reload has
+      // from the history's entry instead). Nor does the link
       // open the statistics the sender had open, which on a phone are a
       // sheet over the map the intro plays on.
       this.stateManager.visiting = true;
       delete this.savedState?.statsPanelVisible;
     }
     this.setupMap();
+    // The intro shows the flights of a link that plays one
+    const frameLinked = intro ? null : followLinkedFlights(this);
     this.initializeManagers();
     setupButtonSync(this);
     setupStatsRail(this);
 
     // The data goes into sources that only exist once the style has loaded.
-    // The files are preloaded by the template, so waiting here does not hold
-    // their download back, and the year the page ships with is decoded
-    // meanwhile if it is still the one to show: it waited for the style and
-    // the metadata, while its file had long arrived. Not another year, which
-    // the metadata may not have, nor over the flights a visitor dropped
-    // (dataSource), which have years of their own.
+    // The files are preloaded by the page (the year's by yearPreload.ts), so
+    // waiting here does not hold their download back, and the year the page
+    // ships with is decoded meanwhile if it is still the one to show: it
+    // waited for the style and the metadata, while its file had long
+    // arrived. Not another year, which the metadata may not have, nor over
+    // the flights a visitor dropped (dataSource), which have years of their
+    // own.
     if (shipped && yearSelect.value === shipped && !this.config.dataSource) {
       this.dataManager.preloadYear(shipped);
     }
@@ -656,7 +600,10 @@ export class MapApp {
         input.abort();
         f?.playShareIntro(this);
       });
-    else input.abort();
+    else {
+      input.abort();
+      frameLinked?.();
+    }
 
     // Restore wrapped panel state if it was open
     const state = this.savedState;
@@ -812,8 +759,8 @@ export class MapApp {
     followAttributionHeight(map, this.signal);
     this.map = map;
     // A first visit has just been fitted to it, and a saved view or a link
-    // may show the very same (see isReset)
-    this.measureStartView(map);
+    // may show the very same (see isStartView)
+    this.startView.measure(map);
     this.releaseMarkerTaps = keepMarkerTapsFromZoom(map);
 
     // Registered before anything can fail. Without a listener MapLibre
@@ -867,76 +814,12 @@ export class MapApp {
         for (const handle of this.layerHandles) handle.attach(map);
         this.resolveMapReady(map);
         // Only now: the swap carries over the layers that were just added
-        void this.loadBaseStyle();
-        window.addEventListener("online", this.retryBaseStyle, {
-          signal: this.signal,
-        });
+        followBaseStyle(map, this.config.cartoApiKey, this.signal);
       })
       // A layer the style refuses throws in here. `initialize` waits for
       // `mapReady`, so without this it would wait forever and the page would
       // show an empty map with no word of why.
       .catch((error: unknown) => this.rejectMapReady(error));
-  }
-
-  /**
-   * Ask for the base style again, as the browser comes back online or the
-   * Retry of its failure is pressed: a new network is worth a full round,
-   * timed retry and toast included, so a Retry that fails again says so
-   * rather than leaving the map dark without a word
-   */
-  private readonly retryBaseStyle = (): void => {
-    this.baseStyleRetried = false;
-    this.baseStyleToast = false;
-    void this.loadBaseStyle();
-  };
-
-  /**
-   * Fetch CARTO's style and put it under the flights, however late it
-   * answers: nothing waits for it, so there is no time limit to give up at.
-   * The app fetches it rather than the map, so that `destroy()` can abort
-   * the request and a failure is known to be this one. It is asked for a
-   * second time after BASE_STYLE_RETRY_MS and whenever the browser comes
-   * back online; until then the map stays on FALLBACK_STYLE.
-   *
-   * `setStyle` compares the new style with the one on the map and applies
-   * the difference. `withDataLayers` puts the app's sources and layers into
-   * the new style as they are, their data left out, so for them there is
-   * none: the sources keep their data and their tiles, the layers their
-   * filters, visibility and paint, and a `setData` that is on its way lands
-   * as if nothing happened (see setBaseStyle).
-   */
-  private async loadBaseStyle(): Promise<void> {
-    const map = this.map;
-    if (this.baseStyle !== "idle" || this.destroyed || !map) return;
-    this.baseStyle = "loading";
-    try {
-      const response = await fetch(cartoStyleUrl(this.config.cartoApiKey), {
-        signal: this.signal,
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const style = (await response.json()) as StyleSpecification;
-      // `destroy()` leaves the map as it is, also for an answer that was
-      // already being read when the request was aborted
-      if (this.destroyed) return;
-      this.baseStyle = "loaded";
-      setBaseStyle(map, style);
-      dismissToast(BASE_STYLE_UNAVAILABLE_MESSAGE);
-    } catch (error) {
-      if (this.destroyed) return;
-      this.baseStyle = "idle";
-      const message = error instanceof Error ? error.message : String(error);
-      logError(`Base map style failed to load: ${message}`);
-      if (!this.baseStyleToast) {
-        this.baseStyleToast = true;
-        showToast(BASE_STYLE_UNAVAILABLE_MESSAGE, "info", {
-          label: "Retry",
-          run: this.retryBaseStyle,
-        });
-      }
-      if (this.baseStyleRetried) return;
-      this.baseStyleRetried = true;
-      setTimeout(() => void this.loadBaseStyle(), BASE_STYLE_RETRY_MS);
-    }
   }
 
   /**
@@ -1026,164 +909,44 @@ export class MapApp {
     mount(isPhoneLayout());
   }
 
-  /**
-   * Go back to what a first visit shows: the newest year, every aircraft,
-   * the heatmap and the airports, nothing selected or shared, no
-   * cross-section, flat and north up over all the flights. It goes through
-   * the year filter, so the dropdowns, the loaded data and the store change
-   * together in one batch; the saved state and the link follow the store
-   * and the camera as ever. Out of reach during a replay, like the
-   * filters: the button is held (ONE_REPLAY_HELD_CONTROL_IDS) and the
-   * phone's bar steps aside.
-   */
-  async resetView(): Promise<void> {
-    // Like Share mode with nothing selected: unavailable, and a press says why
-    // (see syncResetButton)
-    if (!this.canResetView()) {
-      showToast(this.resetViewReason() ?? RESET_VIEW_DONE_MESSAGE);
-      return;
-    }
-    const defaults = createDefaultState();
-    const applied = await this.filterManager.filterByYear(
-      this.defaultYear,
-      () => {
-        // A filter change keeps the flights it still shows; this one is
-        // the start view, with nothing selected
-        for (const key of [...TOGGLE_KEYS, "selectedAircraft"] as const) {
-          this.store.set(key, defaults[key]);
-        }
-        // The one way to clear it; never held here, as a replay and the
-        // hotspot tour hold Reset view as well (ui/heldControls.ts)
-        this.pathSelection.clearSelection();
-      },
-    );
-    // A reset happens whole or not at all. Replaced by a newer filter
-    // change, the view is that change's now, camera included. Failed to
-    // load, the loader has said so and the store is untouched; resetting
-    // the rest over the old year would leave neither the view the visitor
-    // had nor the one asked for, while leaving it all as it was keeps the
-    // button available to try again.
-    if (!applied) return;
-    const section = featurePart(this, "crossSection");
-    if (section?.isOpen()) section.toggle();
-    else this.crossSectionLine = "";
-    // Measured first, as the fit itself does, and compared once it is over:
-    // the moves of its animation end in the camera it aims at.
-    const map = this.map;
-    if (!map) return;
-    endGesture(map);
-    map.fitBounds(this.measureStartView(map), {
-      padding: startViewPadding(map.getContainer()),
-      pitch: 0,
-    });
+  // Reset view (ui/startView.ts)
+
+  /** Go back to what a first visit shows; says why where it cannot */
+  resetView(): Promise<void> {
+    return this.startView.resetView();
   }
 
-  /** The bounds of the start view, and where a fit to them will end */
-  private measureStartView(map: MapLibreMap): LngLatBoundsLike {
-    const bounds = toBounds(this.config.bounds);
-    this.startCamera = map.cameraForBounds(bounds, {
-      padding: startViewPadding(map.getContainer()),
-    });
-    return bounds;
-  }
-
-  /**
-   * Whether Reset view can be pressed: once the first load is over, and
-   * while it would change something
-   */
+  /** Whether Reset view can be pressed */
   canResetView(): boolean {
-    return this.resetViewReason() === null;
+    return this.startView.canResetView();
   }
 
   /** Why Reset view cannot be pressed now; null when it can */
   resetViewReason(): string | null {
-    const failure = startFailure();
-    if (failure) return failure;
-    if (this.isInitializing) return STILL_LOADING_MESSAGE;
-    return this.isReset() ? RESET_VIEW_DONE_MESSAGE : null;
+    return this.startView.resetViewReason();
   }
 
-  /**
-   * Whether Reset view would change nothing: every key it sets has the
-   * value it sets, and the camera is where the last fit to the start view
-   * took it, north up and flat. The camera is compared within what a link
-   * rounds it to (state/urlState.ts), so a link to the start view, or a
-   * reload of it, still opens on it; a pan, a zoom, a turn or a tilt
-   * leaves it, and a resize or Wrapped's round trip does not. A page whose
-   * year failed to load is not what a first visit shows, so Reset view is
-   * the way to try again there.
-   */
+  /** Whether `view` is the one the start view was fitted to */
+  isStartView(view: CameraView): boolean {
+    return this.startView.isStartView(view);
+  }
+
+  /** Whether Reset view would change nothing */
   isReset(): boolean {
-    const map = this.map;
-    const start = this.startCamera;
-    if (!map || !start || !this.currentData) return false;
-    const defaults = createDefaultState();
-    const center = map.getCenter();
-    const target = start.center as LngLat;
-    return (
-      this.selectedYear === this.defaultYear &&
-      this.selectedAircraft === "all" &&
-      this.selectedPathIds.size === 0 &&
-      !this.crossSectionLine &&
-      !featurePart(this, "crossSection")?.isOpen() &&
-      TOGGLE_KEYS.every((key) => this[key] === defaults[key]) &&
-      Math.abs(center.lng - target.lng) + Math.abs(center.lat - target.lat) <
-        2e-6 &&
-      Math.abs(map.getZoom() - start.zoom!) < 0.01 &&
-      Math.abs(map.getBearing()) + Math.abs(map.getPitch()) < 0.2
-    );
+    return this.startView.isReset();
   }
 
-  /**
-   * Whether the current selection can be replayed: a flight with a segment
-   * timed after its start among the selected flights the filter shows
-   * (shownSelection). Replay runs from 0 to the latest segment time, so a
-   * flight whose times are all 0 (a single timed segment, or points logged
-   * at the same second) finished the moment it started and drew nothing.
-   * More than one, up to DAY_MAX_FLIGHTS, play one after another, those
-   * without times left out (ui/replayManager.ts). Share mode keeps the flights
-   * a filter hides, which the map does not draw: they are neither played
-   * nor counted.
-   */
+  /** Bring the control of Reset view, and the phone's row, into step */
+  readonly syncResetButton = (): void => this.startView.syncResetButton();
+
+  /** Whether the current selection can be replayed (ui/replayButton.ts) */
   canReplay(): boolean {
-    return (
-      shownSelection(this).size <= DAY_MAX_FLIGHTS && this.timedSelection()
-    );
+    return canReplay(this);
   }
 
-  /**
-   * Whether a flight of the selection has times to replay (canReplay): more
-   * than one, as the replay keeps it (ReplayManager.filterAndSortSegments)
-   */
-  private timedSelection(): boolean {
-    const segments = this.fullPathSegments;
-    const shown = shownSelection(this);
-    if (shown.size === 0 || !this.hasTimingData || !segments) return false;
-    const firstTimes = new Map<number, number>();
-    return segmentsForPathIds(segments, shown).some(
-      ({ path_id, time, end_time }) => {
-        if (time === undefined) return false;
-        if (end_time !== undefined && end_time > time) return true;
-        const first = firstTimes.get(path_id);
-        if (first === undefined) firstTimes.set(path_id, time);
-        return first !== undefined && time !== first;
-      },
-    );
-  }
-
-  /**
-   * Why the selection cannot be replayed (see canReplay), null if it can:
-   * no times at all before too many flights, which fewer would not mend.
-   * Shared flights the filter hides all, which share mode keeps, are said
-   * to be hidden, as the chip says, rather than to need picking.
-   */
+  /** Why the selection cannot be replayed, null if it can */
   replayHint(): string | null {
-    if (this.timedSelection()) {
-      return this.canReplay() ? null : REPLAY_TOO_MANY_MESSAGE;
-    }
-    return this.selectedPathIds.size > 0 && shownSelection(this).size === 0
-      ? REPLAY_HIDDEN_MESSAGE
-      : REPLAY_PRECONDITION_MESSAGE;
+    return replayHint(this);
   }
 
   /**
@@ -1201,7 +964,7 @@ export class MapApp {
       this.replayManager.toggleReplay();
       return;
     }
-    this.pendingReplayToggle ??= this.loadReplay()
+    this.pendingReplayToggle ??= showLoading("toggleReplay", this.loadReplay())
       .then((manager) => {
         this.pendingReplayToggle = null;
         if (this.destroyed || this.replayActive || this.wrappedVisible) return;
@@ -1229,7 +992,10 @@ export class MapApp {
     this.toggleFeature("toggleHotspotTour", TOUR_UNAVAILABLE_MESSAGE);
   }
 
-  /** As toggleLazily, the feature bundle's `name`, if `still` says so then */
+  /**
+   * As toggleLazily, the feature bundle's `name`. With `still` it is not a
+   * press but a restored state, and opens only if that says so then.
+   */
   private toggleFeature(
     name: FeatureToggle,
     unavailable: string,
@@ -1239,22 +1005,25 @@ export class MapApp {
       name,
       () => loadLazyBundle(loadFeatures, unavailable),
       (features) => (still?.() ?? true) && features[name](this),
+      !still,
     );
   }
 
   /**
    * Fetch a lazy bundle for the control `name` and run `toggle` with it,
-   * dropping a click on the same control while the bundle is on its way
+   * dropping a click on the same control while the bundle is on its way,
+   * which the control shows if it was `pressed`
    */
   private toggleLazily<T>(
     name: FeatureToggle | "toggleSearch" | "toggleLocalFlights",
     load: () => Promise<T | null>,
     toggle: (module: T) => void,
+    pressed = true,
   ): void {
     const pending = this.pendingToggles;
     if (pending.has(name)) return;
     pending.add(name);
-    load()
+    (pressed ? showLoading(name, load()) : load())
       .then((module) => {
         pending.delete(name);
         if (module && !this.destroyed) toggle(module);
@@ -1384,27 +1153,6 @@ export class MapApp {
   }
 
   /**
-   * Show Reset view unavailable while the page is what it would make of it,
-   * or still loading, the way Share mode and Replay are: aria-disabled, which
-   * the stylesheet dims, but still in the tab order. It runs for the keys
-   * Reset view sets, the data (a first visit's year is only known with it),
-   * the end of the first load and the end of every camera move, the fit's
-   * own included (see initializeManagers). A replay holds the button (see
-   * holdControls), and closing it runs this again, as the cross-section
-   * does as it opens and closes (it may be open without a line). The
-   * phone's open sheet reads its Reset view row again at the same moments.
-   */
-  readonly syncResetButton = (): void => {
-    if (this.replayActive) return;
-    const button = domCache.get("reset-view-btn");
-    if (button) {
-      // Dimmed, its tooltip says why, as Share mode's does
-      setUnavailableFor(button, this.resetViewReason());
-    }
-    this.mobileBar?.refreshSheet();
-  };
-
-  /**
    * Fade the bottom of a control column that has more below the fold.
    *
    * The columns are fixed, so in a window shorter than they are they scroll
@@ -1486,7 +1234,9 @@ export class MapApp {
     // Not for every frame of the replay's camera, which rests of its own
     // (see isReplayCameraMove)
     this.mapHandlers = {
-      moveend: (e) => {
+      moveend: (e: { originalEvent?: unknown }) => {
+        // The visitor's own move, not a fit or a flight of the app's
+        if (e.originalEvent) this.stateManager.unread = false;
         if (!isReplayCameraMove(e)) this.stateManager.scheduleSave();
       },
       zoomend: (e) => {
@@ -1547,6 +1297,7 @@ export class MapApp {
     if (hit === "stale") return;
     // From here on the click is acted on, and only then does it close what
     // a click on the map closes: an ignored click changes nothing at all
+    const closes = this.airportManager.isPopupOpen();
     this.airportManager.closePopup();
     if (hit) {
       this.layerManager.onPathClick(
@@ -1561,14 +1312,14 @@ export class MapApp {
     // flight by a few pixels, or one that read the heat cloud, threw away
     // the flights someone had put together. The chip's Clear clears.
     this.layerManager.closeSegmentPopup();
+    // One that put a popup away was for that
+    if (!closes) {
+      loadedExtras()?.hintAtPicking(this, e.point, pixelDistance);
+    }
   }
 }
 
 defineStoreAccessors(MapApp.prototype);
-
-/** Why Reset view is unavailable once the first load is over */
-export const RESET_VIEW_DONE_MESSAGE =
-  "Nothing to reset: the map shows the start view";
 
 /** Said in place of the map when initialization fails */
 export const INIT_ERROR_MESSAGE =
@@ -1630,6 +1381,9 @@ function opensSharedLink(): boolean {
  * shared link is to the site's flights, whoever follows it.
  */
 export async function startApp(config: MapConfig): Promise<MapApp> {
+  // Before the first wait: start.js takes a page without it for one whose
+  // app did not run, and Your flights are waited for ahead of the app
+  window.mapApp = undefined;
   const shared = opensSharedLink();
   // A shared link becomes the ordinary one before anything reads it: the
   // token is read here, its packing for Copy link is in the extras bundle

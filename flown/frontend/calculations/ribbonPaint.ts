@@ -1,23 +1,19 @@
 /**
  * The paint that lifts the ribbons of the 3D view: the expressions of the
  * bottom and the top of a ribbon from what its feature carries (see
- * ribbonProperties), and the same worked out here for the ribbon under the
- * pointer.
+ * ribbonProperties).
  */
 import type { ExpressionSpecification } from "maplibre-gl";
 import { FEET_TO_METERS } from "../utils/constants";
 import {
   EXAGGERATION_BY_LEVEL,
-  GROUND_LEVELS,
   groundKey,
-  heightOnReliefFt,
   LIFT_MAX_ZOOM,
   LIFT_STEP_FT,
   RELIEF_MAX_LEVEL,
   reliefLevel,
   STANDING_LEVELS,
 } from "./lift";
-import type { RibbonProperties } from "./ribbons";
 
 /**
  * By map zoom: the band of height a ribbon has, in metres, about three
@@ -35,24 +31,6 @@ const BAND_STOPS: readonly (readonly [zoom: number, bandM: number])[] = [
   [13, 28],
   [16, 6],
 ];
-
-/**
- * The feet a ribbon's feature is drawn above the relief under a tile of
- * the map zoom `zoom`, from its properties (see ribbonProperties), as the
- * paint has it
- */
-export function ribbonHeightFt(
-  properties: Partial<RibbonProperties>,
-  zoom: number,
-): number {
-  const { h = 0, l = reliefLevel(zoom) } = properties;
-  return heightOnReliefFt(
-    h,
-    GROUND_LEVELS.map((step) => properties[groundKey(step)] ?? 0),
-    l,
-    zoom,
-  );
-}
 
 /**
  * The feature state that gives the ribbons cut for another relief level

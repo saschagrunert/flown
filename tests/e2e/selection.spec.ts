@@ -12,6 +12,7 @@ import {
   togglePathSelection,
   toggleStatsPanel,
   waitForAircraftFilter,
+  toastMessage,
   waitForAppReady,
   waitForPathData,
 } from "./helpers";
@@ -165,13 +166,55 @@ test.describe("Path Selection", () => {
     }
   }
 
+  /** Share three flights and hide one with the filter: the longest count */
+  async function shareWithOneHidden(page: Page): Promise<void> {
+    const aircraft = await page.evaluate(() => {
+      const app = window.mapApp!;
+      const byAircraft = new Map<string, number[]>();
+      for (const path of app.fullPathInfo!) {
+        const registration = path.aircraft_registration;
+        if (!registration) continue;
+        byAircraft.set(registration, [
+          ...(byAircraft.get(registration) ?? []),
+          path.id,
+        ]);
+      }
+      const fleet = [...byAircraft].sort((a, b) => b[1].length - a[1].length);
+      const [busiest, other] = fleet;
+      for (const pathId of [...busiest![1].slice(0, 2), other![1][0]!]) {
+        app.pathSelection.togglePathSelection(pathId);
+      }
+      return busiest![0];
+    });
+    await page.locator("#selection-share-btn").click();
+    await setAircraftFilter(page, aircraft);
+    await waitForAircraftFilter(page, aircraft);
+    await expect(page.locator("#selection-chip-count")).toHaveText(
+      "Sharing 3 flights, 1 hidden by the filter",
+    );
+  }
+
+  /** The count of the selection chip is not cut short with an ellipsis */
+  async function expectCountInFull(page: Page): Promise<void> {
+    await expect
+      .poll(() =>
+        page
+          .locator("#selection-chip-count")
+          .evaluate((count) => count.scrollWidth - count.clientWidth),
+      )
+      .toBeLessThanOrEqual(0);
+  }
+
   for (const [width, rail] of [
+    [1320, true],
     [1280, true],
     [1024, true],
+    [1054, true],
     [960, true],
     [768, true],
     // The wide layout, which a selection keeps: the chip stands between
     // the search box and the filters
+    [1320, false],
     [1050, false],
   ] as const) {
     test(`${rail ? "beside the statistics " : ""}the selection chip stands clear of the columns at ${width} px`, async ({
@@ -185,44 +228,60 @@ test.describe("Path Selection", () => {
       await expectChipClear(page, "a flight selected");
 
       // Its longest text: share mode with a flight the filter hides, which
-      // ran over the filters at 960 and 1024 px, and below 820 px
+      // ran over the filters at 1054 px, and below 900 px
       await page.locator("#selection-clear-btn").click();
-      const aircraft = await page.evaluate(() => {
-        const app = window.mapApp!;
-        const byAircraft = new Map<string, number[]>();
-        for (const path of app.fullPathInfo!) {
-          const registration = path.aircraft_registration;
-          if (!registration) continue;
-          byAircraft.set(registration, [
-            ...(byAircraft.get(registration) ?? []),
-            path.id,
-          ]);
-        }
-        const fleet = [...byAircraft].sort((a, b) => b[1].length - a[1].length);
-        const [busiest, other] = fleet;
-        for (const pathId of [...busiest![1].slice(0, 2), other![1][0]!]) {
-          app.pathSelection.togglePathSelection(pathId);
-        }
-        return busiest![0];
-      });
-      await page.locator("#selection-share-btn").click();
-      await setAircraftFilter(page, aircraft);
-      await waitForAircraftFilter(page, aircraft);
-      await expect(page.locator("#selection-chip-count")).toHaveText(
-        "Sharing 3 flights, 1 hidden by the filter",
-      );
+      await shareWithOneHidden(page);
       await expectChipClear(page, "three flights shared, one hidden");
+      await expectCountInFull(page);
 
-      // Under the filters the count is cut short before the right
-      // column's icons, however long it is
-      if (width < 960) {
+      // Under the filters the count wraps before the right column's icons,
+      // however long it is; between the columns it is cut short
+      if (width < 1054) {
         await page.locator("#selection-chip-count").evaluate((count) => {
           count.textContent = "12345 flights, 12345 not in 2024";
         });
         await expectChipClear(page, "a count too long for the map");
+        if (rail) await expectCountInFull(page);
       }
     });
   }
+
+  test.describe("With a finger", () => {
+    test.use({ hasTouch: true });
+
+    for (const width of [768, 834, 1054]) {
+      test(`beside the statistics the shared flights are counted in full at ${width} px`, async ({
+        page,
+      }) => {
+        // Four 44 px buttons left the count "3 f…" at 768 px and "3 flights,
+        // 1 …" up to 834 px, and ran over the filters at 1054 px
+        await page.setViewportSize({ width, height: 1024 });
+        await toggleStatsPanel(page);
+        await shareWithOneHidden(page);
+
+        await expectChipClear(page, "three flights shared, one hidden");
+        await expectCountInFull(page);
+        // The chip gives up its Replay for that; the column's is there
+        await expect(page.locator("#selection-replay-btn")).toBeHidden();
+        await expect(page.locator("#replay-btn")).toBeVisible();
+      });
+    }
+  });
+
+  test("the chip replays the selection, not every flight", async ({ page }) => {
+    // The one button with the word stood below the selection's figures and
+    // played every flight of the filter
+    await selectPathForReplay(page);
+    const chipReplay = page.locator("#selection-replay-btn");
+    await expect(chipReplay).toBeVisible();
+    await expect(chipReplay).toHaveText("Replay");
+
+    await chipReplay.click();
+
+    await expect(page.locator("#replay-controls")).toBeVisible();
+    await expect(page.locator("#replay-all-controls")).toBeHidden();
+    await expect(chipReplay).toBeHidden();
+  });
 
   test("deselecting all paths marks the replay button unavailable", async ({
     page,
@@ -320,6 +379,19 @@ test.describe("Path Selection", () => {
     );
 
     expect(await selectedCount(page)).toBe(1);
+  });
+
+  test("clicking a flight over the heat alone says how flights are picked", async ({
+    page,
+  }) => {
+    const pos = (await findSegmentFarFromAirports(page))!;
+    const hint = toastMessage(page, "Turn on Altitude to pick flights");
+    // The hint comes with the extras bundle, once the page had a moment
+    await expect(async () => {
+      await page.locator("#map").click({ position: { x: pos.x, y: pos.y } });
+      await expect(hint).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 15000 });
+    expect(await selectedCount(page)).toBe(0);
   });
 
   test("clicking airport marker selects associated paths", async ({ page }) => {
@@ -476,6 +548,20 @@ test.describe("Share Mode", () => {
     );
     await expect(isolateBtn.locator("svg.icon")).toHaveCount(1);
     await expect(isolateBtn.locator(".control-label")).toHaveText("Share mode");
+  });
+
+  test("pressing it with nothing selected opens the list to pick flights in", async ({
+    page,
+  }) => {
+    // Dimmed, yet it takes a press; Playwright's click waits for enabled
+    await page.locator("#isolate-btn").press("Enter");
+    // Over the heat alone, no flight can be picked on the map
+    await expect(
+      toastMessage(page, "Select flights to share: tick one under Flights"),
+    ).toBeVisible();
+    await expect(
+      page.locator("#flight-list-panel tbody tr").first(),
+    ).toBeVisible();
   });
 
   test("share mode button becomes active when a path is selected", async ({

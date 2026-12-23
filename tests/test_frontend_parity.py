@@ -111,6 +111,9 @@ def _ts_constant(relative, name):
         ("state/urlState.ts", "STATE_SCHEMA_VERSION", previews.STATE_SCHEMA_VERSION),
         # The previews colour their heat as the heat cloud does
         ("ui/heatCloudShaders.ts", "CLOUD_COLOUR", previews.CLOUD_COLOUR),
+        # and count a stretch without a usable time at the same cruise, which
+        # the cloud's CLOUD_REFERENCE_SPEED_MS is set to
+        ("calculations/heatLines.ts", "CRUISE_SPEED_MS", previews.REFERENCE_SPEED_MS),
         # Your flights refuses a file the build in the page would skip
         ("ui/localMessages.ts", "MAX_FILE_BYTES", browser.MAX_KML_BYTES),
         # and keeps no more in all than the build reads once they are unpacked
@@ -181,3 +184,24 @@ def test_the_worker_gives_the_tile_host_up_on_the_same_answers():
     assert match, "SERVER_ERRORS not found in services/localTiles.ts"
     codes = {int(code) for code in match.group(1).split(",")}
     assert codes == fetch_module._RETRIED_HTTP_CODES
+
+
+def test_the_browser_builds_with_the_python_of_the_site():
+    """Pyodide runs the minor release of .python-version, by its own patch
+    releases, and the guide to a new Pyodide says so with today's versions."""
+    root = FRONTEND.parent.parent
+    python = (root / ".python-version").read_text(encoding="utf-8").strip()
+    minor = ".".join(python.split(".")[:2])
+    worker = (FRONTEND / "services" / "localWorker.ts").read_text(encoding="utf-8")
+    match = re.search(r'\bconst PYODIDE_VERSION = "([^"]+)";', worker)
+    assert match, "PYODIDE_VERSION not found in services/localWorker.ts"
+    pyodide = match.group(1)
+    # 314 for Python 3.14
+    assert pyodide.split(".")[0] == minor.replace(".", "")
+
+    guide = (root / "doc" / "development" / "frontend.md").read_text(encoding="utf-8")
+    guide = " ".join(guide.split())
+    assert (
+        f"the minor version of Python that `.python-version` names ({minor};" in guide
+    )
+    assert f"(`{pyodide}` runs Python {minor})" in guide

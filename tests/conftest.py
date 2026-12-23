@@ -387,3 +387,16 @@ def package_imports(*modules):
                     else [alias.name for alias in node.names]
                 )
     return {module for module in seen if (package / f"{module}.py").is_file()}
+
+
+@pytest.fixture(autouse=True)
+def _log_to_stdout():
+    """Put the log back on stdout after a test that ran ``--list``.
+
+    The command line moves it to stderr for the process, and the tests run in
+    a random order: the next one to read the log found nothing on stdout.
+    """
+    from flown.logger import set_info_stream
+
+    yield
+    set_info_stream("stdout")

@@ -36,7 +36,7 @@
  */
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { MapApp } from "../mapApp";
-import type { UserMapView } from "./wrappedManager";
+import type { CameraView, TourView } from "../types";
 import { datasetIndex } from "../calculations/datasetIndex";
 import {
   findHotspots,
@@ -75,7 +75,7 @@ import {
 import { crossSectionOpen, toggleCrossSection } from "./crossSection";
 import { nameButton } from "./crossSectionElements";
 import { returnToView, userView } from "./replayState";
-import { followPanelHeight } from "./replayManager";
+import { followPanelHeight } from "./panelHeight";
 import { featurePart } from "./lazyBundles";
 
 /** How long the camera flies from one place to the next, in ms */
@@ -139,17 +139,6 @@ const HELD_CONTROL_IDS = [
   "search-btn",
   "local-flights-btn",
 ];
-
-/**
- * The view the tour started from, which it goes back to and the state
- * manager saves while it runs: Wrapped's and the heatmap switch
- */
-export interface TourView extends UserMapView {
-  heatmapVisible: boolean;
-}
-
-/** Where the camera of a view is */
-type TourCamera = Pick<UserMapView, "center" | "zoom" | "bearing" | "pitch">;
 
 /** A place of the tour, as it is shown */
 interface TourStop {
@@ -567,7 +556,7 @@ export function createHotspotTour(app: MapApp): HotspotTour {
     }
     if (how === "return") {
       const { center, zoom, bearing, pitch } = saved;
-      const returning: TourCamera = { center, zoom, bearing, pitch };
+      const returning: CameraView = { center, zoom, bearing, pitch };
       // Not a scripted move: the app follows it as it comes to rest
       const view = {
         ...returning,

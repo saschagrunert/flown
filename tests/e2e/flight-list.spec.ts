@@ -8,6 +8,7 @@ import {
   expectNoA11yViolations,
   gotoApp,
   knownYears,
+  setYearFilter,
   toggleStatsPanel,
 } from "./helpers";
 
@@ -71,6 +72,83 @@ test.describe("Flight list", () => {
     await page.locator("#stats-tab").click();
     await expect(page.locator("#stats-panel .stats-body")).toBeVisible();
     await expect(panel).toBeHidden();
+  });
+
+  // The last columns stood outside the rail, with nothing to say it scrolls
+  for (const [pointer, use] of [
+    ["mouse", {}],
+    ["finger", { hasTouch: true, isMobile: true }],
+  ] as const) {
+    test.describe(`with a ${pointer}`, () => {
+      test.use({ viewport: { width: 820, height: 1180 }, ...use });
+
+      test("every column fits the rail, for one year and for all", async ({
+        page,
+      }) => {
+        const panel = await openFlightList(page);
+        const scroller = panel.locator(".flights-scroll");
+        const overflow = (): Promise<number> =>
+          scroller.evaluate((el) => el.scrollWidth - el.clientWidth);
+        await page.evaluate(() => document.fonts.ready);
+        expect(await overflow(), "all years").toBeLessThanOrEqual(0);
+        await panel.locator('th[data-sort="landings"] button').click();
+        expect(
+          await overflow(),
+          "sorted by the last column",
+        ).toBeLessThanOrEqual(0);
+
+        const [year] = await knownYears(page);
+        await setYearFilter(page, year!);
+        await expect(panel.locator(".flights-table")).toHaveClass(/one-year/);
+        expect(await overflow(), "one year").toBeLessThanOrEqual(0);
+
+        if (pointer === "finger") {
+          const sort = panel.locator('th[data-sort="time"] button');
+          const { height } = (await sort.boundingBox())!;
+          expect(height, "a sort button to tap").toBeGreaterThanOrEqual(44);
+        }
+      });
+    });
+  }
+
+  test("a row that takes focus is not under the head", async ({ page }) => {
+    const panel = await openFlightList(page);
+    const button = panel.locator("tbody .flight-btn").nth(35);
+    await button.scrollIntoViewIfNeeded();
+    await button.focus();
+
+    // Up past what the rail shows: the list scrolls for each row then
+    const covered: string[] = [];
+    for (let i = 0; i < 70; i++) {
+      await page.keyboard.press("Shift+Tab");
+      const row = await page.evaluate(() => {
+        const head = document.querySelector(".flights-table thead th")!;
+        const focused = document.activeElement!;
+        return focused.getBoundingClientRect().top <
+          head.getBoundingClientRect().bottom
+          ? focused.closest("tr")!.textContent
+          : null;
+      });
+      if (row !== null) covered.push(row);
+    }
+    expect(covered).toEqual([]);
+  });
+
+  test.describe("in a window as short as a page zoomed far in", () => {
+    test.use({ viewport: { width: 455, height: 215 } });
+
+    test("the rows can be reached", async ({ page }) => {
+      const panel = await openFlightList(page);
+
+      // Its head and its search took the height, and the head the click
+      const flight = panel.locator("tbody .flight-btn").nth(8);
+      await flight.click();
+
+      await expect(page.locator("#selection-chip-count")).toHaveText(
+        "1 flight selected",
+      );
+      await expect(flight).toHaveAttribute("aria-pressed", "true");
+    });
   });
 
   test("the tabs follow the arrow keys", async ({ page }) => {

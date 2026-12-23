@@ -55,7 +55,6 @@ from .export_pipeline import (
 from .export_writers import (
     export_airports_data,
     export_metadata,
-    exported_airport_names,
 )
 from .helpers import nan_to_none
 from .landings import detect_landings, log_landings
@@ -293,7 +292,6 @@ def process_year_chunk(
     path_ids: Sequence[int | None],
     output_dir: str,
     index: int = 0,
-    airport_names: frozenset[str] | None = None,
     path_elevations: Sequence[PointElevations | None] | None = None,
     path_landings: Sequence[FlightLandings | None] | None = None,
     smoothed: bool = False,
@@ -301,8 +299,7 @@ def process_year_chunk(
     """Export a chunk of a year's paths into JSON fragments.
 
     ``path_ids`` holds the id of each path, None for the paths that are not
-    exported (see ``assign_path_ids``). ``airport_names`` are the exported
-    airport markers (see ``export_pipeline.build_path_info``).
+    exported (see ``assign_path_ids``).
     ``path_elevations`` holds the ground under the points of each path, in
     their order (see ``terrain.sample_path_elevations``), None for a path
     without; a path gets a ground column when they cover every row of it.
@@ -348,9 +345,7 @@ def process_year_chunk(
             start, rows, end_time = process_path_segments(
                 drawn, path_duration(metadata)
             )
-            info = build_path_info(
-                drawn, metadata, path_id, year, airport_names, landings
-            )
+            info = build_path_info(drawn, metadata, path_id, year, landings)
 
             if end_time is not None:
                 info["end_time"] = end_time
@@ -637,7 +632,6 @@ type _ChunkArguments = tuple[
     list[int | None],
     str,
     int,
-    frozenset[str] | None,
     list[PointElevations | None],
     list[FlightLandings | None],
     bool,
@@ -651,7 +645,6 @@ class _ChunkJob:
     all_path_groups: FlightPathGroup
     all_path_metadata: list[PathMetadata]
     output_dir: str
-    airport_names: frozenset[str] | None
     #: The chunk indices of every year, for the file names and the cleanup
     parts_per_year: dict[int, list[int]]
     #: Whether the paths are smoothed already (see ``process_year_chunk``)
@@ -666,7 +659,6 @@ class _ChunkJob:
             plan.path_ids,
             self.output_dir,
             plan.index,
-            self.airport_names,
             plan.elevations,
             plan.landings,
             self.smoothed,
@@ -780,7 +772,6 @@ def _export_chunks(
     all_path_metadata: list[PathMetadata],
     output_dir: str,
     max_workers: int,
-    airport_names: frozenset[str] | None = None,
     smoothed: bool = False,
 ) -> list[YearExportResult]:
     """Run the chunks (in a process pool when there are several) and assemble
@@ -793,7 +784,6 @@ def _export_chunks(
         all_path_groups,
         all_path_metadata,
         output_dir,
-        airport_names,
         parts_per_year,
         smoothed,
     )
@@ -913,7 +903,6 @@ def export_all_data(
         all_path_metadata,
         str(output_path),
         max_workers,
-        exported_airport_names(unique_airports),
         smoothed is not None,
     )
 

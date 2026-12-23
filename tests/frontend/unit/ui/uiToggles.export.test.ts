@@ -369,6 +369,20 @@ describe("UIToggles export and share", () => {
       expect(toJpeg).toHaveBeenCalledTimes(1);
     });
 
+    it("captures the map from its own corner, wherever the page has it", async () => {
+      // Beside the statistics panel the map starts a panel in, and its clone
+      // kept that: empty on the left of the image and cut off on the right
+      const toJpeg = installHtmlToImage();
+
+      uiToggles.exportMap();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(toJpeg).toHaveBeenCalledWith(
+        el("map"),
+        expect.objectContaining({ style: { inset: "0" } }),
+      );
+    });
+
     it("waits for the tiles and the heat on their way before it captures", async () => {
       // It captured the map with gaps, or the heat of the year before
       const toJpeg = installHtmlToImage();
@@ -477,6 +491,36 @@ describe("UIToggles export and share", () => {
         await result;
         expect(fillText.mock.calls.map((call) => call[0])).toContain("37");
         expect(clickedLink().download).toBe("flown_2026_poster.jpg");
+      });
+
+      it.each([
+        ["all", "2026", "flown_2026_poster.jpg"],
+        ["D-EAGJ", "2026 · D-EAGJ", "flown_2026_D-EAGJ_poster.jpg"],
+        // A flight of the visitor's own can say anything
+        ["../A b", "2026 · ../A b", "flown_2026_-A-b_poster.jpg"],
+      ])(
+        "names the aircraft the figures are of, in the title and the file: %s",
+        async (aircraft, title, file) => {
+          app.selectedAircraft = aircraft;
+          await exportPoster(
+            asMapApp(app),
+            Date.now(),
+            new AbortController().signal,
+          );
+          expect(fillText.mock.calls.map(([text]) => text)).toContain(title);
+          expect(clickedLink().download).toBe(file);
+        },
+      );
+
+      it("keeps the gap between a figure and its unit", async () => {
+        document.querySelector("#wrapped-stats .stat-value")!.innerHTML =
+          '36<span class="stat-unit">h</span> 37<span class="stat-unit">m</span>';
+        await exportPoster(
+          asMapApp(app),
+          Date.now(),
+          new AbortController().signal,
+        );
+        expect(fillText.mock.calls.map(([t]) => t)).toContain("36 h 37 m");
       });
 
       it("counts time spent loading extras against the phone share deadline", async () => {
@@ -1267,6 +1311,24 @@ describe("UIToggles export and share", () => {
       expect(url.searchParams.get("i")).toBe("1");
       // Nor debugging for whoever opens it
       expect(url.searchParams.has("debug")).toBe(false);
+    });
+
+    it("copies the long link of a selection the address has no room for", async () => {
+      // StateManager.updateUrl left it out there
+      window.history.replaceState(null, "", "/?y=2025");
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      defineNavigatorProperty("clipboard", { writeText });
+      app.isolateSelection = false;
+      app.stateManager.flush.mockReturnValue({
+        ...sharedState(false),
+        isolateSelection: false,
+        selectedPathIds: [365, 69],
+        selectedAircraft: "x".repeat(300),
+      });
+
+      await uiToggles.shareLink();
+
+      expect(writeText.mock.calls[0]![0]).toContain("&p=a5,1x&sv=4");
     });
 
     it("hands on the long link without debug or the fragment", async () => {

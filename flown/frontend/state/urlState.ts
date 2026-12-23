@@ -3,7 +3,7 @@
  * Handles encoding/decoding application state to/from URL parameters
  */
 
-import type { AppState } from "../types";
+import type { AppState, SavedState } from "../types";
 import { MAX_ZOOM, MIN_ZOOM } from "../utils/constants";
 import { toMapBearing, toMapCenter, toMapPitch } from "../utils/geometry";
 import {
@@ -53,6 +53,14 @@ const PATH_ID_LIMIT = 2 ** PATH_ID_BITS;
 export const MAX_SELECTED_PATH_IDS = 10_000;
 
 /**
+ * The most characters the address bar's query takes, which a selection of
+ * some 650 flights fills. Many servers refuse a request whose first line
+ * is longer than 8 KB, and a reload got their error page instead of the
+ * map: a larger selection is in the history's entry alone (EntryState).
+ */
+export const MAX_QUERY_LENGTH = 6000;
+
+/**
  * Whether a saved selection was written by a version this build can read.
  * Used for the URL and for the localStorage copy alike.
  */
@@ -94,8 +102,13 @@ export function isSectionLine(text: unknown): text is string {
   );
 }
 
-/** The link's `v` string of a first visit, which a link leaves out */
-const INITIAL_VISIBILITY = visibilityString(initialToggles());
+/**
+ * The link's `v` string of a first visit, which a link leaves out. Marked
+ * pure, or yearPreload.ts would carry the table of the toggles for it.
+ */
+const INITIAL_VISIBILITY = /* @__PURE__ */ visibilityString(
+  /* @__PURE__ */ initialToggles(),
+);
 
 /**
  * The `v` string of a state: a "1" or "0" per slot of the toggles that have
@@ -234,18 +247,42 @@ export const SHARE_INTRO_PARAM = "i";
 export const SHARE_TOKEN_PARAM = "c";
 
 /**
+ * What the page keeps with its entry in the browser's history, next to the
+ * address: a reload, a tab the browser brings back and Back all read it,
+ * while a new visit starts without one
+ */
+export interface EntryState {
+  /** The page shares a sender's flights (StateManager.visiting) */
+  visiting?: boolean;
+  /** Its link could not be read (StateManager.unread) */
+  unread?: boolean;
+  /** The whole state, once the address has no room for its selection */
+  state?: SavedState | undefined;
+}
+
+/** The state of the history's entry the page is at */
+export function entryState(): EntryState {
+  return (history.state ?? {}) as EntryState;
+}
+
+/**
  * Whether the page was opened from a link with the intro of its shared
  * flights (SHARE_INTRO_PARAM), which is taken off the address bar there and
  * then: the intro plays once, whether it plays to the end, is skipped or
  * cannot play at all, and a reload, a link copied from the address bar and
  * the saved state never carry it. The saves of the state cannot put it
- * back either, as encodeStateToUrl writes a link anew from the state.
+ * back either, as encodeStateToUrl writes a link anew from the state. The
+ * history's entry keeps that the flights are the sender's, from here on: a
+ * reload before the first save would not know it either.
  */
 export function takeShareIntro(): boolean {
   const params = new URLSearchParams(window.location.search);
   const marked = params.has(SHARE_INTRO_PARAM);
   params.delete(SHARE_INTRO_PARAM);
-  if (marked) history.replaceState(history.state, "", "?" + params.toString());
+  if (marked) {
+    const entry: EntryState = { visiting: true };
+    history.replaceState(entry, "", "?" + params.toString());
+  }
   return marked;
 }
 
@@ -315,5 +352,13 @@ export function encodeStateToUrl(state: AppState): string {
   }
   if (state.crossSectionLine) params.set("x", state.crossSectionLine);
 
-  return params.toString();
+  return withCommas(params.toString());
+}
+
+/**
+ * A link with its commas as they are, which reads the same: written `%2C`,
+ * as URLSearchParams does, they took 2 of the 11 characters of a flight
+ */
+export function withCommas(link: string): string {
+  return link.replaceAll("%2C", ",");
 }

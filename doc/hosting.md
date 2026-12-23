@@ -11,8 +11,31 @@ any other host.
 
 The `test` workflow builds the site from `data/`, or from the directory the
 repository variable `FLOWN_INPUT_DIR` names, and publishes it to GitHub Pages on
-every push to `main`, once every test has passed. To get the same for your own
-flights:
+every push to `main`, once every test has passed.
+
+Before you publish, know what becomes public, as a push cannot be taken back:
+
+- **Where the aircraft is parked.** The site and the committed KML files show
+  where each flight starts and ends to within a few metres. Obfuscating the
+  files removes dates, not positions, and `--trim-ends` hides nothing while the
+  KML files are public (see [Privacy](privacy.md#what-reaches-the-site)).
+- **When you flew, about.** A public repository dates every flight to the day it
+  was pushed, however well the files are obfuscated. Push flights in batches,
+  some time after the last of them (see
+  [Privacy](privacy.md#what-the-site-carries)).
+- **Non-commercial imagery.** The satellite layer is licensed for non-commercial
+  use only, which matters to a flying school or a charter company (see
+  [Satellite imagery](output.md#satellite-imagery)).
+
+If you cannot accept one of the first two, keep the KML files out of any public
+repository: leave them in a directory outside the checkout, build the site on
+your own machine without the ends of the flights
+(`make build INPUT_DIR="$HOME/flights" FLOWN_ARGS="--trim-ends 300"`, or
+`python -m flown ~/flights --trim-ends 300 --output-dir docs`) and upload the
+output to [any static host](#any-static-host). The site carries the day it was
+built, so build it some time after the last flight as well.
+
+To publish your own flights from a copy of the repository:
 
 1. Fork the repository on GitHub (or create a repository from a clone of it).
 2. Enable the workflows: GitHub turns them off in a fork until you confirm them
@@ -29,8 +52,9 @@ flights:
    push adds, wherever they are, so `flights/` is covered as well as `data/`.
    `.gitignore` keeps every other KML file out of `git add`; a directory with
    another name needs a `!/name/**/*.[kK][mM][lL]` line of its own there. Your
-   files may sit in subdirectories. Leave `data/` as it is: an update from this
-   repository changes it (see below).
+   files may sit in subdirectories, named after a year if you like but not after
+   a day or a month. Leave `data/` as it is: an update from this repository
+   changes it (see below).
 5. Add the repository variable `FLOWN_INPUT_DIR` (Settings > Secrets and
    variables > Actions > Variables) with the directory of your flights
    (`flights`), which the workflow builds the site from in place of `data/`.
@@ -111,11 +135,12 @@ be served at its files rather than rewritten. It needs HTTP: opened from disk it
 shows an empty map (see the [README](../README.md#quick-start)), and the map
 needs WebGL 2 in the browser.
 
-The page keeps its saved state (the year, the view, the selection and the
-switches) in the browser's localStorage under a key that names the directory the
-page is served from, so two copies of the site side by side on one host
-(`example.org/2025/` and `example.org/2026/`) do not restore each other's state.
-A copy at the root of its origin keeps the key it has always used.
+The page keeps its saved state (the selection, the switches, and the year and
+the view once they are not those of a first visit) in the browser's localStorage
+under a key that names the directory the page is served from, so two copies of
+the site side by side on one host (`example.org/2025/` and `example.org/2026/`)
+do not restore each other's state. A copy at the root of its origin keeps the
+key it has always used.
 
 ## In a subdirectory
 
@@ -138,10 +163,10 @@ bundle the browser keeps for an hour next to the year files of a new build,
 written in a newer format, cannot read them, and a reload does not help, since
 the browser takes the bundle from its cache again without asking the server.
 
-| Path                                                                                         | Cache policy                                                                                                      |
-| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `index.html`, `map_config.js`, `data/**`, `*.bundle.js`, `*.css`, `flown-src.zip`, `vendor/` | `no-cache`: the browser keeps a copy and asks whether it changed, which costs a request and no download           |
-| `flags/`, the favicons, `manifest.json`, `preview.png`, `y/`, `f/`, `*.map`                  | `no-cache` as well, or a modest `max-age` (an hour to a day), never `immutable`: a stale one shows an old picture |
+| Path                                                                                                     | Cache policy                                                                                                      |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `index.html`, `map_config.js`, `start.js`, `data/**`, `*.bundle.js`, `*.css`, `flown-src.zip`, `vendor/` | `no-cache`: the browser keeps a copy and asks whether it changed, which costs a request and no download           |
+| `flags/`, the favicons, `manifest.json`, `preview.png`, `y/`, `f/`, `*.map`                              | `no-cache` as well, or a modest `max-age` (an hour to a day), never `immutable`: a stale one shows an old picture |
 
 Revalidation works with `ETag` or `Last-Modified`. A server that derives its
 ETags from the modification times, as GitHub Pages does, keeps them for the
@@ -237,3 +262,12 @@ header or the meta tag is what keeps it out of an index. It is a request, not a
 lock: a page anyone can fetch can still be read and linked, and keeping it
 private takes a login (above). The option is described under
 [Command-line options](usage.md#command-line-options).
+
+`make build` takes it as `make build FLOWN_ARGS=--private`. For
+[a copy on GitHub Pages](#your-own-site-on-github-pages) set the repository
+variable `FLOWN_ARGS` (Settings > Secrets and variables > Actions > Variables)
+to `--private`: the workflow adds it to the command that builds the published
+site. It asks that for the site alone, not for the repository, which stays
+public with its KML files. For the same reason `--trim-ends` would not hide the
+ends of the flights there: the committed files keep them (see
+[Privacy](privacy.md#what-reaches-the-site)).

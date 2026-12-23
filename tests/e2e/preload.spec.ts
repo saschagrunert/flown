@@ -1,24 +1,31 @@
 /**
  * The data the page opens on is preloaded, and fetched once.
  *
- * The template asks for the two index files and the latest year before
+ * The page asks for the two index files and the year it opens on before
  * MapLibre and the bundle have run. The loader's fetch() then has to take
  * those responses instead of downloading the largest file of the page a
  * second time, which it only does when the preload and the fetch agree on
  * the URL and on the request mode (the `crossorigin` on the link).
  */
+import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
 import { waitForPathData } from "./helpers";
 import { attributionControl } from "./map";
 
-test("the first data files are preloaded and fetched once", async ({
-  page,
-}) => {
+/** The data files the page asks for from here on */
+function dataRequests(page: Page): string[] {
   const requested: string[] = [];
   page.on("request", (request) => {
     const file = request.url().split("/data/")[1];
     if (file?.endsWith(".json")) requested.push(file);
   });
+  return requested;
+}
+
+test("the first data files are preloaded and fetched once", async ({
+  page,
+}) => {
+  const requested = dataRequests(page);
 
   await page.goto("/index.html");
   await waitForPathData(page);
@@ -36,6 +43,57 @@ test("the first data files are preloaded and fetched once", async ({
   ]);
   expect(requested.sort()).toEqual(
     [`${latest}/data.json`, "airports.json", "metadata.json"].sort(),
+  );
+});
+
+/** The years the site has flights of */
+async function siteYears(page: Page): Promise<number[]> {
+  const metadata = await page.request.get("/data/metadata.json");
+  return ((await metadata.json()) as { available_years: number[] })
+    .available_years;
+}
+
+/** The files of the years, with the two index files */
+function filesOf(years: number[]): string[] {
+  return [
+    ...years.map((year) => `${year}/data.json`),
+    "airports.json",
+    "metadata.json",
+  ].sort();
+}
+
+test("another year is preloaded in place of the latest", async ({ page }) => {
+  const years = await siteYears(page);
+  const other = Math.min(...years);
+  expect(other).toBeLessThan(Math.max(...years));
+  const requested = dataRequests(page);
+
+  // Whether a link names it, or the last visit had it
+  for (const path of [`/index.html?y=${other}`, "/index.html"]) {
+    requested.length = 0;
+    await page.goto(path);
+    await waitForPathData(page);
+    expect(await page.evaluate(() => window.mapApp!.selectedYear)).toBe(
+      String(other),
+    );
+    expect(requested.sort(), path).toEqual(filesOf([other]));
+    // Asked for by the page, and not only by the app
+    await expect(
+      page.locator(`link[rel="preload"][href="data/${other}/data.json"]`),
+    ).toHaveCount(1);
+  }
+});
+
+test("a link to all years preloads each of them once", async ({ page }) => {
+  const years = await siteYears(page);
+  const requested = dataRequests(page);
+
+  await page.goto("/index.html?y=all");
+  await waitForPathData(page);
+
+  expect(requested.sort()).toEqual(filesOf(years));
+  await expect(page.locator('link[href$="/data.json"]')).toHaveCount(
+    years.length,
   );
 });
 

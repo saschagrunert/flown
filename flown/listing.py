@@ -16,6 +16,7 @@ from .export_writers import free_text_airport_names
 from .path_content import is_exportable_path
 from .pipeline import (
     ParsedFile,
+    landings_of,
     no_flight_reason,
     parse_files,
     published_airports,
@@ -27,6 +28,7 @@ from .validation import validate_kml_file
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from .landings import FlightLandings
     from .types import FlightPathGroup, PathMetadata
 
 __all__ = ["FlightListing", "Listing", "list_flights"]
@@ -86,16 +88,18 @@ def _listed_airports(metadata: PathMetadata) -> str:
 
 def _listed_paths(
     parsed: list[ParsedFile],
-) -> tuple[FlightPathGroup, list[PathMetadata], list[str]]:
-    """Every path of the parsed files, with the file each came from."""
+) -> tuple[FlightPathGroup, list[PathMetadata], list[FlightLandings | None], list[str]]:
+    """Every path of the parsed files, its landings and the file it came from."""
     paths: FlightPathGroup = []
     metadata: list[PathMetadata] = []
+    landings: list[FlightLandings | None] = []
     files: list[str] = []
     for entry in parsed:
         paths.extend(entry.path_groups)
         metadata.extend(entry.path_metadata)
+        landings.extend(landings_of(entry))
         files.extend([entry.kml_file] * len(entry.path_groups))
-    return paths, metadata, files
+    return paths, metadata, landings, files
 
 
 def _skip_reason(
@@ -171,7 +175,7 @@ def list_flights(kml_files: Sequence[str], trim_ends: float = 0) -> Listing:
             failing.add(entry.kml_file)
         parsed.append(entry)
 
-    paths, metadata, files = _listed_paths(parsed)
+    paths, metadata, landings, files = _listed_paths(parsed)
     trimmed, trimmed_metadata, _ = trim_paths(paths, metadata, trim_ends)
     # A file the trim leaves without a flight fails the build as well
     failing.update(trimmed_away_files(paths, trimmed, metadata))
@@ -179,7 +183,7 @@ def list_flights(kml_files: Sequence[str], trim_ends: float = 0) -> Listing:
     exportable = [is_exportable_path(path) for path in paths]
     selection = select_exported_paths(paths, metadata, exportable)
     published = selection.exported()
-    airports = published_airports(paths, metadata, published)
+    airports = published_airports(paths, metadata, published, trim_ends, landings)
     exported = set(published)
     for index, (path, meta) in enumerate(zip(paths, metadata, strict=True)):
         rows.append(

@@ -6,6 +6,7 @@
  * replay, Wrapped and the profile.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import type { Map as MapLibreMap } from "maplibre-gl";
 import {
   CROSS_SECTION_HEIGHT_VAR,
   crossSectionOpen,
@@ -29,6 +30,7 @@ import type { CrossSection } from "../../../../flown/frontend/calculations/cross
 import { isSectionLine } from "../../../../flown/frontend/state/urlState";
 import { MobileSheet } from "../../../../flown/frontend/ui/mobileSheet";
 import * as device from "../../../../flown/frontend/utils/device";
+import { followContextLoss } from "../../../../flown/frontend/utils/mapHelpers";
 import type { PathSegment } from "../../../../flown/frontend/types";
 import {
   LngLat,
@@ -992,10 +994,13 @@ describe("cross-section", () => {
       const nextFrame = (): void => {
         for (const callback of frames.splice(0)) callback(0);
       };
+      const resize = (): void => {
+        for (const observer of observers) observer([], {} as ResizeObserver);
+      };
       const { app } = await setup();
       toggleCrossSection(asMapApp(app));
       vi.spyOn(root(), "offsetHeight", "get").mockReturnValue(180);
-      observers[0]!([], {} as ResizeObserver);
+      resize();
       expect(
         document.documentElement.style.getPropertyValue(
           CROSS_SECTION_HEIGHT_VAR,
@@ -1008,7 +1013,7 @@ describe("cross-section", () => {
         ),
       ).toBe("180px");
       vi.spyOn(root(), "offsetHeight", "get").mockReturnValue(0);
-      observers[0]!([], {} as ResizeObserver);
+      resize();
       nextFrame();
       expect(
         document.documentElement.style.getPropertyValue(
@@ -1179,6 +1184,23 @@ describe("cross-section", () => {
       toggleCrossSection(asMapApp(app));
       map.emit("styledata");
       expect(map.getSource(CROSS_SECTION_SOURCE)).toBeUndefined();
+    });
+
+    it("adds its corridor once a lost WebGL context is back", async () => {
+      const { app, canvas, map } = await setup();
+      followContextLoss(map as unknown as MapLibreMap);
+      map.emit("webglcontextlost");
+      await open(app);
+      drawLine(canvas);
+      expect(map.getSource(CROSS_SECTION_SOURCE)).toBeUndefined();
+
+      map.emit("webglcontextrestored");
+      map.emit("style.load");
+
+      expect(map.getLayer(CROSS_SECTION_LAYERS.line)).toBeDefined();
+      const data = map.source(CROSS_SECTION_SOURCE)
+        .data as GeoJSON.FeatureCollection;
+      expect(data.features).toHaveLength(2);
     });
 
     it("puts its panel after the page where the map is elsewhere", async () => {

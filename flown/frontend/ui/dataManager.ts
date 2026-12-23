@@ -13,7 +13,7 @@ import type {
 } from "../types";
 import type { Coordinate } from "../utils/geometry";
 import { DataLoader } from "../services/dataLoader";
-import { datasetIndex } from "../calculations/datasetIndex";
+import { datasetIndex, emphasis } from "../calculations/datasetIndex";
 import { segmentsForPathIds } from "../calculations/statistics";
 import { calculateAltitudeRange } from "../features/layers";
 import { heatWeight, type SegmentWeight } from "../calculations/heatLines";
@@ -86,6 +86,8 @@ const DRAWN_KEYS: readonly (keyof StoreState)[] = [
   "selectedAircraft",
   "selectedPathIds",
   "isolateSelection",
+  "wrappedVisible",
+  "tourView",
 ];
 
 /** What the indicator says: "Loading 2026 flights (1.1 MB)…" */
@@ -118,7 +120,7 @@ export class DataManager {
   failureNote: ((message: string, action?: ToastAction) => void) | null = null;
   /**
    * Told when metadata.json arrives after the first load went without it
-   * (see loadInitialData): a load of all years asks for it again
+   * (see loadInitialData): it is asked for again, by a load of all years too
    */
   onMetadata: ((metadata: Metadata) => void) | null = null;
   /**
@@ -216,7 +218,7 @@ export class DataManager {
     this.dataLoader = new DataLoader({
       dataDir: app.config.dataDir,
       // The flights a visitor dropped, from the browser's storage rather
-      // than the site's files (ui/localFlights.ts)
+      // than the site's files (ui/localStart.ts)
       ...app.config.dataSource,
       showLoading: (state) => this.showLoading(state),
       hideLoading: () => this.hideLoading(),
@@ -743,12 +745,13 @@ export class DataManager {
     showToast(message, "error", retry);
   }
 
-  async loadAirports(): Promise<Airport[] | null> {
-    return await this.dataLoader.loadAirports();
+  /** With `quiet`, off the loading indicator (DataLoader.indexing) */
+  async loadAirports(quiet?: boolean): Promise<Airport[] | null> {
+    return await this.dataLoader.loadAirports(quiet);
   }
 
-  async loadMetadata(): Promise<Metadata | null> {
-    return await this.dataLoader.loadMetadata();
+  async loadMetadata(quiet?: boolean): Promise<Metadata | null> {
+    return await this.dataLoader.loadMetadata(quiet);
   }
 
   /**
@@ -768,8 +771,7 @@ export class DataManager {
    * isolation narrows to the selection, is given its points again.
    */
   private followStore(): void {
-    const { currentData, selectedYear, selectedAircraft, isolateSelection } =
-      this.app;
+    const { currentData, selectedYear, selectedAircraft } = this.app;
     const drawn = this.drawn;
     if (
       !currentData ||
@@ -780,7 +782,7 @@ export class DataManager {
       this.updateLayers();
       return;
     }
-    if (drawn.isolate || isolateSelection) {
+    if (drawn.isolate || emphasis(this.app).isolate) {
       this.drawHeatmap(currentData);
     }
     this.app.layerManager.updateSelectionStyles();
@@ -819,7 +821,8 @@ export class DataManager {
    */
   private drawHeatmap(data: KMLDataset): void {
     const { selectedYear: year, selectedAircraft: aircraft } = this.app;
-    this.drawn = { data, year, aircraft, isolate: this.app.isolateSelection };
+    const { isolate } = emphasis(this.app);
+    this.drawn = { data, year, aircraft, isolate };
 
     // What the year/aircraft filter keeps: a year filter over that year's
     // own file keeps every path
@@ -829,10 +832,7 @@ export class DataManager {
     const heat = this.heatOfFilter(data, year + "/" + aircraft, () =>
       heatOf(segments, segments, kept),
     );
-    this.setHeatmapPoints(
-      heat,
-      this.app.isolateSelection ? this.isolatedHeat(data, kept) : null,
-    );
+    this.setHeatmapPoints(heat, isolate ? this.isolatedHeat(data, kept) : null);
   }
 
   /**

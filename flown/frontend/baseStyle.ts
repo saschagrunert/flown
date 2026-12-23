@@ -1,17 +1,17 @@
 /**
  * The base style - CARTO's map under the flights, and what stands in for it
  *
- * The map starts on FALLBACK_STYLE, which needs no network, and MapApp
- * swaps CARTO's vector style in under the flights once it has been fetched
- * (MapApp.loadBaseStyle, then setBaseStyle in mapLayers.ts). This module
- * holds what that takes that is not the app's own state: the style's URL,
+ * The map starts on FALLBACK_STYLE, which needs no network, and CARTO's
+ * vector style is swapped in under the flights once it has been fetched
+ * (followBaseStyle in baseStyleLoader.ts, then setBaseStyle in
+ * mapLayers.ts). This module holds what that takes: the style's URL,
  * the API key put on every request to CARTO, the fallback style and how
  * long a failed request waits before it is made once more. The site's
  * preloads ask for the very same URL (CARTO_STYLE_URL in site_assets.py),
  * so a change here goes there as well.
  */
 import type { RequestTransformFunction, StyleSpecification } from "maplibre-gl";
-import { MAP_SKY } from "./utils/constants";
+import { MAP_BACKGROUND, MAP_SKY } from "./utils/constants";
 
 /**
  * The CARTO vector style that replaces the raster `dark_all` tiles. The
@@ -60,8 +60,8 @@ export function cartoTransformRequest(
  * What the map starts on, and stays on when the base style cannot be
  * fetched: the page background and nothing else. It needs no network, so
  * the flights are drawn without waiting for CARTO, whose style is swapped
- * in under them when it arrives (see `loadBaseStyle`). The colour is the
- * one of that style's background layer and of `#map` (--color-map-bg).
+ * in under them when it arrives (see `followBaseStyle`). The colour is the
+ * one of that style's background layer and of `#map` (MAP_BACKGROUND).
  */
 export const FALLBACK_STYLE: StyleSpecification = {
   version: 8,
@@ -71,7 +71,7 @@ export const FALLBACK_STYLE: StyleSpecification = {
     {
       id: "background",
       type: "background",
-      paint: { "background-color": "#0b111a" },
+      paint: { "background-color": MAP_BACKGROUND },
     },
   ],
 };

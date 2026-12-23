@@ -140,6 +140,18 @@ describe("startApp", () => {
     expect(setLocalStateMode).toHaveBeenCalledWith(true);
   });
 
+  it("says that it runs before it waits for their bundle", async () => {
+    localStorage.setItem(LOCAL_FLIGHTS_KEY, "1");
+
+    // start.js looks once the module has run, when there is no app yet
+    const started = startApp(config);
+    expect("mapApp" in window).toBe(true);
+    expect(window.mapApp).toBeUndefined();
+
+    const app = await started;
+    expect(window.mapApp).toBe(app);
+  });
+
   it("tells the saved state it is the site's flights' otherwise", async () => {
     await startApp(config);
 

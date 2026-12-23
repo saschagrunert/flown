@@ -31,6 +31,12 @@ const TAXI_KNOTS = 40;
 const TAXI_MIN_FIXES = 3;
 
 /**
+ * How far a fix of taxiing is above or below the one at the end of the
+ * flight at most, in feet (TAXI_MAX_RANGE_FT in flown/terrain.py)
+ */
+const TAXI_MAX_RANGE_FT = 300;
+
+/**
  * The height of the field at one end of a flight, in feet: the middle of
  * the altitudes it recorded taxiing there, from `indices` in the order
  * away from that end up to its first fast segment. Null for a flight that
@@ -42,6 +48,9 @@ const TAXI_MIN_FIXES = 3;
  * So does a segment without a time: its speed is the average of a line
  * without times, the same for every segment, and one below the taxiing
  * speed lifted the field of a flight of circuits to its circuit height.
+ * And so does one more than TAXI_MAX_RANGE_FT above or below the first: a
+ * paramotor or a balloon never flies faster than TAXI_KNOTS, and its field
+ * was at its cruise.
  * Exported for the cases it shares with the build
  * (tests/fixtures/field-ground.json).
  */
@@ -54,7 +63,11 @@ export function fieldFt(
     const segment = segments[index]!;
     const speed = segment.groundspeed_knots;
     if (segment.time === undefined || !(speed > 0 && speed < TAXI_KNOTS)) break;
-    altitudes.push(segment.altitude_ft);
+    const altitude = segment.altitude_ft;
+    if (Math.abs(altitude - (altitudes[0] ?? altitude)) > TAXI_MAX_RANGE_FT) {
+      break;
+    }
+    altitudes.push(altitude);
   }
   if (altitudes.length < TAXI_MIN_FIXES) return null;
   altitudes.sort((a, b) => a - b);

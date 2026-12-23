@@ -9,15 +9,17 @@
  * the hotspot tour, wrapped.ts (wrapped.bundle.js) for Wrapped and the
  * statistics panel, search.ts (search.bundle.js) for the search of
  * airports and places, phone.ts (phone.bundle.js) for the phone's bar and
- * its sheet, which a desktop does not fetch, and extras.ts
+ * its sheet, which a desktop does not fetch, extras.ts
  * (extras.bundle.js) for what no first visit needs: the tokens of shared
  * links, the export of the map as an image and the flight list of an
- * airport's popup. They are apart because opening one says nothing about
- * the others. Each gets one shared promise, and a failure that resolves
- * rather than throws so the caller can say something useful.
+ * airport's popup, and local.ts (local.bundle.js) for Your flights, the
+ * files a visitor drops on the page. They are apart because opening one
+ * says nothing about the others. Each gets one shared promise, and a
+ * failure that resolves rather than throws so the caller can say something
+ * useful.
  *
  * Their styles ride along in features.css, wrapped.css, search.css,
- * phone.css and extras.css for the same reason (see the header of
+ * phone.css, extras.css and local.css for the same reason (see the header of
  * static/styles.css); the phone's bar is drawn by styles.css, as the
  * columns give way to it there, and its sheet by phone.css. A bundle
  * and its stylesheet have to arrive before a panel is shown, so they are
@@ -31,8 +33,10 @@
  * (BUILD), and one of another build is not used: the page says the site
  * was updated and offers to reload, and the callers see the bundle as
  * unavailable, without the toast that says its code could not be loaded.
- * When the two builds' exports no longer match, the import itself fails
- * instead, and that is an ordinary failure.
+ * When the two builds' exports no longer match, as after most changes of
+ * the code, the import itself fails before it can say its build. So a
+ * failed load asks the server which build it has (servesAnotherBuild) and
+ * is an ordinary failure only if that is the page's, or cannot be told.
  */
 import { importWithRetry, timedImports, versioned } from "./lazyImport";
 import { loadStylesheet } from "./stylesheet";
@@ -56,16 +60,19 @@ export const PHONE_CSS_URL = "./phone.css";
 /** A lazy bundle is a fraction of a year file, so it gets less time */
 const LAZY_LOAD_TIMEOUT_MS = 30_000;
 
+/** How long the server may take to say which build it has */
+const BUILD_CHECK_TIMEOUT_MS = 5_000;
+
 /** Said when a lazy bundle belongs to a newer deploy than the page */
 export const SITE_UPDATED_MESSAGE =
   "The site was updated. Reload the page to use this.";
 
-/** Set once a bundle of another build has arrived */
+/** Set once a bundle turned out to be of another build */
 let siteUpdated = false;
 
 /**
- * Whether a lazy bundle of another build than the page's has arrived, so
- * a bundle that is unavailable was not a failure to load it (see
+ * Whether a lazy bundle turned out to be of another build than the page's,
+ * so a bundle that is unavailable was not a failure to load it (see
  * loadLazyBundle in ui/lazyBundles.ts)
  */
 export function wasSiteUpdated(): boolean {
@@ -82,6 +89,27 @@ export function noticeSiteUpdate(): null {
   siteUpdated = true;
   showToast(SITE_UPDATED_MESSAGE, "info", RELOAD_ACTION);
   return null;
+}
+
+/**
+ * Whether the host has another build than the page's by now: the first line
+ * of the app's entry, a file of a hundred bytes, names it (build.js). False
+ * when that cannot be told, offline above all.
+ */
+async function servesAnotherBuild(): Promise<boolean> {
+  if (typeof __BUILD__ !== "string") return false;
+  try {
+    const response = await fetch("./mapApp.bundle.js", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(BUILD_CHECK_TIMEOUT_MS),
+    });
+    if (!response.ok) return false;
+    const banner = /^\/\* flown build ([0-9a-f]+) \*\//;
+    const build = banner.exec(await response.text())?.[1];
+    return build !== undefined && build !== __BUILD__;
+  } catch {
+    return false;
+  }
 }
 
 /** How a bundle is imported; the argument counts the imports that failed */
@@ -163,7 +191,7 @@ function lazyBundle<T extends { BUILD?: string | undefined }>(
   let pending: Promise<T | null> | null = null;
   /** Set once the bundle and its stylesheet have both arrived */
   let loaded: T | null = null;
-  /** Set once the bundle arrived from another build, which stays so */
+  /** Set once the bundle turned out to be of another build, which stays so */
   let stale = false;
 
   return {
@@ -182,9 +210,10 @@ function lazyBundle<T extends { BUILD?: string | undefined }>(
           loaded = module;
           return module;
         })
-        .catch((error: unknown) => {
+        .catch(async (error: unknown) => {
           logError(`Could not load the ${name} bundle:`, error);
-          return null;
+          stale = await servesAnotherBuild();
+          return stale ? noticeSiteUpdate() : null;
         })
         .finally(() => {
           pending = null;

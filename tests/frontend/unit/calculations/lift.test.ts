@@ -48,10 +48,7 @@ import {
   sameOffsets,
   screenCut,
 } from "../../../../flown/frontend/calculations/ribbons";
-import {
-  ribbonHeightFt,
-  ribbonHeights,
-} from "../../../../flown/frontend/calculations/ribbonPaint";
+import { ribbonHeights } from "../../../../flown/frontend/calculations/ribbonPaint";
 import { resetMapLibreMock } from "../../../mocks/maplibre-gl";
 import {
   FEET_TO_METERS,
@@ -1188,9 +1185,8 @@ describe("lift", () => {
           (_, level) => level,
         ).filter(switchesExaggeration),
       ).toEqual([7, 8, 9, 10]);
-      expect(ribbonHeightFt({ h: 1000, l: 7, "o-1": 40, o1: -80 }, 8.4)).toBe(
-        920,
-      );
+      // On the ground of the level further in, as the paint has it
+      expect(heightOnReliefFt(1000, [0, 40, -80], 7, 8.4)).toBe(920);
     });
 
     it("tells which cuts stay on the relief of another level until cut for it", () => {

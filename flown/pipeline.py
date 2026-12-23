@@ -16,9 +16,9 @@ import time
 from concurrent.futures import as_completed
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.parse import quote
 
 from .aircraft import merge_aircraft_data
 from .airport_lookup import (
@@ -50,7 +50,7 @@ from .export_writers import (
     exported_country_codes,
     free_text_airport_names,
 )
-from .geometry import CoordinateExtent, trim_span
+from .geometry import CoordinateExtent, haversine_distance, trim_span
 from .landings import path_landings
 from .logger import logger
 from .parser import load_cached_entry, parse_and_cache, parse_size
@@ -93,6 +93,7 @@ __all__ = [
     "build_site",
     "export_flight_data",
     "foreign_output_error",
+    "landings_of",
     "load_cached",
     "no_flight_reason",
     "parse_files",
@@ -150,6 +151,13 @@ class ParsedFile:
     altitudes_missing: bool = False
     # Why a file failed to parse, for a build that names it (_usable_results)
     error: str | None = None
+
+
+def landings_of(parsed: ParsedFile) -> list[FlightLandings | None]:
+    """The landings of every path of a file, found now if the parse has none."""
+    if parsed.landings is not None:
+        return parsed.landings
+    return path_landings(parsed.path_groups)
 
 
 def _parse_with_error_handling(
@@ -276,11 +284,10 @@ def _serve_hint(output_file: str | Path) -> str:
     The command serves the site's directory, as usage.md has it: a plain
     ``python -m http.server`` would serve the directory it runs in.
     """
-    site = Path(output_file)
-    page = "" if site.name == "index.html" else quote(site.name)
+    site_dir = shlex.quote(str(Path(output_file).parent))
     return (
         "View it over HTTP: python -m http.server 8000 --bind 127.0.0.1 -d "
-        f"{shlex.quote(str(site.parent))}, then open http://127.0.0.1:8000/{page}"
+        f"{site_dir}, then open http://127.0.0.1:8000/"
     )
 
 
@@ -547,11 +554,7 @@ def _parse_kml_files(
             all_path_groups.extend(parsed.path_groups)
             _mark_source(parsed)
             all_path_metadata.extend(parsed.path_metadata)
-            all_landings.extend(
-                parsed.landings
-                if parsed.landings is not None
-                else path_landings(parsed.path_groups)
-            )
+            all_landings.extend(landings_of(parsed))
 
     logger.info("\nTotal points: %d", total_points)
     return all_path_groups, all_path_metadata, all_landings
@@ -751,7 +754,8 @@ def _warn_possible_dates(unique_airports: list[AirportData]) -> None:
     """Name the published airport names that may hold a date, if any.
 
     A day, a word and a year in a language the date patterns do not know
-    ("16 setyembre 2026", see ``date_tokens.find_possible_date_tokens``)
+    ("16 setyembre 2026"), or a month name of some more languages with one of
+    the two ("16. kolovoza", see ``date_tokens.find_possible_date_tokens``),
     stays in a name, as the obfuscator's check only warns of it: the build
     warns as well, so it can be renamed.
     """
@@ -796,18 +800,26 @@ def published_airports(
     path_groups: FlightPathGroup,
     path_metadata: list[PathMetadata],
     exported_indices: list[int],
+    trim_metres: float = 0,
+    landings: Sequence[FlightLandings | None] | None = None,
 ) -> list[AirportData]:
     """Resolve the markers of exported paths and record them on metadata copies.
 
     The marker alone does not say which flights visited it. A flight
     starting in the air may name the same field another took off from,
     and two names near each other may have merged into one marker.
+    ``trim_metres`` as for ``trim_paths``, where the paths went through it.
+    ``landings`` are those of ``path_groups``, where they are known.
     """
     endpoints: dict[tuple[int, bool], str] = {}
     airports = deduplicate_airports(
         [path_metadata[index] for index in exported_indices],
         [path_groups[index] for index in exported_indices],
         endpoints=endpoints,
+        trim_metres=trim_metres,
+        landings=None
+        if landings is None
+        else [landings[index] for index in exported_indices],
     )
     for position, index in enumerate(exported_indices):
         meta = path_metadata[index].copy()
@@ -871,7 +883,9 @@ def _plan(
         path_groups, [index in kept for index in range(len(path_groups))]
     )
     logger.info("\nProcessing %d start points...", len(exported_indices))
-    unique_airports = published_airports(path_groups, path_metadata, exported_indices)
+    unique_airports = published_airports(
+        path_groups, path_metadata, exported_indices, trim_metres, dated_landings
+    )
     logger.info("  Found %d unique airports", len(unique_airports))
     _warn_free_text_airports(unique_airports)
     _warn_possible_dates(unique_airports)
@@ -923,18 +937,22 @@ def trim_paths(
         return all_path_groups, all_path_metadata, None
     path_groups: FlightPathGroup = []
     smoothed_groups: FlightPathGroup = []
+    kept_shares: list[float] = []
     for path in all_path_groups:
         smoothed = without_altitude_spikes(path)
         span = trim_span(path, trim_metres, smoothed)
         path_groups.append(path[span])
         smoothed_groups.append(smoothed[span])
+        kept_shares.append(_distance_share(path, span))
     # The start point goes with them: a departure the airport database
     # does not place is marked at it (airports._add_departures), which
     # published the parking spot the trim took out. On copies: the
     # metadata is the parse's, which the parse cache keeps.
     path_metadata = [
-        _started_at(metadata, path)
-        for metadata, path in zip(all_path_metadata, path_groups, strict=True)
+        _trimmed_metadata(metadata, path, kept)
+        for metadata, path, kept in zip(
+            all_path_metadata, path_groups, kept_shares, strict=True
+        )
     ]
     return path_groups, path_metadata, smoothed_groups
 
@@ -968,8 +986,26 @@ def trimmed_away_files(
     return [source for source, gone in lost.items() if gone]
 
 
-def _started_at(metadata: PathMetadata, path: FlightPath) -> PathMetadata:
-    """``metadata`` with the first point of ``path`` as its ``start_point``."""
+def _distance_share(path: FlightPath, span: slice) -> float:
+    """The part of the length of ``path`` that ``path[span]`` flies."""
+    distances = [
+        haversine_distance(p1.lat, p1.lon, p2.lat, p2.lon) for p1, p2 in pairwise(path)
+    ]
+    total = sum(distances)
+    # One distance fewer than points
+    return sum(distances[span.start : span.stop - 1]) / total if total > 0 else 1.0
+
+
+def _trimmed_metadata(
+    metadata: PathMetadata, path: FlightPath, kept_share: float
+) -> PathMetadata:
+    """``metadata`` for ``path``, what the trim left of its flight.
+
+    Its first point is the ``start_point``. A line without times has only
+    its time span to tell its speed by, which is the whole flight's: the
+    trimmed path gets its ``span_share`` of it by distance, or it would be
+    slower the more is trimmed.
+    """
     if not path:
         return metadata
     first = path[0]
@@ -979,6 +1015,7 @@ def _started_at(metadata: PathMetadata, path: FlightPath) -> PathMetadata:
         if first.alt is None
         else [first.lat, first.lon, first.alt]
     )
+    started["span_share"] = metadata.get("span_share", 1.0) * kept_share
     return started
 
 
@@ -1054,13 +1091,13 @@ def _export_site(
             data_dir_name,
             countries,
             built_at,
+            result.years,
         )
         write_previews(
             site.site_stage,
             all_path_groups,
             all_path_metadata,
             result.path_ids,
-            exported_airport_names(unique_airports),
             site_url,
         )
 
@@ -1097,12 +1134,18 @@ def preflight(
 ) -> None:
     """Refuse a run that could not make a site, before it writes anything.
 
-    Raises ``OutputRefusedError`` for an output directory that overlaps the
+    Raises ``InvalidInputError`` for a page that is no ``index.html``, which
+    is the one name ``SiteOutput`` publishes a site under,
+    ``OutputRefusedError`` for an output directory that overlaps the
     ``inputs`` or contains the private cache, a data directory the page
     could not reach and files of a site no earlier run wrote (unless ``force``, see
     ``foreign_output_error``), and ``FlownError`` when the bundles are
     missing, which would make a page without its application.
     """
+    if Path(output_file).name != "index.html":
+        raise InvalidInputError(
+            f"The page of a site is always index.html, not {Path(output_file).name}"
+        )
     output_dir = Path(output_file).resolve().parent
     if Path(data_dir).resolve().parent != output_dir:
         raise OutputRefusedError(
@@ -1268,11 +1311,12 @@ def build_site(
 
     Returns what the export produced. Raises ``InvalidInputError`` for
     inputs that cannot make a site (a missing or invalid KML file, one
-    without a flight, a relative ``site_url``), ``OutputRefusedError`` for an
-    output directory it must not write, ``ExportError`` when writing the
-    site failed on the way, and ``FlownError`` for the rest (a missing
-    bundle, a required database or tile that is unavailable). A previous
-    site in the output is then left as it was.
+    without a flight, a relative ``site_url``, an ``output_file`` not named
+    ``index.html``), ``OutputRefusedError`` for an output directory it must
+    not write, ``ExportError`` when writing the site failed on the way, and
+    ``FlownError`` for the rest (a missing bundle, a required database or
+    tile that is unavailable). A previous site in the output is then left as
+    it was.
 
     ``terrain`` is where the ground under the flights comes from (see
     ``flown.terrain``). The default, None, leaves it out of the year

@@ -76,6 +76,23 @@ describe("WrappedManager content", () => {
     expect(el("wrapped-year").textContent).toBe("All years");
   });
 
+  it("says which aircraft it is of while one is selected", () => {
+    mockApp.selectedAircraft = "D-EAGJ";
+    wrappedManager.showWrapped();
+    for (const id of ["wrapped-aircraft", "wrapped-intro-aircraft"]) {
+      expect(el(id).hidden, id).toBe(false);
+      expect(el(id).textContent, id).toBe("D-EAGJ");
+    }
+    expect(el("wrapped-year").textContent).toBe("2024");
+
+    // Empty, not only hidden: the dialog is named by it
+    mockApp.selectedAircraft = "all";
+    for (const id of ["wrapped-aircraft", "wrapped-intro-aircraft"]) {
+      expect(el(id).hidden, id).toBe(true);
+      expect(el(id).textContent, id).toBe("");
+    }
+  });
+
   it("hides the facts card when there is no fact to tell", async () => {
     // An aircraft that flew nothing in the year: no flight, no fact
     mockApp.selectedAircraft = "D-NONE";

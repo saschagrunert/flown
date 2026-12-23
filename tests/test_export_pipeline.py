@@ -23,6 +23,7 @@ from flown.export_pipeline import (
     without_altitude_spikes,
 )
 from flown.helpers import parse_timestamp_epoch
+from flown.pipeline import published_airports
 from flown.segment_calculator import SegmentSpeed, SpeedWindow
 from flown.segment_codec import ALTITUDE_STEP
 from flown.spikes import altitude_spikes
@@ -47,6 +48,32 @@ def _make_path(count=10, alt=1000.0, timed=False):
     return path
 
 
+# Where the fixture database has them
+EDAQ = (51.552, 12.054)
+EDDF = (50.027, 8.558)
+EDDM = (48.354, 11.786)
+EDDP = (51.421, 12.233)
+EDDS = (48.69, 9.222)
+LFBN = (46.313, -0.395)
+
+
+def _named(
+    metadata: PathMetadata,
+    start: tuple[float, float] = EDDF,
+    end: tuple[float, float] = EDDF,
+) -> tuple[str | None, str | None]:
+    """The ends a build publishes for a path on the ground at both of them."""
+    path = [
+        TrackPoint(*start, 100.0, None),
+        TrackPoint(50.0, 8.0, 900.0, None),
+        TrackPoint(*end, 100.0, None),
+    ]
+    planned: list[PathMetadata] = [{**metadata, "start_point": [*start, 100.0]}]
+    published_airports([path], planned, [0])
+    info = build_path_info(path, planned[0], 0, 2025)
+    return info.get("start_airport"), info.get("end_airport")
+
+
 class TestPathDuration:
     def test_duration(self):
         metadata = _metadata(
@@ -64,8 +91,10 @@ class TestPathDuration:
 
 
 class TestBuildPathInfo:
-    def test_airport_name_parsing(self):
-        metadata = _metadata({"airport_name": "EDDS - EDDP"})
+    def test_the_airports_are_the_markers_of_the_plan(self):
+        metadata = _metadata(
+            {"airport_name": "Home - EDDP", "airport_markers": ("EDDS", "EDDP")}
+        )
         info = build_path_info(_make_path(), metadata, 4, 2025)
         assert info["start_airport"] == "EDDS"
         assert info["end_airport"] == "EDDP"
@@ -89,7 +118,7 @@ class TestBuildPathInfo:
     def test_key_order_is_stable(self):
         """The exported JSON keeps this order; the frontend contract test pins it."""
         info = build_path_info(
-            _make_path(), _metadata({"airport_name": "A - B"}), 1, 2025
+            _make_path(), _metadata({"airport_markers": ("A", "B")}), 1, 2025
         )
         assert list(info) == [
             "id",
@@ -101,66 +130,44 @@ class TestBuildPathInfo:
             "end_airport",
         ]
 
-    def test_single_airport_no_split(self):
+    def test_a_path_without_markers_has_no_airports(self):
         info = build_path_info(
-            _make_path(), _metadata({"airport_name": "EDDS"}), 0, 2025
+            _make_path(), _metadata({"airport_name": "EDDS - EDDP"}), 0, 2025
         )
         assert "start_airport" not in info
         assert "end_airport" not in info
 
     @pytest.mark.parametrize(
-        ("name", "markers", "expected"),
+        ("name", "start", "expected"),
         [
             # A local flight: its marker has the name of the placemark
-            ("EDDS Stuttgart", {"EDDS Stuttgart"}, "EDDS Stuttgart"),
+            ("EDDS Stuttgart", EDDS, ("EDDS Stuttgart", None)),
             # The marker name has the date taken out as well
-            ("Aunt farm 16 Aug", {"Aunt farm"}, "Aunt farm"),
-            # A start in the air gets no marker
-            ("EDDS Stuttgart", {"EDDP Leipzig"}, None),
-            ("Home", {"Home"}, None),
-            ("Takeoff: 03 Mar 2025 08:31 Z", {"Takeoff"}, None),
+            ("EDDS Stuttgart 16 Aug", EDDS, ("EDDS Stuttgart", None)),
+            ("Home", EDDS, (None, None)),
+            ("Takeoff: 03 Mar 2025 08:31 Z", EDDS, (None, None)),
+            ("EDDF - EDDM - EDDT", EDDF, ("EDDF", "EDDT")),
+            # Three parts without a code to start from are no route, but one
+            # name with a code in it
+            ("Home strip - EDDM - EDDT", EDDM, ("Home strip - EDDM - EDDT", None)),
         ],
     )
-    def test_single_airport_is_the_start_when_it_has_a_marker(
-        self, name, markers, expected
-    ):
-        """The page only shows the markers of names in the path info."""
-        metadata = _metadata(
-            {"airport_name": name, "start_airport": None, "end_airport": None}
-        )
-        info = build_path_info(_make_path(), metadata, 0, 2025, frozenset(markers))
-        assert info.get("start_airport") == expected
-        assert "end_airport" not in info
+    def test_the_airports_of_a_name(self, name, start, expected):
+        assert _named(_metadata({"airport_name": name}), start) == expected
 
     def test_an_end_with_the_code_of_a_marker_is_that_marker(self):
-        """One code under two names makes one marker, under the first name.
-
-        "EDZZ local flight" and then "EDZZ - EDDF", with EDZZ unknown to the
-        airport database: the second flight lost its start.
-        """
-        metadata = _metadata({"airport_name": "EDZZ - EDDF Frankfurt Main"})
-        markers = frozenset({"EDZZ local flight", "EDDF Frankfurt Main"})
-        info = build_path_info(_make_path(), metadata, 0, 2025, markers)
-        assert info.get("start_airport") == "EDZZ local flight"
-        assert info.get("end_airport") == "EDDF Frankfurt Main"
-
-    def test_an_end_without_a_marker_of_its_code_has_none(self):
-        metadata = _metadata({"airport_name": "EDZZ - EDDF Frankfurt Main"})
-        info = build_path_info(
-            _make_path(), metadata, 0, 2025, frozenset({"EDDF Frankfurt Main"})
-        )
-        assert "start_airport" not in info
-
-    def test_three_part_name_goes_from_the_first_stop_to_the_last(self):
-        metadata = _metadata({"airport_name": "EDDF - EDDM - EDDT"})
-        info = build_path_info(_make_path(), metadata, 0, 2025)
-        assert info["start_airport"] == "EDDF"
-        assert info["end_airport"] == "EDDT"
-
-    def test_three_part_name_without_a_departure_code_not_split(self):
-        metadata = _metadata({"airport_name": "Home strip - EDDM - EDDT"})
-        info = build_path_info(_make_path(), metadata, 0, 2025)
-        assert "start_airport" not in info
+        """One code under two names makes one marker, under the first name,
+        with a code the airport database does not know."""
+        path = _make_path(alt=100.0)
+        metadata = [
+            _metadata({"airport_name": name, "start_point": [*path[0][:3]]})
+            for name in ("EDZZ Old field - EDDF", "EDZZ - EDDF")
+        ]
+        published_airports([path, path], metadata, [0, 1])
+        for index in (0, 1):
+            info = build_path_info(path, metadata[index], index, 2025)
+            assert info.get("start_airport") == "EDZZ Old field"
+            assert info.get("end_airport") == "EDDF"
 
     def test_airports_come_from_the_parsed_metadata(self):
         """LFBN is "Niort - Marais Poitevin"; splitting the display name fails."""
@@ -171,9 +178,10 @@ class TestBuildPathInfo:
                 "end_airport": "LFBN Niort - Marais Poitevin",
             }
         )
-        info = build_path_info(_make_path(), metadata, 0, 2025)
-        assert info["start_airport"] == "EDAQ Halle-Oppin"
-        assert info["end_airport"] == "LFBN Niort - Marais Poitevin"
+        assert _named(metadata, EDAQ, LFBN) == (
+            "EDAQ Halle-Oppin",
+            "LFBN Niort - Marais Poitevin",
+        )
 
     def test_parsed_non_route_is_not_split(self):
         metadata = _metadata(
@@ -183,19 +191,16 @@ class TestBuildPathInfo:
                 "end_airport": None,
             }
         )
-        info = build_path_info(_make_path(), metadata, 0, 2025)
-        assert "start_airport" not in info
-        assert "end_airport" not in info
+        assert _named(metadata) == (None, None)
 
     def test_names_match_the_exported_airports(self, tmp_path, parse_data):
         """The frontend counts a path for an airport by comparing these names."""
-        from flown.airports import deduplicate_airports
         from flown.export_writers import export_airports_data
         from tests.conftest import parse_kml_coordinates
 
         kml = tmp_path / "1_DEAGJ_DA20.kml"
         coords = "".join(
-            f"<gx:coord>{12.05 - i * 0.3} {51.55 - i * 0.13} "
+            f"<gx:coord>{12.05 - i * 0.319} {51.55 - i * 0.134} "
             f"{100 if i in (0, 39) else 1500}</gx:coord>"
             for i in range(40)
         )
@@ -208,8 +213,8 @@ class TestBuildPathInfo:
         )
         _, paths, metadata = parse_kml_coordinates(str(kml))
 
+        export_airports_data(published_airports(paths, metadata, [0]), str(tmp_path))
         info = build_path_info(paths[0], metadata[0], 0, 2025)
-        export_airports_data(deduplicate_airports(metadata, paths), str(tmp_path))
         airports = parse_data(tmp_path / "airports.json")["airports"]
         names = [airport["name"] for airport in airports]
 
@@ -218,11 +223,7 @@ class TestBuildPathInfo:
 
     def test_a_local_flight_names_its_marker(self, tmp_path, parse_data):
         """A single-airport name puts a marker on the map: the path names it."""
-        from flown.airports import deduplicate_airports
-        from flown.export_writers import (
-            export_airports_data,
-            exported_airport_names,
-        )
+        from flown.export_writers import export_airports_data
         from tests.conftest import parse_kml_coordinates
 
         kml = tmp_path / "1_DEAGJ_DA20.kml"
@@ -238,11 +239,9 @@ class TestBuildPathInfo:
             encoding="utf-8",
         )
         _, paths, metadata = parse_kml_coordinates(str(kml))
-        airports = deduplicate_airports(metadata, paths)
+        airports = published_airports(paths, metadata, [0])
 
-        info = build_path_info(
-            paths[0], metadata[0], 0, 2025, exported_airport_names(airports)
-        )
+        info = build_path_info(paths[0], metadata[0], 0, 2025)
         export_airports_data(airports, str(tmp_path))
         names = [a["name"] for a in parse_data(tmp_path / "airports.json")["airports"]]
 
@@ -258,14 +257,7 @@ class TestBuildPathInfo:
                 "end_airport": "EDDP",
             }
         )
-        info = build_path_info(_make_path(), metadata, 0, 2025, frozenset({"EDDP"}))
-        assert "start_airport" not in info
-        assert info["end_airport"] == "EDDP"
-
-    def test_without_marker_names_every_end_is_kept(self):
-        metadata = _metadata({"airport_name": "Home - Away", "start_airport": "Home"})
-        info = build_path_info(_make_path(), metadata, 0, 2025)
-        assert info["start_airport"] == "Home"
+        assert _named(metadata, end=EDDP) == (None, "EDDP")
 
     def test_aircraft_metadata_included(self):
         metadata = _metadata(
@@ -304,10 +296,9 @@ class TestBuildPathInfo:
         metadata = _metadata(
             {"airport_name": name, "start_airport": name, "end_airport": name}
         )
-        info = build_path_info(_make_path(), metadata, 0, 2025)
-        for airport in (info.get("start_airport", ""), info.get("end_airport", "")):
-            assert "2026" not in airport
-            assert "16" not in airport
+        for airport in _named(metadata, EDDS, EDDP):
+            assert "2026" not in (airport or "")
+            assert "16" not in (airport or "")
 
     def test_a_date_is_no_aircraft_type(self):
         """The type is a part of the file name: 1_DEHYL_2026-08-16.kml."""
@@ -677,21 +668,20 @@ class TestWithoutAltitudeSpikes:
 class TestSegmentGroundspeed:
     def test_windowed_speed_used_when_available(self):
         seg = SegmentSpeed(1000.0, 0.0, 100.0, 1.0, 30.0, valid=True)
-        speed = _segment_groundspeed(seg, SpeedWindow([seg]), 10.0, 0.0)
+        speed = _segment_groundspeed(seg, SpeedWindow([seg]), None)
         assert speed == pytest.approx(1.0 / 1.852 / 30.0 * 3600, rel=1e-6)
 
     def test_fallback_when_no_timestamp(self):
         seg = SegmentSpeed(None, None, None, 1.0, 0.0)
-        speed = _segment_groundspeed(seg, SpeedWindow([]), 10.0, 600.0)
-        assert speed == pytest.approx(1.0 / 1.852 / 60.0 * 3600, rel=1e-6)
+        assert _segment_groundspeed(seg, SpeedWindow([]), 32.4) == 32.4
 
     def test_unknown_when_nothing_known(self):
         seg = SegmentSpeed(None, None, None, 1.0, 0.0)
-        assert _segment_groundspeed(seg, SpeedWindow([]), 10.0, 0.0) is None
+        assert _segment_groundspeed(seg, SpeedWindow([]), None) is None
 
     def test_measured_standstill_is_not_replaced_by_the_average(self):
         seg = SegmentSpeed(1000.0, 0.0, 0.0, 0.0, 60.0, valid=True)
-        assert _segment_groundspeed(seg, SpeedWindow([seg]), 10.0, 600.0) == 0.0
+        assert _segment_groundspeed(seg, SpeedWindow([seg]), 32.4) == 0.0
 
     def test_a_segment_longer_than_the_window_is_its_own_speed(self):
         """A logger that writes a fix every few minutes: nothing else is in
@@ -699,13 +689,13 @@ class TestSegmentGroundspeed:
         seg = SegmentSpeed(1000.0, 0.0, 90.0, 5.0, 300.0, valid=True)
         window = SpeedWindow([seg])
         assert len(window) == 0
-        assert _segment_groundspeed(seg, window, 100.0, 600.0) == 90.0
+        assert _segment_groundspeed(seg, window, 324.0) == 90.0
 
     def test_a_gap_takes_the_speed_before_it(self):
         """The straight line over a lost fix says little about the speed."""
         before = SegmentSpeed(940.0, 0.0, 100.0, 3.087, 60.0, valid=True)
         gap = SegmentSpeed(1000.0, 60.0, 30.0, 1.852, 120.5, valid=True)
-        speed = _segment_groundspeed(gap, SpeedWindow([before, gap]), 5.0, 180.5)
+        speed = _segment_groundspeed(gap, SpeedWindow([before, gap]), 53.8)
         assert speed == pytest.approx(100.0, rel=1e-3)
 
     def test_a_long_gap_leaves_the_speed_before_it_alone(self):
@@ -898,6 +888,17 @@ class TestProcessPathSegments:
         ]
         _, rows, _ = process_path_segments(path, 540.0)
         assert all(row[3] == pytest.approx(280.0, abs=0.5) for row in rows)
+
+    def test_short_segments_without_times_have_the_average_speed(self):
+        """Those shorter than a tenth of a second at the average speed had
+        none, which left gaps in the Groundspeed layer."""
+        path = [
+            TrackPoint(50.0 + north, 8.5, 500.0, None)
+            for north in (0.0, 0.01, 0.01002, 0.02, 0.02003, 0.03)
+        ]
+        km = 0.03 * 111.195
+        _, rows, _ = process_path_segments(path, km / (100 * 1.852) * 3600)
+        assert [row[3] for row in rows] == [100.0] * 5
 
     def test_unknown_speed_is_exported_as_zero(self):
         """The frontend reads 0 as "no speed" (see process_path_segments)."""

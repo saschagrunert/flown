@@ -21,7 +21,7 @@ import * as logger from "../../../../flown/frontend/utils/logger";
 import { STATS_FAILED_HTML } from "../../../../flown/frontend/ui/statsManager";
 import { HIDEABLE_CONTROL_IDS } from "../../../../flown/frontend/ui/wrappedChrome";
 import { LngLat, Popup } from "../../../mocks/maplibre-gl";
-import { asMapApp, type MockApp } from "../../testHelpers";
+import { asMapApp, stubCloseWatcher, type MockApp } from "../../testHelpers";
 import type { AirportMarker } from "../../../../flown/frontend/types";
 import {
   createFlightHistory,
@@ -959,14 +959,18 @@ describe("WrappedManager dialog", () => {
       expect(mockApp.map!.getPitch()).toBe(45);
     });
 
-    it("keeps the tilt the replay of all flights is laying the map back to", () => {
-      // Opened half way back from the tilt of that replay
-      mockApp.map!.jumpTo({ pitch: 25 });
+    it("keeps the turn and tilt the replay of all flights is putting the map back to", () => {
+      // Opened half way back from the tilt and the orbit of that replay
+      mockApp.map!.jumpTo({ pitch: 25, bearing: 12 });
       mockApp.replayState.layingBack = 0;
+      mockApp.replayState.turningBack = 0;
 
       openWrapped();
 
-      expect(wrappedManager.userMapView()).toMatchObject({ pitch: 0 });
+      expect(wrappedManager.userMapView()).toMatchObject({
+        pitch: 0,
+        bearing: 0,
+      });
     });
 
     it("keeps the user's view through a reopening before it was put back", () => {
@@ -1218,6 +1222,35 @@ describe("WrappedManager dialog", () => {
       document.dispatchEvent(taken);
 
       expect(el("wrapped-modal").hidden).toBe(false);
+    });
+
+    it("takes the Escape it closes on, for what is open under it", () => {
+      openWrapped();
+      const press = new KeyboardEvent("keydown", {
+        key: "Escape",
+        cancelable: true,
+      });
+
+      document.dispatchEvent(press);
+
+      expect(press.defaultPrevented).toBe(true);
+    });
+
+    it("closes on Android's Back, and leaves the next one to the browser", () => {
+      const back = stubCloseWatcher();
+      try {
+        openWrapped();
+        expect(back.press()).toBe(true);
+        expect(el("wrapped-modal").hidden).toBe(true);
+        expect(back.press()).toBe(false);
+
+        // Closed any other way as well
+        openWrapped();
+        wrappedManager.closeWrapped();
+        expect(back.press()).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it("ignores Escape after the dialog was closed", () => {

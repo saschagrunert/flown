@@ -2,9 +2,11 @@
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from flown.aircraft import AircraftInfo
 from flown.parser_common import empty_placemark_metadata
-from flown.parser_standard import process_standard_coordinates
+from flown.parser_standard import join_split_lines, process_standard_coordinates
 from flown.types import FlightPath, FlightPathGroup, PathMetadata, TrackPoint
 
 
@@ -262,3 +264,119 @@ def test_joined_pieces_remember_the_climb_without_rescanning(monkeypatch):
     joined, _ = parser_standard.join_split_lines(paths, metadata)
     assert joined == [points[:-1], points[-2:]]
     assert visited <= 2 * len(points)
+
+
+def _fixes(origin, legs):
+    """A track east from ``origin`` (degrees), a fix a second.
+
+    Each leg is its number of fixes, the metres east and the metres up from
+    one to the next, from a height of 300 m on.
+    """
+    points = [TrackPoint(50.0, origin, 300.0)]
+    for count, east, up in legs:
+        for _ in range(count):
+            last = points[-1]
+            assert last.alt is not None
+            points.append(
+                TrackPoint(50.0, last.lon + east / 71_600, last.alt + up, None)
+            )
+    return points
+
+
+# Parked, with the jitter of a receiver, then the taxi to the runway
+_TAXI_OUT = [(1, 2, 0), (1, -2, 0)] * 10 + [(40, 5, 0)]
+_TAXI_IN = [(40, 5, 0)] + [(1, 2, 0), (1, -2, 0)] * 10
+# At one height, and never more than 2.5 km from where it began
+_CIRCUIT = [(50, 50, 0), (100, -50, 0), (50, 50, 0)]
+_FLIGHT = [*_TAXI_OUT, (50, 50, 8), (50, 50, 0), (50, 50, -8), *_TAXI_IN]
+
+
+def _split(points, fixes, meta):
+    """The lines of ``fixes`` steps each that share their first and last point."""
+    paths = [points[i : i + fixes + 1] for i in range(0, len(points) - 1, fixes)]
+    return paths, [dict(meta, start_point=[path[0].lat, path[0].lon]) for path in paths]
+
+
+class TestTracksWrittenFixByFix:
+    """One short line per fix, from the parking position to the next one."""
+
+    @pytest.mark.parametrize("fixes", [1, 5, 10, 50])
+    @pytest.mark.parametrize(
+        "legs",
+        [
+            _FLIGHT,
+            # To a field 200 m lower, and to one 200 m higher
+            [*_TAXI_OUT, (25, 50, 8), (50, 50, 0), (50, 50, -8), *_TAXI_IN],
+            [*_TAXI_OUT, (50, 50, 8), (50, 50, 0), (25, 50, -8), *_TAXI_IN],
+            # At one height, as an exporter without altitudes writes it
+            [*_TAXI_OUT, (150, 50, 0), *_TAXI_IN],
+            [*_TAXI_OUT, *_CIRCUIT, *_TAXI_IN],
+        ],
+        ids=["level", "lower", "higher", "no-heights", "circuit"],
+    )
+    @pytest.mark.parametrize(
+        "times",
+        [
+            {},
+            {
+                "timestamp": "2025-06-15T10:00:00Z",
+                "end_timestamp": "2025-06-15T11:00:00Z",
+            },
+        ],
+        ids=["untimed", "timespan"],
+    )
+    def test_a_flight_from_stand_to_stand_is_one(self, fixes, legs, times):
+        points = _fixes(8.0, legs)
+        lines = _split(points, fixes, {"airport_name": "EDDS - EDDP", **times})
+        joined, metadata = join_split_lines(*lines)
+        assert joined == [points]
+        assert len(metadata) == 1
+
+    def test_the_time_of_each_fix_goes_on_to_the_end(self):
+        points = _fixes(8.0, _FLIGHT)
+        paths, metadata = _split(points, 1, {"airport_name": "A"})
+        times = [
+            f"2025-06-15T10:{i // 60:02d}:{i % 60:02d}Z" for i in range(len(paths))
+        ]
+        for meta, time in zip(metadata, times, strict=True):
+            meta["timestamp"] = time
+        joined, metadata = join_split_lines(paths, metadata)
+        assert joined == [points]
+        assert metadata[0]["timestamp"] == times[0]
+        assert metadata[0]["end_timestamp"] == times[-1]
+
+    def test_two_flights_in_a_row_stay_two(self):
+        points = _fixes(8.0, [*_FLIGHT, *_FLIGHT])
+        joined, _ = join_split_lines(*_split(points, 1, {"airport_name": "D-EABC"}))
+        assert len(joined) == 2
+        # The second begins on the ground, at the latest on short final
+        assert joined[0][-1] == joined[1][0]
+        assert joined[1][0].alt is not None
+        assert joined[1][0].alt <= 330.0
+
+    @pytest.mark.parametrize("flown", [[(150, 50, 0)], _CIRCUIT])
+    def test_whole_flights_at_one_height_stay_apart(self, flown):
+        """The standstill at the end still tells a flight without altitudes,
+        circuits too (regression: they never got far from the field, which made
+        a taxi of them)."""
+        legs = [*_TAXI_OUT, *flown, *_TAXI_IN]
+        first = _fixes(8.0, legs)
+        second = _fixes(first[-1].lon, legs)
+        metadata: list[PathMetadata] = [
+            {"airport_name": "D-EABC", "start_point": [50.0, path[0].lon]}
+            for path in (first, second)
+        ]
+        joined, _ = join_split_lines([first, second], metadata)
+        assert joined == [first, second]
+
+    def test_the_jitter_of_an_hour_on_the_ground_is_no_flight(self):
+        """It adds up to 7 km: taken for a flight, the hour before the takeoff
+        would be one of its own."""
+        parked = _fixes(8.0, [(1, 2, 0), (1, -2, 0)] * 1800)
+        flight = _fixes(parked[-1].lon, [(40, 5, 0), *_CIRCUIT, *_TAXI_IN])
+        metadata: list[PathMetadata] = [
+            {"airport_name": "D-EABC", "start_point": [50.0, path[0].lon]}
+            for path in (parked, flight)
+        ]
+        joined, _ = join_split_lines([parked, flight], metadata)
+        assert joined == [parked + flight[1:]]
