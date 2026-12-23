@@ -408,7 +408,9 @@ export async function exportImage(
  */
 function figureText(figure: Element): string {
   const copy = figure.cloneNode(true) as Element;
-  for (const unit of copy.querySelectorAll(".stat-unit")) unit.before(" ");
+  for (const unit of copy.querySelectorAll(".stat-unit")) {
+    unit.before(new Text(" "));
+  }
   return copy.textContent;
 }
 

@@ -38,6 +38,43 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 
+// A page that adds its text as nodes. `append` and the like take strings as
+// well, but browser extensions wrap them for elements alone: one that read
+// `element.nodeName.toLowerCase()` of each threw at a plain string, and the
+// Layers and More sheets stayed shut in Safari on an iPhone.
+for (const { prototype } of [
+  Element,
+  CharacterData,
+  Document,
+  DocumentFragment,
+]) {
+  const methods = prototype as unknown as Record<
+    string,
+    ((...nodes: unknown[]) => unknown) | undefined
+  >;
+  for (const name of [
+    "append",
+    "prepend",
+    "before",
+    "after",
+    "replaceWith",
+    "replaceChildren",
+  ]) {
+    const native = methods[name];
+    if (!native) continue;
+    methods[name] = function (this: unknown, ...nodes: unknown[]) {
+      for (const node of nodes) {
+        if (!(node instanceof Node)) {
+          throw new TypeError(
+            `${name}(${JSON.stringify(node)}): pass new Text(…), see tests/frontend/setup.ts`,
+          );
+        }
+      }
+      return native.apply(this, nodes);
+    };
+  }
+}
+
 // No toasts or live regions of the test before. The toasts stack in one
 // container, so a test that read the first toast read an older one, and
 // utils/toast.ts keeps the write still to come with each live region: a

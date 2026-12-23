@@ -212,7 +212,7 @@ function drawChart(
   for (const [label, value] of figures) {
     const stat = element("span", "profile-stat", parts.stats);
     element("span", "profile-stat-label", stat).textContent = label!;
-    stat.append(" ", value!);
+    stat.append(new Text(" " + value!));
   }
   const start = formatX(profile, x0);
   // Several flights end with how many, the gaps between them being no

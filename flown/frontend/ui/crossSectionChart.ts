@@ -261,7 +261,7 @@ export function createChart(
     for (const [label, value] of figures) {
       const stat = element("span", "profile-stat", stats);
       element("span", "profile-stat-label", stat).textContent = label;
-      stat.append(" ", value);
+      stat.append(new Text(" " + value));
     }
     axisStart.textContent = "A · 0 km";
     axisEnd.textContent = `${formatKm(shown.lengthM)} · B`;
