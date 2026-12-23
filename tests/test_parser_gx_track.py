@@ -713,6 +713,22 @@ class TestTracksOnTheGround:
         assert metadata[1]["timestamp"] == "2025-06-03T10:00:00Z"
         assert "on the ground ignored" not in capsys.readouterr().err
 
+    @pytest.mark.parametrize(("fixes", "flew"), [(18, False), (22, True)])
+    def test_a_track_without_altitudes_flew_past_10_km(self, fixes, flew):
+        """A long taxi at a large airport stays below, a short hop does not."""
+        flight = self._sections(self.FLIGHT)
+        later = datetime(2025, 6, 3, 10, 0, tzinfo=UTC)
+        # 515 m from one fix to the next: 8.8 and 10.8 km in all
+        zero = _track(
+            _placemark(flight[0].getparent().getparent(), name="D-EHYL"),
+            [f"{8 + 0.0072 * i:.4f} 50.0 0" for i in range(fixes)],
+            [_iso(later + timedelta(seconds=10 * i)) for i in range(fixes)],
+        )
+
+        _, paths, _ = _run([*flight, zero])
+
+        assert [len(path) for path in paths] == [121, *([fixes] if flew else [])]
+
     def test_the_pieces_of_such_a_flight_are_joined(self):
         """As those of any other, when nothing in the file is on the ground."""
         flight = self._sections(self.FLIGHT)
@@ -760,6 +776,20 @@ class TestTracksOnTheGround:
 
         assert [len(path) for path in paths] == [25 + 121] * 2
         assert [meta["airport_name"] for meta in metadata] == ["D-EHYL", "D-EAGJ"]
+
+    def test_another_aircraft_taxiing_where_a_flight_ended_is_no_neighbour(
+        self, capsys
+    ):
+        """Seconds later and at the same place, which its name alone tells."""
+        tracks = self._sections(self.FLIGHT, self.TAXI)
+        name = tracks[1].getparent().find(f"{{{KML_NS}}}name")
+        assert name is not None
+        name.text = "D-EAGJ"
+
+        _, paths, _ = _run(tracks)
+
+        assert [len(path) for path in paths] == [121]
+        assert "1 gx:Track element(s) on the ground ignored" in capsys.readouterr().err
 
     @pytest.mark.parametrize("mode", ["absolute", None])
     def test_a_track_along_the_sea_stays(self, mode):

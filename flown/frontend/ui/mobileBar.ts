@@ -101,11 +101,17 @@ function switchStates(
     | "airspeedVisible"
     | "altitudeVisible"
     | "hasTimingData"
+    | "heatmapVisible"
     | "selectedPathIds"
     | "uiToggles"
   >,
 ): Partial<Record<ToggleKey, SwitchState>> {
   return {
+    // What the desktop's heat legend says
+    heatmapVisible: {
+      hint: () =>
+        app.heatmapVisible ? "Brighter where more time was spent" : null,
+    },
     altitudeVisible: {
       hint: () => scaleEnds(app.altitudeVisible, "altitude-legend"),
     },

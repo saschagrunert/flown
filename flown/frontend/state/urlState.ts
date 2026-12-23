@@ -254,7 +254,7 @@ export const SHARE_TOKEN_PARAM = "c";
 export interface EntryState {
   /** The page shares a sender's flights (StateManager.visiting) */
   visiting?: boolean;
-  /** Its link could not be read (StateManager.unread) */
+  /** It shows a copied link nobody has changed since (StateManager.unread) */
   unread?: boolean;
   /** The whole state, once the address has no room for its selection */
   state?: SavedState | undefined;
@@ -280,7 +280,7 @@ export function takeShareIntro(): boolean {
   const marked = params.has(SHARE_INTRO_PARAM);
   params.delete(SHARE_INTRO_PARAM);
   if (marked) {
-    const entry: EntryState = { visiting: true };
+    const entry: EntryState = { ...entryState(), visiting: true };
     history.replaceState(entry, "", "?" + params.toString());
   }
   return marked;

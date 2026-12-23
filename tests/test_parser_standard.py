@@ -1,5 +1,6 @@
 """Tests for parser_standard module."""
 
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
@@ -380,3 +381,89 @@ class TestTracksWrittenFixByFix:
         ]
         joined, _ = join_split_lines([parked, flight], metadata)
         assert joined == [parked + flight[1:]]
+
+
+def _timed(origin, begin, legs, higher=0.0):
+    """A track east from ``origin`` with a fix every 5 s from ``begin`` on (see
+    ``_fixes``), ``higher`` by some metres, and its metadata."""
+    times = [begin + i * 5.0 for i in range(1 + sum(count for count, _, _ in legs))]
+    path = [
+        TrackPoint(point.lat, point.lon, point.alt + higher, ts)
+        for point, ts in zip(_fixes(origin, legs), times, strict=True)
+    ]
+    first, last = (
+        datetime.fromtimestamp(ts, UTC).isoformat() for ts in (times[0], times[-1])
+    )
+    metadata: PathMetadata = {
+        "airport_name": "EDDS - EDDP",
+        "start_point": [path[0].lat, path[0].lon],
+        "timestamp": first,
+        "end_timestamp": last,
+    }
+    return path, metadata
+
+
+# 100 kt, in metres per fix
+_CRUISE = 257
+_NOON = 1_750_000_000.0
+
+
+class TestTimedTracksCutInFlight:
+    """The altitudes of a piece do not tell the ground, its speeds do."""
+
+    @pytest.mark.parametrize("gap", [0, 20, 60])
+    @pytest.mark.parametrize(
+        ("first", "second"),
+        [
+            # Cut where it is about to climb again, from the lowest height of
+            # the second piece
+            (
+                [(20, _CRUISE, 60), (20, _CRUISE, 0), (10, _CRUISE, -50)],
+                [(10, _CRUISE, 50), (20, _CRUISE, 0)],
+            ),
+            # Recorded from the cruise on, and down to that height again
+            (
+                [(20, _CRUISE, 0), (10, _CRUISE, 50), (10, _CRUISE, -50)],
+                [(20, _CRUISE, 20), (20, _CRUISE, -30)],
+            ),
+        ],
+        ids=["climbs", "came-down"],
+    )
+    def test_the_pieces_are_one_flight(self, first, second, gap):
+        """One was a flight without an arrival, the other one with a departure
+        from nowhere (regression)."""
+        before, before_meta = _timed(8.0, _NOON, first)
+        end = before[-1]
+        after, after_meta = _timed(
+            end.lon + gap / 5 * _CRUISE / 71_600, end.ts + gap, second, end.alt - 300
+        )
+
+        joined, _ = join_split_lines(
+            [before, after], [before_meta, after_meta], timed=True
+        )
+
+        assert len(joined) == 1
+
+    @pytest.mark.parametrize(
+        ("start", "gap", "takeoff"),
+        [
+            # Parked at the field, right after
+            (500, 10, [(20, 0, 0), (20, _CRUISE, 30)]),
+            # Recorded from the takeoff roll on, once it stood for a while
+            (500, 90, [(20, 180, 0), (20, _CRUISE, 30)]),
+            (1500, 1200, [(20, 180, 0), (20, _CRUISE, 30)]),
+        ],
+        ids=["parked", "rolling", "much-later"],
+    )
+    def test_the_next_flight_after_a_fast_final_stays_one(self, start, gap, takeoff):
+        before, before_meta = _timed(
+            8.0, _NOON, [(20, _CRUISE, 40), (20, _CRUISE, -38)]
+        )
+        end = before[-1]
+        after, after_meta = _timed(end.lon + start / 71_600, end.ts + gap, takeoff)
+
+        joined, _ = join_split_lines(
+            [before, after], [before_meta, after_meta], timed=True
+        )
+
+        assert len(joined) == 2

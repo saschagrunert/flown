@@ -61,7 +61,7 @@ export const AIRPORT_POPUP_ID = "airport-popup";
  * keyboard opens the popup, and is named after the airport, so that the
  * focus lands on something a screen reader can name; the flight list is
  * added when it is shown (see ui/airportFlights.ts). Its count is of the
- * flights the filter shows, not of every flight there.
+ * flights the filter keeps, which share mode draws only some of.
  */
 export function generateAirportPopupHtml(params: AirportPopupParams): string {
   const googleMapsLink = `https://www.google.com/maps?q=${params.lat},${params.lon}`;
@@ -71,7 +71,7 @@ export function generateAirportPopupHtml(params: AirportPopupParams): string {
 
   return `
     <div id="${AIRPORT_POPUP_ID}" class="popup-container popup-airport" tabindex="-1" role="group" aria-label="${escapeHtml(params.name || "Unknown")}">
-        <div class="popup-header popup-header-airport${params.isHomeBase ? " popup-header-home" : ""}">
+        <div class="popup-header">
             <span class="popup-header-icon">${icon("airport", 20)}</span>
             <span>${escapeHtml(params.name || "Unknown")}</span>
             ${homeBadge}
@@ -87,7 +87,7 @@ export function generateAirportPopupHtml(params: AirportPopupParams): string {
             </a>
         </div>
         <div class="popup-metric popup-metric-flights">
-            <span class="popup-metric-label">Flights shown</span>
+            <span class="popup-metric-label">Flights</span>
             <span class="popup-metric-value popup-accent">${params.flightCount}</span>
         </div>
     </div>`;
@@ -118,8 +118,6 @@ export function generateSegmentPopupHtml(params: SegmentPopupParams): string {
   const headerIcon = params.icon ?? icon("aircraft", 20);
 
   const altFt = segment.altitude_ft;
-  const altFtRounded = Math.round(altFt / 50) * 50;
-  const altMRounded = altFtRounded * FEET_TO_METERS;
   const alt = params.altRange;
   const altColor = getColorForAltitude(altFt, alt.min, alt.max, alt.ranks);
 
@@ -143,8 +141,8 @@ export function generateSegmentPopupHtml(params: SegmentPopupParams): string {
         <div class="popup-block">
             <div class="popup-section-label">Altitude above sea level</div>
             <div class="popup-metric popup-metric-colored" data-metric-color="${altColor}">
-                <span class="popup-metric-value">${formatNumber(altFtRounded)} ft</span>
-                <span class="popup-metric-unit">(${formatNumber(altMRounded)} m)</span>
+                <span class="popup-metric-value">${formatNumber(altFt)} ft</span>
+                <span class="popup-metric-unit">(${formatNumber(altFt * FEET_TO_METERS)} m)</span>
             </div>
         </div>${speedBlock(params)}
     </div>`;

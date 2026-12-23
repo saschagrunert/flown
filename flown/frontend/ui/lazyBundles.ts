@@ -165,14 +165,19 @@ export async function loadLazyBundle<T>(
   for (const message of messages) {
     if (bundle || message !== unavailable) dismissToast(message);
   }
-  // A bundle of a newer deploy has said so (services/featureLoader.ts).
-  // Any other failure after it is most likely the deploy's as well: the
-  // reload it offers, said again rather than nothing, puts both right.
-  if (!bundle) {
-    if (wasSiteUpdated()) noticeSiteUpdate();
-    else showToast(unavailable, "error");
-  }
+  if (!bundle) reportUnavailable(unavailable);
   return bundle;
+}
+
+/**
+ * Say that a bundle could not be fetched. One of a newer deploy has said so
+ * (services/featureLoader.ts). Any other failure after it is most likely the
+ * deploy's as well: the reload it offers, said again rather than nothing,
+ * puts both right.
+ */
+export function reportUnavailable(unavailable: string): void {
+  if (wasSiteUpdated()) noticeSiteUpdate();
+  else showToast(unavailable, "error");
 }
 
 /**

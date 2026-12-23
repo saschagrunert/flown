@@ -13,6 +13,7 @@ import type {
 import { datasetIndex } from "../../flown/frontend/calculations/datasetIndex";
 import { ReplayState } from "../../flown/frontend/ui/replayState";
 import { ReliefState } from "../../flown/frontend/ui/reliefState";
+import { StateManager } from "../../flown/frontend/ui/stateManager";
 import {
   AppStore,
   DEFAULT_AIRSPEED_RANGE,
@@ -270,6 +271,8 @@ interface MockManagers {
     loadMapState: Mock;
     updateUrl: Mock;
     cancelSave: Mock;
+    changeBy: Mock;
+    unread: boolean;
   };
   /**
    * The replay state the app owns. `replayManager.state` is the very same
@@ -323,6 +326,7 @@ interface MockManagers {
     toggleThreeD: Mock;
     undoThreeD: Mock;
     resetNorth: Mock;
+    keepTilt: Mock;
   };
   uiToggles: {
     toggleHeatmap: Mock;
@@ -518,6 +522,8 @@ function createMockManagers(): MockManagers {
       loadMapState: vi.fn(() => null),
       updateUrl: vi.fn(),
       cancelSave: vi.fn(),
+      changeBy: vi.fn((_visitor: boolean, change: () => void) => change()),
+      unread: true,
     },
     replayState,
     // The real predicate, the way MapApp.canReplay puts it
@@ -580,6 +586,7 @@ function createMockManagers(): MockManagers {
       toggleThreeD: vi.fn(),
       undoThreeD: vi.fn(),
       resetNorth: vi.fn(),
+      keepTilt: vi.fn(),
     },
     uiToggles: {
       toggleHeatmap: vi.fn(),
@@ -790,6 +797,18 @@ export function createMockApp(overrides: MockAppOverrides = {}): MockApp {
  */
 export function asMapApp(app: MockApp): MapApp {
   return app as unknown as MapApp;
+}
+
+/**
+ * Give `app` a real state manager on a copied link nobody has changed
+ * anything of (StateManager.unread), which saves nothing by itself
+ */
+export function openCopiedLink(app: MockApp): StateManager {
+  const manager = new StateManager(asMapApp(app));
+  vi.spyOn(manager, "scheduleSave").mockImplementation(() => {});
+  manager.unread = true;
+  app.stateManager = manager as unknown as MockApp["stateManager"];
+  return manager;
 }
 
 /**

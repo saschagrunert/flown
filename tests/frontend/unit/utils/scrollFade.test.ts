@@ -50,6 +50,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const nextFrame = (): Promise<number> =>
+  new Promise((resolve) => requestAnimationFrame(resolve));
+
 describe("watchScrollEnd", () => {
   it("says of a container with more than it shows where it stands", () => {
     const { column, has, scrollTo } = columnOf(500);
@@ -76,18 +79,23 @@ describe("watchScrollEnd", () => {
     }
   });
 
-  it("follows a group that folds and unfolds in a column as tall as before", () => {
+  it("follows a group that folds and unfolds in a column as tall as before", async () => {
     const { column, size, has } = columnOf(500);
     watchScrollEnd(column, column.children);
     expect(observed).toEqual([column, ...column.children]);
 
     size.content = 400;
     resized();
+    // Not in the observer's round, where a class that changes the width of
+    // the column is an error in WebKit
+    expect(has("is-scrollable")).toBe(true);
+    await nextFrame();
     expect(has("is-at-end")).toBe(true);
     expect(has("is-scrollable")).toBe(false);
 
     size.content = 500;
     resized();
+    await nextFrame();
     expect(has("is-at-end")).toBe(false);
     expect(has("is-scrollable")).toBe(true);
   });

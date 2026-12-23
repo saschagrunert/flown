@@ -24,6 +24,7 @@ import {
   createDataset,
   createSegment,
   asMapApp,
+  openCopiedLink,
   syncControlsWithStore,
   type MockApp,
 } from "../../testHelpers";
@@ -846,6 +847,8 @@ describe("appInitializer", () => {
 
         await loadInitialData(asMapApp(app));
 
+        const state = openCopiedLink(app);
+        app.isInitializing = false;
         expect(app.currentData).not.toBeNull();
         expect(app.airspeedVisible).toBe(false);
         app.statsManager.refresh.mockClear();
@@ -863,6 +866,8 @@ describe("appInitializer", () => {
         // The scale of the flights on the map, and the layer that was held
         expect(app.airspeedRange).toMatchObject({ min: 45, max: 135 });
         expect(app.airspeedVisible).toBe(true);
+        // No change of the visitor's of a copied link
+        expect(state.unread).toBe(true);
         expect(app.statsManager.refresh).toHaveBeenCalled();
         expect(app.wrappedManager.refresh).toHaveBeenCalled();
         expect(app.pathSelection.updateSelectionChip).toHaveBeenCalled();

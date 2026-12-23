@@ -11,7 +11,12 @@ import {
   type LayerManager,
 } from "../../../../flown/frontend/ui/layerManager";
 import type { PathSegment } from "../../../../flown/frontend/types";
-import { createDataset, createSegment, type MockApp } from "../../testHelpers";
+import {
+  createDataset,
+  createSegment,
+  openCopiedLink,
+  type MockApp,
+} from "../../testHelpers";
 import {
   GROUND_IDLE_MS,
   groundedFlights,
@@ -34,12 +39,14 @@ import {
 // heat cloud has tests of its own), and with `held` still on its way
 const featureBundle = vi.hoisted(() => ({
   available: true,
+  siteUpdated: false,
   held: false,
   /** The place on the ground under the ribbon that is hit, [lng, lat] */
   place: [16.025, 48],
   followHeatCloud: vi.fn(),
   followSelectionRibbons: vi.fn(),
 }));
+const noticeSiteUpdate = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => ({ showToast: vi.fn(), dismissToast: vi.fn() }));
 vi.mock("../../../../flown/frontend/utils/toast", () => toast);
 vi.mock("../../../../flown/frontend/services/featureLoader", async () => {
@@ -77,6 +84,8 @@ vi.mock("../../../../flown/frontend/services/featureLoader", async () => {
         ? new Promise<never>(() => {})
         : Promise.resolve(featureBundle.available ? bundle : null),
     ),
+    noticeSiteUpdate,
+    wasSiteUpdated: () => featureBundle.siteUpdated,
   };
 });
 
@@ -204,10 +213,17 @@ describe("LayerManager 3D view", () => {
     });
 
     it("turns the 3D view back off and says so when its code cannot be fetched", async () => {
+      const state = openCopiedLink(mockApp);
+      mockApp.mapOrientation.undoThreeD.mockImplementationOnce(() =>
+        mockApp.store.set("altitudeVisible", !mockApp.altitudeVisible),
+      );
       featureBundle.available = false;
       try {
         mockApp.store.set("threeDVisible", true);
+        state.unread = true;
         await terrainCode();
+        // Of itself, not for the visitor of a copied link
+        expect(state.unread).toBe(true);
         // The switch stayed on over flat flights, and nothing said why
         expect(mockApp.threeDVisible).toBe(false);
         // Nor does the press leave its tilt and colours behind
@@ -227,6 +243,23 @@ describe("LayerManager 3D view", () => {
         );
       } finally {
         featureBundle.available = true;
+      }
+    });
+
+    it("offers the reload alone when the site was updated meanwhile", async () => {
+      featureBundle.available = false;
+      featureBundle.siteUpdated = true;
+      try {
+        mockApp.store.set("threeDVisible", true);
+        await terrainCode();
+
+        expect(mockApp.threeDVisible).toBe(false);
+        expect(noticeSiteUpdate).toHaveBeenCalledOnce();
+        // To check the connection and try again would never help
+        expect(toast.showToast).not.toHaveBeenCalled();
+      } finally {
+        featureBundle.available = true;
+        featureBundle.siteUpdated = false;
       }
     });
 

@@ -280,7 +280,10 @@ describe("cross-section", () => {
       expect(stats).toMatch(/Time \d+ (s|min)/);
       expect(stats).toContain("Flights 1");
       expect(stats).toContain("Most flown 1,000 to 1,125 ft AGL");
-      expect(part(".profile-axis").textContent).toBe("A · 0 km5.0 km · B");
+      // Between the ends, what the colours stand for: not the heatmap's scale
+      expect(
+        [...part(".profile-axis").children].map((label) => label.textContent),
+      ).toEqual(["A · 0 km", "White: most time", "5.0 km · B"]);
       expect(part(".section-unit").textContent).toBe("ft AGL");
       expect(part(".section-grid").getAttribute("d")).toMatch(/^M0 /);
       // No ground drawn above the ground itself
@@ -314,6 +317,59 @@ describe("cross-section", () => {
         .data as GeoJSON.FeatureCollection;
       const line = drawn.features[1]!.geometry as GeoJSON.LineString;
       expect(line.coordinates.at(-1)![0]).toBeCloseTo(LON + 0.035, 6);
+    });
+
+    describe("under the panel", () => {
+      /** The panel from 460 px down, and a handle where the map draws it */
+      const layOut = (middle: number): void => {
+        vi.spyOn(
+          HTMLElement.prototype,
+          "getBoundingClientRect",
+        ).mockImplementation(function (this: HTMLElement) {
+          if (this === root()) return new DOMRect(0, 460, 400, 200);
+          const handle = handles().find((one) => one.getElement() === this);
+          if (!handle) return new DOMRect();
+          const { lat, lng } = handle.getLngLat()!;
+          const { clientX, clientY } = screen(lng, lat);
+          return new DOMRect(clientX + 189, middle + clientY - 11, 22, 22);
+        });
+      };
+
+      it.each([
+        ["leaves a line above it where it is", 300, 0, null],
+        // B 10 px higher: A ends at 511, 51 px below the edge
+        ["moves one it covers above it (regression)", 500, 0.01, 63],
+        ["keeps the other end on the map", 500, 0.44, 37],
+        ["leaves a line past both the panel's edges", 800, 0, null],
+      ])("%s", async (_name, middle, north, up) => {
+        const { app, map, canvas } = await setup();
+        await open(app);
+        const pan = vi.spyOn(map, "panBy");
+        layOut(middle);
+
+        tap(canvas, LON - 0.035);
+        tap(canvas, LON + 0.035, LAT + north);
+
+        expect(part(".section-plot").hidden).toBe(false);
+        if (up === null) expect(pan).not.toHaveBeenCalled();
+        else {
+          expect(pan).toHaveBeenCalledOnce();
+          expect(pan).toHaveBeenCalledWith([0, expect.closeTo(up, 6)]);
+        }
+      });
+
+      it("leaves the view a link came with", async () => {
+        const { app, map } = await setup({
+          crossSectionLine: `${LAT},${LON - 0.035},${LAT},${LON + 0.035}`,
+        });
+        const pan = vi.spyOn(map, "panBy");
+        layOut(500);
+
+        await open(app);
+
+        expect(part(".section-plot").hidden).toBe(false);
+        expect(pan).not.toHaveBeenCalled();
+      });
     });
 
     it("names Escape only where there is a key for it", async () => {
@@ -580,6 +636,48 @@ describe("cross-section", () => {
       expect(handles()[0]!.map).toBeNull();
       expect(root().hidden).toBe(false);
     });
+
+    it.each(["a second finger", "a cancelled press"])(
+      "gives A back when %s ends a drag that had begun (regression)",
+      async (how) => {
+        const { app, canvas, map } = await setup();
+        await open(app);
+        const end = (): void => {
+          if (how === "a cancelled press") {
+            window.dispatchEvent(pointer("pointercancel", screen(LON)));
+          } else {
+            canvas.dispatchEvent(
+              pointer("pointerdown", screen(LON), {
+                pointerId: 2,
+                isPrimary: false,
+              }),
+            );
+          }
+        };
+        const drag = (): void => {
+          canvas.dispatchEvent(pointer("pointerdown", screen(LON)));
+          window.dispatchEvent(pointer("pointermove", screen(LON + 0.01)));
+          expect(handles()[0]!.getLngLat()!.lng).toBeCloseTo(LON, 6);
+          end();
+          frames.run();
+          window.dispatchEvent(pointer("pointerup", screen(LON + 0.02)));
+        };
+
+        // None was set: none is
+        drag();
+        expect(handles()[0]!.map).toBeNull();
+        expect(part(".section-hint").textContent).toContain("two points");
+
+        tap(canvas, LON - 0.035);
+        drag();
+        expect(handles()[0]!.map).toBe(map);
+        expect(handles()[0]!.getLngLat()!.lng).toBeCloseTo(LON - 0.035, 6);
+        expect(part(".section-plot").hidden).toBe(true);
+        const drawn = map.source(CROSS_SECTION_SOURCE)
+          .data as GeoJSON.FeatureCollection;
+        expect(drawn.features).toHaveLength(0);
+      },
+    );
 
     it("places the points at the map centre from the keyboard", async () => {
       const { app, map } = await setup();

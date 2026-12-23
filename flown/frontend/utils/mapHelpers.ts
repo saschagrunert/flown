@@ -241,6 +241,27 @@ export function isReplayCameraMove(event: object): boolean {
 }
 
 /**
+ * Call `moved` as the user moves the map by hand, until the function this
+ * returns is called. Such a move starts with the DOM event it comes from,
+ * and one of the app's without. A wheel that turns a notch at a time does
+ * too: MapLibre waits to see what kind of wheel it is, and then starts
+ * without the event. So its turns count themselves, but for a sideways
+ * swipe, which moves nothing.
+ */
+export function onHandMove(map: MapLibreMap, moved: () => void): () => void {
+  const start = map.on("movestart", (event: { originalEvent?: unknown }) => {
+    if (event.originalEvent) moved();
+  });
+  const wheel = map.on("wheel", (event) => {
+    if (event.originalEvent.deltaY) moved();
+  });
+  return () => {
+    start.unsubscribe();
+    wheel.unsubscribe();
+  };
+}
+
+/**
  * Whether an event of the map was aimed at a marker. MapLibre listens on
  * the container the markers sit in and does not ask: a pointer over a marker
  * moves over the map as well, and a click on one is a click on the map. The
@@ -522,6 +543,11 @@ export function slideMapBesideRail(
  * its own, as the follow of a replay: those leave the map to the user.
  */
 export function endGesture(map: MapLibreMap): void {
+  // The first turn of a wheel waits 40 ms for a second one before it zooms,
+  // and stop() leaves it waiting (6.22): on a busy page it came after the
+  // control was pressed, and ended the move half way. MapLibre has no other
+  // way to call it off.
+  map.scrollZoom["_singleWheelWait"] = undefined;
   map.stop();
 }
 
@@ -554,6 +580,12 @@ function popupSide(popup: Popup): string | undefined {
  * other: half the popup's width sideways, which put it back under the column
  * it was to clear. So where the side has changed the map pans once more, and
  * no more than `once`: on a narrow map the two sides could take turns.
+ *
+ * On a map too low for the popup under its place the pan takes the place to
+ * the top edge. On a tilted map or a globe that is close to the horizon: the
+ * map went thousands of kilometres away, and the airport behind the globe or
+ * too far off to show, which closed its popup. A caller with `hangOver` hangs
+ * the popup over its place there, and the pan brings the place down.
  */
 export function panPopupIntoView(
   map: MapLibreMap,
@@ -562,6 +594,7 @@ export function panPopupIntoView(
   animate = true,
   pressed = false,
   once = false,
+  hangOver?: () => void,
 ): void {
   if (!popup.isOpen()) return;
   const box = popup.getElement().getBoundingClientRect();
@@ -602,25 +635,39 @@ export function panPopupIntoView(
   const dx = overflow(box.left, box.right, left, right);
   const dy = overflow(box.top, box.bottom, top, bottom);
   if (dx === 0 && dy === 0) return;
-  if (pressed) endGesture(map);
   const place = popup.getLngLat();
-  const at = map.project(place);
   const side = popupSide(popup);
-  if (map.getPitch() === 0 && map.getProjection()?.type !== "globe") {
+  const globe = map.getProjection()?.type === "globe";
+  const flat = !globe && map.getPitch() === 0;
+  if (hangOver && !flat && dy > 0 && side?.startsWith("anchor-top")) {
+    hangOver();
+    panPopupIntoView(map, popup, padding, animate, pressed);
+    return;
+  }
+  if (pressed) endGesture(map);
+  const at = map.project(place);
+  if (flat) {
     map.panBy([dx, dy], { animate });
   } else {
     // `panBy` moves the centre by the pixels it is given, and only on a flat
     // map does everything else move as far: tilted by 60 degrees, a popup at
     // the top of the map came down 44 of the 200 pixels asked for. So the
     // place that is now drawn where the popup's own has to go takes the
-    // measure: the map moves by what lies between the two.
+    // measure: the map moves by what lies between the two. But for the
+    // globe that is a way on the Mercator map, on which a degree grows
+    // towards the pole: taken as degrees, a long way on a low map took the
+    // popup out of it at the other end.
     const target = map.unproject([at.x - dx, at.y - dy]);
     const center = map.getCenter();
+    const northing = (lat: number): number =>
+      globe ? lat : Math.asinh(Math.tan(lat * DEGREES_TO_RADIANS));
+    const north =
+      northing(center.lat) + northing(place.lat) - northing(target.lat);
+    const lat = globe
+      ? north
+      : Math.atan(Math.sinh(north)) / DEGREES_TO_RADIANS;
     map.panTo(
-      [
-        center.lng + place.lng - target.lng,
-        Math.max(-85, Math.min(85, center.lat + place.lat - target.lat)),
-      ],
+      [center.lng + place.lng - target.lng, Math.max(-85, Math.min(85, lat))],
       { animate },
     );
   }

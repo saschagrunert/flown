@@ -151,7 +151,12 @@ def leading_stamps_before_gap(
 
 
 def _is_jan_first(ts: float) -> bool:
-    day = datetime.fromtimestamp(ts, UTC)
+    try:
+        day = datetime.fromtimestamp(ts, UTC)
+    except ValueError, OverflowError:
+        # A local time of the first or the last day a datetime can hold, such
+        # as an empty date written with an offset, is outside of them in UTC
+        return False
     return (day.month, day.day) == (1, 1)
 
 

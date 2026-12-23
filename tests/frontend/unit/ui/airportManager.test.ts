@@ -22,9 +22,10 @@ import {
   asMapApp,
   type MockApp,
 } from "../../testHelpers";
-import type {
-  Map as MockMap,
-  Popup as MockPopup,
+import {
+  Point,
+  type Map as MockMap,
+  type Popup as MockPopup,
 } from "../../../mocks/maplibre-gl";
 import { REPLAY_CAMERA_MOVE } from "../../../../flown/frontend/utils/mapHelpers";
 import { flightTotals } from "../../../../flown/frontend/calculations/flightTotals";
@@ -330,6 +331,8 @@ describe("AirportManager", () => {
         true,
         // The user has just opened it
         true,
+        false,
+        expect.any(Function),
       );
     });
 
@@ -373,7 +376,18 @@ describe("AirportManager", () => {
       expect(listFlights).toHaveBeenCalledTimes(2);
       expect(panPopupIntoView).toHaveBeenCalledTimes(2);
       // The second time under whatever the user is doing to the map
-      expect(vi.mocked(panPopupIntoView).mock.lastCall?.at(-1)).toBe(false);
+      expect(vi.mocked(panPopupIntoView).mock.lastCall?.[4]).toBe(false);
+    });
+
+    it("hangs over its airport only as long as the pan asks for it", () => {
+      markers["EDDF"]!.openPopup();
+      const hangOver = vi.mocked(panPopupIntoView).mock.lastCall![6]!;
+      hangOver();
+      expect(popup.options["anchor"]).toBe("bottom");
+
+      // On the side that has the room again for another airport
+      markers["EDDM"]!.openPopup();
+      expect(popup.options).not.toHaveProperty("anchor");
     });
 
     it("pans again once the statistics have moved the map aside", () => {
@@ -447,6 +461,22 @@ describe("AirportManager", () => {
         expect(panPopupIntoView).not.toHaveBeenCalled();
       });
 
+      it("lets the camera get back to the user's view first", () => {
+        const pan = vi.mocked(panPopupIntoView);
+        markers["EDDF"]!.closePopup();
+        mockApp.replayState.returningTo = {
+          center: { lat: 50.1, lng: 8.67 },
+          zoom: 5,
+          bearing: 0,
+          pitch: 0,
+        };
+        map.isMoving.mockReturnValue(true);
+        markers["EDDF"]!.openPopup();
+        expect(pan).not.toHaveBeenCalled();
+        comeToRest();
+        expect(pan).toHaveBeenCalledOnce();
+      });
+
       it("leaves the map where a hand has moved it", () => {
         openStatisticsMidMove();
         comeToRest({ originalEvent: new Event("mouseup") });
@@ -466,6 +496,23 @@ describe("AirportManager", () => {
         comeToRest();
         expect(panPopupIntoView).not.toHaveBeenCalled();
       });
+    });
+
+    it("knows whether its airport was on the map before a resize", () => {
+      const map = mockApp.map as unknown as MockMap;
+      const size = vi.spyOn(map.getContainer(), "clientWidth", "get");
+      size.mockReturnValue(400);
+      const height = vi.spyOn(map.getContainer(), "clientHeight", "get");
+      height.mockReturnValue(800);
+      expect(airportManager.popupWasWithin(800, 400)).toBe(false);
+      markers["EDDF"]!.openPopup();
+
+      // From the middle, 200 and 400: 390 to the right, and 190 down
+      map.project.mockReturnValue(new Point(590, 590));
+      expect(airportManager.popupWasWithin(800, 400)).toBe(true);
+      expect(airportManager.popupWasWithin(400, 800)).toBe(false);
+      map.project.mockReturnValue(new Point(200, 610));
+      expect(airportManager.popupWasWithin(800, 400)).toBe(false);
     });
 
     it("waits for the left column to stand beside the statistics", async () => {
@@ -509,6 +556,8 @@ describe("AirportManager", () => {
         50,
         false,
         true,
+        false,
+        expect.any(Function),
       );
     });
 
@@ -1066,6 +1115,20 @@ describe("AirportManager", () => {
         expect(offsets["top"]).toEqual([0, 12]);
       });
 
+      it("points the popup at the dot where it was hung over it for the want of room", () => {
+        airportManager.updateLabels();
+        markers["EDDF"]!.openPopup();
+
+        vi.mocked(panPopupIntoView).mock.lastCall![6]!();
+        airportManager.updateLabels();
+
+        // The code above can be so far off that the popup left the map
+        const [offsets] = popup.setOffset.mock.lastCall as unknown as [
+          Record<string, [number, number]>,
+        ];
+        expect(offsets["bottom"]).toEqual([0, -12]);
+      });
+
       it("points the popup past its code again when the code moves", () => {
         markers["EDDF"]!.openPopup();
         popup.setOffset.mockClear();
@@ -1107,6 +1170,47 @@ describe("AirportManager", () => {
 
       expect(markers["EDDK"]!.getElement().hidden).toBe(false);
       expect(names()).toEqual(airports.map((airport) => airport.name));
+    });
+
+    it.each([
+      ["a tilted map", false, true],
+      // Hidden by the globe itself, which the map is made only after this
+      ["a globe", true, false],
+    ])(
+      "leaves them out where the page opens on %s",
+      async (_view, globe, hidden) => {
+        airportManager.destroy();
+        const map = mockApp.map!;
+        Object.defineProperty(map.getContainer(), "clientHeight", {
+          value: 800,
+        });
+        map.jumpTo({ center: [8.67, 50.1], pitch: 80 });
+        mockApp.globeVisible = globe;
+        const manager = new AirportManager(asMapApp(mockApp));
+        try {
+          await mockApp.mapReady;
+          await Promise.resolve();
+          // No move has told it to look
+          expect(markers["EDDK"]!.getElement().hidden).toBe(hidden);
+          expect(markers["EDDF"]!.getElement().hidden).toBe(false);
+        } finally {
+          manager.destroy();
+        }
+      },
+    );
+
+    it("leaves out airports that come after the map", async () => {
+      await mockApp.mapReady;
+      await Promise.resolve();
+      const map = mockApp.map!;
+      Object.defineProperty(map.getContainer(), "clientHeight", {
+        value: 800,
+      });
+      map.jumpTo({ center: [8.67, 50.1], pitch: 80 });
+
+      airportManager.showAirports();
+
+      expect(markers["EDDK"]!.getElement().hidden).toBe(true);
     });
 
     it("keeps the airport the keyboard is on, however far it is", async () => {

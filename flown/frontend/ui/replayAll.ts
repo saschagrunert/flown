@@ -35,7 +35,12 @@ import {
 } from "./heldControls";
 import { domCache } from "../utils/domCache";
 import { setControlIcon } from "../utils/icons";
-import { endGesture, FIELDS, isPageEscape } from "../utils/mapHelpers";
+import {
+  endGesture,
+  FIELDS,
+  isPageEscape,
+  onHandMove,
+} from "../utils/mapHelpers";
 import { prefersReducedMotion } from "../utils/motion";
 import { formatTime } from "../utils/replayFormatters";
 import { announceInRegion, announceStatus, showToast } from "../utils/toast";
@@ -43,7 +48,7 @@ import { nameButton } from "./crossSectionElements";
 import { followPanelHeight } from "./panelHeight";
 import { featurePart } from "./lazyBundles";
 import { speakValue } from "./spokenValue";
-import { userView } from "./replayState";
+import { returnToView, userView } from "./replayState";
 import { mapChromePadding } from "./pathSelection";
 import { fitCamera } from "./frameFlights";
 import { REPLAY_ALL_SPEED, ReplayAllPlayer } from "./replayAllPlayer";
@@ -241,11 +246,15 @@ export class ReplayAllControls {
 
     // The flights fly at their height, which a map seen from straight
     // above does not show: a flatter one is tilted as the 3D view tilts
-    // it, and laid back as the replay closes. The tilt is the user's: where
-    // a camera flying back to their view is going (userView)
-    const pitch = userView(app)?.pitch ?? 0;
+    // it. The user's view is given back as the replay closes: where a camera
+    // flying back to it is going (userView)
+    const view = userView(app)!;
+    const { pitch } = view;
     const before = pitch < TILT_MIN_PITCH ? pitch : null;
-    app.replayState.pitchBefore = before;
+    const state = app.replayState;
+    state.placeBefore = view;
+    state.bearingBefore = view.bearing;
+    state.pitchBefore = before;
     const fit = this.fit(before === null ? pitch : TILT_PITCH, panel);
     if (fit) {
       const { flat, ...camera } = fit;
@@ -256,16 +265,20 @@ export class ReplayAllControls {
       });
       this.player.thinOut(camera.zoom - flat);
     }
-    // A camera the user moves is theirs: the orbit stops turning it, and
-    // a tilt of theirs stays as they leave it, as does the 3D view's
+    // A camera the user moves is theirs: the orbit stops turning it, it
+    // stays where they leave it, and a tilt of theirs does, as does the 3D
+    // view's until it is switched off again
     type UserEvent = { originalEvent?: unknown };
-    const moved = map.on("movestart", (event: UserEvent) => {
-      if (event.originalEvent && this.player.orbit) this.setOrbit(false);
+    const unfollow = onHandMove(map, () => {
+      state.placeBefore = null;
+      if (this.player.orbit) this.setOrbit(false);
     });
     const turned = map.on("rotatestart", (event: UserEvent) => {
-      if (event.originalEvent) app.replayState.bearingBefore = null;
+      if (event.originalEvent) state.bearingBefore = null;
     });
     let from = 0;
+    /** What the 3D view took over of pitchBefore */
+    let taken: number | null = null;
     const tilting = map.on("pitchstart", () => {
       from = map.getPitch();
     });
@@ -274,14 +287,18 @@ export class ReplayAllControls {
         event.originalEvent &&
         Math.abs(map.getPitch() - from) > TILT_BY_HAND_DEG
       ) {
-        app.replayState.pitchBefore = null;
+        state.pitchBefore = taken = null;
+        app.mapOrientation.keepTilt();
       }
     });
     const threeD = app.store.subscribe("threeDVisible", (on) => {
-      if (on) app.replayState.pitchBefore = null;
+      if (on) {
+        taken = state.pitchBefore;
+        state.pitchBefore = null;
+      } else state.pitchBefore ??= taken;
     });
     this.stopWatchingUser = () => {
-      moved.unsubscribe();
+      unfollow();
       turned.unsubscribe();
       tilting.unsubscribe();
       tilted.unsubscribe();
@@ -314,26 +331,16 @@ export class ReplayAllControls {
     this.app.replayState.all = false;
     // The layers come back as they were, and the phone's bar with them
     this.app.replayActive = false;
-    // As flat as it was, unless the user or the 3D view took the tilt over,
-    // and turned back from where the orbit left it, unless the user turned it
-    const state = this.app.replayState;
-    const { pitchBefore: pitch, bearingBefore: bearing } = state;
-    const map = this.app.map;
-    state.pitchBefore = state.bearingBefore = null;
-    if (map && (pitch !== null || bearing !== null)) {
+    // Back to the user's view, but for what they or the 3D view took over
+    // of it: the place, the turn or the tilt
+    const { map, replayState: state } = this.app;
+    if (map) {
       endGesture(map);
-      map.easeTo({
-        ...(pitch !== null && { pitch }),
-        ...(bearing !== null && { bearing }),
-      });
-      // Until the map gets there: a turn or a tilt the user gives it later
-      // is theirs (see userView). Registered after the ease, whose start
-      // ends the move before it.
-      state.layingBack = pitch;
-      state.turningBack = bearing;
-      map.once("moveend", () => {
-        state.layingBack = state.turningBack = null;
-      });
+      const view = userView(this.app)!;
+      state.placeBefore = state.pitchBefore = state.bearingBefore = null;
+      map.easeTo(view);
+      // A move without motion is there already
+      if (!prefersReducedMotion()) returnToView(this.app, view);
     }
     if (hadFocus) focusModeControl(this.app, REPLAY_ALL_BUTTON_ID);
     announceStatus("Replay of all flights closed");

@@ -36,6 +36,11 @@ function luminance(rgbString: string): number {
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 }
 
+/** WCAG contrast ratio of a colour string on the page background (#0c131d) */
+function contrastOnMap(rgbString: string): number {
+  return (luminance(rgbString) + 0.05) / (luminance("rgb(12,19,29)") + 0.05);
+}
+
 describe("color utilities", () => {
   describe("getColorForAltitude", () => {
     it("darkens towards the bottom of the range and lightens to the top", () => {
@@ -54,11 +59,10 @@ describe("color utilities", () => {
     });
 
     it("stays clear of the basemap at its darkest end", () => {
-      // The page background under the tiles (#0c131d).
-      const background = luminance("rgb(12,19,29)");
-      expect(luminance(getColorForAltitude(0, 0, 10000))).toBeGreaterThan(
-        background * 3,
-      );
+      // The 3:1 of a graphic (WCAG 1.4.11), where the circuits are drawn
+      expect(
+        contrastOnMap(getColorForAltitude(0, 0, 10000)),
+      ).toBeGreaterThanOrEqual(3);
     });
 
     it("clamps values below minimum to minimum color", () => {
@@ -196,8 +200,8 @@ describe("color utilities", () => {
       expect(altitude).toContain("linear-gradient(to right,");
       expect(speed).toContain("linear-gradient(to right,");
       // First and last stop of each ramp, at the ends of the scale
-      expect(altitude).toContain("rgb(86,2,162) 0%");
-      expect(altitude).toContain("rgb(247,149,64) 100%");
+      expect(altitude).toContain("rgb(137,68,254) 0%");
+      expect(altitude).toContain("rgb(250,184,84) 100%");
       expect(speed).toContain("rgb(56,88,140) 0%");
       expect(speed).toContain("rgb(253,231,37) 100%");
     });

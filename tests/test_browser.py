@@ -789,6 +789,7 @@ class TestBuild:
         assert list(browser.PHASES.values()) == [
             "Reading your files…",
             "Fetching the airport names…",
+            "Reading your files…",
             "Finding the airports…",
             "Writing your flights…",
         ]

@@ -344,27 +344,24 @@ describe("ReplayManager activation", () => {
       // going: so does ending the gesture for the replay's own (regression)
       mockApp.map!.stop.mockImplementation(() => {
         mockApp.replayState.layingBack = null;
-        mockApp.replayState.turningBack = null;
         mockApp.replayState.returningTo = null;
         return mockApp.map!;
       });
 
-      // The replay of all flights turns the map back north up, and lays it
-      // back flat
+      // The 3D switch lays the map back flat
       mockApp.map!.jumpTo({ pitch: 40, bearing: 12 });
       mockApp.replayState.layingBack = 0;
-      mockApp.replayState.turningBack = 0;
       fitBounds.mockClear();
       replayManager.toggleReplay();
       expect(fitBounds).toHaveBeenCalledWith(
         expect.any(Array),
-        expect.objectContaining({ pitch: 0, bearing: 0 }),
+        expect.objectContaining({ pitch: 0, bearing: 12 }),
       );
       replayManager.toggleReplay();
 
-      // The tour flies back to the user's view, flat, half way there
+      // The tour or the replay of all flights flies back to the user's view,
+      // flat, half way there
       mockApp.replayState.layingBack = null;
-      mockApp.replayState.turningBack = null;
       mockApp.map!.jumpTo({ pitch: 40, bearing: 12 });
       mockApp.replayState.returningTo = {
         center: { lat: 47, lng: 11 },
@@ -381,10 +378,13 @@ describe("ReplayManager activation", () => {
       replayManager.toggleReplay();
 
       // With auto-zoom, which goes to the start of the flight instead
-      mockApp.replayState.returningTo = null;
       mockApp.map!.jumpTo({ pitch: 40, bearing: 12 });
-      mockApp.replayState.layingBack = 0;
-      mockApp.replayState.turningBack = 0;
+      mockApp.replayState.returningTo = {
+        center: { lat: 47, lng: 11 },
+        zoom: 9,
+        bearing: 0,
+        pitch: 0,
+      };
       mockApp.replayState.autoZoom = true;
       replayManager.toggleReplay();
       expect(mockApp.map!.easeTo).toHaveBeenLastCalledWith(

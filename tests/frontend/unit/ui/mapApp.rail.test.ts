@@ -1055,15 +1055,16 @@ describe("MapApp controls and map", () => {
       const statsListener = vi.fn();
       app.store.subscribe("statsPanelVisible", statsListener);
       const signal = app.signal;
-      // `moveend` is listened to three times: the save, the label declutter
-      // of MapOrientation, which also follows every turn and tilt, and
-      // Reset view, which is unavailable at the start view. `zoomend` twice:
+      // `moveend` is listened to four times: the save, the label declutter
+      // of MapOrientation, which also follows every turn and tilt, Reset
+      // view, which is unavailable at the start view, and that view's fit
+      // to a window turned meanwhile (followWindowSize). `zoomend` twice:
       // the airport markers' sizes and the band of the aviation chart,
       // which the heat dims for
       const types = ["moveend", "zoomend", "click", "error", "rotate", "pitch"];
       // "error" the log, and what is said of the layers whose tiles fail
       const listened: Record<string, number> = {
-        moveend: 3,
+        moveend: 4,
         zoomend: 2,
         error: 4,
       };

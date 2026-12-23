@@ -1309,6 +1309,65 @@ class TestTimesBesideTheTrack:
             "2026-01-01T01:15:00Z",
         ]
 
+    @pytest.mark.parametrize("with_line", [False, True])
+    @pytest.mark.parametrize(
+        ("stale", "warning"),
+        [
+            ({}, None),
+            # A clock not set yet, once, ticking, and written after a first fix
+            ({0: "00:00:00"}, "start long before the next one"),
+            ({0: "00:00:00", 1: "00:00:01"}, "start long before the next one"),
+            ({1: "00:00:00"}, "start long before the next one"),
+            # The end of the day
+            ({-1: "18:59:59"}, "end long after the one before"),
+            ({-2: "18:59:58", -1: "18:59:59"}, "end long after the one before"),
+        ],
+    )
+    def test_a_time_apart_among_points_is_warned_of(
+        self, tmp_path, stale, warning, with_line
+    ):
+        """The rewrite keeps the gap next to it, which was not even said: the
+        file kept the time of day of the flight (regression)."""
+        times = [f"08:{12 + i // 6}:{i % 6}0" for i in range(30)]
+        for index, clock in stale.items():
+            times[index] = clock
+        kml = (
+            "<kml>"
+            + "<Placemark><LineString/></Placemark>" * with_line
+            + "".join(
+                "<Placemark><Point/><TimeStamp>"
+                f"<when>2026-08-16T{clock}Z</when></TimeStamp></Placemark>"
+                for clock in times
+            )
+            + "</kml>"
+        )
+        kml_file = tmp_path / "flight.kml"
+        for _ in range(2):
+            kml_file.write_text(kml, encoding="utf-8")
+            violations, warnings = check_kml(kml_file)
+            if warning is None:
+                assert warnings == []
+            else:
+                (found,) = warnings
+                assert warning in found
+            kml = obfuscate_kml_content(kml) or kml
+        assert violations == []
+
+    def test_a_time_apart_from_a_line_with_its_own_times_is_no_gap(self, tmp_path):
+        """The rewrite holds that of a marker to the line."""
+        kml = (
+            "<kml><Placemark><Point/><when>2026-08-16T00:00:00Z</when></Placemark>"
+            "<Placemark><TimeSpan><begin>2026-08-16T08:12:00Z</begin>"
+            "<end>2026-08-16T08:20:00Z</end></TimeSpan><LineString/></Placemark>"
+            + "".join(
+                f"<Placemark><Point/><when>2026-08-16T08:{minute}:00Z</when></Placemark>"
+                for minute in range(12, 21)
+            )
+            + "</kml>"
+        )
+        self._rewritten(tmp_path, kml)
+        assert check_kml(tmp_path / "flight.kml") == ([], [])
+
     def test_a_line_before_the_track_moves_on_its_own(self, tmp_path):
         """It keeps its duration, and one of the whole day gives nothing away."""
         line = "<Placemark><TimeSpan>{}</TimeSpan><LineString/></Placemark>"
@@ -1648,13 +1707,34 @@ class TestTimestampsNotUnderstood:
     """A timestamp the rewrite cannot read is one it cannot move either."""
 
     @pytest.mark.parametrize(
-        "text", ["1710406320", "14.03.2024 09:12", "not-a-timestamp"]
+        "text",
+        [
+            "1710406320",
+            "14.03.2024 09:12",
+            "not-a-timestamp",
+            # No year in UTC: these stopped the check with a traceback
+            "0001-01-01T00:00:00+01:00",
+            "9999-12-31T23:59:59-01:00",
+        ],
     )
     def test_the_check_reports_it(self, tmp_path, text):
         kml_file = tmp_path / "t.kml"
         kml_file.write_text(f"<kml><when>{text}</when></kml>", encoding="utf-8")
         violations = check_kml(kml_file)[0]
         assert f"Timestamp not understood, remove or fix it: {text}" in violations
+
+    @pytest.mark.parametrize(
+        ("whens", "moved"),
+        [
+            (("0001-01-01T00:00:09Z", "0001-01-01T00:00:01Z"), "0001-01-01T00:00:00Z"),
+            (("9999-12-31T23:59:58Z", "9999-12-31T23:59:50Z"), "9999-01-01T00:00:00Z"),
+        ],
+    )
+    def test_a_track_out_of_order_at_the_ends_of_the_calendar(self, whens, moved):
+        """A week before the first day or after the last is no date."""
+        result = obfuscate_kml_content(_track_kml(*whens))
+        assert result is not None
+        assert _whens(result) == [moved] * 2
 
     def test_a_unix_time_in_a_when_makes_the_rewrite_refuse(
         self, tmp_path, monkeypatch, capsys
@@ -2029,6 +2109,7 @@ class TestCheckObfuscated:
             ("Ostermontag", {"Ostermontag/": "Ostermontag"}),
             ("evening 1930Z", {"evening 1930Z/": "1930Z"}),
             ("260101_1430", {"260101_1430/": "1430"}),
+            ("1755350000", {"1755350000/": "1755350000"}),
         ],
     )
     def test_a_directory_named_after_the_day_is_a_violation(
@@ -2564,6 +2645,34 @@ class TestCheckObfuscated:
 
         assert growth(run, make, 20_000) < LINEAR_GROWTH
 
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "1_DEAGJ_DA20_260816_14-30",
+            "16-08-EDDS",
+            "16_08-EDDS-EDDP",
+            "KW33_EDDS",
+            "08-2026-EDDS",
+            "EDDS-08-2026",
+            "2026-08-EDDS",
+            "Skitour Winter 2026",
+            "EDDS Q1 2026",
+        ],
+    )
+    def test_a_date_joined_to_a_time_or_a_word_is_refused(self, tmp_path, name):
+        """The pattern of each one, or its season, let it pass (regression)."""
+        kml_file = tmp_path / f"{name}.kml"
+        kml_file.write_text("<kml/>", encoding="utf-8")
+        assert check_kml(kml_file)[0] != []
+
+        kml_file = tmp_path / "1_DEHYL_DA40.kml"
+        body = f"<Placemark><name>{name}</name></Placemark>"
+        kml_file.write_text(_kml(body), encoding="utf-8")
+        assert check_kml(kml_file)[0] != []
+        assert obfuscate_kml_file(kml_file)
+        assert check_kml(kml_file)[0] == []
+        assert "26" not in kml_file.read_text(encoding="utf-8").partition("<name>")[2]
+
     def test_a_file_name_that_may_hold_a_date_warns(self, tmp_path):
         kml_file = tmp_path / "3_DEAGJ_DA20 16 kolovoza 2026.kml"
         kml_file.write_text("<kml/>", encoding="utf-8")
@@ -2621,6 +2730,19 @@ class TestCheckObfuscated:
         assert check.violations == {}
         assert list(check.warnings) == ["1_DEHYL_DA40.kml"]
         assert check_directory(tmp_path).violations == {}
+
+    def test_a_directory_whose_name_may_hold_a_date_warns(self, tmp_path):
+        directory = tmp_path / "August tour 2026"
+        directory.mkdir()
+        (directory / "1_DEHYL_DA40.kml").write_text("<kml/>", encoding="utf-8")
+        assert check_directory(tmp_path) == (
+            {},
+            {
+                "August tour 2026/": [
+                    "Directory name may contain a date: August tour 2026"
+                ]
+            },
+        )
 
     def test_the_check_prints_the_warnings_and_passes(
         self, tmp_path, monkeypatch, capsys

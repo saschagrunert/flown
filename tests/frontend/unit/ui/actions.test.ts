@@ -10,7 +10,12 @@ import {
   type ActionName,
 } from "../../../../flown/frontend/ui/actions";
 import * as toast from "../../../../flown/frontend/utils/toast";
-import { createMockApp, asMapApp, type MockApp } from "../../testHelpers";
+import {
+  createMockApp,
+  asMapApp,
+  openCopiedLink,
+  type MockApp,
+} from "../../testHelpers";
 
 const loggerMock = vi.hoisted(() => ({ logError: vi.fn(), logDebug: vi.fn() }));
 vi.mock("../../../../flown/frontend/utils/logger", () => loggerMock);
@@ -557,6 +562,30 @@ describe("runAction", () => {
     runAction(asMapApp(app), "filterByAircraft");
     expect(showToast).toHaveBeenCalledOnce();
     showToast.mockRestore();
+  });
+
+  it("takes a switch or a pick for the visitor's while the flights of a copied link load", () => {
+    const state = openCopiedLink(app);
+    app.isInitializing = true;
+    app.uiToggles.toggleAviation.mockImplementation(() => {
+      app.aviationVisible = !app.aviationVisible;
+    });
+
+    // A look at a panel, a press that changes nothing and what the load sets
+    runAction(asMapApp(app), "toggleStats");
+    runAction(asMapApp(app), "toggleAirspeed");
+    runAction(asMapApp(app), "toggleReplayAll");
+    app.selectedYear = "2025";
+    expect(state.unread).toBe(true);
+
+    runAction(asMapApp(app), "toggleAviation");
+    expect(state.unread).toBe(false);
+
+    for (const pick of ["filterByYear", "filterByAircraft"] as const) {
+      state.unread = true;
+      runAction(asMapApp(app), pick);
+      expect(state.unread).toBe(false);
+    }
   });
 
   it("says the flights did not load for what is made of them", () => {

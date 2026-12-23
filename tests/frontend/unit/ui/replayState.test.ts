@@ -167,12 +167,27 @@ describe("ReplayState", () => {
       });
     });
 
-    it("is turned and tilted as the replay of all flights is putting the map back", () => {
+    it("is tilted as the 3D switch is laying the map back", () => {
       const { app } = flying();
-      app.replayState.turningBack = 0;
       app.replayState.layingBack = 10;
 
-      expect(userView(app)).toMatchObject({ zoom: 3, bearing: 0, pitch: 10 });
+      expect(userView(app)).toMatchObject({ zoom: 3, bearing: 4, pitch: 10 });
+    });
+
+    it("is what the replay of all flights changed of it, as it was before", () => {
+      const { app } = flying();
+      app.replayState.placeBefore = back;
+      app.replayState.bearingBefore = 20;
+      expect(userView(app)).toEqual({ ...back, bearing: 20, pitch: 5 });
+
+      app.replayState.placeBefore = null;
+      app.replayState.pitchBefore = 0;
+      expect(userView(app)).toEqual({
+        center: { lat: 1, lng: 2 },
+        zoom: 3,
+        bearing: 20,
+        pitch: 0,
+      });
     });
 
     it("is the view the camera flies back to until it gets there", () => {
@@ -182,6 +197,7 @@ describe("ReplayState", () => {
       returnToView(app, back);
 
       expect(userView(app)).toBe(back);
+      expect(restingPitch(app)).toBe(0);
       end();
       expect(userView(app)?.zoom).toBe(3);
     });

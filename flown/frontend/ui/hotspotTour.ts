@@ -278,8 +278,8 @@ export interface HotspotTour {
 }
 
 /**
- * The tour of `app`. A closure rather than a class, as the cross-section
- * and the profile are: a bundle keeps the names of a class's members.
+ * The tour of `app`. A closure, as the cross-section is, whose header says
+ * what a class costs.
  */
 export function createHotspotTour(app: MapApp): HotspotTour {
   /** The map of the app, while the tour runs */
@@ -347,7 +347,9 @@ export function createHotspotTour(app: MapApp): HotspotTour {
         return;
       }
       // Its line is drawn on the map the camera flies from, as for a replay
-      if (crossSectionOpen(app)) toggleCrossSection(app);
+      // What the tour changes is not the visitor's (StateManager.unread)
+      const change = (by: () => void) => app.stateManager.changeBy(false, by);
+      if (crossSectionOpen(app)) change(() => toggleCrossSection(app));
       tourMap = map;
       places = stops;
       const saved: TourView = {
@@ -361,10 +363,12 @@ export function createHotspotTour(app: MapApp): HotspotTour {
       savedView = saved;
       // Before the switches, whose change the state manager saves
       app.tourView = saved;
-      app.store.batch(() => {
-        app.threeDVisible = true;
-        app.heatmapVisible = true;
-      });
+      change(() =>
+        app.store.batch(() => {
+          app.threeDVisible = true;
+          app.heatmapVisible = true;
+        }),
+      );
       release?.();
       release = holdControls(HELD_CONTROL_IDS, "the hotspot tour", app.signal);
       showRunning(true);
@@ -547,12 +551,15 @@ export function createHotspotTour(app: MapApp): HotspotTour {
     moving = false;
     // The view and the switches the user took the map over with are theirs
     if (how === "takeover") {
+      app.stateManager.unread = false;
       app.stateManager.scheduleSave();
     } else {
-      app.store.batch(() => {
-        app.threeDVisible = saved.threeDVisible;
-        app.heatmapVisible = saved.heatmapVisible;
-      });
+      app.stateManager.changeBy(false, () =>
+        app.store.batch(() => {
+          app.threeDVisible = saved.threeDVisible;
+          app.heatmapVisible = saved.heatmapVisible;
+        }),
+      );
     }
     if (how === "return") {
       const { center, zoom, bearing, pitch } = saved;

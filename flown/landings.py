@@ -71,7 +71,8 @@ The rules, per timed fix of a flight:
   OurAirports runway list (``airport_lookup.load_runway_database``). A
   constant magnetic variation would only hold in one part of the world;
   the true headings of the runway list hold everywhere. Of parallels it is
-  the one whose centreline the touchdown is nearest to; where the list does
+  the one whose centreline the touchdown is nearest to, of those it is
+  between the thresholds of or shortly before or after; where the list does
   not place them, or they lie too close together to tell, it is their
   number alone.
 
@@ -552,7 +553,13 @@ def _runway(
     ends = [] if track is None else _fitting_ends(track, at)
     if not ends:
         return None
-    beside = [_beside_metres(fixes[touchdown], end) for end in ends]
+    fix = fixes[touchdown]
+    # A strip that begins far beyond the touchdown is none of them, though
+    # its centreline may be the nearest: that goes on for ever
+    on = [end for end in ends if _on_runway_metres(fix, (end,)) is not None]
+    if on:
+        ends = [end for end in ends if end.line is None or end in on]
+    beside = [_beside_metres(fix, end) for end in ends]
     nearest = min(
         (metres for metres in beside if metres is not None), key=abs, default=0.0
     )

@@ -252,11 +252,10 @@ const HEATMAP_CUT_CONTRIBUTION = 0.0008;
  * the fixes it stands for. A fix of a track weighs about 1, the time spent
  * around it in units of the few seconds a logger writes a fix in.
  *
- * But not every fix finds a cluster. The exporter keeps the vertices a KML
- * has, and those of a planned route or a slow logger are kilometres apart,
- * further than the cluster radius reaches. Such a fix stays a point of its
- * own at every zoom, of the capped heat of its segment (see heatWeight),
- * while the intensity keeps halving. MapLibre sizes the kernel of a point
+ * But not every point finds a cluster: not the only one of a track, nor
+ * those of a leg so long that they are further apart than the cluster
+ * radius reaches (see heatmapPoints in ui/dataManager.ts). Such a point
+ * stays one of its own at every zoom while the intensity keeps halving. MapLibre sizes the kernel of a point
  * from weight times intensity: under about 0.004 the
  * kernel shrinks, and under 0.0006 its size is not a number at all. So the
  * weight never lets a point contribute less than a fix does at the first

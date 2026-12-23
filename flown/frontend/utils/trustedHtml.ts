@@ -48,17 +48,22 @@ const factory = (globalThis as { trustedTypes?: PolicyFactory }).trustedTypes;
 const policy = factory?.createPolicy("flown", {
   createHTML: (markup) => markup,
 });
-factory?.createPolicy("default", {
-  createHTML: (html) =>
-    html.replace(LINK_OR_TAG, (tag) => (tag === "<" ? "&lt;" : tag)),
-  // Null refuses it: the sink throws and the browser reports the violation
-  createScriptURL: (url) =>
-    new URL(url, document.baseURI).href.startsWith(
-      new URL(".", document.baseURI).href,
-    )
-      ? url
-      : null,
-});
+try {
+  factory?.createPolicy("default", {
+    createHTML: (html) =>
+      html.replace(LINK_OR_TAG, (tag) => (tag === "<" ? "&lt;" : tag)),
+    // Null refuses it: the sink throws and the browser reports the violation
+    createScriptURL: (url) =>
+      new URL(url, document.baseURI).href.startsWith(
+        new URL(".", document.baseURI).href,
+      )
+        ? url
+        : null,
+  });
+} catch {
+  // A userscript or an extension made one first, and a page has only one of
+  // that name: MapLibre's strings go through theirs, and the app starts
+}
 
 /**
  * Markup of the app for innerHTML, insertAdjacentHTML or a popup's setHTML.

@@ -305,7 +305,7 @@ export class FilterManager {
     //    the new year back to "all".
     //    An aircraft picked while the year loaded goes in with it, and the
     //    rebuilt list says so if the year has no flights of it.
-    this.app.store.batch(() => {
+    const publish = (): void => {
       this.app.selectedYear = requestedYear;
       publishDataset(this.app, data);
       also?.();
@@ -315,7 +315,12 @@ export class FilterManager {
       // state named, which nothing has checked yet
       if (keepSelection) fitSelection(this.app, data);
       else this.keepShownSelection();
-    });
+    };
+    // What the Retry of the first load leaves out is no choice of the
+    // visitor's, as what the first load does is not
+    this.app.stateManager.changeBy(!keepSelection, () =>
+      this.app.store.batch(publish),
+    );
     announceShown(this.app);
     this.loadChanged();
     return true;

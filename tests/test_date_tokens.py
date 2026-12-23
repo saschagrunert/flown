@@ -14,6 +14,7 @@ from flown.date_tokens import (
     any_month_number,
     field_may_be_date,
     find_date_tokens,
+    find_day_tokens,
     find_holiday_tokens,
     find_named_date_parts,
     find_partial_date_tokens,
@@ -1417,6 +1418,10 @@ class TestMoreDateShapes:
             "Q3 2026",
             "Summer 2026",
             "Sommer 2026",
+            # January 1st is in these as well, but the obfuscator writes none
+            "Winter 2026",
+            "Q1 2026",
+            "H1 2026",
         ],
     )
     def test_the_check_reports_the_parts(self, text):
@@ -1480,7 +1485,7 @@ class TestMoreDateShapes:
 
     @pytest.mark.parametrize(
         "text",
-        ["Winter 2026", "Q1 2026", "H1 2026", "01-2026", "Jan '26"],
+        ["January 2026", "01-2026", "Jan '26"],
     )
     def test_january_passes_the_check(self, text):
         assert find_partial_date_tokens(text) == []
@@ -2047,10 +2052,7 @@ class TestTimesAfterJanFirst:
             ("01/2026 2027", []),
             ("Flight 01.01. 1500 ft", []),
             ("KW01 1013 hPa", []),
-            ("Winter 2026 1500 ft", []),
-            ("Winter 2026 1500", []),
             ("KW01 1430", []),
-            ("Q1 2026, 1200 m", []),
         ],
     )
     def test_found(self, text, times):
@@ -2376,8 +2378,8 @@ class TestShapesThatStillPassed:
             "Lot zima 2026",
         ],
     )
-    def test_the_first_quarter_and_the_winter_pass_the_check(self, text):
-        assert find_partial_date_tokens(text) == []
+    def test_the_first_quarter_and_the_winter_are_reported_too(self, text):
+        assert find_partial_date_tokens(text) == [text.partition(" ")[2]]
         assert strip_dates(text) == text.split()[0]
 
     @pytest.mark.parametrize(
@@ -2877,26 +2879,35 @@ class TestYearFirstAndTheNordicLanguages:
         "text",
         [
             "EDDS 2026 Jan",
-            "EDDS 2026 Winter",
-            "EDDS vinter 2026",
-            "EDDS зима 2026",
-            "EDDS зимой 2026",
-            "EDDS zimą 2026",
-            "EDDS 2026 telén",
-            "EDDS télen 2026",
             "EDDS 2026 Jan 1-2",
             "EDDS styczniu 2026",
-            "EDDS zimy 2026",
-            "EDDS zimě 2026",
-            "EDDS pozimi 2026",
-            "EDDS zimie 2026",
-            "EDDS talvena 2026",
         ],
     )
-    def test_january_and_the_winter_pass_the_check(self, text):
+    def test_january_passes_the_check(self, text):
         assert find_date_tokens(text, skip_near_jan_first=True) == []
         assert find_partial_date_tokens(text) == []
         assert strip_dates(text) == "EDDS"
+
+    @pytest.mark.parametrize(
+        "part",
+        [
+            "2026 Winter",
+            "vinter 2026",
+            "зима 2026",
+            "зимой 2026",
+            "zimą 2026",
+            "2026 telén",
+            "télen 2026",
+            "zimy 2026",
+            "zimě 2026",
+            "pozimi 2026",
+            "zimie 2026",
+            "talvena 2026",
+        ],
+    )
+    def test_the_check_reports_the_winter(self, part):
+        assert find_partial_date_tokens(f"EDDS {part}") == [part]
+        assert strip_dates(f"EDDS {part}") == "EDDS"
 
     def test_a_range_of_months_after_a_year_is_no_january(self):
         """A year with a range of months after it ("2026 Jan/Feb") passed the
@@ -3433,10 +3444,13 @@ class TestMonthsAndSeasonsOfTrips:
         left = without_spans(text, stray_date_spans(text))
         assert find_partial_date_tokens(left) == []
 
-    @pytest.mark.parametrize(
-        "text", ["Januarflug 2026", "Wintertour 2026", "first quarter 2026"]
-    )
-    def test_those_of_january_pass_the_check(self, text):
+    @pytest.mark.parametrize("text", ["Wintertour 2026", "first quarter 2026"])
+    def test_those_of_the_winter_do_not_pass_the_check(self, text):
+        assert find_partial_date_tokens(text) != []
+        assert strip_dates(f"strip {text}") == "strip"
+
+    def test_those_of_january_pass_the_check(self):
+        text = "Januarflug 2026"
         assert find_partial_date_tokens(text) == []
         assert find_possible_date_tokens(text) == []
         assert strip_dates(f"strip {text}") == "strip"
@@ -3522,6 +3536,183 @@ class TestMonthsAndSeasonsOfTrips:
     def test_a_long_run_of_them_is_linear(self, scan, unit):
         ratio = growth(scan, lambda size: unit * (size // len(unit)), 1_000)
         assert ratio < LINEAR_GROWTH
+
+
+class TestWhatStandsNextToADate:
+    """A shape that is found alone is found next to a time or a word as well."""
+
+    # What may follow a date in a name: a time after any joint, and a word
+    AFTER = (
+        *(
+            joint + time
+            for joint in (" ", "_", "-", ", ")
+            for time in ("1430", "14-30", "14:30", "143015")
+        ),
+        *(joint + word for joint in (" ", "_", "-") for word in ("EDDS", "Alps")),
+    )
+
+    @pytest.mark.parametrize(
+        "date",
+        [
+            # A new shape belongs in this list
+            "16 Aug 2026",
+            "16 Aug 26",
+            "16AUG26",
+            "16 Aug",
+            "Aug 16",
+            "16.08.26",
+            "16.08.2026",
+            "16.08.",
+            "16.08",
+            "16/08",
+            "16-08",
+            "16_08",
+            "16-8",
+            "16.VIII.2026",
+            "16-VIII",
+            "16.VIII.",
+            "20260816",
+            "16082026",
+            "260816",
+            "160826",
+            "1608-2026",
+            "2026-0816",
+            "2026-W33",
+            "16 8 26",
+            "16. 8. 26",
+            "16. 8.",
+            "2026.228",
+            "2026-228",
+            "2026228",
+            "KW33/26",
+            "KW33",
+            "KW-33",
+            "KW 33",
+            "Week 33",
+            "33. KW",
+            "2026-08-16",
+            "DOF/260816",
+            "08/2026",
+            "08-2026",
+            "08_2026",
+            "08.2026",
+            "2026/08",
+            "2026.08",
+            "2026-08",
+            "2026_08",
+            "VIII/2026",
+            "Q3/26",
+            "Q3 2026",
+            "3Q26",
+            "Sommer 2026",
+            "Summer 2026",
+            "H2 2026",
+            "2026-Q3",
+            "2026 Sommer",
+            "Winter 2025-26",
+            "Aug 2026",
+            "August 2026",
+            "Aug '26",
+            "2026 Aug",
+            "August 16",
+            "Sat 16",
+            "2026年8月16日",
+            "8月16日",
+            "3rd quarter 2026",
+        ],
+    )
+    def test_a_part_of_a_date_next_to_a_time_or_a_word(self, date):
+        missed = [
+            text
+            for before in ("", "1_DEHYL_", "Flug ")
+            for after in self.AFTER
+            if not find_date_tokens(
+                text := before + date + after, skip_near_jan_first=True
+            )
+            and not find_partial_date_tokens(text)
+        ]
+        # The number of a file in the directory of a year, see below
+        assert [text for text in missed if "2026/08_" not in text] == []
+        assert strip_dates(f"Flug {date}_1430") == "Flug"
+        assert strip_dates(f"Flug {date}-Alps") == "Flug -Alps"
+
+    @pytest.mark.parametrize(
+        "date",
+        [
+            "16-08",
+            "08-2026",
+            "08_2026",
+            "2026.08",
+            "2026_08",
+            "2026.228",
+            "2026228",
+            "16 8 26",
+            "Q3 2026",
+            "3Q26",
+            "2026-Q3",
+            "2026 Sommer",
+            "3rd quarter 2026",
+        ],
+    )
+    def test_a_part_of_a_date_after_a_code_and_a_hyphen(self, date):
+        assert find_partial_date_tokens(f"EDDS-{date}") == [date]
+        assert find_partial_date_tokens(f"EDDS-{date}-EDDP") == [date]
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            # The tenth file in the directory of a year
+            "2025/10_DEHYL_DA40",
+            # A row of numbers, a runway, a code
+            "Row 10-12-200",
+            "Row 12 16 8 26",
+            "Runway 08/26-L",
+            "Lot 08-2026-B",
+            "Lot 08-2026-17",
+        ],
+    )
+    def test_what_stays(self, text):
+        assert find_date_tokens(text, skip_near_jan_first=True) == []
+        assert find_partial_date_tokens(text) == []
+
+    @pytest.mark.parametrize(
+        "text",
+        ["01-01-EDDS", "01-2026-EDDS", "2026-01-EDDS", "KW01_EDDS", "260101-EDDS"],
+    )
+    def test_january_first_passes_the_check(self, text):
+        assert find_day_tokens(text) == []
+
+    @pytest.mark.parametrize(
+        "unit", ["16-08-", "KW33_", "2026-08-", "16 8 26 ", "14-30_"]
+    )
+    def test_a_long_run_of_them_is_linear(self, unit):
+        ratio = growth(
+            find_partial_date_tokens, lambda size: unit * (size // len(unit)), 1_000
+        )
+        assert ratio < LINEAR_GROWTH
+
+
+class TestFindDayTokens:
+    @pytest.mark.parametrize(
+        ("text", "token"),
+        [
+            ("2026-08-16", "2026-08-16"),
+            ("KW33", "KW33"),
+            ("Sunday", "Sunday"),
+            ("Christmas", "Christmas"),
+            ("Trip 14:30", "14:30"),
+            ("260101_1430", "1430"),
+            ("flight 1786890600", "1786890600"),
+        ],
+    )
+    def test_every_finder_is_asked(self, text, token, monkeypatch):
+        # The Unix time is one of a flight only once it is past
+        monkeypatch.setattr("flown.date_tokens._is_past_epoch", lambda value: True)
+        assert token in find_day_tokens(text)
+
+    def test_midnight_only_when_asked(self):
+        assert find_day_tokens("Moved to 00:00:00 UTC", skip_midnight=True) == []
+        assert find_day_tokens("Moved to 00:00:00 UTC") != []
 
 
 class TestTheNamesLeftByAPass:

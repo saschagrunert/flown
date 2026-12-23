@@ -205,6 +205,23 @@ class TestStaleMidnightStamps:
         flight = [self.MIDNIGHT + shift + 5 * i for i in range(10)]
         assert stale_midnight_end([*flight, self.MIDNIGHT + shift + 86400]) == 0
 
+    def test_the_end_of_the_day_after_a_real_flight_on_january_first(self):
+        """Its length would say when it began: only a start at midnight counts
+        as an obfuscated one."""
+        first = self.MIDNIGHT + 138 * 86400.0
+        flight = [first + 10 * 3600 + 300 + 5 * i for i in range(10)]
+        assert stale_midnight_end([*flight, first + 86399]) == 1
+
+    @pytest.mark.parametrize(
+        "text", ["0001-01-01T00:00:00+01:00", "9999-12-31T23:59:59-01:00"]
+    )
+    def test_a_day_outside_of_the_calendar_in_utc(self, text):
+        """An empty date with an offset stopped the build (regression)."""
+        ts = parse_timestamp_epoch(text)
+        assert ts is not None
+        assert stale_midnight_stamps([ts] * 5) == 0
+        assert stale_midnight_end([ts] * 5) == 0
+
     def test_january_first_is_where_the_obfuscator_starts_a_flight(self):
         shift = 138 * 86400.0
         stamps = [ts + shift for ts in self._track(1, 3600)]

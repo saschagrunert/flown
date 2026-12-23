@@ -84,9 +84,9 @@ describe("panel statistics", () => {
     it("takes the range and the climb from the exact per-path values", () => {
       const stats = calculateAltitudeStats(mockSegments, mockPathInfo);
 
-      expect(stats.min).toBeCloseTo(1000, 6);
-      expect(stats.max).toBeCloseTo(2000, 6);
-      expect(stats.gain).toBeCloseTo(500, 6);
+      expect(stats.min).toBe(FT(1000));
+      expect(stats.max).toBe(FT(2000));
+      expect(stats.gain).toBe(FT(500));
     });
 
     it("returns zeros for empty segments", () => {
@@ -127,7 +127,7 @@ describe("panel statistics", () => {
           },
         ],
       );
-      expect(stats.gain * METERS_TO_FEET).toBeCloseTo(3140.5, 6);
+      expect(stats.gain).toBe(3140.5);
     });
 
     it("counts no climb of its own from the rounded segments (regression)", () => {
@@ -145,7 +145,7 @@ describe("panel statistics", () => {
           altitude_gain_ft: 3400,
         },
       ]);
-      expect(exact.gain * METERS_TO_FEET).toBeCloseTo(3400, 6);
+      expect(exact.gain).toBe(3400);
       const withoutGain = calculateAltitudeStats(segments, [
         { id: 1, min_altitude_ft: 1000, max_altitude_ft: 3500 },
       ]);
@@ -194,8 +194,8 @@ describe("panel statistics", () => {
           },
         ],
       );
-      expect(stats.min).toBeCloseTo(-420, 6);
-      expect(stats.gain).toBeCloseTo(520, 6);
+      expect(stats.min).toBe(FT(-420));
+      expect(stats.gain).toBe(FT(520));
     });
 
     it("replaces a rounded extreme with the exact one on either side (regression)", () => {
@@ -208,8 +208,8 @@ describe("panel statistics", () => {
         ],
         [{ id: 1, min_altitude_ft: -1379.4, max_altitude_ft: 1291.1 }],
       );
-      expect(stats.max * METERS_TO_FEET).toBeCloseTo(1291.1, 6);
-      expect(stats.min * METERS_TO_FEET).toBeCloseTo(-1379.4, 6);
+      expect(stats.max).toBe(1291.1);
+      expect(stats.min).toBe(-1379.4);
     });
 
     it("uses the exact range only for paths that have segments", () => {
@@ -224,8 +224,8 @@ describe("panel statistics", () => {
           { id: 3, min_altitude_ft: -500, max_altitude_ft: 41000 },
         ],
       );
-      expect(stats.max * METERS_TO_FEET).toBeCloseTo(3040, 6);
-      expect(stats.min * METERS_TO_FEET).toBeCloseTo(880, 6);
+      expect(stats.max).toBe(3040);
+      expect(stats.min).toBe(880);
     });
   });
 
@@ -414,8 +414,7 @@ describe("panel statistics", () => {
         stats.total_distance_km * 0.539957,
         2,
       );
-      expect(stats.max_altitude_m).toBeCloseTo(2000, 6);
-      expect(stats.max_altitude_ft).toBeCloseTo(FT(2000), 6);
+      expect(stats.max_altitude_ft).toBe(FT(2000));
       expect(stats.max_groundspeed_knots).toBe(140);
       // What the first flight flew in its 2.5 hours, without its last
       // segment, whose end was not logged; the others, with a single time
@@ -423,8 +422,25 @@ describe("panel statistics", () => {
       expect(stats.avg_groundspeed_knots).toBeCloseTo(121, 0);
       expect(stats.total_flight_time_seconds).toBe(9000);
       expect(stats.total_flight_time_str).toBe("2 h 30 min");
+      expect(stats.timed_paths).toBe(1);
       // 5 segments plus the end point of each of the 4 paths they belong to
       expect(stats.total_points).toBe(9);
+    });
+
+    it("keeps the highest altitude as the list and the profile have it (regression)", () => {
+      // Over metres and back it was 3870.4999999999995, and shown as 3,870
+      const stats = calculateFilteredStatistics({
+        pathInfo: [
+          {
+            id: 1,
+            min_altitude_ft: 300,
+            max_altitude_ft: 3870.5,
+            altitude_gain_ft: 4000,
+          },
+        ],
+        segments: [createSegment({ path_id: 1, altitude_ft: 3860 })],
+      });
+      expect(stats.max_altitude_ft).toBe(3870.5);
     });
 
     it("reports a sea-level flight at 0 ft and no altitude without data", () => {
@@ -771,7 +787,8 @@ describe("panel statistics", () => {
       });
       const stats = calculateFilteredStatistics({
         pathInfo: [{ id: 1 }],
-        segments: [seg(0, 50), seg(3000, 50.1), seg(2000, 50.2)],
+        // The same leg twice: elsewhere its hours differ in the last digits
+        segments: [seg(0, 50), seg(3000, 50.1), seg(2000, 50.1)],
       });
 
       expect(stats.most_common_cruise_altitude_ft).toBe(2000);

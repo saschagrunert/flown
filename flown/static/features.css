@@ -269,11 +269,13 @@
     padding-inline: var(--space-md);
   }
 }
-/* From here the right column has its labels and is 172 px wide (styles.css):
+/* From here the right column has its labels and its full width (styles.css):
    the wider panel of several flights covered its buttons */
 @media (min-width: 1280px) and (min-height: 480.02px) {
   body.stats-open #replay-controls {
-    max-width: calc(100% - var(--stats-rail-w) - 2 * (var(--edge-gap) + 176px));
+    max-width: calc(
+      100% - var(--stats-rail-w) - 2 * (var(--edge-gap) + var(--column-w) + 4px)
+    );
   }
 }
 /* The legend keeps its corner beside the panel as long as the two fit side
@@ -850,7 +852,9 @@ body.cross-section-open .toast-stack {
     );
   }
   .section-plot {
-    height: 96px;
+    /* Lower on a phone held sideways, where the panel left a strip of 90px
+       of map, but with room for the five heights of its scale */
+    height: clamp(64px, 100dvh - 320px, 96px);
   }
 }
 
@@ -1085,6 +1089,21 @@ body.cross-section-open .toast-stack {
   }
   #replay-speed {
     padding-inline: var(--space-xs);
+  }
+}
+/* The arrow of the filters in place of the browser's own, which each of
+   them draws its own way. Forced colours keep theirs: a picture does not
+   follow them. */
+@media (forced-colors: none) {
+  #replay-speed,
+  #replay-all-speed,
+  .section-select {
+    appearance: none;
+    padding-right: 24px;
+    background-image: var(--chevron);
+    background-position: right 7px center;
+    background-size: 12px;
+    background-repeat: no-repeat;
   }
 }
 /* Under 16 px iOS zooms the page into a select that takes focus */

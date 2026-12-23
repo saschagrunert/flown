@@ -22,9 +22,9 @@
  * tour runs with it, as they take the map over: they close it.
  *
  * It comes with the feature bundle, which the Cross-section control
- * fetches the first time it is used (MapApp.toggleCrossSection). A closure
- * rather than a class: the bundle carries a class's member names as they
- * are written.
+ * fetches the first time it is used (MapApp.toggleCrossSection). It is a
+ * closure, which is no rule: a class costs the bundle its member names, as
+ * they are written, at every use (the build shortens variables alone).
  *
  * This module holds the tool itself: its state, its panel, drawing a line
  * by pointer, drag and keyboard, the ends that move it afterwards, and
@@ -93,6 +93,9 @@ const TAP_SLOP_PX = 6;
 const KEY_STEP_PX = 10;
 const KEY_STEP_FAST_PX = 50;
 
+/** Room left between an end of a new line and the panel or the top (px) */
+const PANEL_GAP_PX = 12;
+
 /** How long after the last key or drag the result is announced, in ms */
 const ANNOUNCE_DELAY_MS = 600;
 
@@ -150,6 +153,8 @@ interface Press {
   x: number;
   y: number;
   at: Coordinate;
+  /** The first end from before the press, which a drag sets anew */
+  before: Coordinate | null;
   dragging: boolean;
 }
 
@@ -473,8 +478,31 @@ function createTool(app: MapApp): CrossSectionTool {
     if (zoomedOnDouble) target.doubleClickZoom.enable();
   };
 
-  /** Show the line from `from` to `to`, if it is one */
-  const finish = (from: Coordinate, to: Coordinate): void => {
+  /**
+   * Move the map up where the panel, higher with its chart than while the
+   * line was drawn, covers an end of it, but not the other one off the top
+   */
+  const clearPanel = (): void => {
+    const panel = root.getBoundingClientRect();
+    const ends = handles.map((h) => h.getElement().getBoundingClientRect());
+    const covered = ends
+      .filter(
+        (end) =>
+          end.right > panel.left &&
+          end.left < panel.right &&
+          end.top < panel.bottom,
+      )
+      .map((end) => end.bottom - panel.top);
+    const top = Math.min(...ends.map((end) => end.top));
+    const up = Math.min(Math.max(...covered), top - 2 * PANEL_GAP_PX);
+    if (up > 0) map()?.panBy([0, up + PANEL_GAP_PX]);
+  };
+
+  /**
+   * Show the line from `from` to `to`, if it is one: one just drawn clear
+   * of the panel, one `restored` in the view it came with
+   */
+  const finish = (from: Coordinate, to: Coordinate, restored = false): void => {
     if (tooShort(from, to)) {
       live.textContent = "B is where A is: move the map, then set B";
       return;
@@ -491,6 +519,7 @@ function createTool(app: MapApp): CrossSectionTool {
     drawCorridor(from, to);
     compute();
     announce();
+    if (!restored) clearPanel();
   };
 
   /** Start drawing a line; the one shown stays for Escape */
@@ -532,6 +561,18 @@ function createTool(app: MapApp): CrossSectionTool {
     finish(first, at);
   };
 
+  /** Drop the press: a drag it began gives the first end back */
+  const dropPress = (): void => {
+    const dropped = press;
+    press = null;
+    if (!dropped?.dragging) return;
+    first = dropped.before;
+    corridorFrame.cancel();
+    syncChrome();
+    placeHandles();
+    drawCorridor(null, null);
+  };
+
   const onPointerDown = (event: PointerEvent): void => {
     // Whatever the press that placed a point left behind is done with: a
     // drag by touch, or one let go of beside the map, has no click to end
@@ -540,8 +581,9 @@ function createTool(app: MapApp): CrossSectionTool {
     const target = map();
     if (phase !== "placing" || !target) return;
     if (!event.isPrimary || event.button !== 0) {
-      // A second finger: a pinch, not a line
-      press = null;
+      // A second finger: a pinch, not a line, though the first may have
+      // moved far enough for one before it came
+      dropPress();
       return;
     }
     if (!target.getCanvasContainer().contains(event.target as Node)) return;
@@ -552,6 +594,7 @@ function createTool(app: MapApp): CrossSectionTool {
       x: event.clientX,
       y: event.clientY,
       at,
+      before: first,
       dragging: false,
     };
   };
@@ -704,7 +747,7 @@ function createTool(app: MapApp): CrossSectionTool {
     // A drag may leave the map before it lets go
     window.addEventListener("pointermove", onPointerMove, capture);
     window.addEventListener("pointerup", onPointerUp, capture);
-    window.addEventListener("pointercancel", () => (press = null), capture);
+    window.addEventListener("pointercancel", dropPress, capture);
     // Clicks and double clicks as a point is placed: the map zoomed in on
     // the second of two quick clicks
     container.addEventListener("click", onClick, capture);
@@ -750,7 +793,7 @@ function createTool(app: MapApp): CrossSectionTool {
         number,
         number,
       ];
-      finish([a, b], [c, d]);
+      finish([a, b], [c, d], true);
     }
     // One too short to show leaves the link and the saved state with it
     if (phase !== "shown") app.crossSectionLine = "";

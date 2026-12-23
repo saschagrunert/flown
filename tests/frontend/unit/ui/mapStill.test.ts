@@ -43,7 +43,7 @@ describe("withMapStill", () => {
   });
 
   afterEach(() => {
-    // The workers share one jsdom, so the prototype is put back
+    // The tests of this file share one window, so the prototype is put back
     delete (HTMLImageElement.prototype as { decode?: unknown }).decode;
   });
 

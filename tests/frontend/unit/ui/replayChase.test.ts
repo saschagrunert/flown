@@ -174,13 +174,16 @@ describe("ReplayManager chase view", () => {
     settle(1);
     // Opened with the chase left on while the map still turns and lies back
     const state = mockApp.replayState;
-    state.returningTo = null;
-    mockApp.map!.jumpTo({ zoom: 9, bearing: 12, pitch: 25 });
-    state.turningBack = 0;
-    state.layingBack = 0;
+    mockApp.map!.jumpTo({ zoom: 7, bearing: 12, pitch: 25 });
+    state.returningTo = {
+      center: { lat: 47, lng: 11 },
+      zoom: 9,
+      bearing: 0,
+      pitch: 0,
+    };
 
     replayManager.toggleReplay();
-    state.turningBack = state.layingBack = null;
+    state.returningTo = null;
     settle();
 
     expect(replayManager.userMapView()).toMatchObject({

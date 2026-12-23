@@ -36,6 +36,7 @@ import {
   expectGestureEndedBefore,
   isHeld,
   el,
+  openCopiedLink,
   segmentOf,
   type MockApp,
 } from "../../testHelpers";
@@ -394,16 +395,25 @@ describe("hotspot tour", () => {
     expect(last("easeTo")[0]).toMatchObject({ duration: TOUR_DWELL_MS });
   });
 
-  it("goes back to the turn and tilt the replay of all flights was putting the map back to", () => {
-    // Started half way back from the tilt and the orbit of that replay
+  it("goes back to the view the replay of all flights was putting the map back to", () => {
+    // Started half way back from the camera of that replay
     map().jumpTo({ pitch: 25, bearing: 12 });
-    app.replayState.layingBack = 0;
-    app.replayState.turningBack = 0;
+    app.replayState.returningTo = {
+      center: { lat: 47, lng: 11 },
+      zoom: 9,
+      bearing: 0,
+      pitch: 0,
+    };
 
     tour.start();
     tour.stop();
 
-    expect(last("flyTo")[0]).toMatchObject({ pitch: 0, bearing: 0 });
+    expect(last("flyTo")[0]).toMatchObject({
+      center: [11, 47],
+      zoom: 9,
+      pitch: 0,
+      bearing: 0,
+    });
   });
 
   it("stops with its button or Escape, back where it started", async () => {
@@ -542,6 +552,34 @@ describe("hotspot tour", () => {
     tour.start();
     container.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp" }));
     expect(tour.isOpen).toBe(false);
+  });
+
+  it("changes nothing of a copied link for the visitor, until they take the map over", () => {
+    app.heatmapVisible = false;
+    app.crossSectionLine = "51.5,12.1,51.6,12.3";
+    vi.spyOn(crossSection, "crossSectionOpen").mockReturnValue(true);
+    vi.spyOn(crossSection, "toggleCrossSection").mockImplementation(() => {
+      app.crossSectionLine = "";
+    });
+    const state = openCopiedLink(app);
+
+    tour.start();
+    expect(app.threeDVisible && app.heatmapVisible).toBe(true);
+    tour.stop();
+    expect(app.threeDVisible || app.heatmapVisible).toBe(false);
+    expect(state.unread).toBe(true);
+
+    // A switch it leaves to them is theirs as ever
+    tour.start();
+    app.globeVisible = true;
+    expect(state.unread).toBe(false);
+    tour.stop();
+
+    state.unread = true;
+    tour.start();
+    map().getContainer().dispatchEvent(new Event("pointerdown"));
+    expect(tour.isOpen).toBe(false);
+    expect(state.unread).toBe(false);
   });
 
   it("cuts to each place under reduced motion, and waits for the user", async () => {

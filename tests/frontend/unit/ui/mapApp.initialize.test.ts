@@ -15,6 +15,7 @@ import {
 import { resetSafeArea } from "../../../../flown/frontend/utils/safeArea";
 import { measureSafeArea, expectGestureEndedBefore } from "../../testHelpers";
 import {
+  LngLat,
   Marker as MockMarker,
   resetMapLibreMock,
   type Map as MockMap,
@@ -385,6 +386,22 @@ describe("MapApp.initialize", () => {
       expect(frameLinked).toHaveBeenCalledOnce();
     });
 
+    it("lose the line of a cross-section with a load that failed, before a change is the visitor's", async () => {
+      mockStateManagerInstance.loadState.mockReturnValueOnce({
+        crossSectionLine: "50,8,51,9",
+      });
+      // Which StateManager.unread goes by
+      const initializing: boolean[] = [];
+      app.store.subscribe("crossSectionLine", (line) => {
+        if (!line) initializing.push(app.isInitializing);
+      });
+
+      await initializeApp(app, undefined, undefined, null);
+
+      expect(app.crossSectionLine).toBe("");
+      expect(initializing).toEqual([true]);
+    });
+
     it("are not framed by a link that plays its intro, which shows them", async () => {
       window.history.replaceState(null, "", "/?y=2025&p=a5&sv=4&i=1");
       mockStateManagerInstance.loadState.mockReturnValueOnce({
@@ -538,18 +555,56 @@ describe("MapApp.initialize", () => {
       await initializeApp(app);
       mockStateManagerInstance.unread = true;
 
+      mockMap(app).emit("movestart");
+      mockMap(app).emit("resize");
       mockMap(app).emit("moveend");
       expect(mockStateManagerInstance.unread).toBe(true);
 
       // Nor one of the overview in Wrapped
-      const byHand = { originalEvent: new Event("mouseup") };
+      const byHand = { originalEvent: new Event("mousemove") };
       app.wrappedVisible = true;
-      mockMap(app).emit("moveend", byHand);
+      mockMap(app).emit("movestart", byHand);
       expect(mockStateManagerInstance.unread).toBe(true);
 
       app.wrappedVisible = false;
-      mockMap(app).emit("moveend", byHand);
+      mockMap(app).emit("movestart", byHand);
       expect(mockStateManagerInstance.unread).toBe(false);
+
+      // A single notch of the wheel, whose move starts without the event
+      mockStateManagerInstance.unread = true;
+      mockMap(app).emit("wheel", {
+        originalEvent: new WheelEvent("wheel", { deltaY: -120 }),
+      });
+      expect(mockStateManagerInstance.unread).toBe(false);
+    });
+
+    it("saves a move by hand on a copied link while the flights load, and only that", async () => {
+      const load = async (meanwhile: () => void): Promise<void> => {
+        let release!: (metadata: typeof defaultMetadata) => void;
+        mockDataManagerInstance.loadMetadata.mockReturnValueOnce(
+          new Promise((resolve) => (release = resolve)),
+        );
+        mockStateManagerInstance.unread = true;
+        const started = initializeApp(app);
+        await vi.waitFor(() =>
+          expect(mockDataManagerInstance.loadMetadata).toHaveBeenCalled(),
+        );
+        meanwhile();
+        mockStateManagerInstance.scheduleSave.mockClear();
+        release(defaultMetadata);
+        await started;
+      };
+      await load(() => mockMap(app).emit("movestart"));
+      expect(mockStateManagerInstance.unread).toBe(true);
+      expect(mockStateManagerInstance.scheduleSave).not.toHaveBeenCalled();
+      app.destroy();
+
+      app = createApp(MapApp);
+      await load(() =>
+        mockMap(app).emit("movestart", { originalEvent: new Event("drag") }),
+      );
+      expect(mockStateManagerInstance.unread).toBe(false);
+      expect(mockStateManagerInstance.scheduleSave).toHaveBeenCalledOnce();
     });
 
     it("handles null metadata gracefully", async () => {
@@ -1049,10 +1104,149 @@ describe("MapApp.initialize", () => {
     it("stays unavailable through a move that ends where it started", async () => {
       await initializeApp(app);
 
-      // A resize, or Wrapped handing the view back as it was
+      // Wrapped handing the view back as it was
       moveCamera({ center: [9, 51] });
 
       expectAvailable(false);
+    });
+
+    describe("in a window that changes its size", () => {
+      /** Where the start view of the window it is turned to is */
+      const turned = {
+        center: new LngLat(9, 50.8),
+        zoom: -1,
+        bearing: 0,
+      };
+
+      beforeEach(async () => {
+        vi.stubGlobal("requestAnimationFrame", (run: () => void) => run());
+        await initializeApp(app);
+        mockMap(app).cameraForBounds.mockReturnValue(turned);
+      });
+
+      /** Turn the phone: the window and then the map take on the size */
+      function turn(): void {
+        vi.stubGlobal("innerWidth", window.innerWidth + 100);
+        mockMap(app).emit("resize");
+        mockMap(app).emit("moveend");
+      }
+
+      it("fits the start view again", () => {
+        turn();
+
+        expect(mockMap(app).jumpTo).toHaveBeenCalledExactlyOnceWith(turned);
+        // As it says, the map shows the start view
+        expectAvailable(false);
+        expect(mockAirportManagerInstance.panPopupAtRest).toHaveBeenCalled();
+      });
+
+      it("leaves a view the visitor moved to", () => {
+        moveCamera({ center: [9.5, 51] });
+        mockMap(app).jumpTo.mockClear();
+        turn();
+
+        expect(mockMap(app).jumpTo).not.toHaveBeenCalled();
+        expectAvailable(true);
+        expect(mockAirportManagerInstance.panPopupAtRest).toHaveBeenCalled();
+      });
+
+      it("waits for the statistics beside the map to close", () => {
+        document.body.classList.add("stats-open");
+        try {
+          turn();
+          expect(mockMap(app).jumpTo).not.toHaveBeenCalled();
+          expectAvailable(false);
+        } finally {
+          document.body.classList.remove("stats-open");
+        }
+
+        mockMap(app).emit("resize");
+        expect(mockMap(app).jumpTo).toHaveBeenCalledExactlyOnceWith(turned);
+        expectAvailable(false);
+      });
+
+      it("leaves the popup the visitor moved the map away from", () => {
+        mockAirportManagerInstance.popupWasWithin.mockReturnValueOnce(false);
+        turn();
+
+        expect(
+          mockAirportManagerInstance.panPopupAtRest,
+        ).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["has no room for it", undefined, innerHeight],
+        ["is as low as over a keyboard", { ...turned, zoom: -1.8 }, 160],
+      ])(
+        "keeps the start view for the next size where one %s",
+        (_, camera, height) => {
+          vi.stubGlobal("innerHeight", height);
+          mockMap(app).cameraForBounds.mockReturnValue(camera!);
+          turn();
+          expect(mockMap(app).jumpTo).not.toHaveBeenCalled();
+          expectAvailable(false);
+
+          vi.stubGlobal("innerHeight", 768);
+          mockMap(app).cameraForBounds.mockReturnValue(turned);
+          turn();
+          expect(mockMap(app).jumpTo).toHaveBeenCalledExactlyOnceWith(turned);
+          expectAvailable(false);
+        },
+      );
+
+      it("leaves the map alone when only that is resized, as by an export", () => {
+        mockMap(app).emit("resize");
+
+        expect(mockMap(app).jumpTo).not.toHaveBeenCalled();
+        expect(
+          mockAirportManagerInstance.panPopupAtRest,
+        ).not.toHaveBeenCalled();
+      });
+
+      it("fits it once a mode has given the map back", () => {
+        app.store.set("wrappedVisible", true);
+        turn();
+        expect(mockMap(app).jumpTo).not.toHaveBeenCalled();
+
+        app.store.set("wrappedVisible", false);
+        mockMap(app).emit("resize");
+        expect(mockMap(app).jumpTo).toHaveBeenCalledExactlyOnceWith(turned);
+      });
+
+      it("fits it once a replay has flown the camera back to it", () => {
+        app.store.set("replayActive", true);
+        turn();
+        expect(mockMap(app).jumpTo).not.toHaveBeenCalled();
+
+        app.store.set("replayActive", false);
+        mockMap(app).emit("moveend");
+        expect(mockMap(app).jumpTo).toHaveBeenCalledExactlyOnceWith(turned);
+      });
+
+      it("fits it again for a size the map takes on after the frame", () => {
+        const frames: (() => void)[] = [];
+        vi.stubGlobal("requestAnimationFrame", (run: () => void) =>
+          frames.push(run),
+        );
+        turn();
+        // Turned back before the frame, while the map has the size of before
+        vi.stubGlobal("innerWidth", window.innerWidth - 100);
+        frames.shift()!();
+        mockMap(app).emit("resize");
+        frames.shift()!();
+
+        expect(mockMap(app).jumpTo).toHaveBeenCalledTimes(2);
+      });
+
+      it("waits for the flights of a link to be framed", () => {
+        Object.assign(mockStateManagerInstance, { unframed: true });
+        try {
+          turn();
+          expect(mockMap(app).jumpTo).not.toHaveBeenCalled();
+        } finally {
+          Object.assign(mockStateManagerInstance, { unframed: false });
+        }
+      });
     });
 
     it("is unavailable again once the fit of a reset has ended", async () => {
@@ -1066,7 +1260,10 @@ describe("MapApp.initialize", () => {
         },
       );
 
+      mockStateManagerInstance.unread = true;
       await app.resetView();
+      // The visitor's own move, also where no switch changed
+      expect(mockStateManagerInstance.unread).toBe(false);
 
       // The store is back, the camera still on its way to the start view
       expectAvailable(true);

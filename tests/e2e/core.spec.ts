@@ -145,34 +145,172 @@ test.describe("Core", () => {
     await gotoApp(page);
   });
 
-  test("content security policy is declared", async ({ page }) => {
-    const csp = await page
-      .locator('meta[http-equiv="Content-Security-Policy"]')
-      .getAttribute("content");
-    expect(csp).toContain("default-src 'self'");
-    // Scripts and styles come from the site itself; the map tiles are the
-    // only third party the page is allowed to reach
-    expect(csp).toContain("script-src 'self';");
-    expect(csp).toContain("style-src 'self';");
-    expect(csp).not.toContain("file:");
-    expect(csp).not.toContain("unsafe-inline");
-    expect(csp).not.toContain("unpkg.com");
-    expect(csp).not.toContain("jsdelivr");
-    expect(csp).toContain("base-uri 'none'");
-    // Every sink takes only what a policy made (utils/trustedHtml.ts), so
-    // the specs fail on a sink the policies do not cover
-    expect(csp).toContain("require-trusted-types-for 'script'");
-    expect(csp).toContain("trusted-types flown default");
+  // One load for each of these two rather than one for every fact, with soft
+  // expectations, so that a failure still names each that is wrong. This one
+  // is the same in every engine and layout
+  test("what a fresh page is given @desktop", async ({ page }) => {
+    await test.step("content security policy", async () => {
+      const csp = await page
+        .locator('meta[http-equiv="Content-Security-Policy"]')
+        .getAttribute("content");
+      expect.soft(csp).toContain("default-src 'self'");
+      // Scripts and styles come from the site itself; the map tiles are the
+      // only third party the page is allowed to reach
+      expect.soft(csp).toContain("script-src 'self';");
+      expect.soft(csp).toContain("style-src 'self';");
+      expect.soft(csp).not.toContain("file:");
+      expect.soft(csp).not.toContain("unsafe-inline");
+      expect.soft(csp).not.toContain("unpkg.com");
+      expect.soft(csp).not.toContain("jsdelivr");
+      expect.soft(csp).toContain("base-uri 'none'");
+      // Every sink takes only what a policy made (utils/trustedHtml.ts), so
+      // the specs fail on a sink the policies do not cover
+      expect.soft(csp).toContain("require-trusted-types-for 'script'");
+      expect.soft(csp).toContain("trusted-types flown default");
+    });
+
+    await test.step("title", async () => {
+      await expect.soft(page).toHaveTitle("Flown");
+    });
+
+    await test.step("map config", async () => {
+      const config = await page.evaluate(() => window.MAP_CONFIG);
+      expect.soft(config).toBeTruthy();
+      expect.soft(config!.bounds).toHaveLength(2);
+      expect.soft(config!.dataDir).toBe("data");
+    });
+
+    await test.step("metadata", async () => {
+      const metadata = await page.evaluate(
+        () => window.mapApp?.siteData.metadata,
+      );
+      expect.soft(metadata).toBeTruthy();
+      // The statistics are computed in the browser, not exported
+      expect.soft(metadata).not.toHaveProperty("stats");
+      expect.soft(metadata!.aircraft_models).toEqual(expect.any(Object));
+      expect.soft(metadata!.aircraft_models).not.toBeNull();
+      const years = metadata!.available_years;
+      expect.soft(years.length).toBeGreaterThan(0);
+      expect.soft(years).toEqual([...years].sort((a, b) => a - b));
+      for (const year of years) {
+        expect.soft(Number.isInteger(year)).toBe(true);
+        expect.soft(year).toBeGreaterThanOrEqual(1990);
+        expect.soft(year).toBeLessThanOrEqual(new Date().getFullYear() + 1);
+      }
+    });
+
+    await test.step("airports", async () => {
+      const airports = await page.evaluate(
+        () => window.mapApp?.siteData.airports,
+      );
+      expect.soft(Array.isArray(airports)).toBe(true);
+      expect.soft(airports!.length).toBeGreaterThan(0);
+    });
   });
 
-  test("the map library takes over the map container", async ({ page }) => {
-    const mapContainer = page.locator("#map");
-    await expect(mapContainer).toBeVisible();
-    await waitForMapReady(page);
-  });
+  // And this one is not
+  test("what a fresh page shows", async ({ page }) => {
+    await test.step("the map library takes over the map container", async () => {
+      const mapContainer = page.locator("#map");
+      await expect.soft(mapContainer).toBeVisible();
+      await waitForMapReady(page);
+    });
 
-  test("the map has a surface to draw on", async ({ page }) => {
-    await expect(mapSurface(page)).toBeAttached();
+    await test.step("the map has a surface to draw on", async () => {
+      await expect.soft(mapSurface(page)).toBeAttached();
+    });
+
+    await test.step("airport markers are rendered on the map", async () => {
+      const markers = mapMarkers(page);
+      await expect.soft(markers.first()).toBeAttached({ timeout: 15000 });
+      expect.soft(await markers.count()).toBeGreaterThan(0);
+    });
+
+    await test.step("the attribution is shown", async () => {
+      const attribution = attributionControl(page);
+      await expect.soft(attribution).toBeVisible();
+      await expect.soft(attribution).toContainText("OpenStreetMap");
+    });
+
+    await test.step("the zoom control is gone", async () => {
+      // Pinch, scroll and double tap cover zooming
+      await expect.soft(zoomControl(page)).toHaveCount(0);
+    });
+
+    await test.step("the loading indicator is a status region and hidden", async () => {
+      const loading = page.locator("#loading");
+      await expect.soft(loading).toBeHidden();
+      // The label is the status; the progress bar next to it is not part of
+      // the live region, which would announce every step of its value
+      const status = loading.locator('[role="status"]');
+      await expect.soft(status.locator("#loading-text")).toBeAttached();
+      await expect.soft(status.locator("#loading-progress")).toHaveCount(0);
+      await expect.soft(loading.locator("#loading-progress")).toBeAttached();
+    });
+
+    await test.step("the heatmap is on", async () => {
+      const btn = page.locator("#heatmap-btn");
+      await expect.soft(btn).toHaveAttribute("aria-pressed", "true");
+      await expect.soft(btn).toHaveCSS("opacity", "1");
+    });
+
+    await test.step("the replay controls are hidden", async () => {
+      await expect.soft(page.locator("#replay-controls")).toBeHidden();
+    });
+
+    await test.step("icon-only buttons have matching title and aria-label", async () => {
+      for (const selector of [
+        "#stats-collapse-btn",
+        "#replay-play-btn",
+        "#replay-pause-btn",
+        "#replay-stop-btn",
+      ]) {
+        const button = page.locator(selector);
+        const title = await button.getAttribute("title");
+        expect.soft(title, selector).toBeTruthy();
+        await expect.soft(button).toHaveAttribute("aria-label", title!);
+      }
+      // Unavailable, Share mode and Replay keep their name and say why in the
+      // title, which a screen reader reads as the description
+      for (const [selector, name] of [
+        [
+          "#isolate-btn",
+          "Share mode: show only the selected flights and lock the selection",
+        ],
+        ["#replay-btn", "Replay selected flights"],
+      ]) {
+        const button = page.locator(selector!);
+        await expect.soft(button).toHaveAttribute("aria-disabled", "true");
+        await expect.soft(button).toHaveAttribute("aria-label", name!);
+        await expect.soft(button).not.toHaveAttribute("title", name!);
+        await expect
+          .soft(button)
+          .toHaveAccessibleDescription((await button.getAttribute("title"))!);
+      }
+    });
+
+    await test.step("the controls come before the map's markers in the tab order", async () => {
+      // The markers are dozens of tab stops; the skip link goes past the
+      // controls to them, and the controls are not behind them
+      await expect
+        .soft(page.locator(".skip-nav"))
+        .toHaveAttribute("href", "#map");
+      const before = await page.evaluate(() => {
+        const map = document.getElementById("map")!;
+        const precedes = (id: string): boolean | null => {
+          const element = document.getElementById(id);
+          if (!element) return null;
+          return !!(
+            element.compareDocumentPosition(map) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+          );
+        };
+        return ["left-buttons", "right-buttons", "mobile-bar"].map(precedes);
+      });
+      expect.soft(before.slice(0, 2)).toEqual([true, true]);
+      // The phone's bar, where there is one
+      expect.soft(before[2]).not.toBe(false);
+    });
   });
 
   test("control buttons are present @desktop", async ({ page, isMobile }) => {
@@ -202,39 +340,6 @@ test.describe("Core", () => {
     await expect(page.locator("#mobile-bar")).toHaveCount(0);
   });
 
-  test("icon-only buttons have matching title and aria-label", async ({
-    page,
-  }) => {
-    for (const selector of [
-      "#stats-collapse-btn",
-      "#replay-play-btn",
-      "#replay-pause-btn",
-      "#replay-stop-btn",
-    ]) {
-      const button = page.locator(selector);
-      const title = await button.getAttribute("title");
-      expect(title, selector).toBeTruthy();
-      await expect(button).toHaveAttribute("aria-label", title!);
-    }
-    // Unavailable, Share mode and Replay keep their name and say why in the
-    // title, which a screen reader reads as the description
-    for (const [selector, name] of [
-      [
-        "#isolate-btn",
-        "Share mode: show only the selected flights and lock the selection",
-      ],
-      ["#replay-btn", "Replay selected flights"],
-    ]) {
-      const button = page.locator(selector!);
-      await expect(button).toHaveAttribute("aria-disabled", "true");
-      await expect(button).toHaveAttribute("aria-label", name!);
-      await expect(button).not.toHaveAttribute("title", name!);
-      await expect(button).toHaveAccessibleDescription(
-        (await button.getAttribute("title"))!,
-      );
-    }
-  });
-
   test("every labelled control is named by its label (WCAG 2.5.3) @desktop", async ({
     page,
     isMobile,
@@ -258,12 +363,6 @@ test.describe("Core", () => {
     }
   });
 
-  test("heatmap is active by default", async ({ page }) => {
-    const btn = page.locator("#heatmap-btn");
-    await expect(btn).toHaveAttribute("aria-pressed", "true");
-    await expect(btn).toHaveCSS("opacity", "1");
-  });
-
   test("replay button is enabled but marked unavailable initially @desktop", async ({
     page,
     isMobile,
@@ -285,33 +384,6 @@ test.describe("Core", () => {
     // Announced as unavailable, but still in the tab order
     await expect(replayBtn).toHaveAttribute("aria-disabled", "true");
     await expect(replayBtn).toHaveAttribute("aria-pressed", "false");
-  });
-
-  test("the controls come before the map's markers in the tab order", async ({
-    page,
-  }) => {
-    // The markers are dozens of tab stops; the skip link goes past the
-    // controls to them, and the controls are not behind them
-    await expect(page.locator(".skip-nav")).toHaveAttribute("href", "#map");
-    const before = await page.evaluate(() => {
-      const map = document.getElementById("map")!;
-      const precedes = (id: string): boolean | null => {
-        const element = document.getElementById(id);
-        if (!element) return null;
-        return !!(
-          element.compareDocumentPosition(map) &
-          Node.DOCUMENT_POSITION_FOLLOWING
-        );
-      };
-      return ["left-buttons", "right-buttons", "mobile-bar"].map(precedes);
-    });
-    expect(before.slice(0, 2)).toEqual([true, true]);
-    // The phone's bar, where there is one
-    expect(before[2]).not.toBe(false);
-  });
-
-  test("replay controls are hidden by default", async ({ page }) => {
-    await expect(page.locator("#replay-controls")).toBeHidden();
   });
 
   test("the focus ring of a row on a group's corner is not clipped @desktop", async ({
@@ -350,24 +422,6 @@ test.describe("Core", () => {
     }
   });
 
-  test("loading indicator is a status region and hidden after initialization", async ({
-    page,
-  }) => {
-    const loading = page.locator("#loading");
-    await expect(loading).toBeHidden();
-    // The label is the status; the progress bar next to it is not part of
-    // the live region, which would announce every step of its value
-    const status = loading.locator('[role="status"]');
-    await expect(status.locator("#loading-text")).toBeAttached();
-    await expect(status.locator("#loading-progress")).toHaveCount(0);
-    await expect(loading.locator("#loading-progress")).toBeAttached();
-  });
-
-  test("the zoom control is gone", async ({ page }) => {
-    // Pinch, scroll and double tap cover zooming
-    await expect(zoomControl(page)).toHaveCount(0);
-  });
-
   test("a country group carries the flag the site published", async ({
     page,
   }) => {
@@ -383,56 +437,6 @@ test.describe("Core", () => {
     const response = await page.request.get(new URL(src!, page.url()).href);
     expect(response.status()).toBe(200);
     expect(await response.text()).toContain("<svg");
-  });
-
-  test("the attribution is shown at every width", async ({ page }) => {
-    const attribution = attributionControl(page);
-    await expect(attribution).toBeVisible();
-    await expect(attribution).toContainText("OpenStreetMap");
-  });
-
-  test("page title is set correctly", async ({ page }) => {
-    await expect(page).toHaveTitle("Flown");
-  });
-
-  test("map config is loaded with correct structure", async ({ page }) => {
-    const config = await page.evaluate(() => window.MAP_CONFIG);
-    expect(config).toBeTruthy();
-    expect(config!.bounds).toHaveLength(2);
-    expect(config!.dataDir).toBe("data");
-  });
-
-  test("metadata is loaded", async ({ page }) => {
-    const metadata = await page.evaluate(
-      () => window.mapApp?.siteData.metadata,
-    );
-    expect(metadata).toBeTruthy();
-    // The statistics are computed in the browser, not exported
-    expect(metadata).not.toHaveProperty("stats");
-    expect(metadata!.aircraft_models).toEqual(expect.any(Object));
-    expect(metadata!.aircraft_models).not.toBeNull();
-    const years = metadata!.available_years;
-    expect(years.length).toBeGreaterThan(0);
-    expect(years).toEqual([...years].sort((a, b) => a - b));
-    for (const year of years) {
-      expect(Number.isInteger(year)).toBe(true);
-      expect(year).toBeGreaterThanOrEqual(1990);
-      expect(year).toBeLessThanOrEqual(new Date().getFullYear() + 1);
-    }
-  });
-
-  test("airports data is loaded", async ({ page }) => {
-    const airports = await page.evaluate(
-      () => window.mapApp?.siteData.airports,
-    );
-    expect(Array.isArray(airports)).toBe(true);
-    expect(airports!.length).toBeGreaterThan(0);
-  });
-
-  test("airport markers are rendered on the map", async ({ page }) => {
-    const markers = mapMarkers(page);
-    await expect(markers.first()).toBeAttached({ timeout: 15000 });
-    expect(await markers.count()).toBeGreaterThan(0);
   });
 
   test("github footer is visible and labelled on desktop @desktop", async ({

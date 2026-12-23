@@ -52,9 +52,19 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 from urllib.parse import unquote
 
+# As in __main__.py: this module is a command of its own, and an older Python
+# fails in one of those below with an error that says nothing of the reason
+if sys.version_info < (3, 14):  # noqa: UP036
+    sys.exit(
+        f"Error: flown needs Python 3.14 or newer, this is {sys.version.split()[0]}"
+    )
+
 from .aircraft import parse_aircraft_from_filename
 from .cache import atomic_write
-from .constants import MAX_TIMESTAMP_DISTANCE_SECONDS
+from .constants import (
+    MAX_TIMESTAMP_DISTANCE_SECONDS,
+    STALE_MIDNIGHT_GAP_SECONDS,
+)
 from .date_tokens import (
     CHARTERWARE_DATE_PATTERN,
     EPOCH_PATTERN,
@@ -67,6 +77,7 @@ from .date_tokens import (
     epoch_spans,
     field_may_be_date,
     find_date_tokens,
+    find_day_tokens,
     find_holiday_tokens,
     find_named_date_parts,
     find_partial_date_tokens,
@@ -336,7 +347,12 @@ def _parse_full_timestamp(ts_str: str) -> datetime | None:
         return None
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC)
+    try:
+        return dt.astimezone(UTC)
+    except OverflowError:
+        # "0001-01-01T00:00:00+01:00" is no time in UTC: the check asks for
+        # its removal, as for any other timestamp it cannot read
+        return None
 
 
 def _extract_frac(ts_str: str) -> str:
@@ -695,7 +711,11 @@ def _held_to_track(times: list[datetime], keep: list[bool]) -> list[datetime]:
     for dt, is_kept in zip(times, keep, strict=True):
         if is_kept:
             before = dt
-        is_outside = first - limit <= dt < first or last < dt <= last + limit
+        # Differences, as a week more or less may be past the last year or
+        # before the first
+        is_outside = (dt < first and first - dt <= limit) or (
+            dt > last and dt - last <= limit
+        )
         held.append(before if is_outside else dt)
     return held
 
@@ -1728,7 +1748,7 @@ def _is_no_day_or_time(number: str) -> bool:
     """Whether a decimal can be no day and month, month and year or time."""
     whole, _, decimals = number.lstrip("+-").partition(".")
     return int(whole) > _LAST_DAY or (
-        len(decimals) > _DAY_DECIMALS and not _day_tokens(number)
+        len(decimals) > _DAY_DECIMALS and not find_day_tokens(number)
     )
 
 
@@ -1903,22 +1923,10 @@ _LETTERS = re.compile(r"[^\W\d_]+")
 _DIGITS = re.compile(r"\d+")
 
 
-def _day_tokens(text: str) -> list[str]:
-    """What gives the day or the time of a flight away in a text."""
-    return (
-        find_date_tokens(text, skip_near_jan_first=True)
-        + find_partial_date_tokens(text)
-        + find_weekday_tokens(text)
-        + find_holiday_tokens(text)
-        + find_time_tokens(text)
-        + find_times_after_jan_first(text)
-    )
-
-
 def _split_date_tokens(texts: list[str]) -> list[str]:
     """The dates a reader sees across the HTML tags of unescaped texts.
 
-    Without the inline tags all that ``_day_tokens`` finds; with a space
+    Without the inline tags all that ``find_day_tokens`` finds; with a space
     for every tag, as the cells of a table and the lines of an address
     stand apart ("<td>16</td><td>Aug</td><td>2026</td>"), only a full date
     or one with a month name: the numbers of a table may read as any other
@@ -1933,7 +1941,7 @@ def _split_date_tokens(texts: list[str]) -> list[str]:
     text = _NO_JOINT.join(texts)
     joined = _TAG_PATTERN.sub(_NO_JOINT, _INLINE_TAG_PATTERN.sub("", text))
     spaced = " ".join(_TAG_PATTERN.sub(" ", text).split())
-    found = _day_tokens(_without_charterware_dates(joined))
+    found = find_day_tokens(_without_charterware_dates(joined))
     across = [
         token
         for token in find_date_tokens(spaced, skip_near_jan_first=True)
@@ -1949,7 +1957,7 @@ def _split_date_tokens(texts: list[str]) -> list[str]:
     found.extend(token for token in across if "".join(token.split()) not in bare)
     if not found:
         return []
-    known = _day_tokens(text)
+    known = find_day_tokens(text)
     return [token for token in found if not any(other in token for other in known)]
 
 
@@ -2037,6 +2045,60 @@ def _day_end_warnings(timestamps: _Timestamps) -> list[str]:
         f"before the rewrite: {text}"
         for text in timestamps.to_midnight
     ]
+
+
+def _point_gap_warnings(timestamps: _Timestamps) -> list[str]:
+    """What stands apart at the start or the end of a flight timed by Points.
+
+    Flightradar24 and GPSBabel write the times of a flight on a Point for each
+    of its positions. The rewrite holds the midnight of a clock not set yet,
+    and the end of the day, to the flight in a gx:Track only: Points may be a
+    few markers, and their gap a long stop. So this looks for the gap for which
+    the parser leaves the line without times
+    (``parser._time_lines_by_points``), in the times that are of no path, as
+    the rewrite moves them. They are sorted, as the midnight may be of any of
+    the Points.
+    """
+    flights = _flights(timestamps.stamps, timestamps.groups)
+    tracked: set[datetime] = set()
+    loose: dict[datetime, list[tuple[datetime, datetime]]] = {}
+    for stamp in timestamps.stamps:
+        flight = flights[stamp.time]
+        if stamp.role is _Role.TRACK:
+            tracked.add(flight.start)
+        elif stamp.role is _Role.LOOSE:
+            times = loose.setdefault(flight.start, [])
+            times.append((flight.held(stamp), stamp.time))
+    warnings = []
+    for start, times in loose.items():
+        if start in tracked:
+            continue
+        times.sort()
+        seconds = [held.timestamp() for held, _ in times]
+        # Read backwards as well, as the clock may tick at the end of the day
+        first, last = (
+            leading_stamps_before_gap(stamps, STALE_MIDNIGHT_GAP_SECONDS)
+            for stamps in (seconds, [-ts for ts in reversed(seconds)])
+        )
+        # A flight of a few minutes looks like either side of the one gap: the
+        # fewer times are the stale ones
+        if first + last == len(times):
+            first, last = (first, 0) if first <= last else (0, last)
+        if first:
+            warnings.append(
+                "Times of Points start long before the next one. If the clock of "
+                "the logger was not set yet, that gap is the time of day of the "
+                "flight: remove the Placemarks with a time before it, then "
+                f"rewrite the file: {timestamps.first_text[times[first][1]]}"
+            )
+        if last:
+            warnings.append(
+                "Times of Points end long after the one before. If that is the "
+                "end of the day and not of the flight, it gives the time of day "
+                "of the flight away: remove the Placemarks with a time from it "
+                f"on: {timestamps.first_text[times[-last][1]]}"
+            )
+    return warnings
 
 
 def check_kml(filepath: Path) -> tuple[list[str], list[str]]:
@@ -2144,6 +2206,7 @@ def _check_content(content: str) -> tuple[list[str], list[str]]:
         for dt in timestamps.at_long_ends
     )
     warnings.extend(_day_end_warnings(timestamps))
+    warnings.extend(_point_gap_warnings(timestamps))
 
     violations.extend(
         f"Description date not on Jan 1 at 12:00AM: {match.group(0)}"
@@ -2258,8 +2321,11 @@ def _dates_across(path: PurePosixPath) -> list[str]:
     ]
 
 
-def _dated_directories(names: Iterable[PurePosixPath]) -> dict[str, list[str]]:
-    """The violations of the directories that files stand in, by their path.
+def _dated_directories(
+    names: Iterable[PurePosixPath],
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """The violations of the directories that files stand in, by their path, and
+    the warnings of what may be a date in their names (see ``check_kml``).
 
     ``names`` are the paths of the files below the checked directory, as a
     repository publishes them. Each directory is read by its own name
@@ -2268,9 +2334,10 @@ def _dated_directories(names: Iterable[PurePosixPath]) -> dict[str, list[str]]:
     than flights, so a person has to rename it.
     """
     violations: dict[str, list[str]] = {}
+    warnings: dict[str, list[str]] = {}
     directories = {parent for name in names for parent in name.parents if parent.name}
     for path in sorted(directories):
-        tokens = _day_tokens(path.name)
+        tokens = find_day_tokens(path.name)
         if not tokens:
             above = _dates_across(path.parent)
             tokens = [token for token in _dates_across(path) if token not in above]
@@ -2278,14 +2345,17 @@ def _dated_directories(names: Iterable[PurePosixPath]) -> dict[str, list[str]]:
             violations[f"{path}/"] = [
                 f"Directory name contains a date, rename it by hand: {tokens[0]}"
             ]
-    return violations
+        if possible := find_possible_date_tokens(path.name):
+            warnings[f"{path}/"] = [
+                f"Directory name may contain a date: {token}" for token in possible
+            ]
+    return violations, warnings
 
 
 def _check_listed_files(
     kml_files: list[Path], unlisted: Iterable[Path], directory: Path
 ) -> ObfuscationCheck:
     results: dict[str, list[str]] = {}
-    warned: dict[str, list[str]] = {}
     for path in unlisted:
         # Its files are neither checked nor certified
         results[_relative_name(path, directory) + "/"] = [
@@ -2295,8 +2365,9 @@ def _check_listed_files(
             )
         ]
     names = (PurePosixPath(_relative_name(path, directory)) for path in kml_files)
-    for dated, issues in _dated_directories(names).items():
-        results.setdefault(dated, []).extend(issues)
+    dated, warned = _dated_directories(names)
+    for name, issues in dated.items():
+        results.setdefault(name, []).extend(issues)
     for kml_file in kml_files:
         violations, warnings = check_kml(kml_file)
         if violations:
@@ -2317,7 +2388,8 @@ def check_directory(directory: Path) -> ObfuscationCheck:
     only files with violations are included. A temp file left by an
     interrupted rewrite is a violation as well, and so are a directory that
     cannot be listed and one whose name, below ``directory``, holds a date.
-    The warnings are those of ``check_kml``.
+    The warnings are those of ``check_kml``, and what may be a date in the name
+    of such a directory.
     """
     return _check_listed_files(*_list_kml_files(directory), directory)
 

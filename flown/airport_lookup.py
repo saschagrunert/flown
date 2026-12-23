@@ -1309,15 +1309,20 @@ _AIRPORT_SUFFIXES = (
     " Municipal Airport",
     " Airport",
     " Airfield",
+    " Aerodrome",
     " Air Base",
     " Heliport",
 )
 
 
 def _strip_airport_suffix(name: str) -> str:
-    """Remove common airport suffixes for cleaner display."""
+    """Remove common airport suffixes for cleaner display.
+
+    In any case: the database has "Colmar Houssen airport" as well.
+    """
+    lowered = name.lower()
     for suffix in _AIRPORT_SUFFIXES:
-        if name.endswith(suffix):
+        if lowered.endswith(suffix.lower()):
             return name[: -len(suffix)]
     return name
 

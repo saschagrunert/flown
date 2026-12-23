@@ -25,8 +25,10 @@ def test_the_package_imports_none_of_its_modules():
     assert result.stdout.strip() == "[]"
 
 
-def test_an_older_python_is_told_so(monkeypatch):
-    """It ended in the SyntaxError of the first module it could not parse."""
+@pytest.mark.parametrize("module", ["flown", "flown.obfuscate"])
+def test_an_older_python_is_told_so(monkeypatch, module):
+    """It ended in the error of the first module it could not read."""
+    monkeypatch.delitem(sys.modules, module, raising=False)
     monkeypatch.setattr(sys, "version_info", (3, 13, 1))
     with pytest.raises(SystemExit, match=r"^Error: flown needs Python 3\.14"):
-        runpy.run_module("flown", run_name="__main__")
+        runpy.run_module(module, run_name="__main__")

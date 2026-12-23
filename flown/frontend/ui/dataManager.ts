@@ -11,10 +11,13 @@ import type {
   Metadata,
   PathSegment,
 } from "../types";
-import type { Coordinate } from "../utils/geometry";
+import { turnOf, wrapDegrees, type Coordinate } from "../utils/geometry";
 import { DataLoader } from "../services/dataLoader";
 import { datasetIndex, emphasis } from "../calculations/datasetIndex";
-import { segmentsForPathIds } from "../calculations/statistics";
+import {
+  segmentDistance,
+  segmentsForPathIds,
+} from "../calculations/statistics";
 import { calculateAltitudeRange } from "../features/layers";
 import { heatWeight, type SegmentWeight } from "../calculations/heatLines";
 import type { DrawnHeat } from "../services/heatSource";
@@ -251,9 +254,17 @@ export class DataManager {
     onMapReady(app, "The heat", (map) => {
       map.on("zoomend", this.handleZoomEnd);
       // The sources are back with the data they held at the loss, the
-      // last written (MapLibre keeps it with the style); what could not
-      // reach them since is written now
-      whenContextRestored(map, () => this.writeHeat(), app.signal);
+      // last written (MapLibre keeps it with the style), and the layers
+      // with the opacity they had; what could not reach them since is
+      // written now
+      whenContextRestored(
+        map,
+        () => {
+          this.applyHeatmapEmphasis();
+          this.writeHeat();
+        },
+        app.signal,
+      );
     });
   }
 
@@ -440,17 +451,22 @@ export class DataManager {
    *
    * Not every redraw changes them: a selection, isolated or not, or an
    * aircraft that flew every path of the year, leaves the heat source's
-   * points as they are, and the same points are not sent again. The
-   * coordinates are the dataset's own arrays, never copies, so comparing
-   * them one by one by identity is both exact and cheap, and the same
-   * points carry the same heat.
+   * points as they are, and the same points are not sent again. Of one
+   * dataset they are compared by value: those along a long segment are made
+   * anew each time (see heatmapPoints).
    */
   private setHeatmapPoints(heat: Heat, isolated: Heat | null): void {
     const held = this.heat;
     const points = heat.points;
     if (
-      held?.points.length !== points.length ||
-      !held.points.every((point, index) => point === points[index])
+      held?.segments !== heat.segments ||
+      held.points.length !== points.length ||
+      !held.points.every(
+        ([lat, lng], index) =>
+          lat === points[index]![0] &&
+          lng === points[index]![1] &&
+          held.weights[index] === heat.weights[index],
+      )
     ) {
       this.heat = heat;
     }
@@ -934,13 +950,28 @@ export function dimmedHeatmapOpacity(): number {
 const FIX_SECONDS = 4;
 
 /**
+ * The furthest apart the heatmap points of a segment lie, in km. Most fixes
+ * are closer (about 235 m), but where a logger wrote them half a kilometre
+ * or more apart, all the time of a segment on its first point drew a steady
+ * cruise as bright dots with gaps between them.
+ */
+const HEAT_POINT_KM = 0.35;
+/**
+ * The most points of one segment, enough for the 100 km of a leg of a
+ * planned route: a jump of a broken log round the world would take tens of
+ * thousands, for the heat of two minutes at most (see heatWeight)
+ */
+const MAX_HEAT_POINTS = 300;
+
+/**
  * The heatmap points of the paths `keep` accepts, and the heat of each:
  * every kept segment's start point, with the heat of the segment (see
  * heatWeight), the time until the next fix. So the heatmap counts the time
  * spent at a place rather than the fixes a logger wrote there: one that
  * writes a fix every 2 s no longer weighs two and a half times one that
- * writes every 5 s. The end of a flight has no time after it, and a point
- * of no heat is left out.
+ * writes every 5 s. A longer segment shares its heat out over points along
+ * it, HEAT_POINT_KM apart at most. The end of a flight has no time after
+ * it, and a point of no heat is left out.
  */
 export function heatmapPoints(
   segments: PathSegment[],
@@ -954,8 +985,22 @@ export function heatmapPoints(
       ? weigh(segment, segments[index + 1]) / FIX_SECONDS
       : 0;
     if (weight > 0) {
-      points.push(segment.coords[0]);
-      weights.push(weight);
+      const [start, end] = segment.coords;
+      const parts = Math.min(
+        Math.ceil(segmentDistance(segment) / HEAT_POINT_KM) || 1,
+        MAX_HEAT_POINTS,
+      );
+      points.push(start);
+      weights.push(weight / parts);
+      for (let part = 1; part < parts; part++) {
+        const share = part / parts;
+        points.push([
+          start[0] + (end[0] - start[0]) * share,
+          // The short way across the antimeridian
+          wrapDegrees(start[1] + turnOf(start[1], end[1]) * share),
+        ]);
+        weights.push(weight / parts);
+      }
     }
   });
   return { points, weights };

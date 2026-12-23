@@ -4,7 +4,7 @@
  * main bundle carries and shares.
  */
 import type { FilteredStatistics, FunFact, YearStats } from "../types";
-import { METERS_TO_FEET, NAUTICAL_MILES_TO_KM } from "./constants";
+import { FEET_TO_METERS, NAUTICAL_MILES_TO_KM } from "./constants";
 import { formatNumber } from "./formatters";
 import { escapeHtml } from "./escape";
 import { pluralFlights, type AirportCount } from "./htmlGenerators";
@@ -99,9 +99,8 @@ function flightTimeCard(flightTime: string): string {
 export function generateStatsHtml(
   yearStats: YearStats,
   filteredStats: FilteredStatistics | null,
-  hasTimingData: boolean,
 ): string {
-  const maxAltitudeM = filteredStats?.max_altitude_m;
+  const maxAltitudeFt = filteredStats?.max_altitude_ft;
   const knots = filteredStats?.max_groundspeed_knots || 0;
 
   return (
@@ -116,23 +115,27 @@ export function generateStatsHtml(
       formatNumber(yearStats.total_distance_nm * NAUTICAL_MILES_TO_KM, 1) +
         " km",
     ) +
-    (hasTimingData
-      ? flightTimeCard(yearStats.flight_time) +
-        statCard(
+    // No data, no card, rather than a figure of 0. Each on its own: a log
+    // that knows only when the flight began and ended has a groundspeed but
+    // no flight time
+    (filteredStats?.total_flight_time_seconds
+      ? flightTimeCard(yearStats.flight_time)
+      : "") +
+    (knots > 0
+      ? statCard(
           formatNumber(knots),
           "kt",
           "Max groundspeed",
           formatNumber(knots * NAUTICAL_MILES_TO_KM) + " km/h",
         )
       : "") +
-    // Like the timing cards: no data, no card, rather than a figure of 0 ft
-    (maxAltitudeM === undefined
+    (maxAltitudeFt === undefined
       ? ""
       : statCard(
-          formatNumber(maxAltitudeM * METERS_TO_FEET),
+          formatNumber(maxAltitudeFt),
           "ft",
           "Max altitude",
-          formatNumber(maxAltitudeM) + " m above sea level",
+          formatNumber(maxAltitudeFt * FEET_TO_METERS) + " m above sea level",
         ))
   );
 }

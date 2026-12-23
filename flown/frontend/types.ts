@@ -131,7 +131,7 @@ export interface AircraftAggregate {
 }
 
 /**
- * Altitude statistics
+ * Altitude statistics, in feet
  */
 export interface AltitudeStats {
   min: number;
@@ -160,7 +160,6 @@ export interface FilteredStatistics {
   aircraft_list: AircraftAggregate[];
   total_distance_km: number;
   total_distance_nm: number;
-  max_altitude_m?: number | undefined;
   max_altitude_ft?: number | undefined;
   total_altitude_gain_ft?: number | undefined;
   max_groundspeed_knots?: number | undefined;
@@ -177,6 +176,8 @@ export interface FilteredStatistics {
   longest_flight_nm?: number | undefined;
   total_flight_time_seconds?: number | undefined;
   total_flight_time_str?: string | undefined;
+  /** Flights with a flight time, which total_flight_time_seconds adds up */
+  timed_paths?: number | undefined;
   /** Above sea level: the 100 ft the cruise spent the most time at */
   most_common_cruise_altitude_ft?: number | undefined;
   most_common_cruise_altitude_m?: number | undefined;

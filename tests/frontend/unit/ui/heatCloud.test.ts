@@ -201,11 +201,50 @@ describe("the heat cloud", () => {
     );
     expect(app.store.get("heatCloud")).toBe(true);
 
+    app.heatmapVisible = false;
     app.threeDVisible = false;
     expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeUndefined();
     expect(app.store.get("heatCloud")).toBe(false);
     // Nothing drawn until the 3D view is back
     expect(drawn()).toBeNull();
+  });
+
+  it("fades out over the heatmap as the 3D view goes off, rather than leaving the map without heat", async () => {
+    vi.useFakeTimers();
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    const off = (): void => {
+      app.threeDVisible = true;
+      app.threeDVisible = false;
+      expect(app.store.get("heatCloud")).toBe(false);
+      expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeDefined();
+    };
+    const gone = (): void => {
+      expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeUndefined();
+      expect(drawn()).toBeNull();
+    };
+    try {
+      await follow();
+      off();
+      now.mockReturnValue(1500);
+      // The relief goes with the 3D view, in a change of its own
+      app.store.set("terrainActive", true);
+      app.store.set("terrainActive", false);
+      expect(style()!.fade).toBeCloseTo(0.5, 9);
+      vi.advanceTimersByTime(1000);
+      gone();
+
+      // Not under what hides the heatmap meanwhile
+      off();
+      app.heatmapVisible = false;
+      gone();
+      app.heatmapVisible = true;
+      off();
+      app.replayActive = true;
+      gone();
+    } finally {
+      now.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("draws along the flights the ribbons are cut from, smoothed once for both", async () => {
@@ -703,6 +742,7 @@ describe("the heat cloud", () => {
     map().emit("zoomend", REPLAY_CAMERA_MOVE);
     expect(app.store.get("heatCloudScale")).toBe(closer);
 
+    app.heatmapVisible = false;
     app.threeDVisible = false;
     expect(app.store.get("heatCloudScale")).toBe(0);
   });
@@ -839,14 +879,15 @@ describe("the heat cloud", () => {
       cuts.count = 0;
       // Back in time: drawn again without a cut
       app.threeDVisible = false;
-      expect(drawn()).toBeNull();
       vi.advanceTimersByTime(CLOUD_IDLE_MS - 1);
+      expect(drawn()).toBeNull();
       app.threeDVisible = true;
       expect(cuts.count).toBe(0);
       expect(drawn()).toBe(points);
 
       app.threeDVisible = false;
-      vi.advanceTimersByTime(CLOUD_IDLE_MS);
+      // Once it has faded out
+      vi.advanceTimersByTime(1000 + CLOUD_IDLE_MS);
       app.threeDVisible = true;
       expect(cuts.count).toBe(1);
       expect(latitudesOf(drawn())).toEqual([47, 48, 49]);
@@ -912,9 +953,11 @@ describe("the heat cloud", () => {
       seek(5);
       expect(style()!.until).toBe(5);
 
+      // The whole heat, which fades out over the heatmap
       toggleReplayAll(asMapApp(app));
-      expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeUndefined();
       expect(app.store.get("heatCloud")).toBe(false);
+      expect(style()!.fade).toBeGreaterThan(0);
+      expect(style()!.until).toBeUndefined();
     });
 
     it("builds it up at full strength in the 3D view, where another replay leaves it faint", async () => {

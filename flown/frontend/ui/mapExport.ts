@@ -343,6 +343,28 @@ function waitForExport(
   );
 }
 
+/** In the words Firefox asks for the permission in */
+export const CANVAS_HIDDEN_MESSAGE =
+  "This browser hides the pixels of the map. " +
+  "Allow this site to use canvas image data and try again.";
+
+/**
+ * Whether the browser answers with random pixels where the page reads a
+ * canvas (Firefox's resistFingerprinting), and says so: the image would be
+ * nothing but stripes. The faint noise that Brave and Safari's private
+ * windows add does not show in a picture, so it passes.
+ */
+function hidesCanvas(): boolean {
+  const ctx = document.createElement("canvas").getContext("2d");
+  ctx?.fillRect(0, 0, 8, 8);
+  // Filled with black: every colour reads as 0, and every fourth value is alpha
+  const hidden = !!ctx
+    ?.getImageData(0, 0, 8, 8)
+    .data.some((value, at) => at % 4 < 3 && value > 16);
+  if (hidden) showToast(CANVAS_HIDDEN_MESSAGE, "error");
+  return hidden;
+}
+
 /**
  * Capture the map of `app` as an image and hand it over: to the share
  * sheet of a phone, or as a download. `tapped` is when Export was tapped
@@ -354,6 +376,7 @@ export async function exportImage(
   mapContainer: HTMLElement,
   tapped: number,
 ): Promise<void> {
+  if (hidesCanvas()) return;
   const htmlToImage = await loadHtmlToImage();
   if (!htmlToImage) {
     showToast(EXPORT_UNAVAILABLE_MESSAGE, "error");
@@ -386,8 +409,18 @@ export async function exportImage(
   // drawn at the scale of the export so it is as sharp as the page on it.
   const map = app.map;
   if (map) await waitForExport(app, map, tapped);
-  const capture = (): Promise<string> =>
-    htmlToImage.toJpeg(mapContainer, options);
+  const capture = async (): Promise<string> => {
+    // A phone shows two lines of the credit and the rest on a tap
+    // (followAttributionHeight), which a picture cannot take
+    const credit = mapContainer.querySelector(".maplibregl-ctrl-attrib");
+    const expanded = credit?.classList.contains("is-expanded");
+    credit?.classList.add("is-expanded");
+    try {
+      return await htmlToImage.toJpeg(mapContainer, options);
+    } finally {
+      credit?.classList.toggle("is-expanded", expanded);
+    }
+  };
   const dataUrl = map
     ? await withMapStill(map, capture, scale)
     : await capture();
@@ -417,6 +450,24 @@ function figureText(figure: Element): string {
   return copy.textContent;
 }
 
+/**
+ * What the colours of the map stand for while a colour layer is on, "Colours:
+ * altitude, 0 ft to 9,800 ft", in the first of the legend's two units. The
+ * legend is kept in step while Wrapped hides it.
+ */
+function coloursText(): string {
+  const legend = document.querySelector(
+    ".color-legend:not([hidden], #heat-legend)",
+  );
+  if (!legend) return "";
+  const ends = Array.from(
+    legend.querySelectorAll(".labels > :nth-child(odd)"),
+    (end) => end.textContent.split("\n")[0],
+  );
+  const name = legend.querySelector(".legend-title")!.textContent;
+  return `Colours: ${name.toLowerCase()}, ${ends.join(" to ")}`;
+}
+
 /** Save the year and the current Wrapped map together. Read the rendered
  * figures so untimed flights and all-years summaries match the dialog. */
 export async function exportPoster(
@@ -425,7 +476,7 @@ export async function exportPoster(
   signal: AbortSignal,
 ): Promise<void> {
   const map = app.map;
-  if (!map) return;
+  if (!map || hidesCanvas()) return;
   await waitForExport(app, map, tapped, signal);
   if (signal.aborted) return;
   const year = app.selectedYear;
@@ -455,6 +506,8 @@ export async function exportPoster(
   ctx.fillStyle = "#77cdff";
   ctx.font = "600 36px Inter, sans-serif";
   ctx.fillText("Flown   /   Flight log", 60, 86);
+  ctx.font = "20px Inter, sans-serif";
+  ctx.fillText(coloursText(), 60, 120, 420);
   ctx.fillStyle = "#f2f7ff";
   ctx.textAlign = "right";
   ctx.font = "650 68px Inter, sans-serif";

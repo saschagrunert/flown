@@ -7,12 +7,15 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  BUILT_KEY,
   EMPTIED_KEY,
   LOCAL_DATA_DIR,
   NO_TERRAIN_KEY,
   REBUILT_ADDRESS_KEY,
   REMOVED_KEY,
+  SAID_KEY,
   STOPPED_KEY,
+  forgetLocalState,
   siteBuild,
   upToDate,
 } from "../../../../flown/frontend/ui/localDataset";
@@ -55,6 +58,7 @@ import {
   REMOVED_MESSAGE,
   SITE_FLIGHTS_MESSAGE,
   STORAGE_FAILED_MESSAGE,
+  SWITCH_FAILED_MESSAGE,
   replacedMessage,
   shownMessage,
   unreadableMessage,
@@ -79,6 +83,7 @@ import {
   type StoredFileWithBytes,
 } from "../../../../flown/frontend/services/localStore";
 import { logError } from "../../../../flown/frontend/utils/logger";
+import { isPageEscape } from "../../../../flown/frontend/utils/mapHelpers";
 import { DROP_IN_WRAPPED_MESSAGE } from "../../../../flown/frontend/ui/fileDrop";
 import { siteData } from "../../../../flown/frontend/state/siteData";
 import {
@@ -502,6 +507,33 @@ describe("the panel", () => {
     local.open();
     closeButton().click();
     expect(local.isOpen()).toBe(false);
+  });
+
+  it("takes an Escape from inside ahead of a replay's listener, which was there first", () => {
+    // Files dropped during a replay open the panel over it
+    const endReplay = vi.fn<() => void>();
+    const onKey = (event: KeyboardEvent): void => {
+      if (!isPageEscape(event)) return;
+      event.preventDefault();
+      endReplay();
+    };
+    document.addEventListener("keydown", onKey);
+    try {
+      const local = makePanel();
+      local.open();
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+
+      expect(local.isOpen()).toBe(false);
+      expect(endReplay).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", onKey);
+    }
   });
 
   it("closes on a pointer down outside, not on one inside or on its button", () => {
@@ -1293,6 +1325,9 @@ describe("adding files", () => {
 
     expect(alert().textContent).toBe(STORAGE_FULL_MESSAGE);
     expect(fake.build).not.toHaveBeenCalled();
+    // There is no file kept to remove
+    expect(names()).toEqual([]);
+    expect(STORAGE_FULL_MESSAGE).not.toContain("remove");
   });
 
   it("says the storage is full when the dataset does not fit", async () => {
@@ -1703,6 +1738,179 @@ describe("adding files", () => {
     toast.querySelector<HTMLButtonElement>(".toast-button")!.click();
     expect(localStorage.getItem(LOCAL_FLIGHTS_KEY)).toBe("1");
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  describe("where the browser does not keep which flights to show", () => {
+    let setItem: { mockRestore(): void };
+    beforeEach(() => {
+      store.listFiles.mockResolvedValue([stored("a.kml"), stored("b.kml")]);
+      setItem = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(() => {
+          throw new DOMException("full", "QuotaExceededError");
+        });
+    });
+    afterEach(() => setItem.mockRestore());
+
+    it("says so after a build rather than reload onto the site's flights", async () => {
+      const local = await openPanel();
+      const adding = local.add([file("a.kml")]);
+      await settle();
+      fake.settlers[0]!.resolve(OUTCOME);
+      await adding;
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(alert().textContent).toBe(SWITCH_FAILED_MESSAGE);
+      expect(status().textContent).toBe("");
+      expect(action("cancel").hidden).toBe(true);
+      expect(action("show").hidden).toBe(false);
+    });
+
+    it("says so on Show my flights, and in a toast with the panel closed", async () => {
+      store.readInfo.mockResolvedValue(INFO);
+      await openPanel();
+      action("show").click();
+      await settle();
+      expect(reload).not.toHaveBeenCalled();
+      expect(alert().textContent).toBe(SWITCH_FAILED_MESSAGE);
+
+      const local = makePanel();
+      const adding = local.add([file("c.kml")]);
+      await settle();
+      fake.settlers[0]!.resolve(OUTCOME);
+      await adding;
+      document
+        .querySelector<HTMLElement>(
+          `.toast-notification[data-message="${READY_MESSAGE}"] .toast-button`,
+        )!
+        .click();
+      expect(reload).not.toHaveBeenCalled();
+      expect(
+        document.querySelector(
+          `.toast-error[data-message="${SWITCH_FAILED_MESSAGE}"]`,
+        ),
+      ).not.toBeNull();
+    });
+  });
+
+  describe("on a phone, where the panel covers the flights", () => {
+    /** Build a.kml with `outcome`, which reloads the page */
+    async function builtOnPhone(
+      outcome: BuildOutcome = OUTCOME,
+      dropped = [file("a.kml")],
+    ): Promise<void> {
+      vi.stubGlobal("innerWidth", 412);
+      // Of the size dropped, or the panel says it replaced one
+      store.listFiles.mockResolvedValue([stored("a.kml", 6)]);
+      const local = await openPanel();
+      const adding = local.add(dropped);
+      await settle();
+      fake.settlers[0]!.resolve(outcome);
+      await adding;
+      expect(reload).toHaveBeenCalledTimes(1);
+    }
+    const start = (): void =>
+      reopenAfterSwitch(
+        asMapApp(createMockApp({ config: { localFlights: INFO } })),
+      );
+    const said = () =>
+      document.querySelectorAll(
+        `.toast-notification[data-message="${shownMessage(INFO)}"]`,
+      );
+
+    it("shows the flights built, and says in a toast which, once", async () => {
+      await builtOnPhone();
+      expect(sessionStorage.getItem(REOPEN_KEY)).toBeNull();
+      panel().remove();
+
+      start();
+      expect(document.getElementById(LOCAL_PANEL_ID)).toBeNull();
+      expect(said()).toHaveLength(1);
+      said()[0]!.remove();
+      start();
+      expect(said()).toHaveLength(0);
+    });
+
+    it.each([
+      ["a file left out", { skipped: [{ file: "a.kml", reason: "empty" }] }],
+      ["a warning", { warnings: ["No aircraft in the name of a.kml"] }],
+      ["what it went without", { degraded: ["terrain"] }],
+    ])("opens the panel again for %s", async (_what, extra) => {
+      await builtOnPhone({ ...OUTCOME, ...extra });
+      expect(sessionStorage.getItem(REOPEN_KEY)).toBe("1");
+      expect(localStorage.getItem(BUILT_KEY)).toBeNull();
+    });
+
+    it("opens the panel again for what it said of the drop, and says it once", async () => {
+      await builtOnPhone(OUTCOME, [file("a.kml"), file("notes.txt")]);
+      expect(sessionStorage.getItem(REOPEN_KEY)).toBe("1");
+      expect(sessionStorage.getItem(SAID_KEY)).toContain("notes.txt");
+      panel().remove();
+
+      start();
+      await settle();
+      expect(panel().hidden).toBe(false);
+      expect(alert().textContent).toBe(unsupportedMessage(["notes.txt"]));
+      // It names a file of the visitor
+      expect(JSON.stringify([sessionStorage, localStorage])).not.toContain(
+        "notes.txt",
+      );
+
+      // Said, it goes with the next thing the visitor does
+      action("site").click();
+      expect(sessionStorage.getItem(SAID_KEY)).toBe("");
+    });
+
+    it("does not say again what a build before the one shown failed with", async () => {
+      vi.stubGlobal("innerWidth", 412);
+      store.listFiles.mockResolvedValue([stored("a.kml", 6)]);
+      const local = await openPanel();
+      const adding = local.add([file("a.kml")]);
+      await settle();
+      const second = local.add([file("b.kml")]);
+      await settle();
+      fake.settlers[0]!.reject(new Error("offline"));
+      await settle();
+      expect(alert().textContent).toBe("offline");
+      fake.settlers[1]!.resolve(OUTCOME);
+      await Promise.all([adding, second]);
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(sessionStorage.getItem(REOPEN_KEY)).toBeNull();
+    });
+
+    it("lets what it said of a drop go with a Remove all", () => {
+      sessionStorage.setItem(SAID_KEY, "notes.txt cannot be shown");
+      forgetLocalState();
+      expect(sessionStorage.getItem(SAID_KEY)).toBeNull();
+    });
+  });
+
+  it("takes the word that the flights are ready back as they go, or a build starts", async () => {
+    store.listFiles.mockResolvedValue([stored("a.kml")]);
+    const local = makePanel();
+    // A toast on its way out has lost this class
+    const ready = () =>
+      document.querySelector(`.toast-visible[data-message="${READY_MESSAGE}"]`);
+    const adding = local.add([file("a.kml")]);
+    await settle();
+    fake.settlers[0]!.resolve(OUTCOME);
+    await adding;
+    await vi.waitFor(() => expect(ready()).not.toBeNull());
+
+    const second = local.add([file("b.kml")]);
+    await settle();
+    expect(ready()).toBeNull();
+    fake.settlers[1]!.resolve(OUTCOME);
+    await second;
+    await vi.waitFor(() => expect(ready()).not.toBeNull());
+
+    local.open();
+    await settle();
+    removeAll();
+    expect(ready()).toBeNull();
+    await settle();
+    expect(status().textContent).toBe(REMOVED_MESSAGE);
   });
 
   it("says the flights are ready rather than reload under a replay", async () => {

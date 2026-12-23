@@ -1008,7 +1008,9 @@ describe("the replay of all flights", () => {
 
       controls.close();
 
-      expect(map().easeTo).toHaveBeenLastCalledWith({ pitch: 0 });
+      expect(map().easeTo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ pitch: 0 }),
+      );
       expectGestureEndedBefore(map().stop, map().easeTo);
       expect(map().getPitch()).toBe(0);
     });
@@ -1018,10 +1020,8 @@ describe("the replay of all flights", () => {
 
       controls.show();
       expect(fitted()).toMatchObject({ pitch: 30 });
-      map().easeTo.mockClear();
       controls.close();
 
-      expect(map().easeTo).not.toHaveBeenCalled();
       expect(map().getPitch()).toBe(30);
     });
 
@@ -1038,25 +1038,76 @@ describe("the replay of all flights", () => {
       map().jumpTo({ pitch: 24 });
       map().emit("pitchend", byHand);
       controls.close();
-      expect(map().easeTo).toHaveBeenLastCalledWith({ pitch: 5 });
+      expect(map().easeTo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ pitch: 5 }),
+      );
+      // Laid back
+      map().emit("moveend");
 
       controls.show();
       map().emit("pitchstart", byHand);
       map().jumpTo({ pitch: 70 });
       map().emit("pitchend", byHand);
-      map().easeTo.mockClear();
       controls.close();
-      expect(map().easeTo).not.toHaveBeenCalled();
       expect(map().getPitch()).toBe(70);
+      map().emit("moveend");
 
       map().jumpTo({ pitch: 0 });
       controls.show();
       app.threeDVisible = true;
-      app.threeDVisible = false;
-      map().easeTo.mockClear();
       controls.close();
-      expect(map().easeTo).not.toHaveBeenCalled();
       expect(map().getPitch()).toBe(50);
+    });
+
+    it("lays the map back once the 3D view is switched off again meanwhile", () => {
+      const orientation = new MapOrientation(asMapApp(app));
+      asMapApp(app).mapOrientation = orientation;
+      const press = (times: number): void => {
+        for (let i = 0; i < times; i++) orientation.toggleThreeD();
+      };
+      // On and off during the replay, whose tilt it is
+      map().jumpTo({ pitch: 5 });
+      controls.show();
+      press(2);
+      controls.close();
+      expect(map().getPitch()).toBe(5);
+      map().emit("moveend");
+
+      // On before it: the tilt is the switch's then
+      press(1);
+      map().emit("moveend");
+      expect(map().getPitch()).toBe(50);
+      controls.show();
+      press(1);
+      controls.close();
+      expect(map().getPitch()).toBe(5);
+      map().emit("moveend");
+
+      // Not a tilt of the user's since
+      const byHand = { originalEvent: new MouseEvent("mousemove") };
+      controls.show();
+      press(1);
+      map().emit("pitchstart", byHand);
+      map().jumpTo({ pitch: 70 });
+      map().emit("pitchend", byHand);
+      press(1);
+      controls.close();
+      expect(map().getPitch()).toBe(70);
+      map().emit("moveend");
+
+      // Nor over a tilt the switch gave it before
+      map().jumpTo({ pitch: 5 });
+      press(1);
+      map().emit("moveend");
+      expect(map().getPitch()).toBe(50);
+      controls.show();
+      map().emit("pitchstart", byHand);
+      map().jumpTo({ pitch: 70 });
+      map().emit("pitchend", byHand);
+      press(1);
+      controls.close();
+      expect(map().getPitch()).toBe(70);
+      orientation.destroy();
     });
 
     it("lays back a map it tilted in the 3D view as well", () => {
@@ -1067,7 +1118,9 @@ describe("the replay of all flights", () => {
       expect(map().getPitch()).toBe(50);
       controls.close();
 
-      expect(map().easeTo).toHaveBeenLastCalledWith({ pitch: 10 });
+      expect(map().easeTo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ pitch: 10 }),
+      );
     });
 
     it("tilts from where it laid the map back to, opened again on the way there", () => {
@@ -1081,7 +1134,9 @@ describe("the replay of all flights", () => {
       expect(map().getPitch()).toBe(50);
       controls.close();
 
-      expect(map().easeTo).toHaveBeenLastCalledWith({ pitch: 0 });
+      expect(map().easeTo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ pitch: 0 }),
+      );
     });
 
     it("keeps the tilt from before in the link and the saved state while the map is tilted for it", () => {
@@ -1128,7 +1183,56 @@ describe("the replay of all flights", () => {
 
       expect(app.replayState.pitchBefore).toBe(0);
       controls.close();
-      expect(map().easeTo).toHaveBeenLastCalledWith({ pitch: 0 });
+      expect(map().easeTo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ pitch: 0 }),
+      );
+    });
+
+    it("gives back the place the map showed, unless the user moved it", () => {
+      vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(false);
+      const center = { lat: 47.5, lng: 11.5 };
+      map().jumpTo({ center, zoom: 5, bearing: 40 });
+      const before = userView(asMapApp(app))!;
+      expect(before).toMatchObject({ center, zoom: 5, bearing: 40 });
+
+      controls.show();
+      map().jumpTo({ center: [11, 48], zoom: 7 });
+      // Its own moves are not the user's; what the link and the saved state
+      // are to keep meanwhile
+      map().emit("movestart", {});
+      expect(userView(asMapApp(app))).toEqual(before);
+      controls.close();
+
+      expect(map().easeTo).toHaveBeenLastCalledWith(before);
+      // And on the way there
+      map().jumpTo({ center: [11, 48], zoom: 6, bearing: 20, pitch: 25 });
+      expect(userView(asMapApp(app))).toEqual(before);
+      map().emit("moveend");
+      expect(userView(asMapApp(app))?.zoom).toBe(6);
+
+      controls.show();
+      map().emit("movestart", { originalEvent: new WheelEvent("wheel") });
+      map().jumpTo({ center: [12, 49], zoom: 9 });
+      controls.close();
+      expect(map().getZoom()).toBe(9);
+      expect(map().getCenter()).toMatchObject({ lat: 49, lng: 12 });
+      // The turn and the tilt are not what they moved
+      expect(map().getBearing()).toBe(20);
+      expect(map().getPitch()).toBe(25);
+      map().emit("moveend");
+
+      // A wheel that turns by single notches, whose zoom starts without the
+      // event; not a sideways swipe, which moves nothing
+      const turn = (delta: WheelEventInit): void =>
+        map().emit("wheel", { originalEvent: new WheelEvent("wheel", delta) });
+      controls.show();
+      turn({ deltaX: 40 });
+      expect(app.replayState.placeBefore).not.toBeNull();
+      turn({ deltaY: -120 });
+      map().emit("movestart", {});
+      map().jumpTo({ zoom: 6 });
+      controls.close();
+      expect(map().getZoom()).toBe(6);
     });
 
     it("reads the time into every flight on its clock", () => {
@@ -1385,7 +1489,9 @@ describe("the replay of all flights", () => {
       controls.close();
 
       // The tilt was the user's, and nothing lays it back
-      expect(map().easeTo).toHaveBeenLastCalledWith({ bearing: 0 });
+      expect(map().easeTo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ bearing: 0 }),
+      );
       expect(app.replayState.bearingBefore).toBeNull();
       // Half way back, what opens then keeps where the map is going, and
       // not once it is there: turned by hand since, it is as it is
@@ -1401,9 +1507,9 @@ describe("the replay of all flights", () => {
       map().emit("movestart", byHand);
       map().emit("rotatestart", byHand);
       map().jumpTo({ bearing: 25 });
-      map().easeTo.mockClear();
       controls.close();
-      expect(map().easeTo).not.toHaveBeenCalled();
+      expect(map().getBearing()).toBe(25);
+      map().emit("moveend");
 
       // An orbit after that goes back to it, with the tilt
       map().jumpTo({ pitch: 0 });
@@ -1411,7 +1517,9 @@ describe("the replay of all flights", () => {
       map().jumpTo({ bearing: 25 });
       orbitFor(10);
       controls.close();
-      expect(map().easeTo).toHaveBeenLastCalledWith({ pitch: 0, bearing: 25 });
+      expect(map().easeTo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ pitch: 0, bearing: 25 }),
+      );
     });
 
     it("leaves the map north up and flat as it closes once the compass was pressed", () => {
@@ -1422,17 +1530,14 @@ describe("the replay of all flights", () => {
         frames.run();
         frames.run(100, 10);
       };
-      map().jumpTo({ pitch: 5 });
+      map().jumpTo({ pitch: 5, bearing: -80 });
       controls.show();
-      map().jumpTo({ bearing: -80 });
       orbit();
       expect(app.replayState.bearingBefore).toBe(-80);
 
       orientation.resetNorth();
-      map().easeTo.mockClear();
       controls.close();
 
-      expect(map().easeTo).not.toHaveBeenCalled();
       expect(map().getBearing()).toBe(0);
       expect(map().getPitch()).toBe(0);
 
@@ -1444,7 +1549,9 @@ describe("the replay of all flights", () => {
       frames.run(100, 10);
       expect(map().getBearing()).toBeCloseTo(3, 6);
       controls.close();
-      expect(map().easeTo).toHaveBeenLastCalledWith({ bearing: 0 });
+      expect(map().easeTo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ bearing: 0 }),
+      );
       orientation.destroy();
     });
 

@@ -29,11 +29,11 @@ Reflect.deleteProperty(window, "matchMedia");
 // timer and listeners (ui/mapOrientation.ts). A test that wants a finger
 // sets it, or mocks isTouchDevice.
 //
-// No stored settings either: one jsdom serves every file of a worker
-// (vmThreads), so what a test stored (the tip of the 3D view offered, a
-// panel left open) was there for whichever file the shuffle ran next. Nor
-// the marks the app leaves on the page: under the "flights-failed" of an
-// earlier file the presses of the next were refused.
+// No stored settings either: the tests of a file share one window, so what
+// a test stored (the tip of the 3D view offered, a panel left open) was
+// there for whichever test the shuffle ran next. Nor the marks the app
+// leaves on the page: under the "flights-failed" of an earlier test the
+// presses of the next were refused.
 beforeEach(() => {
   for (const { attributes } of [document.documentElement, document.body]) {
     while (attributes.length) attributes.removeNamedItem(attributes[0]!.name);

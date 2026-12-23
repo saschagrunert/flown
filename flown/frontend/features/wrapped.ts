@@ -126,6 +126,18 @@ export function findClosestReferenceDistance(
 }
 
 /**
+ * The full model name of an aircraft, which only comes from aircraft.json. An
+ * own-key lookup, so a registration can never read something off the object
+ * prototype.
+ */
+export function aircraftModel(
+  models: AircraftModels,
+  registration = "",
+): string | undefined {
+  return Object.hasOwn(models, registration) ? models[registration] : undefined;
+}
+
+/**
  * The figures of Wrapped's title card, of the paths the year and aircraft
  * filter keeps. They take the flights, the airports, the distance, the
  * flight time and the aircraft from `filtered`, the statistics of the same
@@ -140,12 +152,8 @@ export function calculateYearStats(
   // Copies: the model is added below, and the statistics are kept
   const aircraftList = filtered.aircraft_list.map((ac) => ({ ...ac }));
 
-  // The full model name only comes from aircraft.json. An own-key lookup, so
-  // a registration can never read something off the object prototype
   for (const ac of aircraftList) {
-    const model = Object.hasOwn(aircraftModels, ac.registration)
-      ? aircraftModels[ac.registration]
-      : undefined;
+    const model = aircraftModel(aircraftModels, ac.registration);
     if (model) ac.model = model;
   }
 
@@ -367,7 +375,7 @@ export function generateFunFacts(
     // Time facts (lower priority - time is shown in stats cards above)
     if (filteredStats.total_flight_time_seconds) {
       const seconds = filteredStats.total_flight_time_seconds;
-      // Under an hour, whole hours would read "0 hours in the air"; one
+      // Under an hour, whole hours would read "0 hours"; one
       // hour is not "1 hours"
       const duration =
         seconds >= 3600
@@ -375,7 +383,7 @@ export function generateFunFacts(
           : formatFlightTime(seconds);
       facts.push({
         icon: "clock",
-        text: markup`Total flight time: <strong>${duration}</strong> in the air!`,
+        text: markup`Total flight time: <strong>${duration}</strong>.`,
         category: "time",
         priority: 4,
       });

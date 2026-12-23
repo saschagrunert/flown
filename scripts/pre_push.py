@@ -34,6 +34,9 @@ refused when its commits add or change one. When the remote already has
 those commits, a branch or tag at one that adds or changes a flight gets a
 warning: any other commit may be tagged or branched from for its code.
 
+What may be a date only for a person to tell ("August tour 2026") is listed
+and refuses nothing, in a message or a name as in a file.
+
 A push that adds the flights of one trip gets a warning, not a refusal:
 the files carry no date, but the push does, and dates the trip to about the
 day it was pushed. One trip is up to three flights (a day's flying), or legs
@@ -331,14 +334,7 @@ def trip_of(repo: Path, pushed: list[str], added: list[str]) -> bool:
 def dated_refs(lines: list[str]) -> list[str]:
     """The dates, times of day, weekdays and holidays in the names of the refs."""
     # Imported here: main() puts the checkout on the path first
-    from flown.date_tokens import (  # noqa: PLC0415
-        find_date_tokens,
-        find_holiday_tokens,
-        find_partial_date_tokens,
-        find_time_tokens,
-        find_times_after_jan_first,
-        find_weekday_tokens,
-    )
+    from flown.date_tokens import find_day_tokens  # noqa: PLC0415
 
     found: list[str] = []
     for line in lines:
@@ -346,15 +342,7 @@ def dated_refs(lines: list[str]) -> list[str]:
         if len(fields) != 4 or fields[1] == ZERO_SHA:
             continue
         name = fields[2]
-        found.extend(
-            f"{name}: {token}"
-            for token in find_date_tokens(name, skip_near_jan_first=True)
-            + find_partial_date_tokens(name)
-            + find_weekday_tokens(name)
-            + find_holiday_tokens(name)
-            + find_time_tokens(name)
-            + find_times_after_jan_first(name)
-        )
+        found.extend(f"{name}: {token}" for token in find_day_tokens(name))
     return list(dict.fromkeys(found))
 
 
@@ -394,6 +382,22 @@ def dated_tags(repo: Path, line: str) -> list[str]:
     )
 
 
+def possible_dates(texts: list[tuple[str, str]]) -> list[str]:
+    """What may be a date in ``texts``, each after its label, as lines to print.
+
+    For a person to tell, as in the files (``violations_in``): it refuses
+    nothing.
+    """
+    # Imported here: main() puts the checkout on the path first
+    from flown.date_tokens import find_possible_date_tokens  # noqa: PLC0415
+
+    return [
+        f"  {label}: {token}"
+        for label, text in texts
+        for token in find_possible_date_tokens(text)
+    ]
+
+
 def touches_flights(repo: Path, exclude: list[str], pushed_shas: list[str]) -> bool:
     """Whether a commit being pushed adds or changes a KML file."""
     if not pushed_shas:
@@ -419,27 +423,15 @@ def dated_messages(commits: list[tuple[str, str]]) -> list[tuple[str, str]]:
     ("Add flight 16 Aug 2026", "Add flight EDDS-EDDF 1430Z").
     """
     # Imported here: main() puts the checkout on the path first
-    from flown.date_tokens import (  # noqa: PLC0415
-        find_date_tokens,
-        find_holiday_tokens,
-        find_partial_date_tokens,
-        find_time_tokens,
-        find_times_after_jan_first,
-        find_weekday_tokens,
-    )
+    from flown.date_tokens import find_day_tokens  # noqa: PLC0415
 
     found: list[tuple[str, str]] = []
     for commit, message in commits:
         found.extend(
             (commit, token)
-            for token in find_date_tokens(message, skip_near_jan_first=True)
-            + find_partial_date_tokens(message)
-            + find_weekday_tokens(message)
-            + find_holiday_tokens(message)
             # Midnight is the time of every obfuscated flight, which a
             # message may say ("moved to 00:00:00 UTC")
-            + find_time_tokens(message, skip_midnight=True)
-            + find_times_after_jan_first(message, skip_midnight=True)
+            for token in find_day_tokens(message, skip_midnight=True)
         )
     return found
 
@@ -581,6 +573,11 @@ def _refuse_dated(
         if violations:
             refused.append(commit)
             names.extend(violations)
+    warned.extend(
+        possible_dates(
+            [(f"{commit[:7]} commit message", message) for commit, message in commits]
+        )
+    )
     if refused:
         _report(
             "\nPush refused: the commits above carry real flight dates, and the\n"
@@ -654,23 +651,34 @@ def check_files(names: list[str]) -> int:
 
 
 def _refuse_dated_refs(
-    repo: Path, exclude: list[str], lines: list[str], tracked: bool
+    repo: Path, exclude: list[str], lines: list[str], tracked: bool, warned: list[str]
 ) -> bool:
     """Report the refs and tags that date flights; whether they refuse the push.
 
     ``tracked`` is whether the remote has tracking branches (``_is_tracked``).
+    What may be a date in those pushed with flights is put in ``warned``.
     """
     pushed: list[str] = []
     published_before: list[str] = []
     # Each ref by its own commits: a dated branch of code pushed together
     # with flights on another branch dates none of them
     for line in lines:
-        dated = [f"ref {ref}" for ref in dated_refs([line])] + dated_tags(repo, line)
-        if not dated:
+        shas = pushed_shas([line])
+        if not shas:
+            # Deleted: nothing is published under its name
             continue
-        (sha,) = pushed_shas([line])
+        (sha,) = shas
+        name = line.split()[2]
+        dated = [f"ref {ref}" for ref in dated_refs([line])] + dated_tags(repo, line)
+        possible = possible_dates(
+            [(f"ref {name}", name)]
+            + [(f"tag {tag} message", text) for tag, text in tag_messages(repo, line)]
+        )
+        if not dated and not possible:
+            continue
         if touches_flights(repo, exclude, [sha]):
             pushed.extend(dated)
+            warned.extend(possible)
         elif changed_kml_files(repo, f"{sha}^{{commit}}"):
             published_before.extend(dated)
     for ref in published_before:
@@ -717,7 +725,10 @@ def check(repo: Path, lines: list[str], remote: str = "origin") -> int:
     hint = "" if tracked else SKIP_HINT
     if _refuse_dated_commits(repo, exclude, pushed_shas(lines), hint):
         return 1
-    if _refuse_dated_refs(repo, exclude, lines, tracked):
+    warned: list[str] = []
+    refused = _refuse_dated_refs(repo, exclude, lines, tracked, warned)
+    _report_warnings(warned)
+    if refused:
         return 1
     shas = pushed_shas(lines)
     # Imported here: main() puts the checkout on the path first

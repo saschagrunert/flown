@@ -43,6 +43,7 @@ __all__ = [
     "TERRAIN_MAX_LATITUDE",
     "CoordinateExtent",
     "flight_span",
+    "gains_quickly",
     "haversine_distance",
     "heading_difference",
     "longitude_difference",
@@ -151,7 +152,7 @@ def window_knots(
     return speeds
 
 
-def _gains_quickly(heights: Sequence[tuple[float, float]]) -> bool:
+def gains_quickly(heights: Sequence[tuple[float, float]]) -> bool:
     """Whether ``heights`` (time, height) gain ``TRIM_CLIMB_M`` within
     ``TRIM_CLIMB_SECONDS`` anywhere: the lowest height of the window so
     far, kept in a queue of rising heights."""
@@ -188,7 +189,7 @@ def _takeoff(
     """Where the takeoff roll of ``fixes`` begins, as a position in them.
 
     The first stretch of fixes not known to be slow that climbs like a
-    takeoff (``_gains_quickly``), from the level ground the slow fixes
+    takeoff (``gains_quickly``), from the level ground the slow fixes
     before it waited at for ``TRIM_MOVING_SECONDS`` or more, starting less
     than ``TRIM_FIELD_M`` above the lowest heights recorded before it
     (``TRIM_LOW_SHARE`` of them), and nothing before it higher: what the
@@ -228,7 +229,7 @@ def _takeoff(
         ground = _level(heights[waited:start])
         long_enough = times[start - 1] - times[waited] >= TRIM_MOVING_SECONDS
         stretch = heights[start : last + 1]
-        if max(stretch) - heights[start] < TRIM_CLIMB_M or not _gains_quickly(
+        if max(stretch) - heights[start] < TRIM_CLIMB_M or not gains_quickly(
             list(zip(times[start : last + 1], stretch, strict=True))
         ):
             # A drive ends the wait; a moment over the speed does not, as a

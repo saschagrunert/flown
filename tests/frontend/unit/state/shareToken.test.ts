@@ -187,7 +187,7 @@ describe("the token of a shared link", () => {
         "x=-33.85678%2C151.21530%2C-33.86000%2C151.20000",
       ],
       [
-        "BAgwgIT9EsAAAACLAAAACTwP___SID9_____",
+        "BAh2gIT9EsAAAACLAAAACTwP___SID9_____A",
         "y=2024&p=1x%2Ca5%2Czik0zj%2Ce13wu1of&sv=4&i=1",
       ],
     ];
@@ -195,6 +195,10 @@ describe("the token of a shared link", () => {
       expect(unpackShareToken(token)?.toString(), token).toBe(link);
       expect(packShareToken(link), link).toBe(token);
     }
+    // The last one as it was packed while a token could end in a "_"
+    expect(
+      unpackShareToken("BAgwgIT9EsAAAACLAAAACTwP___SID9_____")?.toString(),
+    ).toBe(shared.at(-1)![1]);
   });
 
   it("still resolves the tokens of FORMAT_VERSION 0, which had no check", () => {
@@ -218,6 +222,19 @@ describe("the token of a shared link", () => {
     ];
     for (const [token, link] of shared) {
       expect(unpackShareToken(token)?.toString(), token).toBe(link);
+    }
+  });
+
+  it("does not end in a character that links in a text lose (regression)", () => {
+    // Android ends a link before a "-" that a space or a full stop follows,
+    // Markdown before a "_"
+    for (const link of [
+      "y=2026&lat=50.900000&lng=13.500000&z=5.11",
+      "y=2024&p=1x%2Ca5%2Czik0zj%2Ce13wu1of&sv=4&i=1",
+    ]) {
+      const token = packShareToken(link)!;
+      expect(token, link).toMatch(/[-_]A$/);
+      expect(unpackShareToken(token)!.toString()).toBe(link);
     }
   });
 
@@ -306,6 +323,8 @@ describe("the token of a shared link", () => {
       resolveShareToken();
 
       expect(window.location.search).toBe("?y=2025&p=a5&sv=4&i=1&debug=true");
+      // For the reload, which finds no token
+      expect(window.history.state).toEqual({ unread: true });
     });
 
     it("drops a token that does not resolve, and remembers it did", () => {
@@ -316,6 +335,7 @@ describe("the token of a shared link", () => {
 
       expect(window.location.search).toBe("");
       expect(followedUnreadLink()).toBe(true);
+      expect(window.history.state).toEqual({ unread: true });
     });
 
     it("leaves a link without a token as it is", () => {
@@ -324,6 +344,7 @@ describe("the token of a shared link", () => {
       resolveShareToken();
 
       expect(window.location.search).toBe("?y=2025&p=a5&sv=4");
+      expect(window.history.state).toBeNull();
     });
   });
 });
@@ -365,6 +386,8 @@ describe("the token of a shared link (fast-check)", () => {
         const query = encodeStateToUrl(state) + (intro ? "&i=1" : "");
         const token = packShareToken(query);
         expect(token).not.toBeNull();
+        // What follows a link in a text would take either off its end
+        expect(token).not.toMatch(/[-_]$/);
         const resolved = unpackShareToken(token!)!;
         const expected = stateOf(query);
         const actual = stateOf(resolved);

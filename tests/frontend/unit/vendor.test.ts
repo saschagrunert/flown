@@ -158,6 +158,49 @@ describe("vendored third-party files", () => {
       );
     });
 
+    it("ask the worker for no GeoJSON tile that was removed meanwhile", async () => {
+      // GeoJSONSource.loadTile as the page runs it, with the names of the
+      // minifier left as they are
+      const [method] =
+        /async loadTile\(\w+\)\{let \w+=\w+\.actor\?`RT`:`LT`;.*?\}(?=async abortTile\()/s.exec(
+          patchedText("maplibre-gl.mjs"),
+        ) ?? [];
+      const { loadTile } = runInNewContext(`({${method}})`, {
+        AbortController,
+      }) as { loadTile: (tile: object) => Promise<void> };
+      const sent: string[] = [];
+      const actor = {
+        sendAsync: ({ type }: { type: string }) => {
+          sent.push(type);
+          return Promise.resolve({});
+        },
+      };
+      const source = {
+        actorPromise: Promise.resolve(actor),
+        workerOptions: {},
+        map: {
+          getPixelRatio: () => 1,
+          style: { projection: {} },
+        },
+      };
+      const tile = (): Record<string, unknown> => ({
+        actor,
+        tileID: {},
+        unloadVectorData: () => {},
+        loadVectorData: () => {},
+      });
+
+      await loadTile.call(source, tile());
+      expect(sent).toEqual(["RT"]);
+
+      // Hidden: the tile is removed in the frame that began its reload
+      const removed = tile();
+      const reload = loadTile.call(source, removed);
+      removed["aborted"] = true;
+      await reload;
+      expect(sent).toEqual(["RT"]);
+    });
+
     it("read the elevation tiles on the main thread in Linux WebKit alone", () => {
       const patched = applyVendorPatches(entry(), "maplibre-gl.mjs").toString(
         "latin1",

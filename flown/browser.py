@@ -165,6 +165,9 @@ def install_network() -> None:
 PHASES = {
     "Parsing %d KML file(s)...": "Reading your files…",
     "📥 Downloading the OurAirports %s...": "Fetching the airport names…",
+    # Each file as it is parsed: the databases are fetched after the line
+    # above says the parsing starts, and their step stood until its end
+    "  [%d/%d] %.0f%% - %s": "Reading your files…",
     "\nProcessing %d start points...": "Finding the airports…",
     "\n  Exporting data to JSON files...": "Writing your flights…",
 }

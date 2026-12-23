@@ -16,8 +16,9 @@ import {
   aviationDrawsAt,
   HEAT_SHOWN_STATE,
 } from "../mapLayers";
-import { dismissToast, showToast } from "../utils/toast";
+import { dismissToast } from "../utils/toast";
 import { onMapReady } from "../utils/mapHelpers";
+import { reportUnavailable } from "./lazyBundles";
 
 /** Said when the imagery's code cannot be fetched and the switch goes off */
 export const SATELLITE_UNAVAILABLE_MESSAGE =
@@ -262,8 +263,10 @@ export function followSatelliteSwitch(app: MapApp): void {
       // A switch turned off again while the code was on its way claims
       // nothing, so there is nothing to take back or to report
       if (!app.satelliteVisible) return;
-      app.satelliteVisible = false;
-      showToast(SATELLITE_UNAVAILABLE_MESSAGE, "error");
+      app.stateManager.changeBy(false, () => {
+        app.satelliteVisible = false;
+      });
+      reportUnavailable(SATELLITE_UNAVAILABLE_MESSAGE);
     });
   };
   const stop = app.store.subscribe("satelliteVisible", load);

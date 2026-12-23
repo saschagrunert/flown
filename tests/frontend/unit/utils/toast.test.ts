@@ -7,6 +7,7 @@ import {
   announceInRegion,
   announceStatus,
   dismissToast,
+  RELOAD_ACTION,
   showToast,
   TOAST_DURATION_MS,
 } from "../../../../flown/frontend/utils/toast";
@@ -410,5 +411,42 @@ describe("showToast and announceStatus", () => {
     expect(document.getElementById(TOAST_STATUS_ID)!.textContent).toBe(
       "Some flights of the link are no longer there. Showing 2024.",
     );
+  });
+});
+
+describe("RELOAD_ACTION", () => {
+  // The reload after it, which jsdom does not have, is the e2e test's
+  // ("run the new build after that reload" in lazy-features.spec.ts)
+  it("has the browser ask for the page's files, to the end of each", async () => {
+    // GitHub Pages lets it keep them for ten minutes, and the reload alone
+    // started the old app again
+    const arrayBuffer = vi.fn(() => new Promise<never>(() => {}));
+    const fetched = vi.fn<typeof fetch>(() =>
+      Promise.resolve({ arrayBuffer } as unknown as Response),
+    );
+    vi.stubGlobal("fetch", fetched);
+    document.head.innerHTML =
+      '<script type="application/json" src="./map_config.js"></script>' +
+      '<link rel="modulepreload" href="./shared.bundle.js">' +
+      '<link rel="stylesheet" type="text/plain" href="./styles.css">' +
+      '<link rel="preload" href="https://tiles.test/style.json">';
+    try {
+      RELOAD_ACTION.run();
+      await vi.waitFor(() => expect(arrayBuffer).toHaveBeenCalledTimes(3));
+
+      expect(
+        fetched.mock.calls.map(([url, init]) => [
+          (url as string).split("/").pop(),
+          init!.cache,
+        ]),
+      ).toEqual([
+        ["map_config.js", "no-cache"],
+        ["shared.bundle.js", "no-cache"],
+        ["styles.css", "no-cache"],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+      document.head.innerHTML = "";
+    }
   });
 });

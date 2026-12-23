@@ -60,7 +60,7 @@ afterEach(() => {
 describe("afterResize", () => {
   it("measures once a frame, however often the element changed", () => {
     const measure = vi.fn();
-    afterResize(document.createElement("div"), measure);
+    afterResize([document.createElement("div")], measure);
 
     resized();
     resized();
@@ -71,7 +71,7 @@ describe("afterResize", () => {
 
   it("cancels the frame it asked for as it stops", () => {
     const measure = vi.fn();
-    const stop = afterResize(document.createElement("div"), measure);
+    const stop = afterResize([document.createElement("div")], measure);
 
     resized();
     stop();
@@ -83,7 +83,7 @@ describe("afterResize", () => {
   it("does nothing without a ResizeObserver", () => {
     vi.stubGlobal("ResizeObserver", undefined);
     expect(() =>
-      afterResize(document.createElement("div"), vi.fn())(),
+      afterResize([document.createElement("div")], vi.fn())(),
     ).not.toThrow();
   });
 });

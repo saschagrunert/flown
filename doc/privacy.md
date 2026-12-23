@@ -183,18 +183,21 @@ that is before the start of its track or after its end moves to the time before
 it, or to the start, and so do those midnights, which the long gap next to them
 tells (see [Troubleshooting](usage.md#a-flight-is-missing)); the site leaves
 them out. In a file on January 1st already such a gap may be one of the
-recording, so the check only warns of one of more than two hours. A `<TimeSpan>`
-of a LineString that starts or ends at midnight may be one of a flight that did,
-so it keeps its length; the check and the rewrite warn of it, and only before
-the rewrite can you see it. A flight across midnight stays in one piece and in
-the year it started in. A file holding flights on several dates moves each of
-them to midnight on January 1st of its own year. A date in a name that the
-parser reads a year from (`EDDS to EDDP - 16 Aug 2026`, `EDDS 2026-08-16`, or
-without one of these forms the first date that writes its year out,
-`EDDS 16.08.2026`, which becomes `EDDS 01.01.2026`) moves to January 1st of its
-year, and every other date, part of a date, time of day, weekday, holiday and
-Unix time the check would report in a name, a description or another element of
-free text (a `<Snippet>`, an `<address>`, the `<value>` of a Data, a
+recording, so the check only warns of one of more than two hours. A flight timed
+by a `Point` for every position (Flightradar24, GPSBabel) keeps such a midnight
+or end of the day, and with it its time of day: the check only warns of the gap
+next to it, before the rewrite and after it, and the points beyond it have to go
+by hand. A `<TimeSpan>` of a LineString that starts or ends at midnight may be
+one of a flight that did, so it keeps its length; the check and the rewrite warn
+of it, and only before the rewrite can you see it. A flight across midnight
+stays in one piece and in the year it started in. A file holding flights on
+several dates moves each of them to midnight on January 1st of its own year. A
+date in a name that the parser reads a year from (`EDDS to EDDP - 16 Aug 2026`,
+`EDDS 2026-08-16`, or without one of these forms the first date that writes its
+year out, `EDDS 16.08.2026`, which becomes `EDDS 01.01.2026`) moves to January
+1st of its year, and every other date, part of a date, time of day, weekday,
+holiday and Unix time the check would report in a name, a description or another
+element of free text (a `<Snippet>`, an `<address>`, the `<value>` of a Data, a
 `<SimpleData>`) goes (`EDDS-EDDP 16 Aug` becomes `EDDS-EDDP`), as often as it
 takes until none is left (`Sat Sat 16 Aug` loses both), up to 16 times: a file
 whose text still changes then (one built to show a date again whenever one goes,
@@ -254,17 +257,21 @@ completes (`16 Aug`, `16.08.`, `16. 8.`, `16 lug`, `augusztus 16.`, `agosto 16`,
 aircraft type that are a day and a month as in `DA20-2608` or `DA20-16-08`,
 `Sat` with a day of the month (`Sa 16`, `Sat. 16th`) and next to a date, also
 stuck to it as in `Sat16Aug`, or `sáb`, `lun.` or `za` of the other languages
-next to one); a number alone outside a name or a description is a number
-(`<value>16.8</value>`, the `<heading>` of a view), and the rewrite only takes a
-part of a date out of the elements of free text, so one anywhere else has to go
-by hand. Nor may a weekday named in full, in those languages (`Saturday`,
-`Samstag`, `sonntags`, `samedi`, `sobota`, `lördag`, `lördagen`, `lauantaina`,
-`суббота`): the timestamps no longer fall on it; the places named after one keep
-it (`Friday Harbor`, `Murska Sobota`, `Santo Domingo`, `Dunajská Streda`). Nor
-may a holiday, in English or German and a few of the other languages
-(`Christmas Eve`, `Easter Monday`, `Thanksgiving`, `Columbus Day`, `May Day`,
-`July Fourth`, `Groundhog Day`, `Bastille Day`, `Heiligabend`, `Ostermontag`,
-`Pfingsten`, `Pfingstsamstag`, `Nikolaustag`, `Walpurgisnacht`, `3. Advent`,
+next to one), also with a time or a word joined to it (`260816_14-30`,
+`16-08-EDDS`, `KW33_EDDS`, `EDDS-08-2026`). January alone passes with its year
+(`January 2026`, `01-2026`), as the check cannot tell it from the date of a
+flight that was moved there, and so does the first week (`KW01`). A number alone
+outside a name or a description is a number (`<value>16.8</value>`, the
+`<heading>` of a view), and the rewrite only takes a part of a date out of the
+elements of free text, so one anywhere else has to go by hand. Nor may a weekday
+named in full, in those languages (`Saturday`, `Samstag`, `sonntags`, `samedi`,
+`sobota`, `lördag`, `lördagen`, `lauantaina`, `суббота`): the timestamps no
+longer fall on it; the places named after one keep it (`Friday Harbor`,
+`Murska Sobota`, `Santo Domingo`, `Dunajská Streda`). Nor may a holiday, in
+English or German and a few of the other languages (`Christmas Eve`,
+`Easter Monday`, `Thanksgiving`, `Columbus Day`, `May Day`, `July Fourth`,
+`Groundhog Day`, `Bastille Day`, `Heiligabend`, `Ostermontag`, `Pfingsten`,
+`Pfingstsamstag`, `Nikolaustag`, `Walpurgisnacht`, `3. Advent`,
 `Tag der Deutschen Einheit`, `Nationalfeiertag`, `Ferragosto`, `Wigilia`,
 `Osterfliegen`, `Christmasflight`), which names the day as well; the places
 named after one keep it (`Christmas Island`, `Easter Island`,
@@ -320,8 +327,9 @@ the word of a flight in the id of a style or a schema (`landing_1200`) or in the
 Data, they are. Nor does the check pass over a directory it cannot list: the
 check fails on it. The name of a directory below `<dir>` holds no date either,
 on its own or with those above it (`2026-08-16/`, `2026/08/16/`; a year alone
-passes), since a repository publishes the path of a file. The rewrite lists such
-a directory rather than renaming it. The name of `<dir>` itself is not checked,
+passes), since a repository publishes the path of a file, and what may be a date
+in it (`August tour 2026/`) is printed as for a file. The rewrite lists such a
+directory rather than renaming it. The name of `<dir>` itself is not checked,
 and `--obfuscate-inputs` checks no directory; the hooks read the path below the
 root of the repository. The timestamps of one track (a gx:Track, the tracks of a
 gx:MultiTrack, or a Placemark without either that is no point marker) count as
@@ -344,8 +352,10 @@ pushed add or change. The pre-push hook also refuses a commit message that names
 a date, a time of day, a weekday or a holiday when its commit adds or changes a
 KML file (`Add flight 16 Aug 2026`, `Add flight EDDS-EDDF 1430Z`), and the
 message of a tag at such commits: the history of the repository is as public as
-the files. Midnight passes (`00:00:00 UTC`, `12:00AM`), the time every
-obfuscated flight starts at.
+the files. What it refuses there is what the name of a file may not hold, a Unix
+time included, and a possible date (`August tour 2026`) is printed there too.
+Midnight passes (`00:00:00 UTC`, `12:00AM`), the time every obfuscated flight
+starts at.
 
 ## What reaches the site
 

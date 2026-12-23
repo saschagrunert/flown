@@ -289,6 +289,18 @@ describe("FlightList", () => {
     expect(rows()).toHaveLength(3);
   });
 
+  it("searches the model names of aircraft.json, which can load late", () => {
+    search("skyhawk");
+    expect(count()).toBe("0 of 3 flights");
+
+    mockApp.aircraftModels = { "D-ESST": "Cessna 172 Skyhawk" };
+    list.update();
+    expect(routes()).toEqual(["EDDP → EDAQ"]);
+
+    search("cessna edaq");
+    expect(count()).toBe("1 of 3 flights");
+  });
+
   it("takes an Escape in the empty search from the phone's sheet", () => {
     const input = panel().querySelector("input")!;
     const taken = (key = "Escape"): boolean =>
@@ -394,6 +406,12 @@ describe("FlightList", () => {
     expect(names("th")).toEqual(routes());
   });
 
+  it("keeps its scrolling box out of the tab order, which Firefox puts it in", () => {
+    expect(
+      panel().querySelector(".flights-scroll")!.getAttribute("tabindex"),
+    ).toBe("-1");
+  });
+
   it("names the table after its tab", () => {
     const table = panel().querySelector("table")!;
     expect(
@@ -463,6 +481,111 @@ describe("FlightList", () => {
     expect(ticked()).toEqual([false, true, true]);
   });
 
+  describe("from the keyboard", () => {
+    /** The rows Tab stops at, each on its checkbox and its button */
+    const tabRows = (): string[] => {
+      const stops = [
+        ...panel().querySelectorAll<HTMLElement>('tbody [tabindex="0"]'),
+      ].map((control) => control.closest("tr")!.textContent);
+      expect(stops).toHaveLength(2 * new Set(stops).size);
+      return rows().flatMap((row, i) =>
+        stops.includes(row.textContent) ? [routes()[i]!] : [],
+      );
+    };
+    const control = (row: number, name = ".flight-btn"): HTMLElement =>
+      rows()[row]!.querySelector<HTMLElement>(name)!;
+    /** Press a key on what has the focus; whether the list took it */
+    const press = (key: string, isComposing = false): boolean =>
+      !document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key,
+          isComposing,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+
+    it("moves through the rows with Up and Down, one of them in the tab order", () => {
+      expect(tabRows()).toEqual(["EDAQ → EDDP"]);
+      control(0).focus();
+
+      expect(press("ArrowDown")).toBe(true);
+      expect(document.activeElement).toBe(control(1));
+      expect(tabRows()).toEqual(["EDDP → EDAQ"]);
+
+      expect(press("ArrowUp")).toBe(true);
+      expect(document.activeElement).toBe(control(0));
+      // Nowhere to go, and other keys are not the list's
+      expect(press("ArrowUp")).toBe(false);
+      expect(press("ArrowRight")).toBe(false);
+      expect(document.activeElement).toBe(control(0));
+
+      control(1, ".pick-box").focus();
+      press("ArrowDown");
+      expect(document.activeElement).toBe(control(2, ".pick-box"));
+      expect(press("ArrowDown")).toBe(false);
+    });
+
+    it("goes from the search and the headers down to the first row", () => {
+      const input = panel().querySelector("input")!;
+      input.focus();
+      // That one picks among the candidates of an input method
+      expect(press("ArrowDown", true)).toBe(false);
+      expect(document.activeElement).toBe(input);
+
+      expect(press("ArrowDown")).toBe(true);
+      expect(document.activeElement).toBe(control(0));
+
+      header("year").querySelector("button")!.focus();
+      press("ArrowDown");
+      expect(document.activeElement).toBe(control(0));
+
+      search("no such flight");
+      input.focus();
+      expect(press("ArrowDown")).toBe(false);
+    });
+
+    it("goes on from the row clicked, on no control as well", () => {
+      const scroller = panel().querySelector<HTMLElement>(".flights-scroll")!;
+      const focus = vi.spyOn(HTMLElement.prototype, "focus");
+      // What a press on a cell does ahead of its click
+      scroller.focus();
+      rows()[1]!.querySelector("td")!.click();
+      expect(document.activeElement).toBe(control(1));
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+      expect(tabRows()).toEqual(["EDDP → EDAQ"]);
+      press("ArrowDown");
+      expect(document.activeElement).toBe(control(2));
+
+      // A control of the row that has the focus keeps it
+      control(0, ".pick-box").focus();
+      control(0, ".pick-box").click();
+      expect(document.activeElement).toBe(control(0, ".pick-box"));
+      expect(tabRows()).toEqual(["EDAQ → EDDP"]);
+
+      // Beside the rows, the key scrolls the list
+      scroller.focus();
+      expect(press("ArrowDown")).toBe(false);
+      expect(document.activeElement).toBe(scroller);
+      focus.mockRestore();
+    });
+
+    it("keeps a row in the tab order through a pick, a search and a sort", () => {
+      mockApp.selectedPathIds = new Set([12]);
+      expect(tabRows()).toEqual(["EDDP → EDAQ"]);
+
+      // The picked one, wherever it is now, or else the first
+      header("altitude").querySelector("button")!.click();
+      expect(tabRows()).toEqual(["EDDP → EDAQ"]);
+      search("d-eagj");
+      expect(tabRows()).toEqual(["EDAQ → EDDP"]);
+
+      // One the search leaves out has no row to go to
+      mockApp.selectedPathIds = new Set([13]);
+      expect(tabRows()).toEqual(["EDAQ → EDDP"]);
+    });
+  });
+
   it("writes nothing while its tab or the rail is closed", () => {
     list.destroy();
     document.body.innerHTML = RAIL;
@@ -504,9 +627,34 @@ describe("FlightList", () => {
     expect(seen).toEqual(["EDDP → EDAQ"]);
 
     // Open, it stays where it was scrolled to
-    mockApp.selectedPathIds = new Set([11]);
     mockApp.selectedYear = "2025";
     expect(seen).toHaveLength(1);
+    vi.restoreAllMocks();
+  });
+
+  it("brings a flight picked on the map into view while it is open", () => {
+    const seen: [string, unknown][] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
+      this: Element,
+      options,
+    ) {
+      seen.push([this.querySelector(".flight-btn")!.textContent, options]);
+    });
+    const nearest = { block: "nearest" };
+
+    mockApp.selectedPathIds = new Set([12]);
+    mockApp.selectedPathIds = new Set([12, 11]);
+    expect(seen).toEqual([
+      ["EDDP → EDAQ", nearest],
+      ["EDAQ → EDDP", nearest],
+    ]);
+
+    // Not the one that is left, not several at once, and not a rewrite
+    mockApp.selectedPathIds = new Set([12]);
+    mockApp.selectedPathIds = new Set([12, 11, 13]);
+    search("edd");
+    header("year").querySelector("button")!.click();
+    expect(seen).toHaveLength(2);
     vi.restoreAllMocks();
   });
 
@@ -610,7 +758,7 @@ describe("the list's rows", () => {
       landings: 1,
     },
   ];
-  const all = flightRows(paths, new Map([[1, { km: 5 }]]));
+  const all = flightRows(paths, new Map([[1, { km: 5 }]]), {});
   const ids = (rows: typeof all): number[] => rows.map((row) => row.path.id);
 
   it("start in file order with their totals", () => {

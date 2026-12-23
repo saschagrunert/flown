@@ -228,23 +228,25 @@ The build copies the Latin WOFF2 files for Inter and IBM Plex Mono and their
 licenses from Fontsource into `flown/static/vendor/`. The page loads both fonts
 from its own origin. Lucide's license goes there as well (`lucide-license.txt`):
 the bundles carry its icons, and the build leaves out the license comments
-esbuild would otherwise append (`legalComments`).
+esbuild would otherwise append (`legalComments`). So do the licenses of MapLibre
+GL JS, html-to-image and `flag-icons`, whose files name them at most.
 
 The same command takes MapLibre GL JS and html-to-image out of `node_modules`
 into `flown/static/vendor/`, which is what the published page loads them from
 (html-to-image with `import()`, on the first export, as one module that
 `scripts/vendor.js` bundles from the package's own), and the country flags of
 `flag-icons` into `flown/static/flags/` (`scripts/vendor.js`). All of it is
-gitignored, and `make clean` removes it. MapLibre is copied with five fixes made
-to its minified code (`VENDOR_PATCHES`): two for bugs of 6.10, where tiles under
-a camera that looks at a point above the relief (the chase view) were culled and
-a GeoJSON tile that loads empty kept the raw data of before, one for WebKit on
-Linux (WebKitGTK and WPE, the WebKit of the e2e tests), whose page process
-crashed or hung as MapLibre's worker took apart an elevation tile it was sent as
-an ImageBitmap: there the tile is read into plain pixels on the main thread
-first, as MapLibre does where OffscreenCanvas is missing (every other browser
-keeps the bitmap), and two that let MapLibre's worker read a GeoJSON source from
-a `blob:` URL without the main thread (see
+gitignored, and `make clean` removes it. MapLibre is copied with six fixes made
+to its minified code (`VENDOR_PATCHES`): two for bugs since 6.10, where tiles
+under a camera that looks at a point above the relief (the chase view) were
+culled and a GeoJSON tile that loads empty kept the raw data of before, one for
+the worker, which cut and kept the tiles of a GeoJSON source that was just
+hidden, one for WebKit on Linux (WebKitGTK and WPE, the WebKit of the e2e
+tests), whose page process crashed or hung as MapLibre's worker took apart an
+elevation tile it was sent as an ImageBitmap: there the tile is read into plain
+pixels on the main thread first, as MapLibre does where OffscreenCanvas is
+missing (every other browser keeps the bitmap), and two that let MapLibre's
+worker read a GeoJSON source from a `blob:` URL without the main thread (see
 [The heat sources and the year worker](heat.md#the-heat-sources-and-the-year-worker)).
 Each fix has to find its code exactly once, or the build fails: after a bump of
 MapLibre, drop the fix it has made unnecessary, or match its code again. Its
@@ -255,9 +257,9 @@ exactly the expected number of rules goes.
 
 ### Country flags
 
-The flags are the one asset the wheel leaves out: 271 of them are two megabytes,
-and any one export visits a handful, so `site_assets.py` publishes only the
-countries the flights touched and lists them in `metadata.json`. A site
+The flags are the one asset the wheel leaves out: together they are two
+megabytes, and any one export visits a handful, so `site_assets.py` publishes
+only the countries the flights touched and lists them in `metadata.json`. A site
 generated from a `pip install`, which has no `static/flags/`, publishes none and
 the statistics rail falls back to the ISO country code.
 

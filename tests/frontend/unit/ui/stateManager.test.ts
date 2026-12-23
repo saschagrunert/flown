@@ -195,8 +195,8 @@ describe("StateManager", () => {
   let mockLocalStorage: { [key: string]: string };
 
   // Redefining window.location makes the property non-configurable for the
-  // rest of the worker, which rules out sharing one jsdom between files. The
-  // real history API moves the location instead; the tests below stub
+  // rest of the file, whose tests share one window. The real history API
+  // moves the location instead; the tests below stub
   // history.replaceState to observe what the manager writes, so the original
   // is captured here before that happens.
   const navigate = window.history.replaceState.bind(window.history);
@@ -464,17 +464,17 @@ describe("StateManager", () => {
     });
   });
 
-  describe("a visit from a shared link that could not be read", () => {
+  describe("a visit from a copied link", () => {
     beforeEach(() => {
-      unreadLink.followed = true;
+      // As resolveShareToken leaves it, whether the token could be read or not
+      vi.stubGlobal("history", {
+        state: { unread: true },
+        replaceState: vi.fn(),
+      });
       stateManager = new StateManager(asMapApp(mockApp));
     });
 
-    afterEach(() => {
-      unreadLink.followed = false;
-    });
-
-    it("leaves the saved view alone while the page only shows the defaults", () => {
+    it("leaves the saved view alone while the page only shows the link", () => {
       // What the first load sets by itself, and the save it schedules
       mockApp.isInitializing = true;
       mockApp.selectedYear = "2025";
@@ -490,10 +490,9 @@ describe("StateManager", () => {
       );
     });
 
-    it("leaves it alone after a reload, which finds the defaults in the address", () => {
+    it("leaves it alone after a reload, which finds an ordinary link in the address", () => {
       stateManager.saveMapState();
       const entry: unknown = vi.mocked(history.replaceState).mock.calls[0]![0];
-      unreadLink.followed = false;
       vi.stubGlobal("history", { state: entry, replaceState: vi.fn() });
 
       new StateManager(asMapApp(mockApp)).saveMapState();
@@ -513,6 +512,38 @@ describe("StateManager", () => {
       stateManager.flush();
 
       expect(localStorage.setItem).not.toHaveBeenCalled();
+    });
+
+    it("takes a change for the app's own or the visitor's where it says whose it is", () => {
+      // A switch the app takes back after the load
+      stateManager.changeBy(false, () => (mockApp.satelliteVisible = true));
+      expect(stateManager.unread).toBe(true);
+
+      // One the visitor presses during it, and what the load sets then
+      mockApp.isInitializing = true;
+      mockApp.selectedYear = "2025";
+      expect(stateManager.unread).toBe(true);
+      stateManager.changeBy(true, () => (mockApp.statsPanelVisible = true));
+      expect(stateManager.unread).toBe(true);
+      stateManager.changeBy(true, () => (mockApp.aviationVisible = true));
+      expect(stateManager.unread).toBe(false);
+    });
+
+    it("leaves it alone as a cross-section closes for a replay, not for the visitor", () => {
+      mockApp.crossSectionLine = "51.5,12.1,51.6,12.3";
+      stateManager.unread = true;
+      const stop = mockApp.store.subscribe("replayActive", () => {
+        mockApp.crossSectionLine = "";
+      });
+
+      mockApp.replayActive = true;
+      expect(mockApp.crossSectionLine).toBe("");
+      expect(stateManager.unread).toBe(true);
+      stop();
+      mockApp.replayActive = false;
+
+      mockApp.crossSectionLine = "51.5,12.1,51.6,12.3";
+      expect(stateManager.unread).toBe(false);
     });
 
     it("saves from the visitor's first change on", () => {
@@ -705,16 +736,44 @@ describe("StateManager", () => {
       expect(url).toContain("&b=-40.3&t=35&g=1");
     });
 
-    it("saves and links the turn and tilt from before the replay of every flight moved the map", () => {
+    const before = { center: { lat: 47.5, lng: 11.5 }, zoom: 8 };
+
+    it("saves and links the view from before the replay of every flight moved the map", () => {
       mockApp.map!.jumpTo({ bearing: 40, pitch: 50 });
+      mockApp.replayState.placeBefore = before;
       mockApp.replayState.bearingBefore = 0;
       mockApp.replayState.pitchBefore = 0;
 
       stateManager.saveMapState();
 
-      expect(savedState()).toMatchObject({ bearing: 0, pitch: 0 });
+      expect(savedState()).toMatchObject({
+        center: before.center,
+        zoom: 9,
+        bearing: 0,
+        pitch: 0,
+      });
       const url = String(vi.mocked(history.replaceState).mock.calls[0]![2]);
       expect(url).not.toMatch(/[?&][bt]=/);
+    });
+
+    it("saves and links the view the camera flies back to, not a place on the way", () => {
+      mockApp.map!.jumpTo({ center: [9, 51], zoom: 6, bearing: 4, pitch: 35 });
+      mockApp.replayState.returningTo = { ...before, bearing: 0, pitch: 0 };
+
+      stateManager.saveMapState();
+
+      expect(savedState()).toMatchObject({
+        center: before.center,
+        zoom: 9,
+        bearing: 0,
+        pitch: 0,
+      });
+
+      // The 3D switch lays the map back alone
+      mockApp.replayState.returningTo = null;
+      mockApp.replayState.layingBack = 0;
+      stateManager.saveMapState();
+      expect(savedState()).toMatchObject({ bearing: 4, pitch: 0 });
     });
 
     it("saves a reset view as a first visit's and links it without the flags", () => {

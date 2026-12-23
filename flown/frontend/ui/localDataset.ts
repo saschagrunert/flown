@@ -58,6 +58,17 @@ export const EMPTIED_KEY = keyedToPage("flown-local-emptied");
  */
 export const STOPPED_KEY = keyedToPage("flown-local-stopped");
 /**
+ * Set across the reload onto the flights just built where the panel stays
+ * closed (showBuilt in ui/localFlights.ts): a toast says what is shown
+ */
+export const BUILT_KEY = keyedToPage("flown-local-built");
+/**
+ * What the panel said of a drop, across the same reload where it opens
+ * again. It names files of the visitor: kept in the tab's own storage, and
+ * only until the next panel reads it
+ */
+export const SAID_KEY = keyedToPage("flown-local-said");
+/**
  * The address a tab left while it showed the site's flights to build the
  * visitor's again (staleAtStart): the state in it is the page's own, which
  * a reload finds there (localStartConfig), not a link
@@ -128,13 +139,15 @@ export function showable(
  * Let go of the state saved for the visitor's flights (their view, year,
  * aircraft and selection, see ui/stateManager.ts): it is of the dataset
  * gone, whose next would open on it, with toasts for a year and flights
- * it has not, and Remove all lets everything of the files go. Without the
- * save the `app` has waiting, which would put it back; the start has no app
+ * it has not, and Remove all lets everything of the files go, what the
+ * panel said of them (SAID_KEY) as well. Without the save the `app` has
+ * waiting, which would put it back; the start has no app
  */
 export function forgetLocalState(app?: MapApp): void {
   app?.stateManager?.cancelSave();
   try {
     localStorage.removeItem(LOCAL_STATE_KEY);
+    sessionStorage.removeItem(SAID_KEY);
   } catch {
     // Nothing was kept
   }

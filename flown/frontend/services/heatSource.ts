@@ -3,7 +3,9 @@
  * worker (services/yearWorker.ts).
  *
  * The heatmap draws a point per fix, 135,000 of them for all years of the
- * sample flights (116,000 with those of one pixel merged, see mergedPoints).
+ * sample flights (116,000 with those of one pixel merged, see mergedPoints),
+ * and a few thousand between those far apart (heatmapPoints in
+ * ui/dataManager.ts).
  * Handed to MapLibre as objects, a feature each, they cost the main thread
  * about 120 ms on a desktop (in Chrome: 70 ms for MapLibre's own copy of
  * them and 45 ms for the structured clone to its worker) and three to

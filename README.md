@@ -37,7 +37,8 @@ site.
 - Interactive density heatmap showing where the time was spent, with a one-line
   legend from less time to more
 - Altitude and groundspeed coloured flight paths
-- Airport markers with ICAO codes and visit counts
+- Airport markers with ICAO codes; a click lists the flights and the runways
+  used
 - A search of the map's airports and of any place on earth (through Photon),
   which takes the map there
 - Statistics panel (distance, altitude, flight time), with a sortable,
@@ -59,6 +60,8 @@ site.
   over, sampled from an elevation model when the site is built, and draws the
   heatmap as a glowing cloud in the air where they flew
 - Satellite imagery as the ground under the flights, keyless
+- Airspaces, airports, navaids and reporting points of open flightmaps over the
+  map, once zoomed in
 - Year-in-review "Wrapped" summary
 - Shareable URLs that encode the exact map state
 - Your own flights on any Flown site: drop your KML files on the page and the

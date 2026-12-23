@@ -31,8 +31,7 @@
  * Whether it shows is remembered in the browser, and the selection chip
  * carries the toggle. It comes with the feature bundle, which the app
  * fetches as a flight is first selected (MapApp.followFlightProfile).
- * A closure rather than a class: the bundle carries a class's member names
- * as they are written.
+ * A closure, as the cross-section is, whose header says what a class costs.
  */
 import { Marker } from "../utils/maplibre";
 import type { MapApp } from "../mapApp";
@@ -47,7 +46,7 @@ import {
   flightProfile,
   joinProfiles,
   locate,
-  snapToLegs,
+  locateOnLegs,
   valueAt,
   LOW_HEIGHT_FT,
   type FlightProfile,
@@ -112,12 +111,14 @@ export function profileSegments(
   return segmentsForPathIds(data.path_segments, [pathId]);
 }
 
-/** The time or distance into the flight, as the readout and axis say it */
+/** Where the profile ends along its x: its last flight's end */
+const endOf = ({ legs }: FlightProfile): number => legs[legs.length - 1]!.end;
+
+/** `value` seconds or km into the flight, as the readout and axis say it */
 function formatX(profile: FlightProfile, value: number): string {
-  const x = profile.x;
-  const span = x[x.length - 1]! - x[0]!;
+  const span = endOf(profile) - profile.x[0]!;
   return profile.timed
-    ? formatTime(value - x[0]!, span)
+    ? formatTime(value, span)
     : formatNumber(value, span < 10 ? 1 : 0) + " km";
 }
 
@@ -139,17 +140,16 @@ function scaleX(value: number, x0: number, x1: number): number {
 
 /**
  * Draw the chart and the figures of `profile` into `parts`: each flight
- * of `legs` on its own, with nothing across the gaps, and the route of each,
- * or of the only one, over it (`routeOf` its index). Returns the chart's
- * range: its first and last x, lowest and highest feet.
+ * on its own, with nothing across the gaps, and the route of each, or of
+ * the only one, over it (`routeOf` its index). Returns the chart's range:
+ * its first and last x, lowest and highest feet.
  */
 function drawChart(
   parts: ChartParts,
   profile: FlightProfile,
-  legs: readonly ProfileLeg[],
   routeOf: (k: number) => string,
 ): { x0: number; x1: number; y0: number; y1: number } {
-  const { x, altitudeFt, groundFt } = profile;
+  const { x, altitudeFt, groundFt, legs } = profile;
   const count = x.length;
   let low = Infinity;
   let high = -Infinity;
@@ -158,11 +158,11 @@ function drawChart(
     high = Math.max(high, groundFt[i]!, altitudeFt[i]!);
   }
   const x0 = x[0]!;
-  const x1 = x[count - 1]!;
+  const x1 = endOf(profile);
   const y0 = low;
   const y1 = low + Math.max(high - low, 100) * (1 + HEADROOM);
   const chartX = (value: number): number => scaleX(value, x0, x1);
-  const xOf = (i: number): string => chartX(x[i]!).toFixed(1);
+  const xOf = (value: number): string => chartX(value).toFixed(1);
   const yOf = (feet: number): string =>
     (VIEW_H - ((feet - y0) / (y1 - y0)) * VIEW_H).toFixed(1);
   // Each flight of several on its own, with nothing across the gaps
@@ -170,18 +170,19 @@ function drawChart(
   let floor = "";
   parts.routes.replaceChildren();
   const names: string[] = [];
-  const runs = legs.length ? legs : [{ first: 0, last: count - 1 }];
-  runs.forEach(({ first, last }, k) => {
-    floor += `M${xOf(first)} ${VIEW_H}`;
+  legs.forEach(({ first, last, end }, k) => {
+    floor += `M${xOf(x[first]!)} ${VIEW_H}`;
     for (let i = first; i <= last; i++) {
-      path += `${i > first ? "L" : "M"}${xOf(i)} ${yOf(altitudeFt[i]!)}`;
-      floor += `L${xOf(i)} ${yOf(groundFt[i]!)}`;
+      path += `${i > first ? "L" : "M"}${xOf(x[i]!)} ${yOf(altitudeFt[i]!)}`;
+      floor += `L${xOf(x[i]!)} ${yOf(groundFt[i]!)}`;
     }
-    floor += `L${xOf(last)} ${VIEW_H}Z`;
+    // The last segment to its end
+    path += `H${xOf(end)}`;
+    floor += `H${xOf(end)}V${VIEW_H}Z`;
     // Its route over it, from the middle of the gap before it to the
     // middle of the one after, the gaps marked by its edges
-    const from = k ? (x[runs[k - 1]!.last]! + x[first]!) / 2 : x0;
-    const to = runs[k + 1] ? (x[last]! + x[runs[k + 1]!.first]!) / 2 : x1;
+    const from = k ? (legs[k - 1]!.end + x[first]!) / 2 : x0;
+    const to = legs[k + 1] ? (end + x[legs[k + 1]!.first]!) / 2 : x1;
     const route = element("span", "profile-leg", parts.routes);
     route.style.left = `${chartX(from) / (VIEW_W / 100)}%`;
     route.style.width = `${(chartX(to) - chartX(from)) / (VIEW_W / 100)}%`;
@@ -212,10 +213,11 @@ function drawChart(
     element("span", "profile-stat-label", stat).textContent = label!;
     stat.append(new Text(" " + value!));
   }
-  const start = formatX(profile, x0);
+  const several = legs.length > 1;
+  const start = formatX(profile, 0);
   // Several flights end with how many, the gaps between them being no
   // time or distance of theirs
-  const end = legs.length ? pluralFlights(legs.length) : formatX(profile, x1);
+  const end = several ? pluralFlights(legs.length) : formatX(profile, x1 - x0);
   parts.axisStart.textContent = start;
   parts.axisEnd.textContent = end;
   // The routes over the chart are hidden from a screen reader, which
@@ -223,7 +225,7 @@ function drawChart(
   const flown = names.join(", ");
   parts.plot.setAttribute(
     "aria-label",
-    `Altitude over ${profile.timed ? "time" : "distance"}, ${legs.length ? `${end}: ${flown}` : `${flown && flown + ", "}${start} to ${end}`}, highest ${highest}`,
+    `Altitude over ${profile.timed ? "time" : "distance"}, ${several ? `${end}: ${flown}` : `${flown && flown + ", "}${start} to ${end}`}, highest ${highest}`,
   );
   return { x0, x1, y0, y1 };
 }
@@ -237,6 +239,7 @@ export interface ProfileStrip {
 /** A drag on the chart, from the press to the release */
 interface Drag {
   startX: number;
+  startY: number;
   moved: boolean;
   /** A mouse seeks as it drags; a finger reads, and a tap seeks */
   mouse: boolean;
@@ -293,7 +296,7 @@ export function followFlightProfile(app: MapApp): HTMLElement {
   setControlIcon(toggle, "altitude", 16);
   domCache
     .get("selection-chip")
-    ?.insertBefore(toggle, domCache.get("selection-clear-btn"));
+    ?.insertBefore(toggle, domCache.get("selection-exit-btn"));
 
   let profile: FlightProfile | null = null;
   /**
@@ -308,8 +311,8 @@ export function followFlightProfile(app: MapApp): HTMLElement {
    */
   let airports: readonly Airport[] | null = null;
   let pathIds: number[] = [];
-  /** The flights of a profile of several, none for one (joinProfiles) */
-  let legs: ProfileLeg[] = [];
+  /** The flights of the profile, more than one for several */
+  let legs: readonly ProfileLeg[] = [];
   let collapsed = storedFlag(PROFILE_STORAGE_KEY);
   let drag: Drag | null = null;
   /** The place on the map the pointer on the chart stands for */
@@ -326,14 +329,22 @@ export function followFlightProfile(app: MapApp): HTMLElement {
   const replaying = (): boolean => app.replayActive && !app.replayState.all;
   /** Where a value of x is across the chart, in its own units */
   const chartX = (value: number): number => scaleX(value, x0, x1);
-  /** The value of a column of the profile at a point */
-  const at = (values: Float64Array, point: ProfilePoint): number =>
-    valueAt((i) => values[i]!, values.length, point);
-  /** The point of the profile at a value of x */
-  const locateX = (value: number): ProfilePoint => {
-    const x = profile!.x;
-    return locate(x.length, (i) => x[i]!, value);
-  };
+  /** The flight the point `index` of the profile is on */
+  const legOf = (index: number): ProfileLeg =>
+    legs.find(({ last }) => index <= last)!;
+  /**
+   * The value of a column of the profile at a point: on the last segment of
+   * a flight towards `end`, or held to it
+   */
+  const at = (
+    values: Float64Array,
+    point: ProfilePoint,
+    end = values[point.index]!,
+  ): number =>
+    valueAt((i) => (i > legOf(point.index).last ? end : values[i]!), point);
+  /** The value of x at a point */
+  const xAt = (point: ProfilePoint): number =>
+    at(profile!.x, point, legOf(point.index).end);
   /**
    * The point of the profile under a pointer at `clientX`: in a gap
    * between two flights, the nearer end of one
@@ -344,15 +355,13 @@ export function followFlightProfile(app: MapApp): HTMLElement {
       box.width > 0
         ? Math.min(1, Math.max(0, (clientX - box.left) / box.width))
         : 0;
-    const value = x0 + share * (x1 - x0);
-    return locateX(legs.length ? snapToLegs(profile!.x, legs, value) : value);
+    return locateOnLegs(profile!, x0 + share * (x1 - x0));
   };
   /** Whether the flight at `point` has times, and a click there replays it */
-  const timedAt = (point: ProfilePoint): boolean =>
-    !!(legs.find(({ last }) => point.index <= last) ?? profile)?.timed;
+  const timedAt = (point: ProfilePoint): boolean => legOf(point.index).timed;
   const setCursor = (cursor: SVGElement, point: ProfilePoint | null): void => {
     if (point) {
-      const x = chartX(at(profile!.x, point)).toFixed(1);
+      const x = chartX(xAt(point)).toFixed(1);
       cursor.setAttribute("x1", x);
       cursor.setAttribute("x2", x);
     }
@@ -377,7 +386,7 @@ export function followFlightProfile(app: MapApp): HTMLElement {
     setCursor(hoverCursor, point);
     const altitude = at(shown.altitudeFt, point);
     const heightFt = altitude - at(shown.groundFt, point);
-    const x = at(shown.x, point);
+    const x = xAt(point);
     dot.style.left = `${chartX(x) / (VIEW_W / 100)}%`;
     dot.style.top = `${((y1 - altitude) / (y1 - y0)) * 100}%`;
     dot.hidden = false;
@@ -386,13 +395,12 @@ export function followFlightProfile(app: MapApp): HTMLElement {
     // Between two fixes the values are the line's, to the nearest 10 ft
     const tens = (feet: number): string =>
       formatNumber(Math.round(Math.max(0, feet) / 10) * 10);
-    // Of several flights, the time or the distance into the one there
-    const leg = legs.find(({ last }) => point.index <= last);
     readout.textContent = [
       `${tens(altitude)} ft`,
       tens(heightFt) + " " + heightUnit(shown),
       ...(speed > 0 ? [formatSpeed(speed)] : []),
-      formatX(shown, leg ? x - shown.x[leg.first]! + x0 : x),
+      // Of several flights, the time or the distance into the one there
+      formatX(shown, x - shown.x[legOf(point.index).first]!),
     ].join(" · ");
     const map = app.map;
     if (!onMap || !map) {
@@ -426,8 +434,8 @@ export function followFlightProfile(app: MapApp): HTMLElement {
     setCursor(replayCursor, null);
     if (!profile) return;
     // One flight has the room for its aircraft as well
-    const label = legs.length ? flightRoute : flightName;
-    ({ x0, x1, y0, y1 } = drawChart(chart, profile, legs, (k) =>
+    const label = legs[1] ? flightRoute : flightName;
+    ({ x0, x1, y0, y1 } = drawChart(chart, profile, (k) =>
       label(datasetIndex(data!).pathInfoById.get(pathIds[k]!)!),
     ));
   };
@@ -492,10 +500,10 @@ export function followFlightProfile(app: MapApp): HTMLElement {
         return part ? [{ id, part }] : [];
       });
       pathIds = parts.map(({ id }) => id);
-      const joined =
-        parts.length > 1 ? joinProfiles(parts.map(({ part }) => part)) : null;
-      legs = joined?.legs ?? [];
-      profile = joined ?? parts[0]?.part ?? null;
+      profile = parts[1]
+        ? joinProfiles(parts.map(({ part }) => part))
+        : (parts[0]?.part ?? null);
+      legs = profile?.legs ?? [];
       draw();
       // Drawing took the replay's cursor off, and a paused replay has no
       // next frame to put it back
@@ -506,23 +514,28 @@ export function followFlightProfile(app: MapApp): HTMLElement {
 
   /**
    * The flight `k` of the profile in the replay of `state`: its first point
-   * on the chart, how many it has, and their times on the replay's clock,
-   * when the replay's segments of it are the profile's point for point;
-   * null otherwise. The replay's times are the logged ones smoothed
-   * (initializeReplay), on the same segments of each flight it plays.
+   * on the chart, how many it has, and their times on the replay's clock
+   * with its end after them, when the replay's segments of it are the
+   * profile's point for point; null otherwise. The replay's times are the
+   * logged ones smoothed (initializeReplay), on the same segments of each
+   * flight it plays.
    */
   const replayRun = (state: ReplayState, k: number) => {
-    const { first, last } = legs[k] ?? {
-      first: 0,
-      last: profile!.segments.length - 1,
-    };
+    const own = legs[k];
     const segments = state.segments;
     const leg = state.smoothed?.legs.find(
       (leg) => segments[leg.first]?.path_id === pathIds[k],
     );
+    if (!own || !leg) return null;
+    const { first, last } = own;
     const count = last - first + 1;
-    return leg && leg.end - leg.first === count
-      ? { first, count, time: (i: number) => segments[leg.first + i]!.time! }
+    return leg.end - leg.first === count
+      ? {
+          first,
+          count,
+          time: (i: number) =>
+            i < count ? segments[leg.first + i]!.time! : leg.finish,
+        }
       : null;
   };
 
@@ -541,7 +554,7 @@ export function followFlightProfile(app: MapApp): HTMLElement {
     if (run) {
       const at = locate(run.count, run.time, state.currentTime);
       point = { index: run.first + at.index, fraction: at.fraction };
-    } else if (!legs.length) point = locateX(state.currentTime);
+    } else if (!legs[1]) point = locateOnLegs(profile, state.currentTime);
     setCursor(replayCursor, point);
   };
 
@@ -571,21 +584,18 @@ export function followFlightProfile(app: MapApp): HTMLElement {
       if (!app.replayActive) return;
     }
     // The same point of the flight there, on the replay's clock
-    const run = replayRun(
-      manager.state,
-      legs.length ? legs.findIndex(({ last }) => point.index <= last) : 0,
-    );
-    if (!run && legs.length) return;
+    const run = replayRun(manager.state, legs.indexOf(legOf(point.index)));
+    if (!run && legs[1]) return;
     // A replay that plays waits where a drag holds it, until it lets go
     if (drag) manager.hold();
     manager.seekReplay(
       String(
         run
-          ? valueAt(run.time, run.count, {
+          ? valueAt(run.time, {
               index: point.index - run.first,
               fraction: point.fraction,
             })
-          : at(profile!.x, point),
+          : xAt(point),
       ),
     );
   };
@@ -629,7 +639,13 @@ export function followFlightProfile(app: MapApp): HTMLElement {
 
   const dragTo = (event: PointerEvent): void => {
     if (!drag || !profile) return;
-    if (Math.abs(event.clientX - drag.startX) > TAP_SLOP_PX) drag.moved = true;
+    // Up or down as well: a swipe over the chart is no tap
+    if (
+      Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >
+      TAP_SLOP_PX
+    ) {
+      drag.moved = true;
+    }
     const point = pointAt(event.clientX);
     const seeks = drag.mouse || replaying();
     // Where the replay seeks to, the airplane marks the place
@@ -681,6 +697,7 @@ export function followFlightProfile(app: MapApp): HTMLElement {
       event.preventDefault();
       drag = {
         startX: event.clientX,
+        startY: event.clientY,
         moved: false,
         mouse: event.pointerType === "mouse",
       };
@@ -714,18 +731,13 @@ export function followFlightProfile(app: MapApp): HTMLElement {
   store.subscribeKeys(["wrappedVisible"], sync);
   followCrossSection(app, sync, app.signal);
   // The flight under the pointer on the map: the cursor goes to the middle
-  // of the segment, which runs from its start to the next one's, and to the
-  // end of the last of a flight of several, rather than into the gap after
-  // it, as on the chart (snapToLegs)
+  // of the segment, which runs from its start to the next one's
   const pathHover = app.layerManager.pathHover;
   pathHover.onHover = (segment) => {
     if (!profile || root.hidden || drag) return;
     const index = segment ? profile.segments.indexOf(segment) : -1;
     if (index < 0) leave();
-    else {
-      const last = legs.some((leg) => leg.last === index);
-      showPoint({ index, fraction: last ? 0 : 0.5 }, false);
-    }
+    else showPoint({ index, fraction: 0.5 }, false);
   };
   // The chrome goes with the app (see MapApp.destroy)
   app.signal.addEventListener(

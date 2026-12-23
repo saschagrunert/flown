@@ -53,6 +53,7 @@ import {
   isReplayCameraMove,
   keepMarkerTapsFromZoom,
   KEYED_FIELDS,
+  onHandMove,
   stateZoomToMap,
   toBounds,
   toLngLat,
@@ -134,7 +135,7 @@ import {
 } from "./ui/appChrome";
 import { followLinkedFlights } from "./ui/linkedFlights";
 import { canReplay, replayHint } from "./ui/replayButton";
-import { StartView, startViewPadding } from "./ui/startView";
+import { StartView, startViewPadding, windowSize } from "./ui/startView";
 import {
   datasetIndex,
   shownSelection,
@@ -523,6 +524,7 @@ export class MapApp {
     const yearSelect = domCache.get("year-select", HTMLSelectElement);
     const shipped = yearSelect?.value;
     restoreState(this);
+    const { unread } = this.stateManager;
     if (intro) {
       // The sender's flights, not the visitor's: their next visit without a
       // link opens on their own (StateManager.visiting, which a reload has
@@ -581,22 +583,27 @@ export class MapApp {
     // Setup map event handlers
     this.setupEventHandlers();
 
-    // Mark initialization as complete. Reset view waited for it.
-    this.isInitializing = false;
-    this.syncResetButton();
-
     // The line of a cross-section the link or the last visit had, which
     // the tool opens on (ui/crossSection.ts). Neither it nor Wrapped opens
     // over a load that failed, where they would show nothing but zeros, and
     // the line goes with it as Wrapped's flag does below: the saves and
-    // Copy link would hand on a cross-section nobody sees.
+    // Copy link would hand on a cross-section nobody sees. Dropped before
+    // the first load is over: a change after it is the visitor's, and would
+    // save the view of a copied link as theirs (StateManager.unread).
+    const loaded = this.currentData !== null;
+    if (!loaded) this.crossSectionLine = "";
+
+    // Mark initialization as complete. Reset view waited for it.
+    this.isInitializing = false;
+    this.syncResetButton();
+    // Where the visitor moved the map of a copied link meanwhile, which
+    // nothing saved
+    if (unread && !this.stateManager.unread) this.stateManager.scheduleSave();
+
     // Opened only if the line is still wanted once the bundle has come: a
     // Reset view meanwhile let go of it.
-    const loaded = this.currentData !== null;
     if (this.crossSectionLine) {
-      if (loaded) {
-        this.toggleCrossSection(() => !!this.crossSectionLine);
-      } else this.crossSectionLine = "";
+      this.toggleCrossSection(() => !!this.crossSectionLine);
     }
 
     // A link to shared flights draws them in (ui/shareIntro.ts), with the
@@ -881,7 +888,57 @@ export class MapApp {
     );
     this.map?.on("moveend", this.syncResetButton);
     this.syncResetButton();
+    if (this.map) {
+      this.followWindowSize(this.map);
+      // From now on, as the map moves while the flights load. Not a move of
+      // the overview in Wrapped, which nothing saves.
+      const unfollow = onHandMove(this.map, () => {
+        if (!this.wrappedVisible) this.stateManager.unread = false;
+      });
+      this.signal.addEventListener("abort", unfollow);
+    }
     this.followColumnScrollEnd();
+  }
+
+  /**
+   * Fit the start view to the window again as its size changes, a phone
+   * turned above all, and bring an open airport popup back into view. A frame
+   * after the map has taken on the size: the bar, and the greatest height of
+   * the popup, have settled by then. The map also resizes in a window that
+   * stays as it is: for the statistics, which have a pan of their own and
+   * put the fit off until they close, and for an export. A mode that holds
+   * the map keeps its camera and gives back the view of before, fitted to
+   * the window of before: so the start view is fitted at the end of a move as
+   * well, which makes up for a turn meanwhile. A popup the user had moved the
+   * map away from stays off the map.
+   */
+  private followWindowSize(map: MapLibreMap): void {
+    const container = map.getContainer();
+    let { clientWidth: width, clientHeight: height } = container;
+    // As of the last resize: the map may not have the window's own size yet
+    let size = windowSize();
+    let panned = size;
+    const fit = (then?: () => void): void => {
+      requestAnimationFrame(() => {
+        if (this.destroyed || this.mapHeld) return;
+        this.startView.refit(map, size);
+        then?.();
+      });
+    };
+    const arrived = (): void => fit();
+    map.on("moveend", arrived);
+    this.signal.addEventListener("abort", () => map.off("moveend", arrived));
+    map.on("resize", () => {
+      size = windowSize();
+      // On its way, the popup is asked for once the map is at rest
+      const shown =
+        map.isMoving() || this.airportManager.popupWasWithin(width, height);
+      ({ clientWidth: width, clientHeight: height } = container);
+      fit(() => {
+        if (panned === (panned = size)) return;
+        if (shown) this.airportManager.panPopupAtRest();
+      });
+    });
   }
 
   /**
@@ -1275,11 +1332,7 @@ export class MapApp {
     // Not for every frame of the replay's camera, which rests of its own
     // (see isReplayCameraMove)
     this.mapHandlers = {
-      moveend: (e: { originalEvent?: unknown }) => {
-        // The visitor's own move, not a fit or a flight of the app's, nor
-        // one of the overview in Wrapped, which nothing saves
-        if (e.originalEvent && !this.wrappedVisible)
-          this.stateManager.unread = false;
+      moveend: (e) => {
         if (!isReplayCameraMove(e)) this.stateManager.scheduleSave();
       },
       zoomend: (e) => {

@@ -1004,15 +1004,20 @@ describe("WrappedManager dialog", () => {
       expect(mockApp.map!.getPitch()).toBe(45);
     });
 
-    it("keeps the turn and tilt the replay of all flights is putting the map back to", () => {
-      // Opened half way back from the tilt and the orbit of that replay
+    it("keeps the view the replay of all flights is putting the map back to", () => {
+      // Opened half way back from the camera of that replay
       mockApp.map!.jumpTo({ pitch: 25, bearing: 12 });
-      mockApp.replayState.layingBack = 0;
-      mockApp.replayState.turningBack = 0;
+      mockApp.replayState.returningTo = {
+        center: { lat: 47, lng: 11 },
+        zoom: 9,
+        bearing: 0,
+        pitch: 0,
+      };
 
       openWrapped();
 
       expect(wrappedManager.userMapView()).toMatchObject({
+        zoom: 9,
         pitch: 0,
         bearing: 0,
       });

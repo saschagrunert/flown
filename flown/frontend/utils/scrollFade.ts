@@ -16,6 +16,8 @@
  * the content without changing its size.
  */
 
+import { afterResize } from "./followHeight";
+
 /** Handle on a watched container */
 export interface ScrollEndWatcher {
   /**
@@ -56,9 +58,8 @@ export function watchScrollEnd(
   // moving at all, and the column was left claiming it had reached its end
   // while it had just started to overflow. Watching the element covers every
   // such case, including the ones a caller would have to remember to report.
-  const observer =
-    typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-  for (const box of [element, ...parts]) observer?.observe(box);
+  // A frame later: a column that scrolls gets wider (styles.css).
+  const stop = afterResize([element, ...parts], update);
 
   update();
 
@@ -67,7 +68,7 @@ export function watchScrollEnd(
     stop: () => {
       element.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
-      observer?.disconnect();
+      stop();
     },
   };
 }

@@ -18,10 +18,11 @@ export default defineConfig({
   ],
   test: {
     environment: "jsdom",
-    // One jsdom per worker instead of one per test file. vmThreads keeps the
-    // per-file module isolation the suite relies on and drops the environment
-    // setup, which otherwise dominated the run. It needs window.location to
-    // stay configurable, so tests move the location through history.
+    // Every file has its own modules and its own window, which only its own
+    // tests share: a test that fails in some orders was left something by
+    // another of the same file. vmThreads gives it both in a worker that has
+    // loaded jsdom already, which otherwise dominated the run. Only what
+    // belongs to the process outlives a file: process.env, files on disk.
     pool: "vmThreads",
     // Every spy, stubbed global and stubbed variable is put back before the
     // next test, so no file has to remember an afterEach for it and a spy

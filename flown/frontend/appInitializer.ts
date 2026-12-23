@@ -189,7 +189,9 @@ function applyMetadata(app: MapApp, metadata: Metadata | null): void {
     // Over the flights already on the map, when it came after them
     if (app.currentData) fitSpeedScale(app, app.currentData);
     if (speedLayerHeld.delete(app) && !app.altitudeVisible) {
-      app.airspeedVisible = true;
+      app.stateManager.changeBy(false, () => {
+        app.airspeedVisible = true;
+      });
     }
   }
 

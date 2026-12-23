@@ -541,8 +541,10 @@ describe("wrapped feature", () => {
       });
 
       const time = facts.find((f) => f.category === "time");
-      expect(time?.text.html).toContain("45 min");
-      expect(time?.text.html).not.toContain("0 hours");
+      // Not "in the air": taxiing and the run-up are part of it
+      expect(time?.text.html).toBe(
+        "Total flight time: <strong>45 min</strong>.",
+      );
     });
 
     it("names the cruise speed once, with the distance per flight", () => {

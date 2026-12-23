@@ -150,8 +150,10 @@ at 0.2; the thin line of the border itself is left alone.
 ## The heat sources and the year worker
 
 A change of the year, the aircraft or an isolated selection gives the heatmap
-new points, one per fix the filter keeps (`heatmapPoints` in
-`ui/dataManager.ts`): 135,000 for all years of `data/`. Handed to its GeoJSON
+new points, one per fix the filter keeps and more along a segment over 350 m
+(`heatmapPoints` in `ui/dataManager.ts`), where the time of the segment on its
+first point drew a steady cruise as bright dots with gaps between them: 135,000
+for all years of `data/`, before the ones along a segment. Handed to its GeoJSON
 source as a feature each, they held up the main thread of Chrome for 155 to 160
 ms in one task on a desktop (Ryzen 7 9800X3D), among it 20 ms for the points,
 their exposure and roll-off, and 120 ms to hand them over: 70 ms for MapLibre's
@@ -366,11 +368,13 @@ destination's view alone all the way back out.
 
 It fades out over the heatmap in `CLOUD_HANDOVER_MS` (1 s), drawn as it was: the
 heatmap shows at once and cuts its tiles under it, where taken off at once the
-cloud left the map without heat for the frames those took. A close takes it off
-at once, as the page's map shows the user's own heat. The fade scales its heat
-(`fade` of `HeatCloudStyle`, on `u_gain`) rather than its `opacity`, which moves
-what it glows over towards that much of white and turned the heatmap under it
-red as it went to 0.
+cloud left the map without heat for the frames those took. The page's own cloud
+goes the same way as the 3D view is turned off or the replay of all flights
+closes, with the Heatmap switch on and no replay running. A close of Wrapped
+takes it off at once, as the page's map shows the user's own heat. The fade
+scales its heat (`fade` of `HeatCloudStyle`, on `u_gain`) rather than its
+`opacity`, which moves what it glows over towards that much of white and turned
+the heatmap under it red as it went to 0.
 
 Side by side the map has the whole dialog while the intro plays and keeps that
 size while it draws back into its panel beside the cards (a `clip-path`
@@ -784,17 +788,18 @@ another flight. A map tilted by less than 20 degrees (`TILT_MIN_PITCH`) is
 tilted to the 3D view's 50 (`TILT_PITCH`) as the replay opens, and laid back as
 it closes, unless the user tilted it meanwhile (by more than 5 degrees
 (`TILT_BY_HAND_DEG`) in one gesture: a right drag that turns the map tilts it as
-the pointer strays up or down) or turned the 3D view on. Meanwhile the link and
-the saved state keep the tilt from before (`ReplayState.pitchBefore`), and until
-the map is laid back, what opens then and keeps the user's view (Wrapped, the
-hotspot tour, the replay of all flights again) takes the tilt it goes back to
-rather than the one half way there (`restingPitch`, `ReplayState.layingBack`,
-forgotten as that move ends). The turn of the orbit goes back the same way, to
-the heading it set off from (`ReplayState.bearingBefore`), unless the user
-turned the map since, and what opens on the way there takes that heading too
-(`userView`, `ReplayState.turningBack`). The compass takes both over as well
-(`MapOrientation.resetNorth`): it stays in use during the replay, and the map
-stays north up and flat as the replay closes.
+the pointer strays up or down) or turned the 3D view on. The heading goes back
+the same way unless the user turned the map, and the centre and the zoom unless
+they moved it: the fit for the tilted map, laid flat where it was, cut off the
+north of the flights. Meanwhile the link and the saved state keep all of it as
+it was before (`userView`, from `ReplayState.pitchBefore`, `bearingBefore` and
+`placeBefore`), and until the map is back there, so does what opens then and
+keeps the user's view (Wrapped, the hotspot tour, the replay of all flights
+again) rather than a view half way there (`returnToView`,
+`ReplayState.returningTo`, forgotten as that move ends). The compass and the 3D
+switch, pressed on the way, still get there, with the tilt they ask for
+(`MapOrientation.tiltTo`). The compass has the map given back north up and flat
+(`MapOrientation.resetNorth`): it stays in use during the replay.
 
 The camera is fitted to the flights on the tilted map, not to their bounds: a
 fit of the bounds with the tilt (`fitBounds` with `pitch`) fits the corners of

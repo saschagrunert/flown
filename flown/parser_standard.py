@@ -7,9 +7,15 @@ from math import inf
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .constants import MAX_KM_PER_SECOND
-from .geometry import haversine_distance
+from .constants import KM_TO_NAUTICAL_MILES, MAX_KM_PER_SECOND, SECONDS_PER_HOUR
+from .geometry import (
+    SPEED_HALF_WINDOW_SECONDS,
+    SPEED_MAX_SECONDS,
+    SPEED_MIN_SECONDS,
+    haversine_distance,
+)
 from .helpers import parse_timestamp_epoch
+from .landings import TAKEOFF_KNOTS
 from .logger import logger
 from .parser_common import (
     build_path_metadata_dict,
@@ -20,7 +26,7 @@ from .spikes import distance_spikes
 from .types import TrackPoint
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Iterable
 
     from lxml import etree
 
@@ -224,6 +230,48 @@ def _starts_on_ground(path: FlightPath) -> bool:
     return _comes_down(backwards, _height_range(path)) or _stands_still(backwards)
 
 
+def _flies_on(before: FlightPath, after: FlightPath) -> bool:
+    """Whether the aircraft flew through the split between two timed tracks.
+
+    It was faster than in a takeoff roll over the last seconds of the one,
+    over the first of the other, and over all of it from the one to the
+    other. That last one tells a recording that stopped on a fast final
+    from the next flight, where that begins once the aircraft is fast again:
+    in between it hardly got away from the field.
+    """
+    start, stop = _seconds_on(reversed(before)), _seconds_on(after)
+    return _fast(start, before[-1]) and _fast(after[0], stop) and _fast(start, stop)
+
+
+def _seconds_on(points: Iterable[TrackPoint]) -> TrackPoint:
+    """The point a speed is measured to from the first: the first one as far
+    from it in time as ``geometry.window_knots`` measures over, or the last."""
+    remaining = iter(points)
+    first = point = next(remaining)
+    for point in remaining:
+        if (
+            first.ts is None
+            or point.ts is None
+            or abs(point.ts - first.ts) >= 2 * SPEED_HALF_WINDOW_SECONDS
+        ):
+            break
+    return point
+
+
+def _fast(start: TrackPoint, end: TrackPoint) -> bool:
+    """Whether an aircraft was too fast for the ground from one point to another.
+
+    False where that cannot be told, as in ``geometry.window_knots``.
+    """
+    if start.ts is None or end.ts is None:
+        return False
+    seconds = end.ts - start.ts
+    if not SPEED_MIN_SECONDS <= seconds <= SPEED_MAX_SECONDS:
+        return False
+    km = haversine_distance(start.lat, start.lon, end.lat, end.lon)
+    return km * KM_TO_NAUTICAL_MILES / seconds * SECONDS_PER_HOUR >= TAKEOFF_KNOTS
+
+
 def _only_ends_a_flight(path: FlightPath) -> bool:
     """Whether a line never climbs: the rest of a landing, or a taxi.
 
@@ -273,13 +321,21 @@ def _continues(
     (at ``MAX_KM_PER_SECOND``): a logger that lost its fix for a minute
     and starts a new track. Not on the ground (see ``_starts_on_ground``):
     that is the next flight, after one whose recording stopped on final.
+    The altitudes alone do not tell the ground here: a flight climbs from
+    8,000 ft as well, and comes back down there. Where the speeds say that
+    the aircraft flew on (see ``_flies_on``), neither of the two was on it.
     """
     name = before_meta.get("airport_name")
-    if name != after_meta.get("airport_name") or _ends_on_ground(before, heights):
+    if name != after_meta.get("airport_name"):
+        return False
+    flies_on = timed and _flies_on(before, after)
+    if not flies_on and _ends_on_ground(before, heights):
         return False
     end, start = before[-1], after[0]
     distance_km = haversine_distance(end.lat, end.lon, start.lat, start.lon)
-    if distance_km > JOIN_DISTANCE_KM and (not timed or _starts_on_ground(after)):
+    if distance_km > JOIN_DISTANCE_KM and (
+        not timed or (not flies_on and _starts_on_ground(after))
+    ):
         return False
     repeated = _repeats_the_end(before, after)
     return _follows(before_meta, after_meta, distance_km, repeated, timed)

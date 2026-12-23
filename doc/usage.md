@@ -515,7 +515,8 @@ get the build day as well, or one fixed time in 2001 with
 ### Exit status
 
 Every failure ends in one line on stderr, `Error: ...`, after the messages that
-led to it, and the exit status says what kind it was:
+led to it; a usage error ends in `flown: error: ...` after the usage text
+instead. The exit status says what kind it was:
 
 - `0` - The site was written (or, with `--list`, the table printed of inputs a
   build accepts).
@@ -715,10 +716,10 @@ looked up in the [OurAirports](https://ourairports.com/) database:
   has an arrival airport (the name is a route, or its landings found the field)
   and the track ends in a landing. A level cruise high above the field does not
   count as a landing. When the database has no elevation for the field, a level
-  finish at taxi speed can also count. The check applies to each flight, even if
-  another flight used the same field. A name that is a single airport (`EDDS`
-  for a local flight) gets its marker at the start, and the flight counts for
-  it.
+  start or finish at taxi speed counts as on the ground. The check applies to
+  each flight, even if another flight used the same field. A name that is a
+  single airport (`EDDS` for a local flight) gets its marker at the start, and
+  the flight counts for it.
 - An airport OurAirports knows only counts when the flight started or ended
   within 10 km of it (and the metres of `--trim-ends`): over low ground a
   recording cut short in the cruise is as low as a landing, and a wrong name
@@ -754,10 +755,17 @@ midnight on New Year may start in two years on two such clocks: the recordings
 around it are compared across the years as well. Two recordings that name two
 registrations are never one flight: two aircraft flying in formation are as
 close as one flight on two loggers, and two flying one circuit an hour apart
-would line up as well. The one whose file name gives the aircraft stays,
-otherwise the one with more points, and the warning names both files. The
-skipped one adds no airport and does not widen the map. Delete the copy from
-`data/`.
+would line up as well.
+
+The recording that holds more of the flight stays, so a log of a part of it, or
+of one of two flights a phone recorded in one go, does not replace the whole.
+Where they hold the same to within a tenth of the time in motion, the one whose
+file name gives the aircraft stays, otherwise the one with more points. A drive
+to the field or home from it on a phone log left running does not count as time
+in motion, unless the road climbs or drops 300 ft within three minutes. The
+warning names both files. The skipped one adds no airport and does not widen the
+map. Delete it from `data/`, unless only its file name gives the aircraft: the
+one that stays takes the aircraft from it, so rename that one first.
 
 ### One flight shows as several, or two as one
 
@@ -831,8 +839,12 @@ first times moved to the start of the flight.
 the end of a track, and `TimeSpan starts or ends at midnight` for that of a
 LineString, which the rewrite cannot tell from a flight that long: correct the
 `<begin>` or the `<end>` in the original, as the rewritten file shows it no
-more. `Time out of order, before the start of its track or after its end` fails
-the check: an earlier version left it, and `make obfuscate` moves it.
+more. `Times of Points start long before the next one` and
+`Times of Points end long after the one before` say so of a flight timed by a
+`Point` for every position, whose times the rewrite does not correct: unless the
+gap is a stop, remove the Placemarks beyond it, then run `make obfuscate`.
+`Time out of order, before the start of its track or after its end` fails the
+check: an earlier version left it, and `make obfuscate` moves it.
 
 The pre-push hook also refuses a commit message that dates a flight it adds or
 changes (`Add flight 16 Aug 2026`), or gives its time of day

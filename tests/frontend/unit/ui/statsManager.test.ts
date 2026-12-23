@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { siteData } from "../../../../flown/frontend/state/siteData";
 import {
   StatsManager,
@@ -542,6 +544,22 @@ describe("StatsManager", () => {
       expect(leadValue(statsPanel, "Flights")).toBe("50");
     });
 
+    it("says how many flights the flight time is of where some have none", () => {
+      const alt = (timed: number | undefined): string | undefined => {
+        statsManager.updateStatsPanel(
+          { ...mockStats, num_paths: 3, timed_paths: timed },
+          false,
+        );
+        return statsPanel
+          .querySelectorAll(".stats-lead-item")[1]!
+          .querySelector(".stats-lead-alt")?.textContent;
+      };
+      expect(alt(1)).toBe("1 of 3 flights");
+      expect(alt(3)).toBeUndefined();
+      // Of none there is a dash in place of the time
+      expect(alt(0)).toBeUndefined();
+    });
+
     it("names the year and the aircraft of the filter the figures are of", () => {
       const note = (): string =>
         statsPanel.querySelector(".stats-note")!.textContent;
@@ -734,6 +752,40 @@ describe("StatsManager", () => {
         );
       } finally {
         mockApp.config.localFlights = undefined;
+      }
+    });
+
+    it("credits the elevation tiles where the flights have a ground, in the words of the map", () => {
+      const data = mockApp.currentData;
+      const credit = (): Element | null =>
+        statsPanel.querySelector(".stats-credit");
+      try {
+        mockApp.currentData = createDataset(
+          [{ id: 1 }],
+          [createSegment({ path_id: 1 })],
+        );
+        statsManager.updateStatsPanel(mockStats, false);
+        expect(credit()).toBeNull();
+
+        mockApp.currentData = createDataset(
+          [{ id: 1 }],
+          [createSegment({ path_id: 1, ground_ft: 300 })],
+        );
+        statsManager.updateStatsPanel(mockStats, false);
+
+        // The two are written out in two bundles, which share no code
+        const source = readFileSync(
+          resolve(__dirname, "../../../../flown/frontend/ui/terrain.ts"),
+          "utf8",
+        );
+        const onMap = document.createElement("p");
+        onMap.innerHTML = /'(Elevation: .+)'/.exec(source)![1]!;
+        expect(credit()!.textContent).toBe(onMap.textContent);
+        expect(credit()!.querySelector("a")!.href).toBe(
+          onMap.querySelector("a")!.href,
+        );
+      } finally {
+        mockApp.currentData = data;
       }
     });
 
