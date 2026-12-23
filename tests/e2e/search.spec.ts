@@ -9,7 +9,7 @@
  * for every keystroke, or one the page should have kept, fails.
  */
 import { test, expect, type Page } from "./fixtures";
-import { expectNoA11yViolations, gotoApp } from "./helpers";
+import { expectNoA11yViolations, gotoApp, toastMessage } from "./helpers";
 import { mapPopup } from "./map";
 import { PLACE_DEBOUNCE_MS } from "../../flown/frontend/services/photon";
 
@@ -216,6 +216,43 @@ test.describe("the search @desktop", () => {
 
     await page.locator("body").press("Escape");
     await expect(pin).toHaveCount(0);
+  });
+
+  test("says when the filter has no flight at the airport picked", async ({
+    page,
+  }) => {
+    await stubPhoton(page);
+    await gotoApp(page);
+    // An airport some year of the site has no flight at, and that year
+    const [name, code, year] = await page.evaluate(() => {
+      const { path_info } = window.mapApp!.currentData!;
+      const years = [...new Set(path_info.map((path) => path.year))];
+      for (const { name, code } of window.mapApp!.siteData.airports!) {
+        const missing = years.find(
+          (year) =>
+            !path_info.some(
+              (path) =>
+                path.year === year &&
+                (path.start_airport === name || path.end_airport === name),
+            ),
+        );
+        if (code && missing) return [name, code, String(missing)] as const;
+      }
+      throw new Error("every airport has a flight in every year");
+    });
+    await page.locator("#year-select").selectOption(year);
+    await expect
+      .poll(() => page.evaluate(() => window.mapApp!.selectedYear))
+      .toBe(year);
+
+    await page.locator("body").press("/");
+    await field(page).fill(code);
+    await airportOption(page, name).click();
+
+    await expect(
+      toastMessage(page, `No flights at ${code} in ${year}`),
+    ).toBeVisible();
+    await expect(page.locator(".location-search-pin")).toHaveCount(1);
   });
 
   test("says quietly when Photon cannot be reached", async ({ page }) => {

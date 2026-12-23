@@ -182,12 +182,13 @@ first one, and Escape, a press beside the panel or Tab out of it closes it. An
 airport is flown to and its popup opens, as a click on its marker opens it but
 without selecting its flights, with the keyboard's focus on its marker; where
 the marker is not shown (the Airports switch is off, or the filter leaves it
-out) a pulse marks it instead. A place is fitted to its extent where Photon
-gives one, at a zoom for its kind otherwise, and marked with a pulse until the
-next pick or Escape. The map keeps its bearing and tilt, frames the place clear
-of the panels over it, and jumps rather than flies under reduced motion. Replay,
-Replay all, the hotspot tour and Wrapped hold the search while they run, and
-close it as they start.
+out) a pulse marks it instead, and a toast says so when the filter has no flight
+there ("No flights at EDDH in 2026"). A place is fitted to its extent where
+Photon gives one, at a zoom for its kind otherwise, and marked with a pulse
+until the next pick or Escape. The map keeps its bearing and tilt, frames the
+place clear of the panels over it, and jumps rather than flies under reduced
+motion. Replay, Replay all, the hotspot tour and Wrapped hold the search while
+they run, and close it as they start.
 
 ### Your flights
 
@@ -897,6 +898,7 @@ the page groups the digits the same way.
 |                                                                   | Enter                         | Takes the option the arrow keys are on, or the first one; with nothing listed, searches places at once                       |
 | Whatever is open                                                  | Escape                        | Closes the innermost thing that is open (see below)                                                                          |
 | The Layers, Filter or More sheet on a phone                       | Tab and Shift + Tab           | Move within the sheet and wrap round at its ends; focus stays inside until it closes (the statistics sheet does not hold it) |
+| A replay or Replay all, with the map or nothing focused           | Space                         | Plays and pauses it                                                                                                          |
 | The replay's slider                                               | Right or Up, Left or Down     | A hundredth of the flight on or back, at least one second                                                                    |
 |                                                                   | Page Up and Page Down         | A tenth of the flight                                                                                                        |
 | The Replay all slider                                             | Arrow keys                    | A minute of the clock                                                                                                        |

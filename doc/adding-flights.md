@@ -176,9 +176,16 @@ On the map:
 
 ## 7. Commit and publish
 
+Collect the flights of several outings first, and commit and push them together
+some time after the last one, once a quarter, say. A public repository shows
+when each push came in, whatever the files hold: a flight pushed on the evening
+it was flown is dated by that (see [Privacy](privacy.md#what-the-site-carries)).
+Until then leave the new files uncommitted; step 5 shows them on your own
+machine.
+
 ```bash
 git add data/        # your own: git add flights/
-git commit -s -m "chore: add a flight"
+git commit -s -m "chore: add flights"
 ```
 
 `git add data/` picks up renamed files and `aircraft.json` as well, and the

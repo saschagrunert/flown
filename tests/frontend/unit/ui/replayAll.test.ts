@@ -1672,6 +1672,24 @@ describe("the replay of all flights", () => {
       expect(controls.isOpen).toBe(false);
     });
 
+    it("plays and pauses on Space", () => {
+      const space = (): boolean =>
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: " ",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      expect(space()).toBe(true);
+      controls.show();
+      expect(controls.player.playing).toBe(true);
+      expect(space()).toBe(false);
+      expect(controls.player.playing).toBe(false);
+      expect(space()).toBe(false);
+      expect(controls.player.playing).toBe(true);
+    });
+
     it("closes when the player stops from elsewhere", () => {
       controls.show();
 

@@ -121,7 +121,7 @@ function show(map: MapLibreMap, shown: boolean): void {
       tileSize: 256,
       maxzoom: SATELLITE_TILE_MAX_ZOOM,
       attribution:
-        'EOxCloudless <a href="https://cloudless.eox.at">cloudless.eox.at</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)',
+        'EOxCloudless <a href="https://cloudless.eox.at">cloudless.eox.at</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024), <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>',
     });
   }
   // Right above the ground of the base map, and below its roads, the

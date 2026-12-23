@@ -52,6 +52,7 @@ import { flightOrder } from "../calculations/flightProfile";
 
 import { flightRoute } from "../features/airports";
 import { followPanelHeight } from "./panelHeight";
+import { isPlayKey } from "./playKey";
 import { AirplaneMarker, ReplayRenderer } from "./replayRenderer";
 import { appendTrailSegment, speedColouredTrail } from "./replayTrail";
 import { userView, type ReplayState, type ViewCamera } from "./replayState";
@@ -271,17 +272,17 @@ export class ReplayManager {
     // from the speed picker, whose own list it closes, nor from a text
     // field such as the search of the flights, which it empties, nor from a
     // popup or a marker on the map that had one open, which it closes.
+    // Space plays and pauses it.
     document.addEventListener(
       "keydown",
       (event) => {
-        // The replay of every flight has an Escape of its own
-        if (
-          !app.replayActive ||
-          app.replayState.all ||
-          !isPageEscape(event, FIELDS)
-        ) {
-          return;
+        // The replay of every flight has keys of its own
+        if (!app.replayActive || app.replayState.all) return;
+        if (isPlayKey(event)) {
+          if (this.state.playing) this.pauseReplay();
+          else this.playReplay();
         }
+        if (!isPageEscape(event, FIELDS)) return;
         event.preventDefault();
         this.toggleReplay();
       },

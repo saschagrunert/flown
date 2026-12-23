@@ -570,6 +570,59 @@ describe("ReplayManager activation", () => {
       expect(mockApp.replayActive).toBe(false);
     });
 
+    it("plays and pauses on Space, but not one a control has a use for", () => {
+      mockApp.selectedPathIds = new Set([1]);
+      replayManager.toggleReplay();
+      const canvas = document.createElement("canvas");
+      canvas.className = "maplibregl-canvas";
+      const button = document.createElement("button");
+      // Focused by a click on the text of a popup
+      const mapElement = document.createElement("div");
+      mapElement.id = "map";
+      document.body.append(canvas, button, mapElement);
+      const space = (
+        target: HTMLElement,
+        init: KeyboardEventInit = {},
+      ): boolean =>
+        target.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: " ",
+            bubbles: true,
+            cancelable: true,
+            ...init,
+          }),
+        );
+      const { replayState } = mockApp;
+
+      expect(space(canvas)).toBe(false);
+      expect(replayState.playing).toBe(true);
+      // Held down it stays one press, and does not scroll the page either
+      expect(space(canvas, { repeat: true })).toBe(false);
+      expect(replayState.playing).toBe(true);
+      expect(space(document.body)).toBe(false);
+      expect(replayState.playing).toBe(false);
+      expect(space(mapElement)).toBe(false);
+      expect(replayState.playing).toBe(true);
+      expect(space(mapElement)).toBe(false);
+      expect(replayState.playing).toBe(false);
+
+      expect(space(button)).toBe(true);
+      expect(space(el("replay-speed"))).toBe(true);
+      expect(space(canvas, { ctrlKey: true })).toBe(true);
+      expect(replayState.playing).toBe(false);
+
+      // The replay of every flight has one of its own
+      replayState.all = true;
+      expect(space(canvas)).toBe(true);
+      replayState.all = false;
+      replayManager.toggleReplay();
+      expect(space(canvas)).toBe(true);
+      expect(replayState.playing).toBe(false);
+      canvas.remove();
+      button.remove();
+      mapElement.remove();
+    });
+
     it("leaves Escape to the replay of every flight, which has its own", () => {
       mockApp.replayState.all = true;
       mockApp.replayActive = true;

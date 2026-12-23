@@ -446,7 +446,7 @@ describe("StatsManager", () => {
       expect(rows).toEqual([
         "Full-stop landings115",
         "Touch-and-goes1,179",
-        "Go-arounds5",
+        "Go-arounds and low passes5",
       ]);
     });
 

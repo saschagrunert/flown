@@ -352,7 +352,7 @@ test.describe("Filters and Statistics", () => {
     // The build reads them from the logs, which all have timestamps
     await expect(panel).toContainText("Full-stop landings");
     await expect(panel).toContainText("Touch-and-goes");
-    await expect(panel).toContainText("Go-arounds");
+    await expect(panel).toContainText("Go-arounds and low passes");
   });
 
   test("stats panel shows airports and aircraft", async ({ page }) => {

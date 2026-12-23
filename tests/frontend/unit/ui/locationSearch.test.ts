@@ -33,6 +33,7 @@ import {
   asMapApp,
   createMockApp,
   type MockApp,
+  createDataset,
   expectGestureEndedBefore,
 } from "../../testHelpers";
 
@@ -897,6 +898,52 @@ describe("a pick", () => {
     expect(app.airportManager.openPopup).not.toHaveBeenCalled();
     expect(pins()).toHaveLength(1);
     expect(document.activeElement).toBe(map.getCanvas());
+  });
+
+  it("says that the filter has no flight at an airport it leaves out", () => {
+    const said = (): (string | null)[] =>
+      [...document.querySelectorAll(".toast-notification")].map((toast) => {
+        const { textContent } = toast;
+        toast.remove();
+        return textContent;
+      });
+    const pick = (): void => {
+      toggleSearch(asMapApp(app));
+      type("EDDS");
+      key("Enter");
+      arrive();
+    };
+    addMarker(STUTTGART).parentElement!.hidden = true;
+    app.store.set("currentData", createDataset([], []));
+    app.selectedYear = "2026";
+    pick();
+    expect(said()).toEqual(["No flights at EDDS in 2026"]);
+    expect(pins()).toHaveLength(1);
+
+    app.selectedAircraft = "D-EXXX";
+    pick();
+    expect(said()).toEqual(["No flights at EDDS in 2026 with D-EXXX"]);
+
+    app.selectedYear = "all";
+    pick();
+    expect(said()).toEqual(["No flights at EDDS with D-EXXX"]);
+
+    // A year that did not load may hold one
+    app.store.set("currentData", {
+      ...createDataset([], []),
+      incomplete: true,
+    });
+    pick();
+    expect(said()).toEqual([]);
+    app.store.set("currentData", createDataset([], []));
+
+    // Share mode hides it, and not the filter
+    app.airportManager.airportFlightCounts.mockReturnValue({
+      [STUTTGART.name]: 1,
+    });
+    pick();
+    expect(said()).toEqual([]);
+    expect(pins()).toHaveLength(1);
   });
 
   it("marks an airport with a pulse while the airports are off", () => {

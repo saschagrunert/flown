@@ -46,6 +46,7 @@ import { formatTime } from "../utils/replayFormatters";
 import { announceInRegion, announceStatus, showToast } from "../utils/toast";
 import { nameButton } from "./crossSectionElements";
 import { followPanelHeight } from "./panelHeight";
+import { isPlayKey } from "./playKey";
 import { featurePart } from "./lazyBundles";
 import { speakValue } from "./spokenValue";
 import { returnToView, userView } from "./replayState";
@@ -161,11 +162,14 @@ export class ReplayAllControls {
     };
     // Escape leaves it, as it leaves the replay of one flight; not from the
     // speed picker, whose own list it closes, nor from a text field, nor
-    // from a popup or a marker that closed its popup
+    // from a popup or a marker that closed its popup. Space plays and
+    // pauses it.
     document.addEventListener(
       "keydown",
       (event) => {
-        if (!this.open || !isPageEscape(event, FIELDS)) return;
+        if (!this.open) return;
+        if (isPlayKey(event)) this.playOrPause();
+        if (!isPageEscape(event, FIELDS)) return;
         event.preventDefault();
         this.close();
       },
@@ -433,6 +437,16 @@ export class ReplayAllControls {
     if (live) announceInRegion(live, message);
   }
 
+  private playOrPause(): void {
+    if (this.player.playing) {
+      this.player.pause();
+      this.announce("Paused");
+    } else {
+      this.player.resume();
+      this.announce("Playing");
+    }
+  }
+
   /** The panel, built the first time it is opened */
   private panelOf(): HTMLElement {
     if (this.panel) return this.panel;
@@ -443,15 +457,7 @@ export class ReplayAllControls {
     panel.hidden = true;
 
     const play = panelButton("replay-all-play-btn", "play");
-    play.addEventListener("click", () => {
-      if (this.player.playing) {
-        this.player.pause();
-        this.announce("Paused");
-      } else {
-        this.player.resume();
-        this.announce("Playing");
-      }
-    });
+    play.addEventListener("click", () => this.playOrPause());
 
     this.playButton = play;
     const clock = document.createElement("div");

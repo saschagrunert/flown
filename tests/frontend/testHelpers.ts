@@ -259,6 +259,7 @@ interface MockManagers {
     showAirports: Mock;
     updateAirportMarkerSizes: Mock;
     activateAirport: Mock;
+    airportFlightCounts: Mock;
     openPopup: Mock;
     closePopup: Mock;
     isPopupOpen: Mock;
@@ -510,6 +511,7 @@ function createMockManagers(): MockManagers {
       showAirports: vi.fn(),
       updateAirportMarkerSizes: vi.fn(),
       activateAirport: vi.fn(),
+      airportFlightCounts: vi.fn(() => ({})),
       openPopup: vi.fn(),
       closePopup: vi.fn(),
       isPopupOpen: vi.fn(() => false),

@@ -46,6 +46,7 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import { Marker } from "../utils/maplibre";
 import type { MapApp } from "../mapApp";
 import type { Airport } from "../types";
+import { airportCode } from "../features/airports";
 import {
   foldText,
   matchAirports,
@@ -65,7 +66,7 @@ import { countryDisplayName } from "../utils/formatters";
 import { icon } from "../utils/icons";
 import { endGesture, isPageEscape } from "../utils/mapHelpers";
 import { prefersReducedMotion } from "../utils/motion";
-import { announceStatus } from "../utils/toast";
+import { announceStatus, showToast } from "../utils/toast";
 import { mapChromePadding } from "./pathSelection";
 import { trustedHtml } from "../utils/trustedHtml";
 
@@ -717,7 +718,9 @@ class LocationSearch {
 
   /**
    * Fly to an airport and open its popup, as a click on its marker does but
-   * without selecting its flights; a pulse where no marker is shown
+   * without selecting its flights; a pulse where no marker is shown, with
+   * the reason where the filter has no flight there: the search finds the
+   * airports of every year
    */
   private showAirport(map: MapLibreMap, airport: Airport): void {
     announceStatus(`Showing ${airport.name}`);
@@ -731,6 +734,19 @@ class LocationSearch {
         this.app.airportManager.openPopup(airport.name);
       } else {
         this.showPin(map, airport.lon, airport.lat);
+        const { currentData, selectedYear, selectedAircraft } = this.app;
+        // Not of a dataset that lacks a year, which may hold one
+        if (
+          currentData &&
+          !currentData.incomplete &&
+          !this.app.airportManager.airportFlightCounts()[airport.name]
+        ) {
+          showToast(
+            `No flights at ${airportCode(airport.name) ?? airport.name}` +
+              (selectedYear === "all" ? "" : ` in ${selectedYear}`) +
+              (selectedAircraft === "all" ? "" : ` with ${selectedAircraft}`),
+          );
+        }
       }
     });
   }
