@@ -370,7 +370,7 @@ export function runsOnLayer(state: ModeState, set: RunSet): RunsOnLayer {
     table: state.tables[set],
     segments: state.segments ?? [],
     selected: set === "selected",
-    lift: null,
+    ribbon: null,
     only: set === "main" && isolate ? selected : null,
   };
 }

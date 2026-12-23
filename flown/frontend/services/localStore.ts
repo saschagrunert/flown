@@ -64,7 +64,7 @@ export interface LocalInfo {
   stamp: string;
   /**
    * The build of the site that made it, its frontend and its Python (see
-   * siteBuild in ui/localFlights.ts); its format is that build's
+   * siteBuild in ui/localDataset.ts); its format is that build's
    */
   build: string | undefined;
   /** When it was built, ms since the epoch */
@@ -310,23 +310,34 @@ export function readDatasetFile(path: string): Promise<ArrayBuffer | null> {
   });
 }
 
-/** Clear storage. After removing the last file, leave new drops alone. */
-export function clearAll(onlyIfEmpty = false): Promise<boolean> {
+/** Clear storage: the files, their bytes and what was built of them */
+export function clearAll(): Promise<void> {
   return withStores([FILES, BLOBS, DATASET, INFO], "readwrite", async (t) => {
-    const listing = t.objectStore(FILES);
-    if (onlyIfEmpty && (await settle(listing.count()))) return false;
     const info = t.objectStore(INFO);
-    if (!onlyIfEmpty) {
-      // A Blob write in another tab can be between attempts. Its fallback
-      // must see the deletion in the same transaction as the file writes.
-      const removal = (await settle(info.get(REMOVAL_KEY))) as
-        number | undefined;
-      info.put((removal ?? 0) + 1, REMOVAL_KEY);
-      listing.clear();
-    }
+    // A Blob write in another tab can be between attempts. Its fallback
+    // must see the deletion in the same transaction as the file writes.
+    const removal = (await settle(info.get(REMOVAL_KEY))) as number | undefined;
+    info.put((removal ?? 0) + 1, REMOVAL_KEY);
+    t.objectStore(FILES).clear();
     t.objectStore(BLOBS).clear();
     t.objectStore(DATASET).clear();
     info.delete(INFO_KEY);
+  });
+}
+
+/**
+ * Let go of the dataset once no file kept holds flights (`holdsFlights`),
+ * and leave the files kept, the aircraft files among them. False, and
+ * nothing done, where one does: a new drop came meanwhile.
+ */
+export function clearDataset(
+  holdsFlights: (files: StoredFile[]) => boolean,
+): Promise<boolean> {
+  return withStores([FILES, DATASET, INFO], "readwrite", async (t) => {
+    const kept = (await settle(t.objectStore(FILES).getAll())) as StoredFile[];
+    if (holdsFlights(kept)) return false;
+    t.objectStore(DATASET).clear();
+    t.objectStore(INFO).delete(INFO_KEY);
     return true;
   });
 }
@@ -341,7 +352,8 @@ export const CACHE_BUSY_MESSAGE =
   "Another tab of this page holds the files open; close it and try again";
 /**
  * Said by a build of a tab whose worker let the cache go, which another
- * tab's Remove all deleted (services/localWorker.ts, watchCache)
+ * tab deleted as files were removed there (services/localWorker.ts,
+ * watchCache)
  */
 export const CACHE_GONE_MESSAGE = "Your files were removed in another tab";
 export const FILES_CHANGED_MESSAGE =

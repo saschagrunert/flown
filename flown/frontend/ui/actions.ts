@@ -8,7 +8,7 @@ import type { MapApp } from "../mapApp";
 import type { ToggleAction } from "../state/toggles";
 import { setUnavailable } from "../utils/buttonState";
 import { logError } from "../utils/logger";
-import { showToast } from "../utils/toast";
+import { announceStatus, showToast } from "../utils/toast";
 import { focusStatsRail } from "./appChrome";
 
 /** Said for a control that waits for the first load (runAction) */
@@ -126,6 +126,53 @@ export const DEFERRED_WHILE_INITIALIZING: ReadonlySet<ActionName> =
     "resetView",
   ]);
 
+/**
+ * The dialogs and panels open on the page: a sheet of the phone's bar, the
+ * statistics, the search, Your flights and the cross-section
+ */
+function openSurfaces(): Element[] {
+  return [
+    ...document.querySelectorAll(
+      '[aria-modal="true"]:not([hidden]),[data-action][aria-expanded="true"],#cross-section-btn.active',
+    ),
+  ];
+}
+
+/**
+ * How long the code of a press may take before its control says that it is
+ * on its way: a cached bundle is there sooner, and flashed
+ */
+const BUSY_DELAY_MS = 200;
+
+/**
+ * Show on the control of `action`, and on the phone's tab that stands in for
+ * it (its row went with the More sheet), that a press waits for its code,
+ * and say so: it looked dead for as long as the bundle took. Only for
+ * presses; what a link or the last visit had open is nobody's to wait for.
+ * Settles as `load` does.
+ */
+export function showLoading<T>(
+  action: ActionName,
+  load: Promise<T>,
+): Promise<T> {
+  let controls: Element[] = [];
+  const timer = setTimeout(() => {
+    const tab = action === "showWrapped" ? "wrapped" : "more";
+    controls = [
+      ...document.querySelectorAll(
+        `[data-action="${action}"],#mobile-tab-${tab}`,
+      ),
+    ];
+    for (const control of controls) control.setAttribute("aria-busy", "true");
+    const name = controls[0]?.querySelector(".control-label")?.textContent;
+    if (name) announceStatus(`Loading ${name}…`);
+  }, BUSY_DELAY_MS);
+  return load.finally(() => {
+    clearTimeout(timer);
+    for (const control of controls) control.removeAttribute("aria-busy");
+  });
+}
+
 type ActionHandler = (e?: Event) => void;
 
 /**
@@ -179,10 +226,25 @@ function actionHandlers(app: MapApp) {
     shareLink: () => {
       void app.uiToggles.shareLink();
     },
+    // Not over what was opened while its code came: the later press counts.
+    // The cross-section of a link or the last visit opens without one, once
+    // its own code is there: at the press it is open or has its line, and
+    // one opened later has none yet. Nor does what was pressed before and
+    // still waits for its own code count as later: it opens meanwhile.
     showWrapped: () => {
-      void app
-        .loadWrapped()
-        .then((manager) => manager?.showWrapped(true))
+      const before = openSurfaces();
+      for (const name of app.pendingToggles) {
+        before.push(...document.querySelectorAll(`[data-action="${name}"]`));
+      }
+      if (app.crossSectionLine) {
+        before.push(...document.querySelectorAll("#cross-section-btn"));
+      }
+      void showLoading("showWrapped", app.loadWrapped())
+        .then((manager) => {
+          if (openSurfaces().every((surface) => before.includes(surface))) {
+            manager?.showWrapped(true);
+          }
+        })
         .catch(logError);
     },
     closeWrapped: () => app.wrappedManager?.closeWrapped(),

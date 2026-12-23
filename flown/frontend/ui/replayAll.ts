@@ -39,7 +39,7 @@ import { endGesture, FIELDS, isPageEscape } from "../utils/mapHelpers";
 import { prefersReducedMotion } from "../utils/motion";
 import { announceInRegion, announceStatus, showToast } from "../utils/toast";
 import { nameButton } from "./crossSectionElements";
-import { followPanelHeight } from "./replayManager";
+import { followPanelHeight } from "./panelHeight";
 import { featurePart } from "./lazyBundles";
 import { userView } from "./replayState";
 import { mapChromePadding } from "./pathSelection";
@@ -259,6 +259,9 @@ export class ReplayAllControls {
     const moved = map.on("movestart", (event: UserEvent) => {
       if (event.originalEvent && this.player.orbit) this.setOrbit(false);
     });
+    const turned = map.on("rotatestart", (event: UserEvent) => {
+      if (event.originalEvent) app.replayState.bearingBefore = null;
+    });
     let from = 0;
     const tilting = map.on("pitchstart", () => {
       from = map.getPitch();
@@ -276,6 +279,7 @@ export class ReplayAllControls {
     });
     this.stopWatchingUser = () => {
       moved.unsubscribe();
+      turned.unsubscribe();
       tilting.unsubscribe();
       tilted.unsubscribe();
       threeD();
@@ -307,20 +311,25 @@ export class ReplayAllControls {
     this.app.replayState.all = false;
     // The layers come back as they were, and the phone's bar with them
     this.app.replayActive = false;
-    // As flat as it was, unless the user or the 3D view took the tilt over
+    // As flat as it was, unless the user or the 3D view took the tilt over,
+    // and turned back from where the orbit left it, unless the user turned it
     const state = this.app.replayState;
-    const pitch = state.pitchBefore;
+    const { pitchBefore: pitch, bearingBefore: bearing } = state;
     const map = this.app.map;
-    state.pitchBefore = null;
-    if (pitch !== null && map) {
+    state.pitchBefore = state.bearingBefore = null;
+    if (map && (pitch !== null || bearing !== null)) {
       endGesture(map);
-      map.easeTo({ pitch });
-      // Until the map gets there: a tilt the user gives it later is theirs
-      // (see restingPitch). Registered after the ease, whose start ends the
-      // move before it.
+      map.easeTo({
+        ...(pitch !== null && { pitch }),
+        ...(bearing !== null && { bearing }),
+      });
+      // Until the map gets there: a turn or a tilt the user gives it later
+      // is theirs (see userView). Registered after the ease, whose start
+      // ends the move before it.
       state.layingBack = pitch;
+      state.turningBack = bearing;
       map.once("moveend", () => {
-        state.layingBack = null;
+        state.layingBack = state.turningBack = null;
       });
     }
     if (hadFocus) focusModeControl(this.app, REPLAY_ALL_BUTTON_ID);

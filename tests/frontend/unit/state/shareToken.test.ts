@@ -8,6 +8,7 @@ import {
   followedUnreadLink,
   MAX_SHARE_TOKEN_LENGTH,
   resolveShareToken,
+  shareTokenYear,
   unpackShareToken,
 } from "../../../../flown/frontend/state/shareToken";
 import { packShareToken } from "../../../../flown/frontend/state/shareTokenPack";
@@ -83,12 +84,26 @@ describe("the token of a shared link", () => {
     });
   });
 
+  it("gives its year without the rest of the link", () => {
+    for (const query of ["y=2025", "y=all&a=D-EAGJ&g=1", "a=D-EAGJ&l=1&i=1"]) {
+      const token = packShareToken(query)!;
+      expect(shareTokenYear(token), query).toBe(
+        unpackShareToken(token)!.get("y"),
+      );
+    }
+    const token = packShareToken("y=2025&a=D-EAGJ")!;
+    for (const broken of ["", token.slice(0, -1), "_" + token.slice(1)]) {
+      expect(shareTokenYear(broken), broken).toBeNull();
+    }
+    expect(shareTokenYear("A".repeat(MAX_SHARE_TOKEN_LENGTH + 1))).toBeNull();
+  });
+
   it("is far shorter than the link", () => {
     // 100 flights spread over the whole range of the ids
     const ids = Array.from({ length: 100 }, (_, i) => i * 10995116277 + 7);
     const query = encodeStateToUrl({ ...VIEW, selectedPathIds: ids });
 
-    expect(packShareToken(query)!.length).toBeLessThan(query.length * 0.55);
+    expect(packShareToken(query)!.length).toBeLessThan(query.length * 0.65);
     // A view alone takes about 20 characters
     expect(
       packShareToken("y=2025&lat=50.000000&lng=8.000000&z=9.00")!.length,

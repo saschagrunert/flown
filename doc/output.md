@@ -34,7 +34,10 @@ output-dir/
 ├── localWorker.bundle.js  # Builds the visitor's own flights with Pyodide, in a worker
 ├── localWorker.bundle.js.map
 ├── flown-src.zip          # The Python of this package, which that worker runs
-├── map_config.js          # Map defaults, tile API key and the build stamp
+├── yearPreload.bundle.js  # Preloads the file of the year the page opens on, before the app runs
+├── yearPreload.bundle.js.map
+├── map_config.js          # Map defaults, the years, tile API key and the build stamp
+├── start.js               # Says that the page does not start from a file, or that the app could not be loaded or run
 ├── styles.css             # Linked in the page
 ├── features.css           # The styles of those features, fetched with their bundle
 ├── wrapped.css            # Wrapped, the statistics panel and the flight list, fetched with its bundle
@@ -138,11 +141,14 @@ the airport database knows it. Airport entries carry no flight count: the
 frontend derives one per airport from the active year and aircraft filter.
 
 The data is plain JSON, organized by year and fetched on demand. The page
-preloads the two index files and the latest year's file, which it opens with, so
-the downloads start together with the bundles rather than after them. It
-preloads CARTO's style as well (with the API key when the site has one), which
-the map would otherwise only ask for once it has started; the style names its
-tiles, glyphs and sprite itself.
+preloads the two index files and the file of the year it opens on, so the
+downloads start together with the bundles rather than after them. That year is
+the one of the link, else the one of the last visit, else the latest, and all
+years preload every file; `yearPreload.bundle.js` works it out, from the years
+`map_config.js` lists. A page that shows the visitor's own flights preloads no
+year. The page preloads CARTO's style as well (with the API key when the site
+has one), which the map would otherwise only ask for once it has started; the
+style names its tiles, glyphs and sprite itself.
 
 ## Link previews
 
@@ -152,7 +158,9 @@ to a year or a flight (`?y=2025&p=...`) could only ever show the site's preview.
 Every year and every flight therefore gets a small page of its own,
 `y/2025.html` and `f/<id>.html` (the id as the page writes it into a link), with
 its own title, description and image, which sends a browser on to the map with
-that year or flight selected. Link to those pages to share one.
+that year or flight selected, framed on the map as a flight picked alone from a
+list is, also where the flights only come with a Retry or after a reload. Link
+to those pages to share one.
 
 The images are 1200 by 630 pixels: the tracks as a glow, brighter where more
 time was spent, in the colours of the 3D view's heat cloud, exposed so that the
@@ -219,22 +227,33 @@ seconds, at most 20 ft above where the flight rolled at that field before) and
 climbs 300 ft without stopping, and a go-around an approach below 400 ft on a
 runway's line that climbs away without a roll on the runway; such a pass off the
 runway's line counts as neither. A pass with fixes 8 seconds or more apart near
-its lowest point cannot show a roll, so it stays a touch-and-go. The runway is
-the track over the last 30 seconds, snapped to the nearest runway end of the
-field. A runway end is named by its number (`09`, `27L`, with the letter of a
-true heading, `16T`, or of a strip for gliders or ultralights, `09G`, `27U`),
-or, at many small strips, by the compass point it faces (`N`, `NE`); water lanes
-and helipads are no runways. A strip for gliders or ultralights, or one named by
-a compass point, that lies beside a numbered runway (within 10 degrees of it) is
-left out, as no track tells the two apart: a landing there keeps the runway's
-name. The heading of an end is the true one the list gives, unless that is far
-off the line between the thresholds or the heading the designator names (the
-list has the other end's for some), else the line between the thresholds, else
-the designator's. Heliports and airports the database lists as closed are no
-fields: many have numbered runways, some a few hundred metres from an open
-field, and a touchdown there would be credited to them. A landing at a field
-closed since is therefore not counted, and the field does not name the flight's
-airports.
+its lowest point cannot show a roll, so it stays a touch-and-go. All of them
+only count once the aircraft has taken off: at 45 kt or more with a climb after
+it, or, for a paramotor or a balloon that never gets as fast over the ground,
+300 ft up within three minutes. A car on a steep road climbs as quickly, so that
+does not count in a flight with a faster takeoff. The runway is the track over
+the last 30 seconds, snapped to the nearest runway end of the field. Of parallel
+runways it is the one whose centreline between the thresholds of the list the
+touchdown is nearest to; where the list does not place them, or they lie within
+40 m of each other, no side is guessed and the landing is on their number alone
+(`26`). A touchdown belongs to the nearest field, unless its track lines up with
+no runway of that one and with one of another field beside it. After a late turn
+to final the track is still that of the base leg, so a touchdown on a runway of
+the nearest field that the list places stays there, unless it is on one of the
+other field as well. A runway end is named by its number (`09`, `27L`, with the
+letter of a true heading, `16T`, or of a strip for gliders or ultralights,
+`09G`, `27U`), or, at many small strips, by the compass point it faces (`N`,
+`NE`); water lanes and helipads are no runways. A strip for gliders or
+ultralights, or one named by a compass point, that lies beside a numbered runway
+(within 10 degrees of it) is left out, as its heading does not tell the two
+apart and the list seldom places it: a landing there keeps the runway's name.
+The heading of an end is the true one the list gives, unless that is far off the
+line between the thresholds or the heading the designator names (the list has
+the other end's for some), else the line between the thresholds, else the
+designator's. Heliports and airports the database lists as closed are no fields:
+many have numbered runways, some a few hundred metres from an open field, and a
+touchdown there would be credited to them. A landing at a field closed since is
+therefore not counted, and the field does not name the flight's airports.
 
 Without the database the site is still generated, with the airport names as the
 KML files spell them, without countries and without landings. Set

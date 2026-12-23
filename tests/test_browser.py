@@ -664,6 +664,7 @@ class TestBuild:
                     logged.add(node.args[0].value)
 
         assert set(browser.DEGRADED) <= logged
+        assert set(browser.REWORDED) <= logged
         assert logged >= browser.UNSAID
 
     def test_what_a_build_went_without_is_said_in_the_page_s_words(self):
@@ -696,6 +697,35 @@ class TestBuild:
             "FLOWN_" in warning or "offline?" in warning or "http" in warning
             for warning in relay.outcome()["warnings"]
         )
+
+    def test_nothing_of_a_visitor_s_files_is_said_to_be_published(
+        self, tmp_path, js, caplog
+    ):
+        """The page promises that they never leave the browser. A file
+        downloaded twice, "(1)", was one easy way to be told otherwise."""
+        inputs = tmp_path / "input"
+        inputs.mkdir()
+        for name in ("1_DEAGJ_DA20 (1).kml", "2_ANNA_DA40.kml", "3_DEAGJ_FRI16.kml"):
+            (inputs / name).write_text(KML, encoding="utf-8")
+
+        outcome = browser.build(str(inputs), str(tmp_path / "site"), terrain=False)
+
+        assert set(outcome["warnings"]) >= {
+            (
+                "'DA20 (1)' in 1_DEAGJ_DA20 (1).kml is no aircraft type (DA40, "
+                "C172), so the flight has none"
+            ),
+            (
+                "ANNA in 2_ANNA_DA40.kml starts with no ICAO nationality mark "
+                "(D-EHYL, OE-AKI, N12345), so the flight has no registration"
+            ),
+            (
+                "'FRI16' in 3_DEAGJ_FRI16.kml names a day, a week or an hour, so "
+                "the flight has no aircraft type"
+            ),
+        }
+        assert "would publish" in caplog.text
+        assert not any("publish" in warning for warning in outcome["warnings"])
 
     def test_the_warnings_past_the_most_are_counted(self):
         """The panel says how many it leaves out; what the build went

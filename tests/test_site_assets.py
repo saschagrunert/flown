@@ -106,13 +106,14 @@ class TestMapConfig:
         assert _map_config(tmp_path / "map_config.js")["cartoApiKey"] == key
 
     def test_the_fields_the_page_reads(self, tmp_path):
-        _generate_map_config(tmp_path, BOUNDS, 'da"ta')
+        _generate_map_config(tmp_path, BOUNDS, 'da"ta', years=[2026, 2024])
 
         config = _map_config(tmp_path / "map_config.js")
         assert set(config) == {
             "bounds",
             "cartoApiKey",
             "dataDir",
+            "years",
             "builtOn",
             "commit",
             "commitUrl",
@@ -120,6 +121,8 @@ class TestMapConfig:
         }
         assert config["bounds"] == [[49.0, 7.0], [51.0, 9.0]]
         assert config["dataDir"] == 'da"ta'
+        # The latest last, which yearPreload.ts goes by
+        assert config["years"] == [2024, 2026]
 
 
 class TestLoadTemplate:
@@ -168,7 +171,6 @@ class TestRenderHtml:
         assert "$data_dir_name" not in content
         substituted = string.Template(load_template()).substitute(
             data_dir_name="my_data_dir",
-            year_preload="",
             year_option="",
             base_style_preload="",
             link_preview="",
@@ -207,28 +209,26 @@ class TestRenderHtml:
         ]
         assert preloads == ['da"ta<x>/metadata.json', 'da"ta<x>/airports.json']
 
-    def test_preloads_the_latest_year(self, tmp_path):
-        """The first year the page shows starts downloading with the page."""
+    def test_leaves_the_preload_of_the_year_to_a_script(self, tmp_path):
+        """A link or the last visit may open the page on another year than
+        the latest, whose file was downloaded for nothing then."""
         from lxml import html as lxml_html
 
         output_file = tmp_path / "index.html"
-        render_html(output_file, 'da"ta', 2026)
-        preloads = [
-            (link.get("as"), link.get("crossorigin"), link.get("href"))
-            for link in lxml_html.fromstring(output_file.read_text()).iter("link")
-            if link.get("rel") == "preload"
+        render_html(output_file, "data", 2026)
+        content = output_file.read_text()
+        assert "/data.json" not in content
+        # After the configuration it reads, and before the app
+        scripts = [
+            (script.get("src"), script.get("type") or "defer" in script.attrib)
+            for script in lxml_html.fromstring(content).iter("script")
         ]
-        # The same URL and the same mode the loader's fetch requests, so the
-        # preload is what it gets. CARTO's style comes after the site's own.
-        assert preloads[-2] == ("fetch", "", 'da"ta/2026/data.json')
-        # After the page's own scripts and styles, which start the map
-        year_file = next(
-            link
-            for link in lxml_html.fromstring(output_file.read_text()).iter("link")
-            if str(link.get("href")).endswith("/2026/data.json")
-        )
-        assert year_file.get("fetchpriority") == "low"
-        assert {preload[:2] for preload in preloads} == {("fetch", "")}
+        assert scripts == [
+            ("./map_config.js", True),
+            ("./yearPreload.bundle.js", True),
+            ("./start.js", True),
+            ("./mapApp.bundle.js", "module"),
+        ]
 
     @pytest.mark.parametrize(
         ("key", "query"),
@@ -260,13 +260,6 @@ class TestRenderHtml:
             Path(__file__).parents[1] / "flown" / "frontend" / "baseStyle.ts"
         ).read_text()
         assert f'"{assets_module.CARTO_STYLE_URL}"' in app
-
-    def test_preloads_no_year_without_one(self, tmp_path):
-        output_file = tmp_path / "index.html"
-        render_html(output_file, "data")
-        content = output_file.read_text()
-        assert "/data.json" not in content
-        assert "$year_preload" not in content
 
     def test_year_filter_names_the_latest_year_from_the_start(self, tmp_path):
         """It said "All years" until the metadata was in, then the year."""
@@ -396,7 +389,7 @@ class TestPackageAssets:
         assert (tmp_path / "search.css").stat().st_size > 0
         assert (tmp_path / "phone.css").stat().st_size > 0
         assert (tmp_path / "extras.css").stat().st_size > 0
-        for fname in ("favicon.svg", "manifest.json"):
+        for fname in ("start.js", "favicon.svg", "manifest.json"):
             assert (tmp_path / fname).exists()
         # The package's Python, for the build in the browser
         assert (tmp_path / "flown-src.zip").stat().st_size > 0

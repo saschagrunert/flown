@@ -97,6 +97,14 @@ describe("formatter utilities", () => {
   });
 
   describe("formatNumber", () => {
+    it("gives what rounds to zero no sign", () => {
+      expect(formatNumber(-0)).toBe("0");
+      expect(formatNumber(-0.3)).toBe("0");
+      expect(formatNumber(-0.04, 1)).toBe("0.0");
+      expect(formatNumber(-0.06, 1)).toBe("-0.1");
+      expect(formatNumber(-20)).toBe("-20");
+    });
+
     it("groups digits so long figures stay readable", () => {
       expect(formatNumber(264400)).toBe("264,400");
       expect(formatNumber(1700)).toBe("1,700");

@@ -361,10 +361,15 @@ describe("listFlights", () => {
     );
     expect(mock.isOpen()).toBe(true);
 
-    flight.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    );
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    flight.dispatchEvent(escape);
     expect(mock.isOpen()).toBe(false);
+    // Taken, so nothing else that is open closes with it
+    expect(escape.defaultPrevented).toBe(true);
     expect(mock.remove).toHaveBeenCalledTimes(1);
   });
 });

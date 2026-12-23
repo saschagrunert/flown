@@ -138,7 +138,8 @@ MIN_METRES_PER_PX = 8.0
 #: A gap between two fixes longer than this is no time spent on the stretch
 #: between them (a logger paused, a stop); it counts as a cruise instead
 MAX_FIX_GAP_S = 60.0
-#: A cruise of 100 kt, the pace of a stretch without a usable time
+#: A cruise of 100 kt, the pace of a stretch without a usable time, as in
+#: the app (CRUISE_SPEED_MS in calculations/heatLines.ts)
 REFERENCE_SPEED_MS = 51.4
 EARTH_CIRCUMFERENCE_M = 40_075_016.686
 #: Heat is added up in whole milliseconds per pixel, which keeps the blur
@@ -794,15 +795,13 @@ def write_previews(
     all_path_groups: FlightPathGroup,
     all_path_metadata: Sequence[PathMetadata],
     path_ids: Mapping[int, int],
-    airport_names: frozenset[str] | None,
     site_url: str | None,
 ) -> None:
     """Write the pages of every year and flight, and their images.
 
     ``path_ids`` are the ids of the exported paths by input index (see
-    ``ExportResult``), ``airport_names`` the exported airport markers (see
-    ``build_path_info``). The images, the site's among them, are only
-    drawn with a ``site_url`` (see the module).
+    ``ExportResult``). The images, the site's among them, are only drawn
+    with a ``site_url`` (see the module).
     """
     logger.info("\nWriting link previews...")
     by_year: dict[int, list[int]] = {}
@@ -843,7 +842,6 @@ def write_previews(
                 all_path_metadata[index],
                 path_ids[index],
                 year,
-                airport_names,
             )
             title, description = _flight_texts(info, year)
             query = f"y={year}&p={quote(path_id)}&sv={STATE_SCHEMA_VERSION}"

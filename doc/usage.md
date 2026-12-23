@@ -202,6 +202,12 @@ Variables:
   `make` runs (default: `FLOWN_CACHE_DIR` when it is set, else `~/.cache/flown`,
   see [Cache directory](output.md#cache-directory)). Keep it outside
   `OUTPUT_DIR`.
+- `FLOWN_ARGS` - More [options](#command-line-options) for the generator, which
+  `make build` adds to its command:
+  `make build FLOWN_ARGS="--private --trim-ends 300"`. Not `--obfuscate-inputs`,
+  which cannot write the inputs, mounted read-only (`make obfuscate` rewrites
+  them), nor `--output-dir` and `--cache-dir`, which are `OUTPUT_DIR` and
+  `CACHE_DIR` here.
 - `HOST_BIND` - Address `make serve` binds on the host (default: `127.0.0.1`;
   use `0.0.0.0` for the local network)
 - `PORT` - Host port for `make serve` (default: `8000`)
@@ -225,8 +231,10 @@ Targets (`make help` prints this list with the current variable values):
 - `test` - Build the frontend bundles and the site in docs/, then run the
   JavaScript and Python test suites with coverage
 - `lint` - Run the linters, formatters (check only), type checkers, file checks
-  and typos of the CI lint job; the end-of-file and whitespace checks fix what
-  they find in place, as the pre-commit hooks do
+  and typos of the CI lint job, every one even when another fails; the
+  end-of-file and whitespace checks fix what they find in place, as the
+  pre-commit hooks do. Each check is a target of its own as well, such as
+  `make lint-dates` or `make lint-mypy` (`LINT_CHECKS` in the Makefile)
 - `format` - Run formatters
 - `lock` - Regenerate `uv.lock` from `pyproject.toml`, moving every package to
   its newest release
@@ -308,17 +316,33 @@ site are in [Hosting](hosting.md#headers-and-compression).
 
 ## Python usage
 
-From a fresh clone, build the frontend bundle first (it is not committed, and
-the generator refuses to run without it):
+From a fresh clone, install the Python dependencies into a virtual environment
+and build the frontend bundle (it is not committed, and the generator refuses to
+run without it):
 
 ```bash
+uv sync --locked && source .venv/bin/activate   # the runtime dependencies uv.lock pins
 npm ci && npm run build
 
-pip install .                     # the runtime dependencies from pyproject.toml
 python -m flown your_track.kml   # writes docs/; use --output-dir for another place
 
 # Serve it over HTTP, then open http://127.0.0.1:8000/
 python -m http.server 8000 --bind 127.0.0.1 -d docs
+```
+
+`uv sync --locked` uses the exact release of Python that `.python-version` names
+and downloads it where it is missing. An older uv does not know a new release
+and stops with `No interpreter found for Python`: update uv, or have it take any
+Python 3.14 that is installed or that it knows with
+`uv sync --locked --python 3.14`.
+
+Without [uv](https://docs.astral.sh/uv/), install them from the ranges of
+`pyproject.toml` in place of the first line. Do not leave out the virtual
+environment: a Python from uv, Homebrew or a Linux distribution refuses to
+install into itself (`externally-managed-environment`).
+
+```bash
+python3.14 -m venv .venv && source .venv/bin/activate && pip install .
 ```
 
 Opening `docs/index.html` from disk does not work (see
@@ -420,7 +444,7 @@ Privacy:
   keeps its drive but for the `METRES` around where it starts or ends. Switch
   the logger on and off at the field to keep a drive out. The KML files keep
   their ends, so this hides nothing while they are public, as those in `data/`
-  of a repository on GitHub are, and the deploy job does not use it. See
+  of a repository on GitHub are, and the deploy job is not set to use it. See
   [Privacy](privacy.md#what-reaches-the-site).
 
 Network and cache:
@@ -527,16 +551,22 @@ Look for these lines:
   (Flightradar24 puts the times of a flight on a trail of points next to its
   line, SkyDemon a `Log Start: 03 Mar 2025 08:58 Z` marker) when the times or
   dates they have all fall into one year, or their times lie within seven days
-  of each other (a flight across New Year takes the year of the earliest); never
-  from the file name. A time that cannot be read (neither ISO 8601,
-  `YYYY-MM-DD HH:MM:SSZ` nor a date without a time of day such as `2026-08-16`,
-  `2026-08` or `2026`) does not count. Export the flight again with its times.
-  This only leaves out a track of a file that has another one to export; a file
-  none of whose tracks has a year stops the run (see below).
+  of each other (a flight across New Year takes the year of the earliest). When
+  none of these gives a year, the first other date in the placemark name that
+  writes the year out does (`16 August 2026`, `16.08.2026`, `Aug 16, 2026`, but
+  neither `16.08.26` nor `20260816`); never the file name. A time that cannot be
+  read (neither ISO 8601, `YYYY-MM-DD HH:MM:SSZ` nor a date without a time of
+  day such as `2026-08-16`, `2026-08` or `2026`) does not count. Export the
+  flight again with its times. This only leaves out a track of a file that has
+  another one to export; a file none of whose tracks has a year stops the run
+  (see below).
 - A `gx:Track` time more than seven days from the track's median, or out of
   order with its neighbours, is a logger glitch: that point loses its time (and
-  so its groundspeed), the rest of the track keeps theirs. A position of exactly
-  0,0 is dropped as a missing fix.
+  so its groundspeed), the rest of the track keeps theirs. So is a midnight
+  (`00:00:00` UTC, on any day but January 1st) at the start of a track that a
+  gap of more than ten minutes follows, more than twenty of the usual intervals
+  of the track: a logger that knows the date before the time writes it until its
+  clock is set. A position of exactly 0,0 is dropped as a missing fix.
 - Part of a flight is missing: a fix the aircraft cannot have flown to from the
   one before (one coordinate zeroed, a sign flipped) is dropped as a position
   spike, and so is a short stretch of them (up to ten fixes, or a fiftieth of a
@@ -563,13 +593,15 @@ One broken file stops the whole run, so a site never silently misses a flight:
   A file cut off later, as a logger whose battery ran out leaves it, is read up
   to where it ends, with a warning that gives the parser's message with the line
   (`<file>: damaged, the points after it may be missing (...)`); white space
-  before the XML declaration and `gx:` elements without the declaration of their
-  namespace are read as if they were right. Flights can use `LineString`,
-  `gx:Track` or KML 2.3 `Track` geometry, even in the same file or inside a
-  `MultiGeometry`. Polygons are skipped with a warning. So is a track whose
-  `altitudeMode` is `clampToGround` or `relativeToGround`, because its altitudes
-  are not above sea level. A track without `altitudeMode` is read as absolute,
-  which is what flight logs write.
+  before the XML declaration, a UTF-8 file that says it is UTF-16 and `gx:`
+  elements without the declaration of their namespace are read as if they were
+  right, and a longitude past 180 (a track counted on across the date line, or
+  one written from 0 to 360) as the same place within KML's range. Flights can
+  use `LineString`, `gx:Track` or KML 2.3 `Track` geometry, even in the same
+  file or inside a `MultiGeometry`. Polygons are skipped with a warning. So is a
+  track whose `altitudeMode` is `clampToGround` or `relativeToGround`, because
+  its altitudes are not above sea level. A track without `altitudeMode` is read
+  as absolute, which is what flight logs write.
 - `<file>: <n> line(s) without times next to a timed track ignored`: the file
   holds a recording with times and, in another placemark, a `LineString` without
   any (the planned route some apps add). Such a line is no flight. A line whose
@@ -665,6 +697,15 @@ looked up in the [OurAirports](https://ourairports.com/) database:
   another flight used the same field. A name that is a single airport (`EDDS`
   for a local flight) gets its marker at the start, and the flight counts for
   it.
+- An airport OurAirports knows only counts when the flight started or ended
+  within 10 km of it (and the metres of `--trim-ends`): over low ground a
+  recording cut short in the cruise is as low as a landing, and a wrong name
+  would put a marker on a field the flight never saw. The run warns with
+  `no arrival at` or `no departure from`, the file and the distance. A logger
+  left on during the drive home keeps the airport: where the landings, as the
+  build counts them, put the first takeoff or the last full stop at it, the ends
+  of the recording do not matter. Where they do not have it, the takeoff and the
+  landing roll count rather than those ends, if the times show them.
 - Markers with the same ICAO code are merged into one; of a name with a code
   OurAirports knows that code counts, not a word in the shape of one
   (`SOLO flight EDDC` is merged with `EDDC`). A name without a code is merged
@@ -701,13 +742,15 @@ skipped one adds no airport and does not widen the map. Delete the copy from
 A logger that writes a long track as several `LineString`s, each starting where
 the one before ended, splits one flight into pieces, and the parser joins them
 again: a line continues the one before it when both have the same placemark
-name, the one before did not end on the ground, and the line starts within 50 m
-of its end, at the same `<TimeSpan>` or within 30 minutes of its end. Without
-times, only the point of the split written twice joins them. Lines that remain
-separate and inherit one `<TimeSpan>` share its duration in proportion to their
-distances. Separate spans with identical times also share their duration, except
-when they begin on January 1st UTC, when obfuscation can give independent
-flights identical times.
+name, the one before did not end on the ground after a flight, and the line
+starts within 50 m of its end, at the same `<TimeSpan>` or within 30 minutes of
+its end. The lines of a taxi before the takeoff belong to the flight, and so do
+those of the taxi after the landing when each starts at the very point where the
+one before ended. Without times, only the point of the split written twice joins
+them. Lines that remain separate and inherit one `<TimeSpan>` share its duration
+in proportion to their distances. Separate spans with identical times also share
+their duration, except when they begin on January 1st UTC, when obfuscation can
+give independent flights identical times.
 
 The `gx:Track`s of placemarks are joined the same way, when the times of the one
 after begin no earlier than those of the one before end, and also further than
@@ -745,26 +788,40 @@ taken without it or has nothing left), the rewrite names the file and the date
 and stops rather than leaving it half scrubbed; remove the date by hand. The
 same goes for a weekday, a holiday or a time of day anywhere else in a file
 besides its timestamps, and for a date split by a CDATA section
-(`16.<![CDATA[08]]>.2026`). A directory the check cannot list fails it too: fix
-its permissions. A trip whose legs on several days are less than 12 hours apart
-is one flight that runs past the days after January 1st: split the file into one
-per day of flying, as the check says. The pre-push hook also refuses a commit
-message that dates a flight it adds or changes (`Add flight 16 Aug 2026`), or
-gives its time of day (`Add flight 1430Z`): reword it with `git commit --amend`
-or a rebase. Midnight passes there (`moved to 00:00:00 UTC`, `12:00AM`), as the
-time every obfuscated flight starts at. Four digits that are a year and a time
-at once, such as `2026 local` (20:26), count as a time. A duration written like
-a time of day (`Flight time 1:25`) cannot be told from one and has to go as
-well. A place named after a weekday other than `Friday Harbor`,
-`Thursday Island` and `Sunday Creek`, or after a holiday other than
-`Christmas Island`, `Christmas Creek`, `Easter Island`, `Pentecost Island`,
-`Weihnachtsinsel`, `Christmas Flying Service` and the others followed by
-`Harbour`, `Island`, `Creek`, `Valley`, `Coast`, `Hill`, `Township`, `Province`,
-`Field`, `Airfield`, `Airport` or `Airstrip` (or their plurals), needs another
-name as well. That takes the Scottish `Easter` (eastern) of
-`Easter Nether Cabra Farm Airstrip` and the first name `Silvester`
-(`Silvester Meier`) along, and `SAT` (San Antonio) right before a time goes as a
-weekday (`KAUS to SAT 14:30` becomes `KAUS to`).
+(`16.<![CDATA[08]]>.2026`), by the tags of an HTML description
+(`<td>16</td><td>Aug</td>`) or by a character reference (`16&nbsp;Aug`). A
+directory the check cannot list fails it too: fix its permissions. So does one
+named after a day or a month (`2026-08-16/`, `2026/08/`): rename it by hand. A
+trip whose legs on several days are less than 12 hours apart is one flight that
+runs past the days after January 1st: split the file into one per day of flying,
+as the check says. A file with a marker, a view or a `<TimeSpan>` before the
+start of its tracks, after their end or between two of them fails as well when
+an earlier version rewrote it, until `make obfuscate` has moved those times.
+
+`Track starts at midnight, long before its next time` is a warning and fails
+nothing: the recording has a gap of more than two hours right after its first
+fix, or an earlier version rewrote the file of a logger whose clock was not set
+at first, and the gap is the time of day of the flight. Only you can tell. For
+the second, remove the first `<when>` of the track and its `<gx:coord>` (all of
+them at `00:00:00`), then run `make obfuscate`; a file rewritten now has its
+first times moved to the start of the flight.
+
+The pre-push hook also refuses a commit message that dates a flight it adds or
+changes (`Add flight 16 Aug 2026`), or gives its time of day
+(`Add flight 1430Z`): reword it with `git commit --amend` or a rebase. Midnight
+passes there (`moved to 00:00:00 UTC`, `12:00AM`), as the time every obfuscated
+flight starts at. Four digits that are a year and a time at once, such as
+`2026 local` (20:26), count as a time. A duration written like a time of day
+(`Flight time 1:25`) cannot be told from one and has to go as well. A place
+named after a weekday other than `Friday Harbor`, `Thursday Island` and
+`Sunday Creek`, or after a holiday other than `Christmas Island`,
+`Christmas Creek`, `Easter Island`, `Pentecost Island`, `Weihnachtsinsel`,
+`Christmas Flying Service` and the others followed by `Harbour`, `Island`,
+`Creek`, `Valley`, `Coast`, `Hill`, `Township`, `Province`, `Field`, `Airfield`,
+`Airport` or `Airstrip` (or their plurals), needs another name as well. That
+takes the Scottish `Easter` (eastern) of `Easter Nether Cabra Farm Airstrip` and
+the first name `Silvester` (`Silvester Meier`) along, and `SAT` (San Antonio)
+right before a time goes as a weekday (`KAUS to SAT 14:30` becomes `KAUS to`).
 
 A number of ten or thirteen digits in the text of an element (not in an
 attribute, and not the id after the `#` of a reference such as

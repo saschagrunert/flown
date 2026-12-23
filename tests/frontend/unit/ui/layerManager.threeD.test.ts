@@ -4,7 +4,7 @@
  * pointer among them. The relief they stand on is in terrain.test.ts.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { Point, type Map as MapLibreMap } from "maplibre-gl";
+import { Point } from "maplibre-gl";
 import { LngLatBounds } from "../../../mocks/maplibre-gl";
 import {
   THREE_D_UNAVAILABLE_MESSAGE,
@@ -12,7 +12,6 @@ import {
 } from "../../../../flown/frontend/ui/layerManager";
 import type { PathSegment } from "../../../../flown/frontend/types";
 import { createDataset, createSegment, type MockApp } from "../../testHelpers";
-import { liftOffsetPx } from "../../../../flown/frontend/calculations/lift";
 import {
   GROUND_IDLE_MS,
   groundedFlights,
@@ -36,6 +35,8 @@ import {
 const featureBundle = vi.hoisted(() => ({
   available: true,
   held: false,
+  /** The place on the ground under the ribbon that is hit, [lng, lat] */
+  place: [16.025, 48],
   followHeatCloud: vi.fn(),
   followSelectionRibbons: vi.fn(),
 }));
@@ -44,7 +45,7 @@ vi.mock("../../../../flown/frontend/utils/toast", () => toast);
 vi.mock("../../../../flown/frontend/services/featureLoader", async () => {
   const { followTerrain } =
     await import("../../../../flown/frontend/ui/terrain");
-  const { ribbonBox, ribbonFeatures, ribbonLiftPx, viewLeaves } =
+  const { ribbonBox, ribbonFeatures, viewLeaves } =
     await import("../../../../flown/frontend/ui/pathRibbons");
   const { followsLevel } =
     await import("../../../../flown/frontend/calculations/lift");
@@ -57,7 +58,12 @@ vi.mock("../../../../flown/frontend/services/featureLoader", async () => {
     followSelectionRibbons,
     ribbonFeatures,
     ribbonBox,
-    ribbonLiftPx,
+    // Where a ribbon is drawn is ribbonPick.test.ts's: under the point here
+    ribbonsNear: () => () => ({
+      distance: 0,
+      depth: 1000,
+      at: featureBundle.place,
+    }),
     viewLeaves,
     followsLevel,
     heldGroundedFlights,
@@ -648,9 +654,8 @@ describe("LayerManager 3D view", () => {
       expect(smoothed()).not.toBeNull();
     });
 
-    it("takes a ribbon down by the lift at the map's centre, as MapLibre raises it", async () => {
-      // Due north at 60 degrees, a segment every 0.005 degrees, while the
-      // middle of the map is at the equator
+    it("finds the segment a ribbon is drawn for by the ground under it, not under the pointer", async () => {
+      // Due north at 60 degrees, a segment every 0.005 degrees
       const points = Array.from({ length: 40 }, (_, i): [number, number] => [
         60 + i * 0.005,
         16,
@@ -680,15 +685,10 @@ describe("LayerManager 3D view", () => {
         }),
       ];
 
-      // Drawn up by the lift of the centre's latitude, half of that at 60
-      const ground = pointAt(60 + 20.5 * 0.005, 16);
-      const lift = liftOffsetPx(
-        mockApp.map! as unknown as MapLibreMap,
-        0,
-        1000,
-        2,
-      );
-      const hit = layerManager.hitTest(new Point(ground.x, ground.y - lift));
+      featureBundle.place = [16, 60 + 20.5 * 0.005];
+      // Up the screen from there, over the ground of a segment further on
+      const hit = layerManager.hitTest(pointAt(60 + 30.5 * 0.005, 16));
+      featureBundle.place = [16.025, 48];
 
       expect(hit).toMatchObject({
         segment: mockApp.currentData.path_segments[20],

@@ -615,6 +615,16 @@ export async function watchPopupRemovals(
   return async () => (await removals.jsonValue()).count;
 }
 
+/** The airport with the most flights, whose popup lists them all */
+export function busiestAirport(page: Page): Promise<string> {
+  return page.evaluate(
+    () =>
+      Object.entries(window.mapApp!.airportToPaths).sort(
+        ([, a], [, b]) => b.size - a.size,
+      )[0]![0],
+  );
+}
+
 /** Open an airport's popup the way the app does, without a pointer */
 export function openAirportPopup(page: Page, name: string): Promise<void> {
   return page.evaluate((airport) => {
@@ -871,13 +881,7 @@ export function heatCloudOnMap(page: Page): Promise<{
  * start or end at
  */
 export async function homeField(page: Page): Promise<[number, number]> {
-  const name = await page.evaluate(
-    () =>
-      Object.entries(window.mapApp!.airportToPaths).sort(
-        (a, b) => b[1].size - a[1].size,
-      )[0]![0],
-  );
-  return airportPosition(page, name);
+  return airportPosition(page, await busiestAirport(page));
 }
 
 /** How much of the middle of the map glows, as canvasGlow reads it */
@@ -977,7 +981,8 @@ export async function satelliteOnMap(page: Page): Promise<boolean> {
 
 /**
  * The lines of a selection over the heatmap: whether they are on the map,
- * and how many lines their source was handed. Read once the map is idle.
+ * and how many lines their source was handed: from its Blob URL where the
+ * year worker wrote them (see drawnPaths). Read once the map is idle.
  */
 export async function selectionHighlightOnMap(
   page: Page,
@@ -989,7 +994,11 @@ export async function selectionHighlightOnMap(
     const map = app.map!;
     const layer = map.getLayer(app.selectionHighlightLayer.ids[0]!)!;
     const source = map.getSource(layer.source) as GeoJSONSource;
-    const data = await source.getData();
+    const { data: url } = source.serialize();
+    const data =
+      typeof url === "string"
+        ? ((await (await fetch(url)).json()) as GeoJSON.GeoJSON)
+        : await source.getData();
     return data.type === "FeatureCollection" ? data.features.length : 0;
   });
   return { shown, lines };

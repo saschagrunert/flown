@@ -16,6 +16,7 @@ import {
 } from "../../../../flown/frontend/ui/actions";
 import { MOBILE_BREAKPOINT_PX } from "../../../../flown/frontend/utils/constants";
 import { PHONE_LAYOUT_QUERY } from "../../../../flown/frontend/utils/device";
+import { stubCloseWatcher } from "../../testHelpers";
 
 const PHONE_WIDTH = 390;
 const DESKTOP_WIDTH = 1200;
@@ -73,11 +74,16 @@ function createMockApp() {
       toggleAltitude: vi.fn(),
       toggleAirspeed: vi.fn(),
       toggleAviation: vi.fn(),
+      aviationHint: vi.fn((): string | null => null),
       toggleSatellite: vi.fn(),
       exportMap: vi.fn(),
       shareLink: vi.fn(() => Promise.resolve()),
     },
-    mapOrientation: { toggleGlobe: vi.fn(), toggleThreeD: vi.fn() },
+    mapOrientation: {
+      toggleGlobe: vi.fn(),
+      toggleThreeD: vi.fn(),
+      dropTip: vi.fn(),
+    },
     wrappedManager,
     pathSelection: { toggleIsolateSelection: vi.fn() },
     replayManager,
@@ -90,6 +96,7 @@ function createMockApp() {
       replayManager.toggleReplay();
     }),
     loadWrapped: vi.fn(() => Promise.resolve(wrappedManager)),
+    pendingToggles: new Set<string>(),
     // The hotspot tour, which the app fetches with the feature bundle
     toggleHotspotTour: vi.fn(),
     resetView: vi.fn(() => Promise.resolve()),
@@ -484,6 +491,33 @@ describe("MobileBar", () => {
       expect(map.hasAttribute("inert")).toBe(false);
     });
 
+    it("closes the statistics on Android's Back while they show", () => {
+      const back = stubCloseWatcher();
+      try {
+        app.store.set("statsPanelVisible", true);
+        // Under Wrapped, and unseen under a replay, they are not what Back
+        // is for
+        app.store.set("wrappedVisible", true);
+        expect(back.press()).toBe(false);
+        app.store.set("wrappedVisible", false);
+        app.store.set("replayActive", true);
+        expect(back.press()).toBe(false);
+        app.store.set("replayActive", false);
+        expect(app.store.get("statsPanelVisible")).toBe(true);
+
+        // A sheet opened over them goes first
+        tab("layers").click();
+        expect(back.press()).toBe(true);
+        expect(bar!.sheetOpen()).toBe(false);
+        expect(app.store.get("statsPanelVisible")).toBe(true);
+        expect(back.press()).toBe(true);
+        expect(app.store.get("statsPanelVisible")).toBe(false);
+        expect(back.press()).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it("opens the wrapped card and follows its state", async () => {
       tab("wrapped").click();
       await vi.waitFor(() =>
@@ -580,6 +614,27 @@ describe("MobileBar", () => {
         "github",
       ]);
     });
+  });
+
+  it("says so when a sheet cannot open, and tries again on the next tap", () => {
+    const created = create();
+    const tab = document.getElementById("mobile-tab-layers")!;
+    app.uiToggles.aviationHint.mockImplementationOnce(() => {
+      throw new Error("no hint");
+    });
+
+    tab.click();
+
+    expect(document.querySelector(".toast-stack")?.textContent).toContain(
+      "This menu could not be opened: Error: no hint",
+    );
+    expect(created.currentTab()).toBeNull();
+    expect(tab.classList.contains("active")).toBe(false);
+
+    tab.click();
+
+    expect(created.currentTab()).toBe("layers");
+    expect(document.getElementById("mobile-sheet")!.hidden).toBe(false);
   });
 
   describe("filter rows", () => {
@@ -710,6 +765,30 @@ describe("MobileBar", () => {
       app.store.set("altitudeVisible", true);
 
       expect(row.getAttribute("aria-checked")).toBe("true");
+    });
+
+    it("says on the aviation row why the charts do not show", () => {
+      app.uiToggles.aviationHint.mockReturnValue("Shown elsewhere");
+      app.store.set("aviationInView", false);
+      create();
+      tab("layers").click();
+      const row = document.querySelector('[data-row="aviation"]')!;
+      const hint = row.querySelector<HTMLElement>(".sheet-row-hint")!;
+      expect(hint.textContent).toBe("Shown elsewhere");
+      // It can be switched on all the same
+      expect(row.getAttribute("aria-disabled")).toBe("false");
+
+      // The map zoomed under the open sheet
+      app.uiToggles.aviationHint.mockReturnValue(null);
+      app.store.set("aviationInView", true);
+      expect(hint.hidden).toBe(true);
+    });
+
+    it("takes the tip of the 3D view away as it opens", () => {
+      create();
+      expect(app.mapOrientation.dropTip).not.toHaveBeenCalled();
+      tab("more").click();
+      expect(app.mapOrientation.dropTip).toHaveBeenCalledOnce();
     });
 
     it("marks the speed row unavailable without timing data in the store", () => {

@@ -3,6 +3,7 @@ import {
   DatasetIndex,
   FilterView,
   datasetIndex,
+  emphasis,
   shownSelection,
 } from "../../../../flown/frontend/calculations/datasetIndex";
 import type { KMLDataset, PathSegment } from "../../../../flown/frontend/types";
@@ -268,5 +269,44 @@ describe("shownSelection", () => {
     // Share mode keeps them; nothing draws, counts or frames them
     expect([...shownSelection(state([1, 2, 99], "D-AAAA"))]).toEqual([1]);
     expect([...shownSelection(state([2], "D-AAAA"))]).toEqual([]);
+  });
+});
+
+describe("emphasis", () => {
+  const selected = new Set([1, 2]);
+  const state = (
+    isolateSelection: boolean,
+    wrappedVisible: boolean,
+    tour: boolean,
+  ) => ({
+    selectedPathIds: selected,
+    isolateSelection,
+    wrappedVisible,
+    tourView: tour ? {} : null,
+  });
+
+  // share mode, Wrapped, tour: the selection, drawn alone
+  it.each([
+    [false, false, false, true, false],
+    [true, false, false, true, true],
+    [false, true, false, false, false],
+    [true, true, false, false, false],
+    [false, false, true, false, false],
+    // The tour of a share mode ranks the shared flights alone
+    [true, false, true, true, true],
+  ])(
+    "share mode %s, Wrapped %s, tour %s: selection %s, alone %s",
+    (share, wrapped, tour, stressed, isolate) => {
+      const shown = emphasis(state(share, wrapped, tour));
+      expect(shown.isolate).toBe(isolate);
+      if (stressed) expect(shown.selected).toBe(selected);
+      else expect(shown.selected.size).toBe(0);
+    },
+  );
+
+  it("answers with one empty set, as the layers compare sets by identity", () => {
+    expect(emphasis(state(true, true, false)).selected).toBe(
+      emphasis(state(false, false, true)).selected,
+    );
   });
 });

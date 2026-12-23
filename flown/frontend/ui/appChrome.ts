@@ -19,6 +19,7 @@ import { followFlightOverview } from "./flightOverview";
 import { TOGGLES } from "../state/toggles";
 import { syncLegend, syncToggleButton } from "../utils/buttonState";
 import { domCache } from "../utils/domCache";
+import { followHeight } from "../utils/followHeight";
 import { KEYED_FIELDS, slideMapBesideRail } from "../utils/mapHelpers";
 import { prefersReducedMotion } from "../utils/motion";
 import { updateReplayButtonState } from "./replayButton";
@@ -170,7 +171,7 @@ export function followReplayAvailability(app: MapApp): void {
   const refresh = (): void => {
     const hint = app.replayHint();
     if (!app.replayActive) updateReplayButtonState(hint);
-    // The phone's Replay beside the selection (styles.css)
+    // The Replay beside the selection's count
     const chipReplay = domCache.get("selection-replay-btn");
     if (chipReplay) chipReplay.hidden = hint !== null || app.replayActive;
   };
@@ -257,31 +258,13 @@ export function followAttributionHeight(
     },
     { signal },
   );
-  if (typeof ResizeObserver === "undefined") return;
-  const measure = (): void => {
-    const height = credit.getBoundingClientRect().height;
-    // Hidden while a sheet covers its corner: the chrome keeps its place
-    if (height > 0) {
-      document.documentElement.style.setProperty(
-        "--attribution-h",
-        `${height}px`,
-      );
-    }
-  };
-  // A frame later, not in the observer's callback: the property stops the
-  // left column above a legend (styles.css), which another observer
-  // watches (utils/scrollFade.ts), and WebKit reports a resize of that in
-  // the same round as an error, "ResizeObserver loop completed"
-  let frame = 0;
-  const observer = new ResizeObserver(() => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(measure);
-  });
-  observer.observe(credit);
-  signal.addEventListener("abort", () => {
-    cancelAnimationFrame(frame);
-    observer.disconnect();
-  });
+  // To the fraction of a pixel, which offsetHeight rounds
+  followHeight(
+    credit,
+    "--attribution-h",
+    signal,
+    () => credit.getBoundingClientRect().height,
+  );
 }
 
 /**

@@ -327,6 +327,17 @@ const localWorkerBuildOptions = {
   external: ["https://*"],
 };
 
+// The preload of the year file (yearPreload.ts), which the page runs before
+// any module: a classic script, so a build of its own that shares nothing.
+/** @type {import("esbuild").BuildOptions} */
+const preloadBuildOptions = {
+  ...buildOptions,
+  entryPoints: [join(FRONTEND_DIR, "yearPreload.ts")],
+  format: "iife",
+  splitting: false,
+  plugins: [],
+};
+
 /**
  * Analyze the composition of one output file from the metafile: its bytes
  * by kind of module, and the modules that take the most of it
@@ -451,15 +462,15 @@ function compareBundles(before, after, names) {
 // the chunk, so the sum is what counts). What the map draws cannot move to a
 // lazy bundle, since a link may open turned, as a globe or in 3D; what only
 // a panel or a mode shows can. The reading of a shared link's token stays
-// here too: it is resolved before anything reads the state. 172.63 KB and
-// 61.02 KB gzipped.
-const BUDGET_APP = { raw: 175 * 1024, gzip: 62.25 * 1024 };
+// here too: it is resolved before anything reads the state. 178.78 KB and
+// 62.99 KB gzipped.
+const BUDGET_APP = { raw: 181 * 1024, gzip: 64 * 1024 };
 // The feature bundle: replay and Replay all, the 3D view (relief, ribbons,
 // heat cloud), the imagery, the flight profile, the cross-section, the
 // hotspot tour and the intro of a link to shared flights. Fetched only when
 // one of them is first used (or ahead of a press that needs it), so no part
-// of a first visit. 160.28 KB and 61.24 KB gzipped.
-const BUDGET_FEATURES = { raw: 162.5 * 1024, gzip: 62.5 * 1024 };
+// of a first visit. 164.53 KB and 62.94 KB gzipped.
+const BUDGET_FEATURES = { raw: 166.5 * 1024, gzip: 64 * 1024 };
 // The Wrapped bundle: the Wrapped dialog with its intro, and the statistics
 // rail, fetched the first time either opens. It shares nothing with the
 // feature bundle that the app does not have as well. 44.71 KB and 15.5 KB
@@ -475,15 +486,15 @@ const BUDGET_SEARCH = { raw: 14 * 1024, gzip: 5.75 * 1024 };
 const BUDGET_EXTRAS = { raw: 11 * 1024, gzip: 5.25 * 1024 };
 // The phone bundle: the phone's bar and its sheets, fetched as a phone's
 // page starts and as a window turns into the phone layout, and by no other
-// page. 14.36 KB and 4.67 KB gzipped.
-const BUDGET_PHONE = { raw: 14.5 * 1024, gzip: 4.75 * 1024 };
+// page. 15.04 KB and 4.9 KB gzipped.
+const BUDGET_PHONE = { raw: 15.5 * 1024, gzip: 5.25 * 1024 };
 // Your flights: the panel that takes the KML files a visitor drops, the
 // store in the browser and the page's side of the build worker, fetched
 // the first time the panel opens or a file is dragged over the page, and at
 // start by a page that shows those flights. Includes the checks that keep
-// Remove all and browser writes consistent across tabs. 28.23 KB and
-// 10.21 KB gzipped.
-const BUDGET_LOCAL = { raw: 30 * 1024, gzip: 11 * 1024 };
+// Remove all and browser writes consistent across tabs. 30.17 KB and
+// 10.83 KB gzipped.
+const BUDGET_LOCAL = { raw: 32 * 1024, gzip: 11.5 * 1024 };
 // The worker of Your flights, which runs the site's Python in Pyodide and
 // fetches and decodes the elevation tiles for it (services/localTiles.ts);
 // the runtime itself comes from its CDN and is no part of this. 10.22 KB
@@ -497,6 +508,9 @@ const BUDGET_LOCAL_WORKER = { raw: 10.5 * 1024, gzip: 5 * 1024 };
 // (services/flightLines.ts) and the curves it keeps of the flights shown.
 // 15.53 KB and 6.83 KB gzipped.
 const BUDGET_WORKER = { raw: 16 * 1024, gzip: 7 * 1024 };
+// The preload of the year the page opens on (yearPreload.ts), fetched and
+// run by every visit ahead of the app. 2.12 KB and 1.22 KB gzipped.
+const BUDGET_YEAR_PRELOAD = { raw: 2.5 * 1024, gzip: 1.5 * 1024 };
 
 // The vendored files are copied as they are but for a few bytes of fixes
 // (VENDOR_PATCHES in scripts/vendor.js) and the styles of the controls the
@@ -530,6 +544,7 @@ const LOCAL_BUNDLE = "local.bundle.js";
 const SHARED_BUNDLE = "shared.bundle.js";
 const WORKER_BUNDLE = "yearWorker.bundle.js";
 const LOCAL_WORKER_BUNDLE = "localWorker.bundle.js";
+const YEAR_PRELOAD_BUNDLE = "yearPreload.bundle.js";
 
 /** @typedef {import("./scripts/build-helpers.js").Overrun} Overrun */
 
@@ -553,6 +568,7 @@ function analyzeBundleSizes() {
     ["🧰 Extras", [EXTRAS_BUNDLE], BUDGET_EXTRAS],
     ["📂 Your flights", [LOCAL_BUNDLE], BUDGET_LOCAL],
     ["🧵 Year worker", [WORKER_BUNDLE], BUDGET_WORKER],
+    ["📅 Year preload", [YEAR_PRELOAD_BUNDLE], BUDGET_YEAR_PRELOAD],
     ["🐍 Build worker", [LOCAL_WORKER_BUNDLE], BUDGET_LOCAL_WORKER],
     [
       "🧭 MapLibre",
@@ -651,20 +667,28 @@ async function build() {
         buildOptions,
         workerBuildOptions,
         localWorkerBuildOptions,
+        preloadBuildOptions,
       ]) {
         const ctx = await esbuild.context(options);
         await ctx.watch();
       }
     } else {
       console.log("🔨 Building the JavaScript bundles...");
-      const [result, workerResult, localWorkerResult] = await Promise.all([
-        esbuild.build(buildOptions),
-        esbuild.build(workerBuildOptions),
-        esbuild.build(localWorkerBuildOptions),
-      ]);
-      // The site publishes the ten by name (see assertExpectedOutputs)
+      const [result, workerResult, localWorkerResult, preloadResult] =
+        await Promise.all([
+          esbuild.build(buildOptions),
+          esbuild.build(workerBuildOptions),
+          esbuild.build(localWorkerBuildOptions),
+          esbuild.build(preloadBuildOptions),
+        ]);
+      // The site publishes the eleven by name (see assertExpectedOutputs)
       assertExpectedOutputs(
-        [result.metafile, workerResult.metafile, localWorkerResult.metafile],
+        [
+          result.metafile,
+          workerResult.metafile,
+          localWorkerResult.metafile,
+          preloadResult.metafile,
+        ],
         [
           APP_BUNDLE,
           FEATURES_BUNDLE,
@@ -676,6 +700,7 @@ async function build() {
           SHARED_BUNDLE,
           WORKER_BUNDLE,
           LOCAL_WORKER_BUNDLE,
+          YEAR_PRELOAD_BUNDLE,
         ],
       );
 

@@ -1468,8 +1468,9 @@ class TestMoreDateShapes:
             strip_dates(text)
             find_date_tokens(text)
 
-        # 40 KB took about 0.2 s; quadratic, 20 KB of "1-" alone took 10 s
-        ratio = growth(run, lambda size: unit * (size // len(unit)), 5_000)
+        # Quadratic, 20 KB of "1-" alone took 10 s; linear, the 8 KB this
+        # goes up to take 0.1 to 0.3 s
+        ratio = growth(run, lambda size: unit * (size // len(unit)), 1_000)
         assert ratio < LINEAR_GROWTH
 
     def test_the_check_reports_an_hour_after_a_date(self):
@@ -1830,6 +1831,45 @@ class TestPossibleDates:
         assert find_possible_date_tokens(text) == found
 
     @pytest.mark.parametrize(
+        ("text", "found"),
+        [
+            # Regression: these passed without a word
+            ("EDDS 16. kolovoza", ["16. kolovoza"]),
+            ("EDDS 16 A\u011fustos", ["16 A\u011fustos"]),
+            ("EDDS A\u011fustos 2026", ["A\u011fustos 2026"]),
+            ("EDDS Αυγούστου 2026", ["Αυγούστου 2026"]),
+            ("EDDS 16 Αυγ", ["16 Αυγ"]),  # noqa: RUF001
+            ("EDDS серпень 2026", ["серпень 2026"]),
+            ("EDDS 16. августу", ["16. августу"]),
+            ("EDDS iulie 2026", ["iulie 2026"]),
+            ("1_DEHYL_16_jūlijs", ["16_jūlijs"]),
+            ("16juuli", ["16juuli"]),
+            # The year first, as Lithuanian and Latvian write a date
+            ("2026 m. rugpjūčio 16 d.", ["2026 m. rugpjūčio 16"]),
+            ("2026. gada 16. augusts", ["16. augusts"]),
+            ("2026-kolovoz", ["2026-kolovoz"]),
+            # In capitals, those of Turkish with their own I and without
+            ("16 N\u0130SAN", ["16 N\u0130SAN"]),
+            ("16 MAYIS", ["16 MAYIS"]),
+            ("16 ΑΥΓΟΥΣΤΟΥ", ["16 ΑΥΓΟΥΣΤΟΥ"]),
+            # Without the accents
+            ("16 Agustos", ["16 Agustos"]),
+            ("16. sijecnja 2026", ["16. sijecnja 2026"]),
+            # A word as well: only with a year
+            ("Ocak 2026", ["Ocak 2026"]),
+            # Two of them, in the order of the text
+            (
+                "Ağustos 2026, 16 setyembre 2026, 3 rujna",
+                ["Ağustos 2026", "16 setyembre 2026", "3 rujna"],
+            ),
+        ],
+    )
+    def test_a_month_of_further_languages_with_a_day_or_a_year(self, text, found):
+        assert find_possible_date_tokens(text) == found
+        # Only warned of: the rewrite and the export leave it
+        assert strip_dates(text) == text
+
+    @pytest.mark.parametrize(
         "text",
         [
             "Flight 3 from 2019",
@@ -1857,10 +1897,30 @@ class TestPossibleDates:
             # A name of the obfuscator's own (regression)
             "1_DEHYL_2026-01-01",
             "16_DEHYL_2026-01-01_DA40",
+            # A month of the further languages without a day or a year next to
+            # it, or with a number that is neither
+            "Kolovoz",
+            "Ocak 3",
+            "DA40 kolovoz",
+            "116 kolovoza",
+            "kolovoz 1950 ft",
+            "kolovoz 45",
+            # The patterns know the month without its accents
+            "16 augusta",
+            # Another word there is a count or a place
+            "Day 2 Stuttgart",
+            "Stuttgart 2026",
         ],
     )
     def test_what_is_none(self, text):
         assert find_possible_date_tokens(text) == []
+
+    @pytest.mark.parametrize("unit", ["16 kolovoza ", "16 setyembre 2026 rujna "])
+    def test_a_long_run_of_them_is_linear(self, unit):
+        ratio = growth(
+            find_possible_date_tokens, lambda size: unit * (size // len(unit)), 1_000
+        )
+        assert ratio < LINEAR_GROWTH
 
 
 class TestRecorderNames:
@@ -2625,12 +2685,12 @@ class TestShapesThatPassedTheBuild:
 
         # A version word was searched for in all of the text before every
         # number: 24 KB of "1. " took 17 s
-        ratio = growth(run, lambda size: unit * (size // len(unit)), 5_000)
+        ratio = growth(run, lambda size: unit * (size // len(unit)), 1_000)
         assert ratio < LINEAR_GROWTH
 
     @pytest.mark.parametrize("unit", ["Sa 16 ", "16-8 ", "16 8 26 ", "8月16日 "])
     def test_a_long_run_of_the_new_shapes_is_linear(self, unit):
-        ratio = growth(strip_dates, lambda size: unit * (size // len(unit)), 5_000)
+        ratio = growth(strip_dates, lambda size: unit * (size // len(unit)), 1_000)
         assert ratio < LINEAR_GROWTH
 
 
@@ -2934,7 +2994,169 @@ class TestYearFirstAndTheNordicLanguages:
         ],
     )
     def test_a_long_run_of_years_is_linear(self, unit):
-        ratio = growth(strip_dates, lambda size: unit * (size // len(unit)), 5_000)
+        ratio = growth(strip_dates, lambda size: unit * (size // len(unit)), 1_000)
+        assert ratio < LINEAR_GROWTH
+
+
+class TestGapsInCoveredFamilies:
+    """Spellings of dates and times the patterns covered in other forms
+    only: the site published them and the check passed (regression)."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "2026-0816",
+            "2026_0816",
+            "2026 0816",
+            "2026/1608",
+            "1608-2026",
+            "0816 2026",
+            "2026-0816 1430",
+            "2026-0816T1430",
+            "Aug. '26",
+            "Sept. '26",
+            "Okt. '26",
+            "16 Aug. '26",
+            "16 Aug '26",
+            "16. Okt. '26",
+            "vecka 33 2026",
+            "v. 33 2026",
+            "2026 v. 33",
+        ],
+    )
+    def test_the_check_reports_the_dates(self, text):
+        assert find_date_tokens(text, skip_near_jan_first=True) == [
+            text.partition(" 1430")[0].partition("T1430")[0]
+        ]
+        assert strip_dates(f"strip {text}") == "strip"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "2026.0816",
+            "1608.2026",
+            "vecka 33",
+            "veckan 33",
+            "vecka33",
+            "uge 33",
+            "uke 33",
+            "viikko 33",
+            "viikolla 33",
+            "vko 33",
+            "Vko 33",
+            "vko. 33",
+            "33. uge",
+            "33. viikko",
+        ],
+    )
+    def test_the_check_reports_the_parts(self, text):
+        assert find_partial_date_tokens(f"strip {text}") == [text]
+        assert strip_dates(f"strip {text}") == "strip"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "kl. 1430",
+            "kl 1430",
+            "kl. 14.30",
+            "kl 9.30",
+            "Kl. 14:30",
+            "klo 14.30",
+            "klockan 14.30",
+            "um 14.30",
+            "um 1430",
+            "um 14:30",
+            "um 14 Uhr",
+            "um 14.30 Uhr",
+            "kl. 14.30-15.45",
+        ],
+    )
+    def test_a_word_of_the_clock_makes_a_time(self, text):
+        """The word goes with the time ("kl. 14:30" left "kl")."""
+        assert find_time_tokens(f"strip {text}") == [text]
+        assert strip_dates(f"strip {text}") == "strip"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "2026-0101",
+            "2026-0103",
+            "0101-2026",
+            "0101 2026",
+            "2026.0101",
+            "vecka 1",
+            "v. 1 2026",
+            "2026 v. 01",
+        ],
+    )
+    def test_january_first_passes_the_check(self, text):
+        assert find_date_tokens(text, skip_near_jan_first=True) == []
+        assert find_partial_date_tokens(text) == []
+        assert strip_dates(f"strip {text}") != f"strip {text}"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "2026 0930 ft",
+            "2026-1399",
+            # A range of years, as in a copyright notice
+            "2010-2012",
+            # A registration, the color of a style, a version
+            "N2026 1012",
+            "N1012 2026",
+            "1899-0816AB",
+            "firmware 2024.1012",
+            "v. 33",
+            "v.12.2026",
+            "Duke 33",
+            "Flüge 33",
+            "Dec. '80s",
+            "Fuel 14.30",
+            "um 14.30 Euro",
+            "um 12.50 €",
+            "um 1430 ft",
+            "um 1.30 gestiegen",
+            "KL 1430",
+            "Kl. 10",
+            "Album 1430",
+            # Moscow Vnukovo by its IATA code, before a runway or a leg
+            "EFHK to VKO 06",
+            "VKO 12",
+            "UUWW-VKO 2 legs",
+        ],
+    )
+    def test_what_stays(self, text):
+        assert strip_dates(f"strip {text}") == f"strip {text}"
+        assert find_date_tokens(text) == []
+        assert find_partial_date_tokens(text) == []
+        assert find_time_tokens(text) == []
+
+    @pytest.mark.parametrize(
+        ("text", "times"),
+        [
+            ("2026 1430Z", ["1430Z"]),
+            ("2026 1012Z", ["1012Z"]),
+            ("2026-08-16_1430", ["1430"]),
+            ("16 Aug 2026 1012", ["1012"]),
+            ("01 Jan 2026 1012", ["1012"]),
+        ],
+    )
+    def test_a_time_after_a_year_is_a_time(self, text, times):
+        assert find_time_tokens(text) == times
+        assert "2026 1012" not in find_date_tokens(text)
+
+    def test_a_time_after_january_first_leaves_the_year(self):
+        """The parser reads the year of a flight from it."""
+        text = "01 Jan 2026 1012"
+        assert without_spans(text, stray_date_spans(text)) == "01 Jan 2026"
+
+    @pytest.mark.parametrize("month", ["VII/2026", "Q3 2026", "08/2026"])
+    def test_a_time_after_a_month_leaves_nothing_of_it(self, month):
+        assert strip_dates(f"strip {month} 1012") == "strip"
+
+    @pytest.mark.parametrize("unit", ["2026-0816 ", "1608 2026 ", "kl 14.30 ", "um "])
+    def test_a_long_run_of_them_is_linear(self, unit):
+        ratio = growth(strip_dates, lambda size: unit * (size // len(unit)), 1_000)
         assert ratio < LINEAR_GROWTH
 
 

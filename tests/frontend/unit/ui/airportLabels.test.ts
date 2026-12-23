@@ -16,6 +16,7 @@ import {
   MAP_LAYERS,
   MAP_SOURCES,
 } from "../../../../flown/frontend/utils/constants";
+import { followContextLoss } from "../../../../flown/frontend/utils/mapHelpers";
 import { resetMapLibreMock } from "../../../mocks/maplibre-gl";
 import { createMapLibreMock } from "../../testHelpers";
 
@@ -197,6 +198,21 @@ describe("airport labels", () => {
       vi.advanceTimersToNextFrame();
       expect(codeArm.classList.contains("is-jump")).toBe(false);
       expect(moved).toHaveBeenCalledWith("EDDF Frankfurt");
+    });
+
+    it("leaves the codes as they are while the map has lost its WebGL context", () => {
+      const placer = codes();
+      placer.update();
+      followContextLoss(map as unknown as MapLibreMap);
+      map.emit("webglcontextlost");
+      map.getProjection.mockClear();
+
+      placer.schedule(false);
+      vi.advanceTimersToNextFrame();
+
+      // MapLibre throws, having no style to ask
+      expect(map.getProjection).not.toHaveBeenCalled();
+      expect(placer.placeOf("EDDF Frankfurt")).not.toBeNull();
     });
 
     it("turns a code that has to go round its dot the short way", () => {

@@ -96,14 +96,17 @@
     pointer-events: auto;
   }
 
-  /* Sheet: slides up above the bar so tabs stay reachable */
+  /* Sheet: stands above the bar so tabs stay reachable. It fades in where it
+     stands, by `display` as the statistics sheet does, and only slides on
+     its way out: it used to slide in from below the bar out of
+     `visibility: hidden`, and on an iPhone the two sheets whose rows scroll
+     were reported not to show. */
   .mobile-sheet {
     position: fixed;
     left: 0;
     right: 0;
     padding-inline: var(--safe-left) var(--safe-right);
     bottom: calc(var(--mobile-bar-h) + var(--safe-bottom));
-    display: flex;
     flex-direction: column;
     max-height: calc(80dvh - var(--mobile-bar-h) - var(--safe-bottom));
     /* The whole width (see --color-bg-edge) */
@@ -115,10 +118,10 @@
     z-index: calc(var(--z-controls) - 1);
     box-sizing: border-box;
     transform: translateY(100%);
-    visibility: hidden;
     transition:
       transform var(--duration-base) ease,
-      visibility 0s linear var(--duration-base);
+      opacity var(--duration-base) ease,
+      display var(--duration-base) allow-discrete;
   }
   /* The layers are switched to be seen: their sheet takes half the height,
      and the map above it shows what a switch did */
@@ -142,11 +145,13 @@
     background-color: var(--color-bg-active);
   }
   .mobile-sheet.is-open {
-    transform: translateY(0);
-    visibility: visible;
-    transition:
-      transform var(--duration-base) ease,
-      visibility 0s linear 0s;
+    display: flex;
+    transform: none;
+  }
+  @starting-style {
+    .mobile-sheet.is-open {
+      opacity: 0;
+    }
   }
   .sheet-title {
     display: flex;
@@ -168,7 +173,19 @@
   }
   .sheet-body {
     overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+    /* Rows below the bar's edge are told by a fade, as in the other lists
+       (utils/scrollFade.ts). It is as long as a row: the edge often falls
+       between two, where a shorter one faded nothing but the gap. */
+    mask-image: linear-gradient(
+      to bottom,
+      #000 calc(100% - var(--sheet-row-h)),
+      transparent 100%
+    );
+    /* A row that takes focus is scrolled to above the fade, not into it */
+    scroll-padding-bottom: var(--sheet-row-h);
+  }
+  .sheet-body.is-at-end {
+    mask-image: none;
   }
   /* The last row used to end level with the bar's top edge, which left it
      partially obscured and under the 24px touch target minimum. */
@@ -365,7 +382,9 @@
    of eleven. The sheets stand at the right edge there, the full height,
    and the map stays in sight beside them, which is what the half was for.
    The selection chip at the top would stand over a sheet's title: it is
-   out of reach behind the modal sheet anyway, and steps aside. */
+   out of reach behind the modal sheet anyway, and steps aside. So it does
+   for an airport's popup, which a flight ticked in its list brought the
+   chip over: its Clear lay on the popup's close. */
 @media (max-height: 480px) {
   :root {
     --sheet-w: min(calc(360px + var(--safe-right)), 100vw);
@@ -380,7 +399,7 @@
     );
     padding-left: 0;
   }
-  body:has(.mobile-sheet.is-open) #selection-chip {
+  body:has(.mobile-sheet.is-open, .popup-airport) #selection-chip {
     visibility: hidden;
   }
 }
@@ -475,6 +494,7 @@
         .maplibregl-popup,
         #wrapped-modal:not([hidden]),
         .location-search:not([hidden]),
+        .local-flights:not([hidden]),
         #compass-float-btn:not([hidden])
       )
     )

@@ -90,11 +90,8 @@ class TestGenerateTestData:
         low, high = generate_test_data.GROUNDSPEED_KNOTS
         # The file keeps whole seconds
         assert low - 1 <= distance_nm / (seconds / 3600) <= high + 1
-        middle = haversine_distance(
-            path[24].lat, path[24].lon, path[25].lat, path[25].lon
-        )
         assert calculate_fallback_groundspeed(
-            middle, distance_nm / KM_TO_NAUTICAL_MILES, seconds
+            distance_nm / KM_TO_NAUTICAL_MILES, seconds
         ) == pytest.approx(distance_nm / (seconds / 3600))
 
     def test_a_gx_track_has_a_time_for_every_point(self, tmp_path):
@@ -376,6 +373,7 @@ class TestCheckSiteFiles:
         # no package to import it from
         expected = {
             *(bundle.name for bundle in site_assets.BUNDLE_FILES),
+            site_assets.START_SCRIPT,
             *site_assets.CSS_FILES,
             *(f"vendor/{name}" for name in site_assets.VENDOR_FILES),
         }

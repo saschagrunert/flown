@@ -147,8 +147,10 @@ of dots on the heat.
 The Aviation switch overlays airspaces, airports, navaids, and reporting points
 from open flightmaps, where it has coverage. It is drawn from `z` 7 to 14; its
 charts end at `z` 12, and further in than two levels of upscaling they would
-only blur the base map. The start view is further out than `z` 7, so its label
-says the charts show once zoomed in.
+only blur the base map. The start view is further out than `z` 7: the switch's
+label says the charts show once zoomed in, on a phone in its row of the Layers
+sheet, and a toast says so as it is switched on where they do not show, or that
+they show once zoomed out.
 
 ## Controls
 
@@ -252,41 +254,43 @@ and its dataset is being kept; **Show my flights** builds them again, also where
 your flights are shown and the stopped build was of a drop. The next visit then
 opens on the flights built before the drop, rather than building the files again
 on its own. Removing a file while a build runs stops that build and starts the
-one without the file at once.
+one without the file at once, unless the flights built before are of exactly the
+files left.
 
 The panel says which flights the page shows and lists the files kept, each with
-its size and a Remove; a file added or removed builds the set again, and so does
-**Show my flights** after a file changed. After the site was deployed again,
-whose build may write the data files another way, the page opens the panel on
-its next visit and builds the files again, saying so, then shows them (a reload
-meanwhile goes on with it: the state of the site's flights in the address is the
-page's own there, not a link); a rebuild that fails leaves the next visit on the
-site's flights, and **Show my flights** tries again. A build that is done while
-an older dataset is still shown goes to the new one, whole, as soon as the page
-reads a file of it. **Show the site's flights** goes back to the site's without
-losing the files, **Show my flights** returns to them, and **Remove all**,
-pressed a second time as it asks (for 15 seconds, and for as long as it has the
-focus; it says when it stops asking), lets the files, the build and the build's
-cache go (the parsed tracks, the elevation tiles along them and the airport
-database, which the next build fetches again). Another tab of the page lets them
-go, and a build of its says the files were removed in another tab, keeping
-nothing it built of them; if that tab's Remove all removed nothing after all,
-the build starts again. If a tab does not let go in time (one still on an older
-deploy of the site), Remove all says so and removes nothing. Another tab that
-shows the flights removed goes to the site's, and lets the view it saved of them
-go. A build also lets go of what the cache holds of files removed: their parses,
-and, once it gets through, the tiles no flight left needs (all of them without
-the ground). Each set of flights keeps a view, year, aircraft and selection of
-its own; the switch opens the page afresh. Nothing leaves the browser: the files
-and the data built from them stay in its storage (IndexedDB), which goes with
-the site's data when the browser clears it; Safari lets go of the storage of a
-site not used for a week unless the page is on the home screen. Copy link is
-dimmed while they are shown, and the statistics say they were built in this
-browser rather than when the site was. Copy link's title says that a link cannot
-carry flights that are only in this browser, which a press says as well. A link
-opened on a page that shows your flights, someone else's long link or one from
-before the short links, opens on the site's flights it is to, also when that tab
-is reloaded, and a toast says so, with a **Show my flights** that switches back.
+its size and a Remove; a file added or removed builds the set again, unless the
+flights built before are of exactly those files, and so does **Show my flights**
+after a file changed. After the site was deployed again, whose build may write
+the data files another way, the page opens the panel on its next visit and
+builds the files again, saying so, then shows them (a reload meanwhile goes on
+with it: the state of the site's flights in the address is the page's own there,
+not a link); a rebuild that fails leaves the next visit on the site's flights,
+and **Show my flights** tries again. A build that is done while an older dataset
+is still shown goes to the new one, whole, as soon as the page reads a file of
+it. **Show the site's flights** goes back to the site's without losing the
+files, **Show my flights** returns to them, and **Remove all**, pressed a second
+time as it asks (for 15 seconds, and for as long as it has the focus; it says
+when it stops asking), lets the files, the build and the build's cache go (the
+parsed tracks, the elevation tiles along them and the airport database, which
+the next build fetches again). Another tab of the page lets them go, and a build
+of its says the files were removed in another tab, keeping nothing it built of
+them; if that tab's Remove all removed nothing after all, the build starts
+again. If a tab does not let go in time (one still on an older deploy of the
+site), Remove all says so and removes nothing. Another tab that shows the
+flights removed goes to the site's, and lets the view it saved of them go. A
+build also lets go of what the cache holds of files removed: their parses, and,
+once it gets through, the tiles no flight left needs (all of them without the
+ground). Each set of flights keeps a view, year, aircraft and selection of its
+own; the switch opens the page afresh. Nothing leaves the browser: the files and
+the data built from them stay in its storage (IndexedDB), which goes with the
+site's data when the browser clears it; Safari lets go of the storage of a site
+not used for a week unless the page is on the home screen. Copy link is dimmed
+while they are shown, and the statistics say they were built in this browser
+rather than when the site was. Copy link's title says that a link cannot carry
+flights that are only in this browser, which a press says as well. A link opened
+on a page that shows your flights, someone else's long link or one from before
+the short links, opens on the site's flights it is to, also when that tab is
+reloaded, and a toast says so, with a **Show my flights** that switches back.
 While your flights are shown the page keeps no state in its address (their
 registrations and flight ids would stay in the history and a browser's sync); a
 reload opens on them with the view saved in the browser. Replay, Replay all and
@@ -294,6 +298,26 @@ the hotspot tour hold Your flights while they run, as they hold the search.
 Escape closes the panel, wherever the focus is, but in a text field or a
 dropdown outside it (the search of the flights, the year), whose Escape is its
 own.
+
+Removing the last KML or KMZ file lets the build and its cache go too and goes
+back to the site's flights, but keeps an `aircraft.json`: with that alone
+nothing is built, and the panel asks for a KML or KMZ file to go with it.
+
+A build of files added that fails (offline, say) leaves the flights built before
+within reach, as **Stop the build** does: a page that showed your flights opens
+on them at the next visit, without trying again, **Show the flights built
+before** goes to them from the site's flights, and **Show my flights** tries the
+build of all the files again. Only flights this deploy of the site built are
+shown so, and only while every file they come from is kept. Removing the file
+added goes back to them without a build, once any other drop is read, and lets
+the build's cache go, which may hold the parse of that file: the next build
+fetches the airport database and the elevation tiles again.
+
+While a build runs, a ring turns round the icon of **Your flights**, whose title
+says so too, and of the More tab on a phone, so it is seen with the panel closed
+(under reduced motion the ring stands still). Until there is a build in the
+browser, the panel says that the first one is a large download and can take a
+minute or two.
 
 ### Statistics
 
@@ -305,7 +329,9 @@ the top says what they are of: the year and the aircraft of the filter ("2026 ·
 All aircraft"), or the selected flights. Flight time runs from the first to the
 last recorded point that moved at the exported precision (about 1 m), so
 standing perfectly still before and after is not counted, while GPS noise on the
-ground still is.
+ground still is. Average groundspeed is the distance flown within that time: a
+stretch before the first or after the last known time counts towards the
+distance, but not towards the average.
 
 The panel's Flights tab lists every flight of the year and aircraft filter with
 its route, aircraft, year, flight time, distance, highest altitude and full-stop
@@ -326,17 +352,18 @@ afresh. In share mode only the checkbox adds or removes a flight (with Shift for
 a range): a click on the rest of a row brings a shared flight into view, and
 says how to add one that is not shared. During a replay or the hotspot tour the
 selection stays as it is. A flight picked alone, here or from an airport's
-popup, is brought into view clear of the panels and of its altitude profile,
-unless all of it is in view already, the map was moved meanwhile, or the hotspot
-tour or Wrapped has it; a flight in view that spans less than a quarter of the
-map between the panels either way, such as a circuit round the home field, is
-framed as well, no closer than a replay follows a flight. A click on a flight on
-the map leaves the map where it is. The arrow keys move between the two tabs. On
-a phone the same tabs are inside the statistics sheet, which Escape closes as
-well as its tab (not an Escape for a popup, a marker, the readout of the heat
-cloud or the search of the flights); a flight picked alone there, or from an
-airport's popup, closes the sheet and the popup, which stood over the map it is
-shown on.
+popup, is brought into view clear of the panels and of its altitude profile, and
+so are the flights of a link that names no view, as the page of each flight (see
+[Link previews](output.md#link-previews)) opens on, unless all of it is in view
+already, the map was moved meanwhile, or the hotspot tour or Wrapped has it; a
+flight in view that spans less than a quarter of the map between the panels
+either way, such as a circuit round the home field, is framed as well, no closer
+than a replay follows a flight. A click on a flight on the map leaves the map
+where it is. The arrow keys move between the two tabs. On a phone the same tabs
+are inside the statistics sheet, which Escape closes as well as its tab (not an
+Escape for a popup, a marker, the readout of the heat cloud or the search of the
+flights); a flight picked alone there, or from an airport's popup, closes the
+sheet and the popup, which stood over the map it is shown on.
 
 ### Export image
 
@@ -354,7 +381,9 @@ instead. The link packs the whole view into one short token (see
 
 **Save poster** combines the map as framed in the dialog and its headline
 figures in a 1080 by 1350 pixel JPEG. On phones that support sharing files it
-opens the share sheet. Elsewhere it downloads the image.
+opens the share sheet. Elsewhere it downloads the image. With an aircraft
+selected its registration stands under the year of the summary, and in the title
+and the file name of the poster.
 
 View the year-in-review summary; Escape closes it. Opened from its button for
 the first time in a session for that year, it starts with the map filling the
@@ -371,6 +400,9 @@ come in one after another and the map draws back into its panel beside them
 instead); Skip intro, or a press, wheel or key on the map, goes straight to the
 summary, and the flight does not play while the system asks for reduced motion.
 Opened again for the same year in the same tab, it goes straight to the summary.
+The map of the summary and of the poster shows every flight of the cards as
+well: share mode and a selection wait until it closes, and with every layer off
+it draws the heatmap. What you selected and switched is there again after it.
 
 Beside the map the cards scroll in a column of their own, each as tall as its
 content, and **More below** at the foot of the first takes the column to the
@@ -382,9 +414,14 @@ years or each earlier year was shown); it does not load them itself.
 
 ### Replay
 
-Replay frames the route above the controls. On a desktop, **Map controls**
-brings the filters, layers and any open statistics back into view. The trail is
-brightest just behind the aircraft.
+Replay frames the route above the controls, and does so again as the window
+changes its size or a phone is turned, unless you moved the map meanwhile. An
+aircraft that nears the edge of what shows above the controls is followed back
+to the middle of it. On a phone held sideways the controls, the readout and a
+lower profile share a strip of less than half the height. On a desktop, **Map
+controls** brings the filters, layers and any open statistics back into view.
+The trail is brightest just behind the aircraft. A replay that plays waits while
+you hold its timeline, and plays on from there as you let go.
 
 Animate the selected flights with adjustable speed (1x to 1000x, default 50x)
 and an auto-zoom button that follows the airplane; Escape closes it. The whole
@@ -429,7 +466,8 @@ out no further than `z` 13, where the globe is still drawn flat. Switching it
 off gives back your zoom, turn and tilt over the airplane, and closing the
 replay gives back the whole view from before; the link and the saved session
 keep that view, not the chase camera. It stays off while the system asks for
-reduced motion, and a toast says why.
+reduced motion, and a toast says why. Left on, it flies there again as the next
+replay opens.
 
 ### Replay all
 
@@ -455,15 +493,18 @@ one with neither sits out.
 The map fits the flights north up, as large as the map allows clear of the
 controls and the panel, and a flat map is tilted as the 3D view tilts it, so the
 heights show, and laid flat again as it ends unless you tilted it yourself or
-turned the 3D view on meanwhile (the link and the saved session keep the tilt
-from before); the orbit button turns it slowly round them until you move the
-map, and stays off while the system asks for reduced motion, and a toast says
-why. The filters, the selection, the layers and Wrapped are held while it plays,
-as during a replay, and come back as they were; their titles say to end the
-replay to change them. Escape or the close button ends it. On a phone it is in
-the More sheet, and its panel is laid out like the replay's: the clock on a line
-of its own, the close button in the corner and the controls in one row, the
-slider between play and the speed.
+turned the 3D view on meanwhile (the link and the saved session keep the turn
+and tilt from before); the orbit button turns it slowly round them, also while
+the replay is paused or has ended, until you move the map, turns it back as the
+replay closes unless you turned it yourself, and stays off while the system asks
+for reduced motion, and a toast says why. The compass counts as turning it
+yourself: pressed during the replay, it leaves the map north up and flat. The
+filters, the selection, the layers and Wrapped are held while it plays, as
+during a replay, and come back as they were; their titles say to end the replay
+to change them. Escape or the close button ends it. On a phone it is in the More
+sheet, and its panel is laid out like the replay's: the clock on a line of its
+own, the close button in the corner and the controls in one row, the slider
+between play and the speed.
 
 ### Hotspot tour
 
@@ -474,8 +515,9 @@ cells of a place taken together, at least 8 km apart). Each is named after its
 airport ("Home field EDAQ Halle-Oppin" for the home base), or by its distance
 and direction from the nearest one ("18 km south-east of EDAQ Halle-Oppin"), and
 captioned with the time spent there ("4 h 58 min") and its share of the view's
-time; never a date or an hour. The camera flies to each place, tilted, and turns
-slowly over it for a few seconds before it moves on.
+time; never a date or an hour. A selection outside share mode does not dim the
+heat while the tour runs, and shows again after it. The camera flies to each
+place, tilted, and turns slowly over it for a few seconds before it moves on.
 
 Pause, the previous and the next place and Stop are in its panel, and the
 caption is read out as it changes. Played to the end, stopped or ended with
@@ -607,15 +649,16 @@ on the device without a tilt as well: the first time you zoom in by hand past
 where the heat lines are drawn (`z` 12.75), as the map comes to rest, or pick a
 single flight (not an airport's, nor one ticked in an airport's popup or the
 phone's statistics sheet, which the hint would cover), whichever comes first.
-That one goes by itself after eight seconds, or as soon as you move the map, but
-not while the focus is on its buttons. The browser remembers that it showed the
-hint, or that you switched 3D on or off yourself, in its localStorage; where it
-cannot keep it, the hint comes once a visit. The hotspot tour, which turns 3D on
-for its flight, or a link that opens in 3D leave the hint for later. From `z` 18
-in, where the camera is lower than a traffic circuit, the flights are drawn flat
-again. Replay lifts its airplane and its trail with them. The heatmap turns into
-a cloud of the flights at their heights (see [Heatmap](#heatmap) above), on the
-relief and on the globe alike, and lies flat from `z` 18 in with the flights.
+That one goes by itself after eight seconds, or as soon as you move the map or
+open a sheet or the statistics, but not while the focus is on its buttons. The
+browser remembers that it showed the hint, or that you switched 3D on or off
+yourself, in its localStorage; where it cannot keep it, the hint comes once a
+visit. The hotspot tour, which turns 3D on for its flight, or a link that opens
+in 3D leave the hint for later. From `z` 18 in, where the camera is lower than a
+traffic circuit, the flights are drawn flat again. Replay lifts its airplane and
+its trail with them. The heatmap turns into a cloud of the flights at their
+heights (see [Heatmap](#heatmap) above), on the relief and on the globe alike,
+and lies flat from `z` 18 in with the flights.
 
 At every zoom the map draws the relief under the flights, shaded faintly (dark
 slopes, a little light on the others) over the satellite imagery when it is on
@@ -686,12 +729,12 @@ the Layers sheet.
 
 Go back to what a first visit shows: the newest year and all aircraft, the
 heatmap and airports on and the other layers, 3D, the globe and the satellite
-imagery off, nothing selected, the statistics and the cross-section closed, and
-the map flat and north up over all the flights. The saved session and the link
-follow. While there is nothing to reset, on a first visit and after a reset
-until the page or the map changes, it is dimmed and a press says why; in the
-phone's More sheet, where it is on a phone, a press does nothing then. During a
-replay it is disabled like the filters.
+imagery off, nothing selected, the statistics, the cross-section and any open
+popup closed, and the map flat and north up over all the flights. The saved
+session and the link follow. While there is nothing to reset, on a first visit
+and after a reset until the page or the map changes, it is dimmed and a press
+says why; in the phone's More sheet, where it is on a phone, a press does
+nothing then. During a replay it is disabled like the filters.
 
 ### Across the controls
 
@@ -708,7 +751,10 @@ replay it is disabled like the filters.
   replay of all flights or the hotspot tour to change it) is dimmed. While
   Replay, Replay all or the hotspot tour runs, its control is drawn pressed with
   a filled stop square. A control that needs the flights says so with a toast
-  while the first year still loads, rather than ignoring the click; a filter
+  while the first year still loads, rather than ignoring the click; one whose
+  code is still on its way (Replay, Wrapped, the search and the others fetched
+  on first use) pulses until it has come, on a phone the tab it was reached
+  through, and Wrapped does not open over what was pressed after it; a filter
   changed meanwhile is applied once it has loaded
 - An error stays on screen until it is dismissed or put right (a later load of
   flights, of Replay's or Wrapped's code or of the satellite imagery, or the map
@@ -719,14 +765,23 @@ replay it is disabled like the filters.
   cannot be loaded the map says what failed and offers Retry there (Reload,
   where the site was published again since the page loaded), with no toast
   beside it; the year dropdown keeps showing that year (or another one picked
-  meanwhile that failed as well), which Retry loads again, the colour legends
-  are hidden while there are no flights, Statistics, Wrapped, Replay all, the
-  hotspot tour, the cross-section and the export are unavailable and say so (on
-  a phone the tabs and the More rows too), and Reset view is available. The
-  loading indicator shows from the start, while the list of years loads, and the
-  year dropdown names the year the page opens on from the first paint
+  meanwhile that failed as well), which Retry loads again, as does the browser
+  coming back online, the colour legends are hidden while there are no flights,
+  Statistics, Wrapped, Replay all, the hotspot tour, the cross-section and the
+  export are unavailable and say so (on a phone the tabs and the More rows too),
+  and Reset view is available. The flights wait for no airports, and without the
+  list of years the page shows the year it ships with, or the one of the link or
+  the last visit; either file is taken in when it comes, and a toast with a
+  Retry says when it cannot be loaded. The loading indicator shows from the
+  start, while the page's code and the list of years load, and the year dropdown
+  names the year the page opens on from the first paint. Code that cannot be
+  loaded, or that the browser cannot run, leaves a notice with Reload on the
+  map; where not even the script that says so arrives, a line with a link to
+  reload the page shows under the loading indicator after half a minute without
+  a map. A page opened as a file, from which a browser does not start it, says
+  how to serve its folder
 - Beside the statistics the toasts are centred on the map, clear of the columns.
-  They stand over the colour legend in a window narrower than 940 px, or 1284 px
+  They stand over the colour legend in a window narrower than 940 px, or 1338 px
   beside the statistics: the legend steps aside there while one shows
 - The controls come before the map in the tab order, and the "Skip to map" link
   at the start of the page goes past them to the map and its airport markers
@@ -744,6 +799,9 @@ replay it is disabled like the filters.
   the bottom edge and the bar steps aside until they end. The map shows no
   colour legend there, the heat's included; the Layers sheet shows the scales of
   altitude and groundspeed beside their switches
+- In Chrome on Android, and other browsers with `CloseWatcher`, Back closes an
+  open sheet, the statistics or Wrapped before it leaves the site. Safari has no
+  such thing, and Back leaves there
 - Added to the home screen, the site opens as an app of its own (the manifest's
   `standalone` display), and on an iPhone the map fills the whole screen, under
   the status bar and around the Dynamic Island or the notch; the controls, the
@@ -814,21 +872,23 @@ except while it covers all of it: then Tab passes over the map nobody can see.
 
 - **Year filter** - View flights from specific years or all years combined
 - **Aircraft filter** - Filter by aircraft registration to see flights per
-  aircraft
+  aircraft. A screen reader says after either filter what is shown and how many
+  flights that is
 - **Path selection** - Click paths to highlight and view detailed statistics. A
   mouse click on a flight selects it or takes it out. A tap shows the values of
   the flight with a Select (or Remove) button instead, so that looking at a
   flight on a phone does not change the selection; a touch laptop tells its
   mouse from its screen by each click. A click on the map beside every flight
   closes the popups and leaves the selection alone. A chip at the top of the map
-  says how many flights are selected and clears them again (Clear), or puts them
-  into share mode (Share); on a phone it also replays the selected flights, up
-  to eight, when one of them has timing data, and while the statistics sheet is
-  open it moves into the sheet's header without its count. With neither colour
+  says how many flights are selected and clears them again (Clear), puts them
+  into share mode (Share) or replays them (Replay), up to eight, when one of
+  them has timing data. On a phone, while the statistics sheet is open, it moves
+  into the sheet's header without its count and its Replay. With neither colour
   layer on, the selected flights are drawn as thin light lines over the heatmap,
   which steps back while they show, at every zoom level, and the lines are
   fainter the more flights are selected; in the 3D view they are lifted to their
-  height with the heat cloud
+  height with the heat cloud. Flights are picked on the map while Altitude or
+  Groundspeed is on: over the heatmap alone the first click on one says so
 - **Airport selection** - With nothing selected, click an airport marker to
   select all flights that visited it; with a selection, in share mode, or with a
   tap, the click only opens its popup, whose checkboxes select (a tap never
@@ -857,42 +917,45 @@ except while it covers all of it: then Tab passes over the map nobody can see.
   and offers the link (Copy link) and Exit, which leaves the mode and keeps the
   flights selected. On a phone the chip shows share mode's mark and a blue
   border in place of "Sharing", and the link (Share link) and Exit as icons, so
-  that it fits a 360 px screen beside Replay; beside the statistics in a window
-  narrower than 1280 px, where the columns show their icons alone, it does the
-  same, and below 960 px it stands under the filters. While it is on, a click or
-  a tap on a flight shows its values with a Remove button, a click on an airport
-  opens its popup, and a click on a row of a list shows its flight, but none of
-  them adds or removes a flight by itself; a flight joins or leaves with that
-  Remove or its checkbox in a list, and the mode ends with Exit or the last
-  flight. An airport whose last shared flight is unticked in its popup stays on
-  the map until the popup closes. The shared flights are fixed under a change of
-  the year or the aircraft as well: the ones the filter hides stay shared and in
-  the link, and the chip says so ("Sharing 3 flights, 1 hidden by the filter",
-  "3 flights, 1 hidden" on a phone, "all hidden" where it hides every one, "1
-  not in 2024" or "none in 2024" for flights the year's file lacks, "1 not
-  shown" for both). The map, its lines and ribbons, the airports, the
-  statistics, the frame of Share, Replay and the altitude profile are of the
-  shared flights the filter shows. A link opened in share mode shows the same
-  flights the same way, with the same words for the others. Only a link to every
-  year can tell a flight the site no longer has, which it leaves out and says
-  so. A link from Copy link (or Share link on a phone) in share mode opens with
-  a short intro, once: the camera eases from the link's view to frame the shared
-  flights the filter shows while their lines draw in one after another, in the
-  order of their files, about five seconds for all of them (each flight takes a
-  part by how long it took, and at least 0.6 s so a short hop is seen being
-  drawn); a flight without times shows at the end. The camera keeps the tilt and
-  the bearing of the link and frames the flights at that tilt as share mode
-  does, the lines are drawn as Replay all draws its trails (in the colour
-  layer's colours, amber without one), and with the Heatmap on their heat builds
-  up behind them, as the cloud of the 3D view on the flat map too, which fades
-  into the heatmap at the end. Any key (but Tab or a modifier on its own),
-  click, touch or wheel skips to the end, and one before the intro could start
-  keeps it from playing; with reduced motion the flights are only framed. A
-  reload, a link copied from the address bar and the saved state do not play it
-  again (see `i` below). Such a link leaves out the statistics panel the sender
-  had open, and opens without it, and while it shares the sender's flights
-  nothing is saved for the visitor's next visit, which opens on their own view
-  as before
+  that it fits a 360 px screen beside Replay; in a window narrower than 1320 px
+  it does the same, whether the statistics are open or not, and beside the
+  statistics below 1054 px, it is under the filters. On a touch screen below
+  1100 px it has no Replay beside the statistics: use the one in the left
+  column. While it is on, a click or a tap on a flight shows its values with a
+  Remove button, a click on an airport opens its popup, and a click on a row of
+  a list shows its flight, but none of them adds or removes a flight by itself;
+  a flight joins or leaves with that Remove or its checkbox in a list, and the
+  mode ends with Exit or the last flight. An airport whose last shared flight is
+  unticked in its popup stays on the map until the popup closes. The shared
+  flights are fixed under a change of the year or the aircraft as well: the ones
+  the filter hides stay shared and in the link, and the chip says so ("Sharing 3
+  flights, 1 hidden by the filter", "3 flights, 1 hidden" on a phone, "all
+  hidden" where it hides every one, "1 not in 2024" or "none in 2024" for
+  flights the year's file lacks, "1 not shown" for both). The map, its lines and
+  ribbons, the airports, the statistics, the frame of Share, Replay and the
+  altitude profile are of the shared flights the filter shows. A link opened in
+  share mode shows the same flights the same way, with the same words for the
+  others. Only a link to every year can tell a flight the site no longer has,
+  which it leaves out and says so. A link from Copy link (or Share link on a
+  phone) in share mode opens with a short intro, once: the camera eases from the
+  link's view to frame the shared flights the filter shows while their lines
+  draw in one after another, in the order of their files, about five seconds for
+  all of them (each flight takes a part by how long it took, and at least 0.6 s
+  so a short hop is seen being drawn); a flight without times shows at the end.
+  The camera keeps the tilt and the bearing of the link and frames the flights
+  at that tilt as share mode does, the lines are drawn as Replay all draws its
+  trails (in the colour layer's colours, amber without one), and with the
+  Heatmap on their heat builds up behind them, as the cloud of the 3D view on
+  the flat map too, which fades into the heatmap at the end. Any key (but Tab or
+  a modifier on its own), click, touch or wheel skips to the end, and one before
+  the intro could start keeps it from playing; with reduced motion the flights
+  are only framed. A reload, a link copied from the address bar and the saved
+  state do not play it again (see `i` below). Such a link leaves out the
+  statistics panel the sender had open, and opens without it, and while it
+  shares the sender's flights nothing is saved for the visitor's next visit,
+  which opens on their own view as before; a reload of the page changes nothing
+  about that. With nothing selected, Share mode says how to select flights, and
+  without a colour layer opens the Flights tab of the statistics to tick them in
 
 ## Shareable URLs
 
@@ -901,7 +964,8 @@ Map state is encoded in the URL for easy sharing (not while
 address bar, or use the copy-link button for a short link to the same view (see
 [Shared links](#shared-links)):
 
-- Specific year or all years (`?y=2025` or `?y=all`)
+- Specific year or all years (`?y=2025` or `?y=all`); a link without `y` opens
+  on the newest year
 - Aircraft filter (`?a=D-EAGJ`)
 - Selected paths (`?p=8vndgpro,1bspfs7g&sv=4`). A path id is derived from the
   flight's coordinates and altitudes, so a link keeps selecting the same flights
@@ -910,7 +974,10 @@ address bar, or use the copy-link button for a short link to the same view (see
   the id scheme. Version 4 writes the ids in base 36; version 3 links, which
   wrote the same ids in decimal (`?p=695806902132,104044549516&sv=3`), still
   work. Links written before version 3, when ids were positions in the export,
-  lose their selection instead of selecting different flights
+  lose their selection instead of selecting different flights. The address bar
+  names no more than some 650 flights, as servers refuse longer addresses: a
+  larger selection survives a reload, but is not in an address copied from
+  there, only in the one Copy link hands on
 - Layer visibility (9 flags: heatmap, altitude, speed, airports, aviation,
   stats, wrapped, an unused legacy slot, isolateSelection). The 8th slot
   belonged to a control-visibility toggle that no longer exists; it is always
@@ -958,18 +1025,22 @@ Example URLs:
 ```
 
 URL parameters take precedence over localStorage, allowing shared links to
-override saved preferences.
+override saved preferences. The browser's copy leaves out what a first visit
+would show anyway: the newest year, unless flights or an aircraft of it are
+selected, and the view over all the flights. A visitor who chose neither sees
+the flights of a new year on the next visit once the site has them; the address
+bar and Copy link always name the year and the view.
 
 ### Shared links
 
 Copy link packs everything the address bar link carries into one parameter,
 `?c=<token>`, and the page turns it back into the ordinary link as it opens, so
 the address bar of the visitor shows the readable link again. A view takes about
-20 characters instead of 50 to 80, and the selected flights about half of what
-they take in `p`:
+20 characters instead of 50 to 80, and the selected flights about two thirds of
+what they take in `p`:
 
 ```text
-?y=2025&a=D-EAGJ&p=6jkc3usv%2Capxuod8z%2Ce13wu1of&sv=4&v=100100001&lat=51.123456&lng=13.654321&z=9.50&t=50&d=1&i=1
+?y=2025&a=D-EAGJ&p=6jkc3usv,apxuod8z,e13wu1of&sv=4&v=100100001&lat=51.123456&lng=13.654321&z=9.50&t=50&d=1&i=1
 ?c=BAv_-qT9IwcggAxMhhpX4BcV3GLtn0md2Ouyq9MNqmgY_jLTynW
 ```
 
@@ -981,17 +1052,19 @@ switches written as `1`, and then each value at exactly the precision the link
 writes it in (the centre to six decimals, the zoom to two, bearing and tilt to a
 tenth of a degree, a registration at six bits a character). The selected flights
 come last: their ids sorted, and the gaps between them Rice-coded, about 6
-characters a flight for a hundred flights instead of the 11 of an id in `p` and
-its `%2C`. `debug` is left out. A link with a value the token has no room for is
+characters a flight for a hundred flights instead of the 9 of an id in `p` and
+its comma. `debug` is left out. A link with a value the token has no room for is
 copied as the long link instead. A token that does not resolve, as when a chat
 or mail client cut it short, says so and opens the page as a first visit would,
 not on the view the visitor saved last, which would pass for what was shared.
-Tokens of the first format, which had no check, still resolve.
+That view stays saved for their next visit until they change something. Tokens
+of the first format, which had no check, still resolve.
 
 ## Smart features
 
 - **Mid-flight detection** - A recording started in the air adds no departure
-  airport, and an arrival is only added where the track ends in a landing
+  airport, and an arrival is only added where the track ends in a landing near
+  the airport the name gives
 - **Airport deduplication** - Merges the entries of one ICAO code, and names
   without a code that lie within 1.5 km of a marker; two different ICAO codes
   stay separate however close they are. A code known to OurAirports places the

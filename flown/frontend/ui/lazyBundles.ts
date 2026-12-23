@@ -5,13 +5,15 @@
  * feature bundle, Wrapped and the statistics panel with the Wrapped bundle,
  * the search of airports and places with the search bundle, the phone's
  * bar and sheet with the phone bundle, the export and the packing of share
- * tokens with the extras bundle (services/featureLoader.ts fetches all
- * five). MapApp fetches the first three the first time one of their
- * controls is used (MapApp.loadReplay, loadWrapped, loadStats,
- * toggleFeature and toggleSearch), the phone bundle for the phone layout
- * (MapApp.followMobileBar), the extras once the page has a moment
- * (initMapApp) and for Export (ui/uiToggles.ts); this module holds what
- * those share:
+ * tokens with the extras bundle, Your flights with the local bundle
+ * (services/featureLoader.ts fetches them all). MapApp fetches the first
+ * three the first time one of their controls is used (MapApp.loadReplay,
+ * loadWrapped, loadStats, toggleFeature and toggleSearch), the phone bundle
+ * for the phone layout (MapApp.followMobileBar), the extras once the page
+ * has a moment (initMapApp) and for Export (ui/uiToggles.ts), and the local
+ * bundle the first time Your flights opens or a file is dragged over the
+ * page, and at the start of a page that shows a visitor's flights
+ * (startApp); this module holds what those share:
  * the message each part of the app shows when its code could not be
  * loaded, `loadLazyBundle`, which shows it and takes back the one of an
  * earlier failure once a later try has worked, the fetch of a bundle ahead
@@ -25,6 +27,7 @@
 import type { MapApp } from "../mapApp";
 import type { FeatureModule } from "../features";
 import type { CrossSectionTool } from "./crossSection";
+import type { ProfileStrip } from "./flightProfile";
 import type { HotspotTour } from "./hotspotTour";
 import type { ReplayAllControls } from "./replayAll";
 import type { ReplayAllPlayer } from "./replayAllPlayer";
@@ -87,14 +90,16 @@ export const WRAPPED_BUNDLE_MESSAGES = [
 /**
  * The parts of the lazy features an app keeps once they are made, by name:
  * the controls of the replay of all flights, the hotspot tour, the
- * cross-section and the player of Wrapped's intro. Each listens to the map
- * and the page for as long as the app lives (its `signal`), so it is made
- * once and found again here rather than made anew on every use.
+ * cross-section, the flight profile and the player of Wrapped's intro. Each
+ * listens to the map and the page for as long as the app lives (its
+ * `signal`), so it is made once and found again here rather than made anew
+ * on every use.
  */
 interface FeatureParts {
   replayAll: ReplayAllControls;
   hotspotTour: HotspotTour;
   crossSection: CrossSectionTool;
+  flightProfile: ProfileStrip;
   wrappedIntro: ReplayAllPlayer;
 }
 

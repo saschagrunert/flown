@@ -93,6 +93,9 @@ SHARED_BUNDLE_FILE = STATIC_DIR / "shared.bundle.js"
 # (frontend/services/yearWorker.ts). A build of its own in build.js.
 YEAR_WORKER_BUNDLE_FILE = STATIC_DIR / "yearWorker.bundle.js"
 LOCAL_WORKER_BUNDLE_FILE = STATIC_DIR / "localWorker.bundle.js"
+# The script that preloads the file of the year the page opens on, before the
+# app runs (frontend/yearPreload.ts)
+YEAR_PRELOAD_BUNDLE_FILE = STATIC_DIR / "yearPreload.bundle.js"
 BUNDLE_FILES = (
     BUNDLE_FILE,
     FEATURES_BUNDLE_FILE,
@@ -104,6 +107,7 @@ BUNDLE_FILES = (
     SHARED_BUNDLE_FILE,
     YEAR_WORKER_BUNDLE_FILE,
     LOCAL_WORKER_BUNDLE_FILE,
+    YEAR_PRELOAD_BUNDLE_FILE,
 )
 # The sources of the bundle; only present in a checkout, not in the image
 FRONTEND_DIR = Path(__file__).parent / "frontend"
@@ -165,6 +169,9 @@ VENDOR_FILES = (
     # by the page on the first export
     "html-to-image.mjs",
 )
+# What the page says when the app does not start. Written by hand and
+# published as it is: it has to run where the bundles do not
+START_SCRIPT = "start.js"
 # The stylesheets, in the order the page applies them: styles.css is linked in
 # the head, features.css is fetched with the feature bundle the first time
 # replay is opened, wrapped.css with the Wrapped bundle the first time
@@ -201,6 +208,7 @@ ROBOTS_META = '<meta name="robots" content="noindex, nofollow" />'
 # produce (the source map of a bundle built without one) is removed.
 SITE_FILES = (
     "map_config.js",
+    START_SCRIPT,
     PYTHON_SOURCES_FILE,
     *CSS_FILES,
     *(bundle.name for bundle in BUNDLE_FILES),
@@ -213,6 +221,7 @@ SITE_FILES = (
 # published while they do not change (see SiteOutput): not the page, the
 # config or the previews, whose day would date a flight.
 CODE_FILES = (
+    START_SCRIPT,
     PYTHON_SOURCES_FILE,
     *CSS_FILES,
     *(bundle.name for bundle in BUNDLE_FILES),
@@ -334,7 +343,7 @@ def generator_hash() -> str:
     ``map_config.js`` carries it next to the commit, and the e2e site check
     (tests/e2e/site-check.ts) compares it with the checkout's, so a site an
     older generator built is refused; Your flights keys the dataset it built
-    in the browser to it (siteBuild in ui/localFlights.ts), so a deploy that
+    in the browser to it (siteBuild in ui/localDataset.ts), so a deploy that
     changes the Python builds those flights again. The check used to compare
     modification times instead, which the build sets to the build day (or
     older) on purpose and so said nothing about which is newer. The SHA-1 of
@@ -438,10 +447,11 @@ def render_html(
 ) -> None:
     """Render and minify the HTML template.
 
-    ``latest_year`` is the year the page opens on, whose data file is
-    preloaded and which the year filter shows from the first paint (the
-    page adds the other years once it has read the metadata); None
-    preloads nothing and leaves the filter on all years. CARTO's style is
+    ``latest_year`` is the year a first visit opens on, which the year
+    filter shows from the first paint (the page adds the other years once it
+    has read the metadata); None leaves the filter on all years. The file of
+    the year is preloaded by a script, as a link or the last visit may open
+    the page on another (frontend/yearPreload.ts). CARTO's style is
     preloaded after the site's own files. ``site_url`` is
     where the site is published (see ``previews.normalize_site_url``),
     which the link preview of the page is named by; None leaves the image
@@ -450,14 +460,6 @@ def render_html(
     logger.info("\nGenerating the page...")
 
     data_dir = html.escape(data_dir_name)
-    # Low priority: the page's own scripts and styles decide when the map
-    # starts, and the year file is only read once they have run
-    year_preload = (
-        f'<link rel="preload" as="fetch" crossorigin fetchpriority="low" '
-        f'href="{data_dir}/{latest_year}/data.json" />'
-        if latest_year is not None
-        else ""
-    )
     # It showed "All years" until the metadata was in, and then the year
     year_option = (
         f'<option value="{latest_year}" selected>{latest_year}</option>'
@@ -467,7 +469,6 @@ def render_html(
     tmpl = string.Template(load_template())
     html_content = tmpl.substitute(
         data_dir_name=data_dir,
-        year_preload=year_preload,
         year_option=year_option,
         base_style_preload=_carto_preloads(_carto_api_key()),
         link_preview=page_preview_tags(site_url),
@@ -616,10 +617,11 @@ def _generate_map_config(
     extent: CoordinateExtent,
     data_dir_name: str,
     built_at: datetime | None = None,
+    years: Iterable[int] = (),
 ) -> None:
     """Write map_config.js: one statement that sets window.MAP_CONFIG to a
     JSON object, so no value can end a string literal early. ``built_at``
-    gives the build date (see ``build_date``)."""
+    gives the build date (see ``build_date``), ``years`` those with flights."""
     carto_api_key = _carto_api_key()
     map_config_dst = output_dir / "map_config.js"
 
@@ -629,10 +631,13 @@ def _generate_map_config(
         "bounds": extent.bounds(COORDINATE_DECIMALS),
         "cartoApiKey": carto_api_key,
         "dataDir": data_dir_name,
+        # Those of metadata.json, which is not there yet when the page
+        # preloads the file of one of them (frontend/yearPreload.ts)
+        "years": sorted(years),
         "builtOn": build_date(built_at),
         "commit": commit.hash,
         "commitUrl": commit.url,
-        # Your flights keys its dataset to it (siteBuild in ui/localFlights.ts)
+        # Your flights keys its dataset to it (siteBuild in ui/localDataset.ts)
         # and builds the flights again when it changes; the e2e site check
         # compares it with the checkout's
         "generator": generator_hash(),
@@ -779,15 +784,18 @@ def package_assets(
     data_dir_name: str,
     country_codes: Iterable[str] = (),
     built_at: datetime | None = None,
+    years: Iterable[int] = (),
 ) -> None:
     """Generate config and copy static assets (pre-built JS bundles, CSS, icons).
 
     ``extent`` is what the map opens on (see ``geometry.CoordinateExtent``),
-    ``built_at`` the time of the build, ``build_time`` by default.
+    ``built_at`` the time of the build, ``build_time`` by default, and
+    ``years`` the years with a data file.
     """
-    _generate_map_config(output_dir, extent, data_dir_name, built_at)
+    _generate_map_config(output_dir, extent, data_dir_name, built_at, years)
     for bundle in BUNDLE_FILES:
         _copy_javascript_bundle(output_dir, bundle)
+    shutil.copy2(STATIC_DIR / START_SCRIPT, output_dir / START_SCRIPT)
     _copy_and_minify_css(output_dir, STATIC_DIR)
     _copy_vendor_files(output_dir, STATIC_DIR)
     _write_python_sources(output_dir)

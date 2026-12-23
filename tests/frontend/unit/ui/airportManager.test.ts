@@ -685,6 +685,18 @@ describe("AirportManager", () => {
       expect(hidden()).toEqual(["EDDF", "EDDM", "EDDK", "LOWW"]);
     });
 
+    it("shows the airports of every flight in Wrapped, out of share mode too", () => {
+      mockApp.selectedPathIds = new Set([3]);
+      mockApp.isolateSelection = true;
+      expect(hidden()).toEqual(["EDDM", "LOWW"]);
+
+      mockApp.wrappedVisible = true;
+      expect(hidden()).toEqual([]);
+
+      mockApp.wrappedVisible = false;
+      expect(hidden()).toEqual(["EDDM", "LOWW"]);
+    });
+
     it("shows hidden markers that become visible again", () => {
       mockApp.selectedYear = "2024";
       expect(hidden()).toEqual(["EDDM", "LOWW"]);

@@ -95,11 +95,19 @@ else reads together:
 - The setup-uv step of the setup-toolchain action and the uv image of the
   `Dockerfile` name the same uv release, and the image is pinned by its
   `@sha256` digest. Dependabot moves neither to another release.
+- That uv can install the Python release of `.python-version`, which the setup
+  of `CONTRIBUTING.md` asks it to. A uv knows the releases that were out before
+  it, so a new Python may need a newer uv. Only that uv can tell: with another
+  one on `PATH`, or none, this is not checked, which the script says. The CI
+  lint job has the pinned one.
 - No `exclude-newer-package` entry of `pyproject.toml` names a date that the
   cutoff of `exclude-newer` (`7 days`) has passed. Such an entry lets a security
   fix younger than the cutoff into `uv.lock`; once the cutoff passes its date it
   holds the package further back than every other, and keeps each later release
-  out without an error anywhere. Remove it then.
+  out without an error anywhere. Remove it then. The date passes without a
+  commit, so by default this is a warning, which stops no merge or deployment;
+  with `--strict-dates`, which the weekly run passes, it is a failure. A value
+  that cannot be read always fails.
 - The Playwright image of `.github/images/playwright/Dockerfile`, the one FROM
   line the `e2e`, `visual` and `pyodide` jobs read, is pinned by its `@sha256`
   digest and its tag matches the `@playwright/test` version in
@@ -109,13 +117,14 @@ else reads together:
   fails the check too, rather than leaving the command it moved to unchecked.
 - `__version__` in `flown/__init__.py` matches `version` in `package.json` and
   both version fields of `package-lock.json`.
-- The Python version of `.python-version` is the one of the `python` base images
-  in the `Dockerfile`, `requires-python`, mypy's `python_version` and ruff's
-  `target-version`. The Node.js release of `.nvmrc` is exact (`26.15.0`, since
-  the gzipped size budgets depend on the zlib it bundles), the tag of the `node`
-  base image is the same, and `engines` in `package.json` asks for its major
-  version or newer. Dependabot bumps none of them, so they move together by
-  hand.
+- The Python release of `.python-version` is exact, so CI takes a new patch
+  release only by hand, and the tag of the `python` base images in the
+  `Dockerfile` is the same. `requires-python`, mypy's `python_version` and
+  ruff's `target-version` name its minor release. The Node.js release of
+  `.nvmrc` is exact (`26.15.0`, since the gzipped size budgets depend on the
+  zlib it bundles), the tag of the `node` base image is the same, and `engines`
+  in `package.json` asks for its major version or newer. Dependabot bumps none
+  of them, so they move together by hand.
 - The gitleaks image of `.github/images/gitleaks/Dockerfile`, which the secrets
   job reads, is pinned by tag and digest, and its tag is the release the
   gitleaks hook of `.pre-commit-config.yaml` pins. Dependabot bumps the two in
@@ -163,14 +172,15 @@ obfuscation check on every KML file that the commits about to be pushed add or
 change, and refuses the push when one carries a real date or when it cannot run
 the check. It also refuses a commit message that dates a flight the commit adds
 or changes (`Add flight 16 Aug 2026`), and the push of such commits to a branch
-whose name holds a date (`flights-2026-08-16`). It warns when the push adds the
-flights of one trip (up to three flights, or legs that follow on from each other
-away from home), which the push then dates to about the day it was made. Commits
-count as published only when the remote pushed to has them: a first push to a
-remote the clone never fetched from checks all the history but what the refs
-pushed to already point at there, commits of other remotes included, since a
-private one may hold the raw flights. It needs nothing beyond Python;
-`--no-verify` skips it.
+whose name holds a date (`flights-2026-08-16`), or with an annotated tag whose
+message does. It warns of such a branch or tag at a commit with a flight that
+the remote already has, and when the push adds the flights of one trip (up to
+three flights, or legs that follow on from each other away from home), which the
+push then dates to about the day it was made. Commits count as published only
+when the remote pushed to has them: a first push to a remote the clone never
+fetched from checks all the history but what the refs pushed to already point at
+there, commits of other remotes included, since a private one may hold the raw
+flights. It needs nothing beyond Python; `--no-verify` skips it.
 
 `make hooks` installs a copy of `pre-push-hook`, which runs `pre_push.py` of the
 worktree the push comes from: the worktrees of a clone share one hooks
@@ -200,15 +210,15 @@ python scripts/build_visual_site.py
 
 Checks that a generated site has every file the page loads (the page, its
 configuration, the bundles and stylesheets `flown/site_assets.py` lists
-(`BUNDLE_FILES`, `CSS_FILES`), the vendored fonts, MapLibre and html-to-image
-files with the license files beside them and `data/metadata.json`), each of them
-not empty, or with `--package`, that the installed `flown` package ships the
-template and the same assets and none of their source maps. CI runs it on the
-wheel it installed, on the site that wheel generates and on the sites the
-container image generates (all in the `packaging` job), from the one list in the
-script. Run `--package` with the Python of the environment the package is
-installed in, outside the checkout, so the installed package is imported and not
-the sources.
+(`BUNDLE_FILES`, `CSS_FILES`), `start.js`, the vendored fonts, MapLibre and
+html-to-image files with the license files beside them and
+`data/metadata.json`), each of them not empty, or with `--package`, that the
+installed `flown` package ships the template and the same assets and none of
+their source maps. CI runs it on the wheel it installed, on the site that wheel
+generates and on the sites the container image generates (all in the `packaging`
+job), from the one list in the script. Run `--package` with the Python of the
+environment the package is installed in, outside the checkout, so the installed
+package is imported and not the sources.
 
 ```bash
 python scripts/check_site_files.py docs

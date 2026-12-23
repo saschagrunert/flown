@@ -15,6 +15,7 @@ import {
 import {
   HEAT_LINES,
   HEATMAP_CLUSTER,
+  MAP_BACKGROUND,
   MAP_LAYERS,
   MAP_MAX_ZOOM,
   MAP_MIN_ZOOM,
@@ -265,13 +266,16 @@ describe("heatmapPaint", () => {
   });
 
   it("gives the low end of the ramp more steps of lightness than the top", () => {
-    // The lightness of each stop over the dark base map (#0e0e0e)
+    // The lightness of each stop over the dark base map
+    const luminance = (r: number, g: number, b: number): number =>
+      0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const [r, g, b] = [1, 3, 5].map((at) =>
+      parseInt(MAP_BACKGROUND.slice(at, at + 2), 16),
+    ) as [number, number, number];
+    const ground = luminance(r, g, b);
     const lightness = colorStops()
       .slice(1)
-      .map(
-        ([, r, g, b, a]) =>
-          a! * (0.2126 * r! + 0.7152 * g! + 0.0722 * b!) + (1 - a!) * 14,
-      );
+      .map(([, r, g, b, a]) => a! * luminance(r!, g!, b!) + (1 - a!) * ground);
     expect(lightness).toEqual([...lightness].sort((a, b) => a - b));
     const [quarter, one, two, four] = lightness as [
       number,

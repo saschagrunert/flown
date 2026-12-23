@@ -1,11 +1,8 @@
 """Per-path export helpers: path info entries and segment rows."""
 
-from functools import lru_cache
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
-from .airport_lookup import airport_icao_code
-from .airports import extract_airport_name, route_airports
 from .constants import (
     ALTITUDE_GAIN_HYSTERESIS_FT,
     MAX_FINAL_SEGMENT_SECONDS,
@@ -36,7 +33,8 @@ def path_duration(metadata: PathMetadata) -> float:
     """The duration of a path in seconds, from the metadata timestamps.
 
     0 when the metadata carries no usable start and end timestamp. A path
-    that shares its time span with others gets its ``span_share`` of it.
+    that shares its time span with others, or that ``--trim-ends`` cut, gets
+    its ``span_share`` of it.
     """
     path_duration_seconds = 0.0
     start_ts = metadata.get("timestamp")
@@ -119,36 +117,11 @@ def altitude_gain_m(altitudes_m: Sequence[float]) -> float:
     return gain
 
 
-@lru_cache(maxsize=4)
-def _markers_by_code(airport_names: frozenset[str]) -> dict[str, str]:
-    """The name of the marker of every ICAO code among ``airport_names``."""
-    markers: dict[str, str] = {}
-    for name in sorted(airport_names):
-        code = airport_icao_code(name)
-        if code:
-            markers.setdefault(code, name)
-    return markers
-
-
-def _marker_name(name: str | None, airport_names: frozenset[str]) -> str | None:
-    """The marker of an end of a path, None when it has none.
-
-    ``airports.deduplicate_airports`` merges the names of one ICAO code into
-    one marker under the first name ("EDZZ local flight"), and the end of
-    another flight ("EDZZ" of "EDZZ - EDDF") is that marker as well.
-    """
-    if name is None or name in airport_names:
-        return name
-    code = airport_icao_code(name)
-    return _markers_by_code(airport_names).get(code) if code else None
-
-
 def build_path_info(
     path: FlightPath,
     metadata: PathMetadata,
     path_id: int,
     year: int,
-    airport_names: frozenset[str] | None = None,
     landings: FlightLandings | None = None,
 ) -> PathInfo:
     """Build the path info entry of an exported path.
@@ -158,31 +131,14 @@ def build_path_info(
     could not read (no timestamps, no airport database).
 
     The build plan records each end's accepted marker in
-    ``metadata["airport_markers"]``. An airport the flight never reached
+    ``metadata["airport_markers"]`` (see ``pipeline.published_airports``);
+    a path without them has no airports. An airport the flight never reached
     must not enter the statistics just because another flight used it.
     Markers merged by code or location share the name in airports.json.
-
-    Callers without a build plan may pass ``airport_names`` to match
-    names and codes against published markers. With neither source of
-    markers, only the route names are kept.
     """
-    # The build and the previews use the same markers, resolved per end.
-    # Callers without a build plan can still supply names alone.
-    if "airport_markers" in metadata:
-        start_airport, end_airport = metadata["airport_markers"]
-    else:
-        # The names match the airport markers of airports.json exactly, which
-        # have their dates taken out the same way
-        start_airport, end_airport = (
-            strip_dates(name) for name in route_airports(metadata)
-        )
-        if airport_names is not None:
-            if start_airport is None and end_airport is None:
-                # The marker of a single airport, named as export_writers names
-                # it (route_airports found no route in the name)
-                start_airport = extract_airport_name(metadata.get("airport_name", ""))
-            start_airport = _marker_name(start_airport, airport_names)
-            end_airport = _marker_name(end_airport, airport_names)
+    # Not the names of the route: the build and the previews use the same
+    # markers, resolved per end
+    start_airport, end_airport = metadata.get("airport_markers", (None, None))
 
     info: PathInfo = {"id": path_id, "year": year}
 
@@ -222,8 +178,7 @@ def build_path_info(
 def _segment_groundspeed(
     segment: SegmentSpeed,
     window: SpeedWindow,
-    path_distance_km: float,
-    path_duration_seconds: float,
+    average_knots: float | None,
 ) -> float | None:
     """The groundspeed of a single segment in knots, None when unknown.
 
@@ -231,7 +186,7 @@ def _segment_groundspeed(
     than the window is not in it (see ``outlasts_the_window``): where the
     window around its start is empty, as with a logger that writes a fix
     every few minutes, it has its own speed. The path's average speed
-    otherwise.
+    (``average_knots``) otherwise.
     """
     if segment.timestamp is not None:
         groundspeed_knots = window.groundspeed(segment.timestamp)
@@ -239,9 +194,7 @@ def _segment_groundspeed(
             return groundspeed_knots
     if segment.speed is not None and outlasts_the_window(segment):
         return segment.speed
-    return calculate_fallback_groundspeed(
-        segment.distance, path_distance_km, path_duration_seconds
-    )
+    return average_knots
 
 
 def exported_knots(groundspeed_knots: float | None) -> float:
@@ -291,7 +244,9 @@ def process_path_segments(
 
     segment_speeds = extract_segment_speeds(path, path_start_time)
     window = SpeedWindow(segment_speeds)
-    path_distance_km = sum(segment.distance for segment in segment_speeds)
+    average_knots = calculate_fallback_groundspeed(
+        sum(segment.distance for segment in segment_speeds), path_duration_seconds
+    )
 
     start: list[float] = []
     rows: list[SegmentRow] = []
@@ -325,9 +280,7 @@ def process_path_segments(
                 round(avg_alt_m * METERS_TO_FEET / ALTITUDE_STEP) * ALTITUDE_STEP
             )
 
-        groundspeed_knots = _segment_groundspeed(
-            segment, window, path_distance_km, path_duration_seconds
-        )
+        groundspeed_knots = _segment_groundspeed(segment, window, average_knots)
 
         if not rows:
             start = [previous[0], previous[1]]

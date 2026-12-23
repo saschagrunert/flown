@@ -148,6 +148,48 @@ describe("ReplayManager chase view", () => {
     );
   });
 
+  it("flies there again as a replay opens with it left on", () => {
+    openReplay();
+    replayManager.toggleChase();
+    settle();
+    replayManager.toggleReplay();
+    mockApp.map!.jumpTo({ zoom: 9, bearing: 0, pitch: 0 });
+    vi.mocked(mockApp.map!.fitBounds).mockClear();
+
+    replayManager.toggleReplay();
+    settle();
+
+    expect(el("replay-chase-btn").getAttribute("aria-pressed")).toBe("true");
+    expect(mockApp.map!.fitBounds).not.toHaveBeenCalled();
+    expect(camera().zoom).toBeCloseTo(CHASE_ZOOM, 2);
+    expect(camera().pitch).toBeCloseTo(CHASE_PITCH, 1);
+  });
+
+  it("gives back where the replay of all flights was putting the map, not half way there", () => {
+    openReplay();
+    replayManager.toggleChase();
+    settle();
+    replayManager.toggleReplay();
+    // Past the ease back from that chase
+    settle(1);
+    // Opened with the chase left on while the map still turns and lies back
+    const state = mockApp.replayState;
+    state.returningTo = null;
+    mockApp.map!.jumpTo({ zoom: 9, bearing: 12, pitch: 25 });
+    state.turningBack = 0;
+    state.layingBack = 0;
+
+    replayManager.toggleReplay();
+    state.turningBack = state.layingBack = null;
+    settle();
+
+    expect(replayManager.userMapView()).toMatchObject({
+      zoom: 9,
+      bearing: 0,
+      pitch: 0,
+    });
+  });
+
   it("tells the map once it has come to rest, and not at every frame of the chase", () => {
     openReplay();
     const map = mockApp.map!;

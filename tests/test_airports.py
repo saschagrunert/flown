@@ -19,8 +19,14 @@ from flown.airports import (
     route_airports,
     sample_path_altitudes,
 )
-from flown.constants import AIRPORT_GRID_SIZE_DEGREES
-from flown.geometry import haversine_distance
+from flown.constants import AIRPORT_GRID_SIZE_DEGREES, METERS_TO_FEET
+from flown.geometry import flight_span, haversine_distance
+from flown.landings import (
+    Field,
+    FieldIndex,
+    FlightLandings,
+    detect_path_landings,
+)
 from flown.types import PathMetadata, TrackPoint
 
 
@@ -32,12 +38,20 @@ def _flat(alt, count=100):
     return [TrackPoint(50.0, 8.0, float(alt), None)] * count
 
 
-def _profile(*altitudes):
+def _profile(*altitudes, start=(50.0, 8.0)):
     """A path along a meridian with the given altitudes, one point each."""
     return [
-        TrackPoint(50.0 + i * 0.01, 8.0, float(alt), None)
+        TrackPoint(start[0] + i * 0.01, start[1], float(alt), None)
         for i, alt in enumerate(altitudes)
     ]
+
+
+# Where the fixture database has them
+EDDC = (51.134, 13.768)
+EDDF = (50.027, 8.558)
+EDDK = (50.866, 7.143)
+EDDM = (48.354, 11.786)
+EDDS = (48.69, 9.222)
 
 
 class TestSamplePathAltitudes:
@@ -349,13 +363,13 @@ class TestDeduplicateAirports:
                 "airport_name": "EDDF",
             },
             {
-                "start_point": [51.0, 9.5, 100],
+                "start_point": [*EDDK, 100],
                 "airport_name": "EDDK",
             },
         ]
         path_groups = [
             _path((50.0, 8.5, 100), (51.0, 9.5, 200)),
-            _path((51.0, 9.5, 100), (52.0, 10.5, 200)),
+            _path((*EDDK, 100), (52.0, 10.5, 200)),
         ]
 
         result = deduplicate_airports(metadata, path_groups)
@@ -426,7 +440,7 @@ class TestDeduplicateAirports:
         """Munich lies at 453 m: the taxi-out is flat and above 400 m MSL."""
         taxi = [453.0] * 30
         climb = [453.0 + i * 100.0 for i in range(1, 31)]
-        path = _profile(*taxi, *climb)
+        path = _profile(*taxi, *climb, start=EDDM)
         metadata: list[PathMetadata] = [
             {
                 "start_point": [path[0].lat, path[0].lon, 453.0],
@@ -486,7 +500,7 @@ class TestDeduplicateAirports:
 
     def test_landing_at_an_alpine_field(self):
         descent = [3500.0 - i * 60.0 for i in range(30)]
-        path = _profile(*descent, 1707.0, 1707.0)
+        path = _profile(*descent, 1707.0, 1707.0, start=EDDM)
         metadata: list[PathMetadata] = [
             {
                 "start_point": [path[0].lat, path[0].lon, 3500.0],
@@ -533,10 +547,10 @@ class TestDeduplicateAirports:
         ]
 
     def test_parsed_non_route_registers_no_arrival(self):
-        path = _path((50.0, 8.5, 100), (50.86, 7.14, 200))
+        path = _path((*EDDS, 100), (50.86, 7.14, 200))
         metadata: list[PathMetadata] = [
             {
-                "start_point": [50.0, 8.5, 100],
+                "start_point": [*EDDS, 100],
                 "airport_name": "EDDS Some Field - Other Field - Third",
                 "start_airport": None,
                 "end_airport": None,
@@ -651,7 +665,8 @@ class TestDeduplicateAirports:
     def test_mid_flight_route_omits_departure(self):
         cruise = [3000.0] * 30
         descent = [3000.0 - i * 290.0 for i in range(1, 11)]
-        path = _profile(*cruise, *descent)
+        # North to Cologne, 39 points of 0.01 degrees
+        path = _profile(*cruise, *descent, start=(EDDK[0] - 0.39, EDDK[1]))
         metadata: list[PathMetadata] = [
             {
                 "start_point": [path[0].lat, path[0].lon, 3000],
@@ -663,6 +678,212 @@ class TestDeduplicateAirports:
 
         assert len(result) == 1
         assert result[0].is_at_path_end is True
+
+
+class TestAirportsNeverReached:
+    """A cut recording or a wrong name must not publish an airport."""
+
+    def _deduplicated(self, name, path, **options):
+        metadata: list[PathMetadata] = [
+            {
+                "start_point": [path[0].lat, path[0].lon, path[0].alt or 0.0],
+                "airport_name": name,
+                "filename": "flight.kml",
+            }
+        ]
+        return [
+            airport.name
+            for airport in deduplicate_airports(metadata, [path], **options)
+        ]
+
+    def test_a_track_cut_in_the_cruise_did_not_arrive(self, caplog):
+        """2,500 ft is less than 600 m above Dresden, which counted as a
+        landing there, 80 km short of it (regression)."""
+        path = _profile(150, *[760] * 60, start=(EDDC[0] - 1.32, EDDC[1]))
+
+        assert self._deduplicated("Home strip - EDDC Dresden", path) == ["Home strip"]
+        (message,) = [record.getMessage() for record in caplog.records]
+        assert message == (
+            "flight.kml: no arrival at EDDC Dresden, the flight ends 80 km from "
+            "it (a recording cut short, or a wrong name?)"
+        )
+
+    def test_a_wrong_name_gets_one_warning(self, caplog):
+        path = _path((50.0, 8.0, 100), (50.1, 8.1, 900), (50.0, 8.0, 100))
+
+        assert self._deduplicated("EDDM Munich - EDDC Dresden", path) == []
+        (message,) = [record.getMessage() for record in caplog.records]
+        assert "no departure from EDDM Munich" in message
+        assert "no arrival at EDDC Dresden" in message
+
+    # A knot in degrees of latitude a second
+    _KNOT = 1.852 / 3600 / 111.32
+    # 20 km at 60 km/h
+    _DRIVE = (1230, 32.4, 0)
+
+    def _driven(self, *legs, before=(), after=()):
+        """A flight north from Dresden of ``legs`` (seconds, knots, metres
+        up), with a drive to the field and home from it, a fix every five
+        seconds. The path, and where it landed."""
+        lat = EDDC[0] - sum(s * kn * self._KNOT for s, kn, _ in before)
+        alt = 230.0
+        path = [TrackPoint(lat, EDDC[1], alt, 0.0)]
+
+        def leg(seconds, knots, metres_up):
+            nonlocal lat, alt
+            for _ in range(seconds // 5):
+                lat += knots * 5 * self._KNOT
+                alt += metres_up * 5 / seconds
+                path.append(TrackPoint(lat, EDDC[1], alt, len(path) * 5.0))
+
+        for part in (*before, *legs):
+            leg(*part)
+        landed = path[-1].lat
+        for part in after:
+            leg(*part)
+        return path, landed
+
+    @staticmethod
+    def _north_at(lat):
+        """The coordinates of the airports, with EDXX at a latitude."""
+        return patch.object(
+            airports_module,
+            "lookup_airport_coordinates",
+            lambda code: (
+                (*EDDC, "Dresden") if code == "EDDC" else (lat, EDDC[1], "North")
+            ),
+        )
+
+    # A wait, the takeoff, an hour at 100 kt, the landing and a wait
+    _FLIGHT = (
+        (120, 0, 0),
+        (30, 50, 0),
+        (300, 80, 800),
+        (3600, 100, 0),
+        (300, 80, -800),
+        (30, 50, 0),
+        (120, 0, 0),
+    )
+    _NAMED = "EDDC Dresden - EDXX North"
+
+    def test_a_drive_at_either_end_keeps_the_airports(self):
+        """The logger ran on the way to the field and home from it: the
+        flight itself began and ended there."""
+        path, landed = self._driven(
+            *self._FLIGHT, before=(self._DRIVE,), after=(self._DRIVE,)
+        )
+        with self._north_at(landed):
+            assert self._deduplicated(self._NAMED, path) == [
+                "EDDC Dresden",
+                "EDXX North",
+            ]
+            # Without times nothing tells where the flight was
+            untimed = [point._replace(ts=None) for point in path]
+            assert self._deduplicated(self._NAMED, untimed) == []
+
+    def test_a_glitch_of_the_altitude_does_not_hide_the_landing(self):
+        """With one fix far above the field after it, the landing roll was
+        none, and the end of the drive counted (regression)."""
+        path, landed = self._driven(*self._FLIGHT, after=(self._DRIVE,))
+        stopped = next(i for i, point in enumerate(path) if point.lat == landed)
+        path[stopped + 10] = path[stopped + 10]._replace(alt=530.0)
+        assert flight_span(path)[1] is None
+
+        with self._north_at(landed):
+            assert self._deduplicated(self._NAMED, path) == [
+                "EDDC Dresden",
+                "EDXX North",
+            ]
+
+    @staticmethod
+    def _fields(landed):
+        """Dresden and the field the flight of ``_driven`` landed at."""
+        height_ft = 230.0 * METERS_TO_FEET
+        return FieldIndex(
+            [
+                Field("EDDC", *EDDC, height_ft),
+                Field("EDXX", landed, EDDC[1], height_ft),
+            ]
+        )
+
+    def _slow_flight(self):
+        """An hour at 38 kt, slower than a car: the times alone do not tell
+        the flight from the drives. The path, where it landed and what it
+        did at the two fields."""
+        flight = (
+            (300, 0, 0),
+            (300, 38, 200),
+            (3000, 38, 0),
+            (300, 38, -200),
+            (300, 0, 0),
+        )
+        path, landed = self._driven(
+            *flight, before=(self._DRIVE,), after=(self._DRIVE,)
+        )
+        assert flight_span(path) == (None, None)
+        return path, landed, detect_path_landings(path, self._fields(landed))
+
+    def test_the_landings_tell_the_airports_of_a_slow_aircraft(self):
+        path, landed, landings = self._slow_flight()
+        assert landings is not None
+        assert (landings.departure, landings.arrival) == ("EDDC", "EDXX")
+
+        with self._north_at(landed):
+            assert self._deduplicated(self._NAMED, path, landings=[landings]) == [
+                "EDDC Dresden",
+                "EDXX North",
+            ]
+            # Not found, or at other fields: the ends of the recording count
+            assert self._deduplicated(self._NAMED, path) == []
+            elsewhere = FlightLandings(departure="EDAQ", arrival="EDAQ")
+            assert self._deduplicated(self._NAMED, path, landings=[elsewhere]) == []
+
+    # Over 10 km each: 60 kt (110 km/h) with a hill of 2 % to climb and go down
+    # again, and 27 kt (50 km/h) with one of 5 %
+    @pytest.mark.parametrize(
+        "drive",
+        [
+            ((240, 22, 0), (260, 60, 0), (150, 60, 93), (60, 60, 0), (150, 60, -93)),
+            ((1000, 27, 0), (180, 27, 125), (60, 27, 0), (180, 27, -125)),
+        ],
+        ids=["fast", "steep"],
+    )
+    def test_a_hill_on_the_drive_keeps_the_airports(self, drive):
+        """By the times alone the hill is the landing or the takeoff, which put
+        the end of the flight on the road (regression)."""
+        wait, taxi = (180, 0, 0), (60, 10, 0)
+        path, landed = self._driven(
+            *self._FLIGHT, before=(wait, *drive, taxi), after=(taxi, *drive, wait)
+        )
+        landings = detect_path_landings(path, self._fields(landed))
+        assert landings is not None
+        assert (landings.departure, landings.arrival) == ("EDDC", "EDXX")
+
+        with self._north_at(landed):
+            assert self._deduplicated(self._NAMED, path, landings=[landings]) == [
+                "EDDC Dresden",
+                "EDXX North",
+            ]
+
+    def test_a_round_trip_cut_short_did_not_arrive(self, caplog):
+        """It has fixes at the airport of its arrival, those of its start."""
+        climb = (300, 80, 300)
+        path, _ = self._driven(*self._FLIGHT[:2], climb, self._FLIGHT[3])
+        landings = FlightLandings(takeoffs=1, departure="EDDC")
+        assert self._deduplicated(
+            "EDDC Dresden - EDDC Dresden", path, landings=[landings]
+        ) == ["EDDC Dresden"]
+        (message,) = [record.getMessage() for record in caplog.records]
+        assert "no arrival at EDDC Dresden, the flight ends 198 km" in message
+
+    def test_a_trim_leaves_the_airports(self):
+        """--trim-ends 15000 took out the first and the last 15 km."""
+        path = _path((EDDC[0] - 0.14, EDDC[1], 300), (EDDC[0] - 0.6, EDDC[1], 300))
+
+        assert self._deduplicated("EDDC Dresden", path) == []
+        assert self._deduplicated("EDDC Dresden", path, trim_metres=15_000) == [
+            "EDDC Dresden"
+        ]
 
 
 class TestAirportDeduplicator:
@@ -852,14 +1073,14 @@ class TestIcaoCodesNeverMerge:
         ("SOLO flight").
         """
         coded: PathMetadata = {
-            "start_point": [49.2, 9.5, 200.0],
+            "start_point": [*EDDC, 200.0],
             "airport_name": "EDDC Dresden",
             "start_airport": None,
             "end_airport": None,
         }
         plain: PathMetadata = {**coded, "airport_name": "Aunt Martha"}
-        plain["start_point"] = [49.2, 9.501, 200.0]
-        path = _path((49.2, 9.5, 200.0), (49.3, 9.6, 200.0))
+        plain["start_point"] = [EDDC[0], EDDC[1] + 0.001, 200.0]
+        path = _path((*EDDC, 200.0), (51.2, 13.9, 200.0))
         metadata = [coded, plain] if coded_first else [plain, coded]
         result = deduplicate_airports(metadata, [path, path])
         assert [a.name for a in result] == ["EDDC Dresden"]

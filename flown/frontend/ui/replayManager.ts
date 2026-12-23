@@ -2,7 +2,11 @@
  * Replay Manager - Handles flight replay functionality
  */
 import type { Feature } from "geojson";
-import type { GeoJSONSource } from "maplibre-gl";
+import type {
+  CameraOptions,
+  GeoJSONSource,
+  Map as MapLibreMap,
+} from "maplibre-gl";
 import type { MapApp } from "../mapApp";
 import { domCache } from "../utils/domCache";
 import { announceInRegion, announceStatus, showToast } from "../utils/toast";
@@ -17,8 +21,6 @@ import {
 import { setControlIcon } from "../utils/icons";
 import { STILL_LOADING_MESSAGE } from "./actions";
 import { AUTO_ZOOM_FOLLOW, MAP_SOURCES, MAX_FRAME_S } from "../utils/constants";
-import { airplaneLiftPx, heightAtZoomFt } from "../calculations/airplaneLift";
-import { liftExaggeration, reliefLevel } from "../calculations/lift";
 import type { SmoothedFlights } from "../calculations/smoothing";
 import { groundProfilesFt } from "../calculations/groundProfile";
 import { shownSelection } from "../calculations/datasetIndex";
@@ -26,7 +28,9 @@ import { appendCurve } from "../calculations/curves";
 import {
   endGesture,
   FIELDS,
+  hasLostContext,
   isPageEscape,
+  mapSize,
   toBounds,
   toLngLat,
   toLngLatAfter,
@@ -47,9 +51,10 @@ import { segmentsForPathIds } from "../calculations/statistics";
 import { flightOrder } from "../calculations/flightProfile";
 
 import { flightRoute } from "../features/airports";
+import { followPanelHeight } from "./panelHeight";
 import { AirplaneMarker, ReplayRenderer } from "./replayRenderer";
 import { appendTrailSegment, speedColouredTrail } from "./replayTrail";
-import { userView, type ReplayState } from "./replayState";
+import { userView, type ReplayState, type ViewCamera } from "./replayState";
 import type { SavedCamera } from "./chaseCamera";
 import type { PathSegment } from "../types";
 import {
@@ -62,6 +67,9 @@ import {
 } from "../features/layers";
 
 const REPLAY_EXIT_LABEL = "Close replay";
+
+/** How a view is turned and tilted */
+type Orientation = Pick<ViewCamera, "bearing" | "pitch">;
 
 /**
  * The fastest replay the chase view starts at: faster, a turn is over
@@ -87,49 +95,6 @@ const ONE_REPLAY_HELD_CONTROL_IDS = [
   ...REPLAY_HELD_CONTROL_IDS,
   "replay-all-btn",
 ];
-
-/** Custom property holding the replay panel's height, read by features.css */
-export const REPLAY_PANEL_HEIGHT_VAR = "--replay-panel-h";
-
-/**
- * Keep REPLAY_PANEL_HEIGHT_VAR, or `property`, at the height of a replay's
- * `panel` (or the hotspot tour's) while it shows: the toasts and the colour
- * legend stand on top of it, and it wraps anew as a phone turns or the
- * window resizes. Returns what stops that and takes the property off
- * again, which `signal` does as well: the app's, for a panel whose owner
- * has no destroy of its own.
- */
-export function followPanelHeight(
-  panel: HTMLElement,
-  signal?: AbortSignal,
-  property = REPLAY_PANEL_HEIGHT_VAR,
-): () => void {
-  const style = document.body.style;
-  const measure = (): void =>
-    style.setProperty(property, panel.offsetHeight + "px");
-  measure();
-  // A frame later, not in the observer's callback: the property moves the
-  // legend and the left column (--legend-lift), which another observer
-  // watches (utils/scrollFade.ts), and WebKit reports a resize of that in
-  // the same round as an error, "ResizeObserver loop completed"
-  let frame = 0;
-  const watch =
-    typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(() => {
-          cancelAnimationFrame(frame);
-          frame = requestAnimationFrame(measure);
-        });
-  watch?.observe(panel);
-  const stop = (): void => {
-    cancelAnimationFrame(frame);
-    watch?.disconnect();
-    style.removeProperty(property);
-    signal?.removeEventListener("abort", stop);
-  };
-  signal?.addEventListener("abort", stop, { once: true });
-  return stop;
-}
 
 /**
  * Custom property holding the height of the colour legend on screen during
@@ -189,8 +154,16 @@ const RESTART_PAN_MS = 500;
 /** Time the view takes to show the whole flight once the replay ends (ms) */
 const FIT_BOUNDS_MS = 1000;
 
-/** Pixels kept free around the flight in that view */
-const FIT_BOUNDS_PADDING = 50;
+/** Pixels kept free beside the flight in that view, and above it */
+const FIT_SIDE_PX = 48;
+const FIT_TOP_PX = 80;
+
+/**
+ * The room under the flight in that view, above the panel, as a share of
+ * the map that shows there: more than the margin the follow starts at
+ * (EDGE_MARGIN_FRACTION), or the view moved as the airplane came by
+ */
+const FIT_BOTTOM_SHARE = 1 / 8;
 
 /**
  * Longest wall-clock step a single frame may advance the replay by (ms).
@@ -245,6 +218,25 @@ export class ReplayManager {
   private legendWatch: ResizeObserver | null = null;
   /** Ends followPanelHeight of the open panel */
   private unfollowPanel: (() => void) | null = null;
+  /** The map's size as the view was last laid out for it, null when closed */
+  private laidOut: { width: number; height: number } | null = null;
+  /** The view that shows the whole flight */
+  private overview: CameraOptions | undefined;
+  /**
+   * How the map is turned and tilted once it gets there, while it is on its
+   * way: until that move ends, there or cut short by another one
+   */
+  private fitting: Orientation | null = null;
+  /** The frame that lays the view out for another size of the map */
+  private layoutFrame = 0;
+  private readonly onMapResize = (): void => {
+    if (!this.laidOut) return;
+    // A frame later, once the panel has its new height as well
+    cancelAnimationFrame(this.layoutFrame);
+    this.layoutFrame = requestAnimationFrame(() => this.layOutAgain());
+  };
+  /** Whether a pointer holds the timeline, and the clock with it (see hold) */
+  private held = false;
   /** Gives the held controls back as they were (see holdControls) */
   private release: (() => void) | null = null;
   private readonly onVisibilityChange = (): void => {
@@ -316,6 +308,21 @@ export class ReplayManager {
         },
         { signal: app.signal },
       );
+      slider.addEventListener(
+        "pointerdown",
+        (event) => {
+          if (event.button !== 0) return;
+          this.hold();
+          const letGo = (): void => {
+            removeEventListener("pointerup", letGo);
+            removeEventListener("pointercancel", letGo);
+            this.letGo();
+          };
+          addEventListener("pointerup", letGo);
+          addEventListener("pointercancel", letGo);
+        },
+        { signal: app.signal },
+      );
     }
     // Bound here rather than by its data-action: the handler list is part
     // of the first visit, and this control only exists with a replay
@@ -337,6 +344,7 @@ export class ReplayManager {
     // route and trail of the loss, which go again. Not on a map the app
     // has let go of.
     if (app.map) {
+      app.map.on("resize", this.onMapResize);
       whenContextRestored(app.map, () => {
         if (app.signal.aborted) return;
         if (!this.state.layerActive) {
@@ -360,6 +368,8 @@ export class ReplayManager {
     this.unwatchLegends();
     this.renderer.cancelTrailFlush();
     this.renderer.camera.stopWatchingMap();
+    this.app.map?.off("resize", this.onMapResize);
+    cancelAnimationFrame(this.layoutFrame);
     if (this.state.animationFrameId) {
       cancelAnimationFrame(this.state.animationFrameId);
       this.state.animationFrameId = null;
@@ -403,7 +413,7 @@ export class ReplayManager {
     // strip showing placeholder dashes for the whole first activation
     const exit = this.ensureReplayChrome(panel);
 
-    if (!this.initializeReplay(moveCamera && this.state.autoZoom)) return;
+    if (!this.initializeReplay()) return;
 
     // A popup left open on the map, such as the one a tap on a path opens on
     // a phone, would otherwise stay over the replay and its controls. The
@@ -424,8 +434,9 @@ export class ReplayManager {
     this.app.replayActive = true;
     this.renderer.camera.watchUser();
     // Starting from the More sheet leaves focus on a tab the line above has
-    // just removed from the document, so move it into the panel
-    exit.focus();
+    // just removed from the document, so move it into the panel: to Play,
+    // as the replay opens paused and the next Space or Enter is to start it
+    (domCache.get("replay-play-btn") ?? exit).focus();
 
     // A toggle keeps its name, and aria-pressed says it is on; a label
     // that turned into "Stop replay" was read as "Stop replay, pressed".
@@ -454,13 +465,19 @@ export class ReplayManager {
               .filter(Boolean)
               .join("  ·  ");
     }
-    if (moveCamera && !this.state.autoZoom && app.map) {
-      // Read the intended pitch before stopping an interrupted camera move.
-      const pitch = userView(app)?.pitch;
+    // Now that the panel is up, whose height the view allows for. A chase
+    // left on from a replay before has the camera already: the fit ended it
+    // while its button still showed it on.
+    if (moveCamera && app.map && !this.state.chase) {
+      // The turn and the tilt the map is heading for, read before the move
+      // there is ended, which would leave them half way
+      const view = userView(app)!;
       endGesture(app.map);
       app.map.resize();
-      this.fitReplayBounds(pitch);
+      if (this.state.autoZoom) this.setInitialView(view);
+      else this.fitReplayBounds(view);
     }
+    this.laidOut = app.map && mapSize(app.map);
     this.release?.();
     this.release = holdControls(
       ONE_REPLAY_HELD_CONTROL_IDS,
@@ -592,6 +609,8 @@ export class ReplayManager {
     this.unfollowPanel = null;
     this.unwatchLegends();
     this.stopFollowingLayers();
+    this.laidOut = null;
+    this.overview = undefined;
 
     // Whether it is available again is settled by MapApp once the replay
     // is off (see followReplayAvailability)
@@ -653,9 +672,9 @@ export class ReplayManager {
   }
 
   /**
-   * Hand focus back when the panel that had it closes. The exit control
-   * usually holds it and is hidden with the panel, which would drop focus
-   * to <body>. The bar owns the entry point while it is showing, otherwise
+   * Hand focus back when the panel that had it closes. The control that
+   * holds it is hidden with the panel, which would drop focus to <body>.
+   * The bar owns the entry point while it is showing, otherwise
    * the replay button does.
    */
   private restoreFocusAfterReplay(): void {
@@ -705,7 +724,7 @@ export class ReplayManager {
     this.renderer.updateAirplanePopup(this.state, undefined, pressed);
   }
 
-  initializeReplay(moveCamera = true): boolean {
+  initializeReplay(): boolean {
     if (!this.app.fullPathSegments) {
       // Said as every other control says it while the flights load, with
       // what to do next
@@ -772,7 +791,6 @@ export class ReplayManager {
     if (!this.createReplayMarker()) return false;
 
     this.state.resetDrawState();
-    if (moveCamera) this.setInitialView();
     this.updateReplayDisplay();
 
     return true;
@@ -974,26 +992,28 @@ export class ReplayManager {
     return true;
   }
 
-  private setInitialView(): void {
-    const firstSegment = this.state.segments[0];
-    const startCoords = firstSegment?.coords[0];
-    if (!startCoords || !this.app.map) return;
-
-    // A lay-back, or a flight back to the user's view, it cuts short goes
-    // on to where it was going: read before it ends, which forgets that
-    const pitch = userView(this.app)?.pitch ?? 0;
-    endGesture(this.app.map);
-    this.app.map.easeTo({
+  /**
+   * Go to the start of the flight, where the airplane is on the ground,
+   * turned and tilted as the user's `view` is
+   */
+  private setInitialView({ bearing, pitch }: Orientation): void {
+    const map = this.app.map;
+    const startCoords = this.state.segments[0]?.coords[0];
+    if (!startCoords || !map) return;
+    map.easeTo({
       center: toLngLat(startCoords),
-      ...(this.state.autoZoom ? { zoom: AUTO_ZOOM_FOLLOW } : {}),
+      zoom: AUTO_ZOOM_FOLLOW,
+      bearing,
       pitch,
+      offset: [0, this.renderer.camera.aimBelow(map)],
       duration: AUTO_ZOOM_PAN_MS,
       animate: !prefersReducedMotion(),
     });
   }
 
   playReplay(): void {
-    if (!this.app.replayActive || !this.app.map) return;
+    const map = this.app.map;
+    if (!this.app.replayActive || !map) return;
     // Never start a second animation loop
     if (this.state.playing) return;
 
@@ -1004,10 +1024,11 @@ export class ReplayManager {
 
       const startCoords = this.state.segments[0]?.coords[0];
       if (startCoords && this.state.autoZoom) {
-        endGesture(this.app.map);
-        this.app.map.easeTo({
+        endGesture(map);
+        map.easeTo({
           center: toLngLat(startCoords),
           zoom: AUTO_ZOOM_FOLLOW,
+          offset: [0, this.renderer.camera.aimBelow(map)],
           duration: RESTART_PAN_MS,
           animate: !prefersReducedMotion(),
         });
@@ -1032,7 +1053,7 @@ export class ReplayManager {
       );
       this.state.lastFrameTime = timestamp;
 
-      const deltaTime = (deltaMs / 1000) * this.state.speed;
+      const deltaTime = this.held ? 0 : (deltaMs / 1000) * this.state.speed;
       const legs = this.state.smoothed?.legs ?? [];
       const leg = legAt(legs, this.state.currentTime);
       // A frame stops at the start of the next of several flights: at
@@ -1044,7 +1065,7 @@ export class ReplayManager {
       );
       const next = legAt(legs, this.state.currentTime);
 
-      if (this.state.currentTime >= this.state.maxTime) {
+      if (!this.held && this.state.currentTime >= this.state.maxTime) {
         this.state.currentTime = this.state.maxTime;
         this.pauseReplay(false);
         this.announce("Replay finished");
@@ -1073,32 +1094,113 @@ export class ReplayManager {
     this.state.animationFrameId = requestAnimationFrame(animateReplay);
   }
 
-  private fitReplayBounds(pitch?: number): void {
-    if (this.state.segments.length === 0 || !this.app.map) return;
+  /**
+   * Show the whole flight above the panel, turned and tilted as the view
+   * from before the chase this ends, if one had the map, or else as `view`
+   * is, or as the map is
+   */
+  private fitReplayBounds(
+    view?: Orientation,
+    animate = !prefersReducedMotion(),
+  ): void {
+    const map = this.app.map;
+    if (this.state.segments.length === 0 || !map) return;
 
     const bounds = segmentBounds(this.state.segments);
     // The overview after a chase restores the original camera orientation.
     const saved = this.renderer.camera.endChase();
     if (!bounds) return;
     if (saved) this.renderer.camera.keepSaved(saved, FIT_BOUNDS_MS);
-    const targetPitch = saved?.pitch ?? pitch;
-    const panelHeight = domCache.get("replay-controls")?.offsetHeight ?? 0;
-    this.app.map.fitBounds(toBounds(bounds), {
+    const { bearing, pitch } = saved ?? view ?? {};
+    const visible = this.renderer.camera.visibleHeight(map);
+    const under = visible * FIT_BOTTOM_SHARE;
+    const options = {
       // A fit turns the map north up unless it is told the bearing, and
       // the replay leaves the orientation to the user
-      bearing: saved?.bearing ?? this.app.map.getBearing(),
-      ...(targetPitch !== undefined && { pitch: targetPitch }),
-      padding:
-        panelHeight && window.innerHeight > panelHeight + 180
-          ? { top: 80, right: 48, bottom: panelHeight + 55, left: 48 }
-          : FIT_BOUNDS_PADDING,
+      bearing: bearing ?? map.getBearing(),
+      ...(pitch !== undefined && { pitch }),
+      padding: {
+        // Less on a phone held sideways, whose panel leaves little height
+        top: Math.max(Math.min(FIT_TOP_PX, visible / 3), under),
+        right: FIT_SIDE_PX,
+        bottom: mapSize(map).height - visible + under,
+        left: FIT_SIDE_PX,
+      },
       maxZoom: AUTO_ZOOM_FOLLOW,
+    };
+    this.overview = map.cameraForBounds(toBounds(bounds), options);
+    const fitting = {
+      bearing: options.bearing,
+      pitch: pitch ?? map.getPitch(),
+    };
+    map.fitBounds(toBounds(bounds), {
+      ...options,
       duration: FIT_BOUNDS_MS,
-      animate: !prefersReducedMotion(),
+      animate,
+    });
+    if (!animate) return;
+    // Registered after the fit, whose start ends the move before it
+    this.fitting = fitting;
+    map.once("moveend", () => {
+      if (this.fitting === fitting) this.fitting = null;
     });
   }
 
+  /**
+   * The map changed its size, as a phone was turned: show the whole flight
+   * again where the map still did, or was on its way there, above the panel
+   * as it is laid out now. A view of the user's is left alone, but for the
+   * airplane that auto-zoom keeps in it, which a replay playing follows by
+   * itself.
+   */
+  private layOutAgain(): void {
+    const map = this.app.map;
+    const before = this.laidOut;
+    if (!map || !before || hasLostContext(map)) return;
+    const size = (this.laidOut = mapSize(map));
+    if (size.width === before.width && size.height === before.height) return;
+    // The fit after a chase turns the map as well, back to how it was before
+    // the chase. That is no turn of the user's, and the new fit goes on to
+    // where it was going rather than stay turned half way.
+    const fitting = this.fitting;
+    if (this.renderer.camera.userMoving(!fitting)) return;
+    if (fitting || this.showsOverview(map)) {
+      this.fitReplayBounds(fitting ?? undefined, false);
+    } else if (
+      this.state.autoZoom &&
+      !this.state.playing &&
+      !this.state.chase
+    ) {
+      this.updateReplayDisplay(true);
+    }
+  }
+
+  /** Whether the map is where the fit to the whole flight left it */
+  private showsOverview(map: MapLibreMap): boolean {
+    const { center, zoom } = this.overview ?? {};
+    if (!center || Math.abs(map.getZoom() - zoom!) > 1e-3) return false;
+    const [at, middle] = [map.project(center), map.project(map.getCenter())];
+    return Math.hypot(at.x - middle.x, at.y - middle.y) < 1;
+  }
+
+  /**
+   * Hold the clock of a replay that plays while a pointer drags its
+   * timeline, the slider or the altitude profile (ui/flightProfile.ts), so
+   * the thumb stays under a pointer that rests. It still plays, and the
+   * controls say so: the time goes on from where letGo finds it, and at the
+   * end of the flight the next frame finishes it. A pause ends the hold, so
+   * a replay closed in the middle of a drag does not open held.
+   */
+  hold(): void {
+    this.held = true;
+  }
+
+  letGo(): void {
+    this.held = false;
+  }
+
   pauseReplay(announce: boolean = true): void {
+    this.letGo();
     const wasPlaying = this.state.playing;
     this.state.playing = false;
     setTransportState(false);
@@ -1222,21 +1324,16 @@ export class ReplayManager {
     if (!position || !map || this.state.chase) return;
     // Without auto-zoom, to the next of several flights (see movesToLeg)
     const zoom = this.state.autoZoom ? AUTO_ZOOM_FOLLOW : map.getZoom();
-    // In the 3D view the airplane is drawn up at its height: the ground
-    // under it goes as far below the middle as it is drawn above it at the
-    // zoom this ends at, which brings the airplane itself to the middle,
-    // exaggerated as the level of that zoom is once it has ended
-    const lift = airplaneLiftPx(
-      map,
-      position[0],
-      heightAtZoomFt(this.state.airplaneHeight(), zoom),
-      liftExaggeration(reliefLevel(zoom)),
-      zoom,
-    );
     map.easeTo({
       center: toLngLat(position),
       zoom,
-      offset: [0, lift],
+      // In the 3D view the airplane is drawn up at its height
+      offset: this.renderer.camera.easeOffset(
+        map,
+        this.state,
+        position[0],
+        zoom,
+      ),
       duration: AUTO_ZOOM_PAN_MS,
       animate: !prefersReducedMotion(),
     });
@@ -1248,23 +1345,25 @@ export class ReplayManager {
    * there, auto-zoom zooming out as it found the airplane off the map:
    * with auto-zoom on, at its zoom, and without at the map's, only where
    * that start is out of view (on the copy of the world the map shows,
-   * which across the antimeridian is the other side of it). Not while the
-   * chase flies over on its own, nor under the user's hand on the map,
-   * nor where the last of them has landed in the same frame: the end has
-   * said so and shows them all.
+   * which across the antimeridian is the other side of it) or under the
+   * panel. Not while the chase flies over on its own, nor under the user's
+   * hand on the map, nor where the last of them has landed in the same
+   * frame: the end has said so and shows them all.
    */
   private movesToLeg(leg: number): boolean {
     const state = this.state;
     const map = this.app.map;
+    const camera = this.renderer.camera;
     const [lat, lng] =
       state.segments[state.smoothed!.legs[leg]!.first]!.coords[0];
+    if (!map || !state.playing || state.chase || camera.userMoving()) {
+      return false;
+    }
+    const start: LngLatTuple = [unwrapLng(lng, map.getCenter().lng), lat];
     return (
-      !!map &&
-      state.playing &&
-      !state.chase &&
-      !this.renderer.camera.userMoving() &&
-      (state.autoZoom ||
-        !map.getBounds().contains([unwrapLng(lng, map.getCenter().lng), lat]))
+      state.autoZoom ||
+      !map.getBounds().contains(start) ||
+      map.project(start).y > camera.visibleHeight(map)
     );
   }
 
@@ -1299,10 +1398,10 @@ export class ReplayManager {
 /**
  * Show exactly one of the play and pause controls.
  *
- * The attribute is the only owner of which one shows. Writing an inline
- * `display` here used to blockify the button inside the flex transport row,
- * which pinned its icon to the left edge for the rest of the session, and it
- * left `.initially-hidden` claiming the same state from the stylesheet.
+ * The attribute is the only owner of which one shows, from the markup on.
+ * Writing an inline `display` here used to blockify the button inside the
+ * flex transport row, which pinned its icon to the left edge for the rest of
+ * the session.
  *
  * The control that goes away may be the one holding focus: pressing Play
  * with the keyboard hides Play, and the end of the replay hides Pause.
@@ -1315,9 +1414,6 @@ function setTransportState(playing: boolean): void {
   const hiding = playing ? playBtn : pauseBtn;
   const showing = playing ? pauseBtn : playBtn;
   const hadFocus = hiding !== null && document.activeElement === hiding;
-  // The class covers only the moment before this first runs
-  playBtn?.classList.remove("initially-hidden");
-  pauseBtn?.classList.remove("initially-hidden");
   if (playBtn) playBtn.hidden = playing;
   if (pauseBtn) pauseBtn.hidden = !playing;
   if (hadFocus) showing?.focus();

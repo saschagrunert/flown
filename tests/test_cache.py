@@ -183,6 +183,15 @@ class TestMakeBuildCache:
         commands = self._build_commands(tmp_path, "CACHE_DIR=/a b/cache")
         assert '-v "/a b/cache:/cache:Z"' in commands
 
+    def test_flown_args_reach_the_generator_as_options(self, tmp_path):
+        """After the arguments the Makefile gives, and nothing by default."""
+        command = '--output-dir "/data/docs"'
+        assert self._build_commands(tmp_path).rstrip().endswith(command)
+        commands = self._build_commands(
+            tmp_path, "FLOWN_ARGS=--private --trim-ends 300"
+        )
+        assert commands.rstrip().endswith(f"{command} --private --trim-ends 300")
+
     def _run_build(self, tmp_path, *variables):
         assert MAKE is not None
         return subprocess.run(  # noqa: S603
@@ -319,6 +328,8 @@ class TestAtomicWrite:
         assert fnmatch.fnmatchcase(temp_name, ".*.tmp")
         if name.lower().endswith(".kml"):
             assert TEMP_FILE_PATTERN.match(temp_name)
+            # The pattern of .gitignore
+            assert fnmatch.fnmatchcase(temp_name, ".*.[kK][mM][lL].*.tmp")
 
     def test_result_has_regular_file_mode(self, tmp_path, umask_022):
         path = tmp_path / "site.html"

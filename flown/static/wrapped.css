@@ -8,17 +8,16 @@
    classes styles.css defines; nothing in styles.css may depend on a rule
    here, because this file is absent until Wrapped is opened. It is appended
    after styles.css, so a rule here wins a tie on specificity: do not set a
-   property here that styles.css relies on winning, `.initially-hidden` in
-   particular (see the note on it there). features.css and search.css are
-   fetched by the other lazy bundles and may land before or after this
-   file, so no two of them may style the same elements. */
+   property here that styles.css relies on winning. features.css and
+   search.css are fetched by the other lazy bundles and may land before or
+   after this file, so no two of them may style the same elements. */
 
 /* ==========================================================================
    Wrapped (year in review) modal
 
-   Wrapped keeps its own voice: the navy card gradient, the gradient display
-   type and the glow all stay. Only its structure sits on the token scale,
-   and its display sizes are ratios of --text-display.
+   Wrapped keeps its own voice: every card has a dark gradient of its own,
+   and the section titles are painted in one. Only its structure sits on the
+   token scale, and its display sizes are ratios of --text-display.
    ========================================================================== */
 /* Wrapped re-parents #map into its own container, where the rail inset
    would leave an empty band on the left and clip the map on the right. */
@@ -64,6 +63,14 @@
     opacity: 0;
   }
 }
+/* Closed, it stays displayed for the length of its fade, seconds on a slow
+   phone, and must not take the taps meant for the bar and the map under it
+   (as setInteractive in ui/mobileSheet.ts sees to for the sheet). Chromium
+   passes them on by itself, as its display is on the way to none; this does
+   not leave it to the browser. */
+#wrapped-modal[hidden] {
+  pointer-events: none;
+}
 #wrapped-container {
   display: flex;
   flex-direction: column;
@@ -106,8 +113,8 @@
   content: "";
   position: absolute;
   inset: 0;
-  /* The face the cards beside it are drawn on, with a sweep over it, so the
-     panel reads as a card that is filling rather than as a hole */
+  /* A deep navy like that of the cards beside it, with a sweep over it, so
+     the panel reads as a card that is filling rather than as a hole */
   background:
     linear-gradient(
       120deg,
@@ -363,7 +370,6 @@ body:has(#wrapped-modal:not([hidden]))
 
 /* Square card base styles */
 .wrapped-square-card {
-  background: var(--gradient-wrapped-card);
   border-radius: var(--radius-card);
   padding: var(--space-lg);
   flex-shrink: 0;
@@ -443,6 +449,18 @@ body:has(#wrapped-modal:not([hidden]))
   letter-spacing: var(--space-sm);
   text-shadow: 0 0 30px rgba(var(--color-accent-blue-rgb), 0.5);
   position: relative;
+}
+/* The aircraft filter, under the year: a registration beside it broke at
+   its hyphen */
+#wrapped-aircraft,
+#wrapped-intro-aircraft {
+  max-width: 100%;
+  margin: 0 0 var(--space-md);
+  overflow: hidden;
+  font-size: var(--text-lg);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 #wrapped-card-stats {
   position: relative;
@@ -714,7 +732,7 @@ body:has(#wrapped-modal:not([hidden]))
 .wrapped-square-card .top-airport-code {
   font-family: var(--font-mono);
   font-size: var(--text-lg);
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1.1;
   color: var(--color-home-blue-light);
 }
@@ -773,6 +791,7 @@ body:has(#wrapped-modal:not([hidden]))
   background: rgba(var(--color-accent-cyan-rgb), 0.16);
   color: var(--color-accent-cyan);
   font-family: var(--font-mono);
+  font-weight: 500;
   font-size: var(--text-sm);
   letter-spacing: 0;
   line-height: 1.6;
@@ -791,6 +810,7 @@ body:has(#wrapped-modal:not([hidden]))
   border-radius: var(--radius-pill);
   background: rgba(var(--color-accent-pink-rgb), 0.18);
   font-family: var(--font-mono);
+  font-weight: 500;
   letter-spacing: 0;
   color: var(--color-accent-pink);
 }
@@ -849,7 +869,7 @@ body:has(#wrapped-modal:not([hidden]))
 .wrapped-square-card .destination-code {
   flex-shrink: 0;
   font-family: var(--font-mono);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-text);
   margin-right: var(--space-xs);
 }
@@ -864,6 +884,8 @@ body:has(#wrapped-modal:not([hidden]))
 }
 .wrapped-square-card .destination-tag {
   flex-shrink: 0;
+  /* Clear of the name, and into the pill's padding, which is for text */
+  margin: 0 calc(-1 * var(--space-sm)) 0 var(--space-xs);
   padding: 2px var(--space-sm);
   border-radius: var(--radius-pill);
   font-size: var(--text-xs);
@@ -875,7 +897,9 @@ body:has(#wrapped-modal:not([hidden]))
    the furthest reach is pink. Both tags are set in the text colour: the
    pink on its own tint read at 3:1 at this size. */
 .wrapped-square-card .destination.is-home {
-  background: rgba(var(--color-home-blue-rgb), 0.18);
+  /* No stronger: the code on it is the home colour too, and at 0.18 it read
+     at 4.4:1 */
+  background: rgba(var(--color-home-blue-rgb), 0.12);
   border-color: rgba(var(--color-home-blue-rgb), 0.6);
 }
 .wrapped-square-card .destination.is-home .destination-code {
@@ -1097,12 +1121,7 @@ body:has(#wrapped-modal:not([hidden]))
     word-wrap: break-word;
     line-height: 1.2;
   }
-  .wrapped-square-card .year {
-    margin: var(--space-lg) 0;
-    letter-spacing: var(--space-xs);
-  }
   .wrapped-square-card .stat-grid {
-    gap: var(--space-md);
     margin: var(--space-lg) 0;
   }
   .wrapped-square-card .stat-card {
@@ -1170,7 +1189,6 @@ body:has(#wrapped-modal:not([hidden]))
   }
   #wrapped-modal,
   #wrapped-header .close-btn,
-  .wrapped-square-card .stat-card,
   .wrapped-square-card .fun-fact,
   .wrapped-square-card .destination,
   #wrapped-map-container #map {
@@ -1270,9 +1288,9 @@ body:has(#wrapped-modal:not([hidden]))
 .stats-lead-value {
   font-family: var(--font-mono);
   font-size: var(--text-lg);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.1;
-  color: var(--color-text);
+  color: var(--color-accent-blue);
   /* The figure and its unit are one thing to read. Breaking at the space
      before the unit made the distance cell two lines tall while the three
      beside it stayed one, and the row of lead figures came out ragged. */
@@ -1340,6 +1358,7 @@ body:has(#wrapped-modal:not([hidden]))
   background-color: var(--color-bg-raised);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+  font-weight: 500;
   letter-spacing: 0;
   color: var(--color-text-secondary);
 }
@@ -1374,7 +1393,7 @@ body:has(#wrapped-modal:not([hidden]))
 }
 .stats-metric-value {
   font-family: var(--font-mono);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-text);
   white-space: nowrap;
 }
@@ -1411,7 +1430,7 @@ body:has(#wrapped-modal:not([hidden]))
 }
 .stats-code {
   font-family: var(--font-mono);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-text);
 }
 
@@ -1465,6 +1484,7 @@ body:has(#wrapped-modal:not([hidden]))
   color: var(--color-text-secondary);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+  font-weight: 500;
   letter-spacing: 0;
   text-align: center;
 }
@@ -1474,6 +1494,7 @@ body:has(#wrapped-modal:not([hidden]))
 .stats-group-count {
   margin-left: auto;
   font-family: var(--font-mono);
+  font-weight: 500;
   letter-spacing: 0;
   color: var(--color-text-muted);
 }
@@ -1509,9 +1530,12 @@ body:has(#wrapped-modal:not([hidden]))
    margin takes back the gap .stats-body puts between its children */
 .stats-build {
   margin: calc(var(--space-xs) - var(--space-lg)) 0 0;
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--color-text-muted);
+}
+.stats-build,
+.stats-build :is(time, a) {
+  font-family: var(--font-mono);
 }
 .stats-build a {
   color: inherit;
@@ -1535,9 +1559,10 @@ body:has(#wrapped-modal:not([hidden]))
    The rail's two tabs are hidden until this sheet and the code that runs
    them are in, so they cost the first visit nothing; they take over the
    header's rule. Below them a search, then a table whose header stays put
-   while the rows scroll. Six columns fit the rail's 316 px at the small
-   size with bare figures, the units in the headers' titles; where they
-   still do not fit, the table scrolls sideways rather than wrapping.
+   while the rows scroll. The rail (--stats-rail-w) is as wide as the seven
+   columns at the small size with bare figures, the units in the headers'
+   titles; where they still do not fit, the table scrolls sideways rather
+   than wrapping.
    ========================================================================== */
 #stats-rail-header {
   border-bottom: none;
@@ -1608,16 +1633,20 @@ body:has(#wrapped-modal:not([hidden]))
   overflow: auto;
   overscroll-behavior: contain;
   padding-bottom: var(--safe-bottom);
+  /* A row that takes focus stops below the head that stays put */
+  scroll-padding-top: 30px;
 }
 /* The phone's sheet stops above the bar, which keeps clear of the home
    indicator already */
 body:has(.mobile-bar) .flights-scroll {
   padding-bottom: 0;
+  scroll-padding-top: 46px;
 }
-/* Seven columns, one of them with its sort arrow, fit the 316 px rail in
-   the small size with 3 px on either side of a cell. The phone's sheet
-   takes 12 px, its smallest size, at which they are 392 px wide (see
-   below); in the panel's size they cut off the last two on most phones. */
+/* Seven columns, one of them with its sort arrow and the first with its
+   checkbox, fit the 370 px rail in the small size with 2 px on either side
+   of a cell, a finger's wider checkboxes among them: 365 px at most, with
+   the letters rounded to whole pixels, as Linux may. The phone's sheet
+   takes 12 px, its smallest size (see below); in the panel's size they cut off the last two on most phones. */
 .flights-table {
   width: 100%;
   border-collapse: collapse;
@@ -1628,20 +1657,20 @@ body:has(.mobile-bar) .flights-scroll {
 body:has(.mobile-bar) .flights-table {
   font-size: var(--text-sm);
 }
-/* A finger's sort buttons: the height of the text alone was 14 px */
+/* A finger's sort buttons, on a tablet too (see `pointer: coarse` below):
+   the height of the text alone was 14 px */
 body:has(.mobile-bar) .flights-table thead button {
   min-width: 24px;
   min-height: 44px;
 }
-/* One year leaves its column the same on every row, and the rail too
-   narrow for the landings (ui/flightList.ts) */
+/* One year leaves its column the same on every row (ui/flightList.ts) */
 .one-year :is(th, td):nth-child(3) {
   display: none;
 }
 .flights-table th,
 .flights-table td {
   height: 28px;
-  padding: 0 3px;
+  padding: 0 2px;
   text-align: left;
   font-weight: 400;
 }
@@ -1654,12 +1683,9 @@ body:has(.mobile-bar) .flights-table thead button {
 .flights-table .num {
   text-align: right;
 }
-/* Narrower phones leave out the landings, 1 on most flights, and a pixel
-   of the cells' padding, and below 360 px the year too */
+/* Narrower phones leave out the landings, 1 on most flights, and below
+   360 px the year too */
 @media (max-width: 399.98px) {
-  .flights-table :is(th, td) {
-    padding-inline: 2px;
-  }
   /* Not the cell that says no flight matches, the only one of its row */
   .flights-table :is(th, td):not(.flights-empty):last-child {
     display: none;
@@ -1678,6 +1704,21 @@ body:has(.mobile-bar) .flights-table thead button {
   top: 0;
   background: var(--color-bg-secondary);
   border-bottom: 1px solid var(--color-divider);
+}
+/* A window as short as a page zoomed to 300 or 400 % left a row or none
+   between the head and the bar: the search and the head scroll away with
+   the rows there. The list still scrolls sideways on its own. */
+@media (max-height: 330px) {
+  #flight-list-panel:not([hidden]) {
+    overflow-y: auto;
+  }
+  .flights-scroll {
+    flex: none;
+    overflow-y: visible;
+  }
+  .flights-table thead th {
+    position: static;
+  }
 }
 .flights-table button {
   font: inherit;
@@ -1732,11 +1773,20 @@ body:has(.mobile-bar) .flights-table thead button {
   .flights-table td {
     height: 40px;
   }
+  .flights-table thead button {
+    min-width: 24px;
+    min-height: 44px;
+  }
+  .flights-scroll {
+    scroll-padding-top: 46px;
+  }
   /* The checkbox's wide label (styles.css, `.pick-hit`) the height of the
-     row, and into the padding of the cell, so the box stays where it was */
+     row, and into the padding of the cell, so the box stays where it was;
+     narrower on the right than elsewhere, for the columns to fit the rail */
   .flights-table .pick-hit {
     height: 40px;
     margin-left: -9px;
+    padding-right: 4px;
   }
 }
 
@@ -1757,6 +1807,7 @@ body:has(.mobile-bar) .flights-table thead button {
 .distance-bands strong {
   text-align: right;
   font-family: var(--font-mono);
+  font-weight: 500;
 }
 .stats-body progress {
   appearance: none;
@@ -1776,6 +1827,31 @@ body:has(.mobile-bar) .flights-table thead button {
 .stats-body progress::-moz-progress-bar {
   background: var(--color-accent-blue);
 }
+/* Forced colours paint a transparent border like any other, which
+   underlined both tabs, and drop backgrounds, which were all there is to
+   the bars */
+@media (forced-colors: active) {
+  #stats-rail-tabs [aria-selected="false"] {
+    border-bottom-color: Canvas;
+  }
+  #stats-rail-tabs [aria-selected="true"] {
+    border-bottom-color: Highlight;
+  }
+  .stats-body progress {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+  .stats-body progress::-webkit-progress-bar {
+    background: Canvas;
+  }
+  .stats-body progress::-webkit-progress-value {
+    background: Highlight;
+  }
+  .stats-body progress::-moz-progress-bar {
+    background: Highlight;
+  }
+}
 .stats-metric.stats-aircraft {
   display: grid;
   grid-template-columns: auto 1fr auto;
@@ -1789,7 +1865,4 @@ body:has(.mobile-bar) .flights-table thead button {
 }
 .stats-aircraft progress {
   grid-column: 2/-1;
-}
-.stats-lead-value {
-  color: var(--color-accent-blue);
 }

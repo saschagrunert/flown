@@ -3,7 +3,7 @@
  * it is on, and the layer that code puts into the base map.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import type { StyleSpecification } from "maplibre-gl";
+import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
 import {
   followSatellite,
   SATELLITE_LAYER,
@@ -14,6 +14,7 @@ import {
   SATELLITE_UNAVAILABLE_MESSAGE,
 } from "../../../../flown/frontend/ui/layerVisibility";
 import { withDataLayers } from "../../../../flown/frontend/mapLayers";
+import { followContextLoss } from "../../../../flown/frontend/utils/mapHelpers";
 import { UIToggles } from "../../../../flown/frontend/ui/uiToggles";
 import {
   MAP_LAYERS,
@@ -343,6 +344,34 @@ describe("the satellite imagery", () => {
     expect(map().getLayer(SATELLITE_LAYER)).toBeUndefined();
     app.satelliteVisible = true;
     expect(visibility()).not.toBe("none");
+  });
+
+  it("waits for the style of a map that lost its WebGL context, and follows a switch made meanwhile", async () => {
+    // MapLibre starts an empty style for a source or a layer added during
+    // the loss, and keeps it instead of the one it was to restore
+    followContextLoss(map() as unknown as MapLibreMap);
+    followSatellite(asMapApp(app));
+    await settle();
+    map().addSource.mockClear();
+    map().addLayer.mockClear();
+
+    map().emit("webglcontextlost");
+    app.satelliteVisible = true;
+    map().emit("styledata");
+    expect(map().addSource).not.toHaveBeenCalled();
+    expect(map().addLayer).not.toHaveBeenCalled();
+
+    map().emit("webglcontextrestored");
+    map().emit("style.load");
+    expect(visibility()).not.toBe("none");
+
+    // The style comes back with the imagery as it was at the loss
+    map().emit("webglcontextlost");
+    app.satelliteVisible = false;
+    expect(visibility()).not.toBe("none");
+    map().emit("webglcontextrestored");
+    map().emit("style.load");
+    expect(visibility()).toBe("none");
   });
 
   it("stays below the shading of the relief, whichever comes first", async () => {

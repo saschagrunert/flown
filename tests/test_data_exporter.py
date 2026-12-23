@@ -18,7 +18,6 @@ import pytest
 import flown.data_exporter as exporter_module
 import flown.path_content as path_content_module
 import flown.site_output as site_output_module
-from flown.airports import AirportData
 from flown.data_exporter import (
     ChunkResult,
     ExportResult,
@@ -48,6 +47,7 @@ from flown.path_content import (
     exported_contents,
     is_exportable_path,
 )
+from flown.pipeline import published_airports
 from flown.segment_codec import FORMAT_VERSION
 from flown.site_output import STAGING_PREFIX, SiteOutput, day_start
 from flown.types import PathMetadata, TrackPoint
@@ -124,6 +124,7 @@ class TestYearFile:
                 {
                     "year": 2025,
                     "airport_name": "EDDF - EDDM",
+                    "airport_markers": ("EDDF", "EDDM"),
                     "timestamp": "2025-01-01T10:00:00Z",
                     "end_timestamp": "2025-01-01T10:10:00Z",
                     "aircraft_registration": "D-EXYZ",
@@ -414,13 +415,11 @@ class TestAirportEndpoints:
                     "airport_name": "Home - Aunt Martha",
                     "start_airport": "Home",
                     "end_airport": "Aunt Martha",
+                    "start_point": [50.0, 8.0, 100.0],
                 }
             ]
         )
-        airports = [
-            AirportData(50.0, 8.0, "Home"),
-            AirportData(50.2, 8.2, "Aunt Martha", is_at_path_end=True),
-        ]
+        airports = published_airports(paths, metadata, [0])
         export_all_data(
             paths, metadata, airports, output_dir=str(tmp_path), available_flags=[]
         )

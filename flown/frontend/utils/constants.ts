@@ -92,6 +92,14 @@ export const MAP_MAX_ZOOM = /* @__PURE__ */ (() => MAX_ZOOM - ZOOM_OFFSET)();
 export const MAP_MAX_PITCH = 85;
 
 /**
+ * The ground of the map, a near-black navy: the background of the base style
+ * (withDataLayers) and of what stands in for it, the fog of the sky below,
+ * the halo of the labels over the heat and the edge of an exported picture.
+ * The page paints the same behind the map while it loads (--color-map-bg).
+ */
+export const MAP_BACKGROUND = "#0b111a";
+
+/**
  * The sky above the horizon of a steeply tilted map: the dark of the base
  * style, a shade lighter at the horizon, with the far ground fading into
  * it, so the map ends in a haze rather than an edge against nothing. Since
@@ -102,7 +110,7 @@ export const MAP_MAX_PITCH = 85;
 export const MAP_SKY = {
   "sky-color": "#0b0d12",
   "horizon-color": "#1b202b",
-  "fog-color": "#0e0e0e",
+  "fog-color": MAP_BACKGROUND,
   "sky-horizon-blend": 0.6,
   "horizon-fog-blend": 0.4,
   "fog-ground-blend": 0.75,

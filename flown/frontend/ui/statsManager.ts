@@ -25,7 +25,11 @@ import { logError } from "../utils/logger";
 import { siteData } from "../state/siteData";
 import { airportCode } from "../features/airports";
 import { countryFlagSrc, groupByCountry } from "../features/countries";
-import { FEET_TO_METERS, NAUTICAL_MILES_TO_KM } from "../utils/constants";
+import {
+  CRUISE_ALTITUDE_THRESHOLD_FT,
+  FEET_TO_METERS,
+  NAUTICAL_MILES_TO_KM,
+} from "../utils/constants";
 import { countryDisplayName, formatNumber } from "../utils/formatters";
 import { escapeHtml } from "../utils/escape";
 import { pluralize } from "../utils/htmlGenerators";
@@ -256,10 +260,9 @@ function airportsSection(stats: FilteredStatistics): string {
   if (stats.airport_names.length === 0) return "";
 
   const grouped = groupByCountry(stats.airport_names);
-  let numCountries = 0;
-  for (const code of grouped.keys()) {
-    if (code !== "Other") numCountries += 1;
-  }
+  // Not with airports of no known country among them, which the sentence
+  // would place in the others': the groups below say where each is
+  const numCountries = grouped.has("Other") ? 0 : grouped.size;
 
   return (
     '<section class="stats-section">' +
@@ -389,18 +392,20 @@ function buildInfo(config: MapApp["config"]): string {
 
 /** Distance rows beyond the lead figure */
 function distanceMetrics(stats: FilteredStatistics): Metric[] {
-  const metrics: Metric[] = [];
+  // The average and the longest of one flight are its distance, which the
+  // lead figure says already
+  if (stats.num_paths < 2) return [];
 
-  if (stats.num_paths > 0) {
-    const avgDistanceNm = stats.total_distance_nm / stats.num_paths;
-    metrics.push({
+  const avgDistanceNm = stats.total_distance_nm / stats.num_paths;
+  const metrics: Metric[] = [
+    {
       label: "Average distance per trip",
       value: formatNumber(avgDistanceNm, 1),
       unit: "nm",
       alt: formatNumber(avgDistanceNm * NAUTICAL_MILES_TO_KM, 1),
       altUnit: "km",
-    });
-  }
+    },
+  ];
 
   if (stats.longest_flight_nm && stats.longest_flight_nm > 0) {
     metrics.push({
@@ -418,7 +423,7 @@ function distanceMetrics(stats: FilteredStatistics): Metric[] {
 /**
  * What the cruise figures are measured from: the terrain under the flights,
  * or for a filter with a flight the export has no terrain for, the flight's
- * own airfield (see heightsAboveGround in calculations/panelStats.ts)
+ * own airfield (see heightsAboveGround in calculations/statistics.ts)
  */
 function cruiseReference(stats: FilteredStatistics): string {
   return stats.cruise_height_above_terrain === false ? "above field" : "AGL";
@@ -430,7 +435,11 @@ function speedMetrics(stats: FilteredStatistics): Metric[] {
   const speeds: Array<[string, number | undefined]> = [
     ["Average groundspeed", stats.avg_groundspeed_knots],
     [
-      "Cruise speed (> 1000 ft " + cruiseReference(stats) + ")",
+      "Cruise speed (> " +
+        formatNumber(CRUISE_ALTITUDE_THRESHOLD_FT) +
+        " ft " +
+        cruiseReference(stats) +
+        ")",
       stats.cruise_speed_knots,
     ],
     ["Max groundspeed", stats.max_groundspeed_knots],
@@ -569,9 +578,9 @@ export class StatsManager {
   }
 
   /**
-   * Show again what the airports name, once airports.json came late (its
-   * Retry, see followMissingAirports): nothing the panel follows in the
-   * store changed with it
+   * Show again what the airports and the aircraft name, once airports.json
+   * or metadata.json came late (see followIndexFile in appInitializer.ts):
+   * nothing the panel follows in the store changed with it
    */
   refresh(): void {
     if (this.app.statsPanelVisible && !this.app.flightListVisible) {

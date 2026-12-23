@@ -19,8 +19,8 @@ export function carriesFiles(transfer: DataTransfer | null): boolean {
 /**
  * What a drop carries: its files, or its entries where a folder is among
  * them, which Your flights reads the files out of (filesOf in
- * ui/localFlights.ts). Asked for while the drop is handled, after which
- * the browser lets go of them.
+ * ui/localDrop.ts). Asked for while the drop is handled, after which the
+ * browser lets go of them.
  */
 export function droppedOf(
   transfer: DataTransfer,

@@ -8,8 +8,9 @@
 !/flights/**/*.[kK][mM][lL]
 # The flights the visual snapshots are taken with (scripts/build_visual_site.py)
 !/tests/fixtures/visual/*.[kK][mM][lL]
-# Temp files of an interrupted obfuscation run hold the original dates
-data/**/.*.tmp
+# What an interrupted obfuscation run leaves next to a flight, wherever the
+# flights are: a copy of it that is not meant to be committed
+.*.[kK][mM][lL].*.tmp
 AGENTS.md
 .playwright-mcp
 

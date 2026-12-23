@@ -96,6 +96,7 @@ describe("FilterManager", () => {
     mockApp.dataManager.loadData.mockResolvedValue(allYearsData());
     filterManager = new FilterManager(asMapApp(mockApp));
     toastMock.showToast.mockClear();
+    toastMock.announceStatus.mockClear();
   });
 
   afterEach(() => {
@@ -673,12 +674,23 @@ describe("FilterManager", () => {
       expect([...mockApp.selectedPathIds]).toEqual([3]);
     });
 
-    it("says which year it shows once the switch is applied", async () => {
+    it("says what it shows once the switch is applied", async () => {
       addYearOption("2024");
+      mockApp.dataManager.loadData.mockResolvedValue(year2024Data());
 
       await filterManager.filterByYear("2024");
 
-      expect(toastMock.announceStatus).toHaveBeenCalledWith("Showing 2024");
+      expect(toastMock.announceStatus).toHaveBeenLastCalledWith(
+        "Showing 2024: 1 flight",
+      );
+
+      mockApp.selectedAircraft = "D-ABCD";
+      mockApp.dataManager.loadData.mockResolvedValue(allYearsData());
+      await filterManager.filterByYear("all");
+
+      expect(toastMock.announceStatus).toHaveBeenLastCalledWith(
+        "Showing all years, D-ABCD: 2 flights",
+      );
     });
 
     it("keeps the toast of a failed switch whose Retry is pressed during a replay", async () => {
@@ -883,6 +895,28 @@ describe("FilterManager", () => {
   });
 
   describe("filterByAircraft", () => {
+    it("says what it shows, which only the card on the map did", () => {
+      mockApp.selectedYear = "all";
+      aircraftSelect().add(new Option("D-ABCD", "D-ABCD"));
+      aircraftSelect().value = "D-ABCD";
+      filterManager.filterByAircraft();
+      expect(toastMock.announceStatus.mock.calls).toEqual([
+        ["Showing all years, D-ABCD: 2 flights"],
+      ]);
+
+      aircraftSelect().value = "all";
+      filterManager.filterByAircraft();
+      expect(toastMock.announceStatus).toHaveBeenLastCalledWith(
+        "Showing all years: 3 flights",
+      );
+
+      // Nothing shows before the first flights are there
+      toastMock.announceStatus.mockClear();
+      mockApp.currentData = null;
+      filterManager.filterByAircraft();
+      expect(toastMock.announceStatus).not.toHaveBeenCalled();
+    });
+
     it("updates selected aircraft from dropdown value, in one update", () => {
       const select = aircraftSelect();
       const option = document.createElement("option");

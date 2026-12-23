@@ -35,7 +35,7 @@ from .cache import (
 )
 from .constants import FEET_TO_METERS, ICAO_REGION_PREFIXES
 from .exceptions import AirportDatabaseError
-from .geometry import heading_difference, true_bearing
+from .geometry import heading_difference, planar_km, true_bearing
 from .helpers import (
     CODE_SEPARATOR,
     DATE_PATTERN,
@@ -61,7 +61,8 @@ _ROUTE_SEPARATOR = re.compile(ROUTE_SEPARATOR)
 # Between two codes the spaces may be left out, and a slash separates them
 # too: "EDDF-EDDM", "EDDF->EDDM", "EDDF/EDDM"
 _CODE_SEPARATOR = re.compile(rf"(?<=\b[A-Z]{{4}}){CODE_SEPARATOR}(?=[A-Z]{{4}}\b)")
-_ROUTE_DATE_SUFFIX = re.compile(rf"\s+-\s+{DATE_PATTERN.pattern}\s*$")
+# From the first space of a run only (see helpers.ROUTE_SEPARATOR)
+_ROUTE_DATE_SUFFIX = re.compile(rf"(?<!\s)\s+-\s+{DATE_PATTERN.pattern}\s*$")
 # The words of a name, letters only
 _WORDS = re.compile(r"[^\W\d_]+")
 
@@ -71,6 +72,7 @@ __all__ = [
     "AirportNames",
     "AirportRecord",
     "RunwayEnd",
+    "RunwayLine",
     "airport_icao_code",
     "database_airport_name",
     "database_fingerprint",
@@ -152,7 +154,8 @@ _BEARING_DESIGNATOR = re.compile(r"^([NS])([0-8]?[0-9])([EW])$")
 # A strip for gliders or ultralights, or one named by a compass point (often
 # a water lane), beside a runway with a number (06G next to 06, 12G next to
 # 13, NE next to 02) lines up with it within this, and no track tells the
-# two apart: it is left out, so a landing there keeps the runway's name.
+# two apart where the list places neither, as it seldom does such a strip:
+# it is left out, so a landing there keeps the runway's name.
 # One across the runways stays, as do the strips of a field without others
 _BESIDE_RUNWAY_DEGREES = 10.0
 # The list gives some ends a wrong heading, often the other end's. One
@@ -195,11 +198,27 @@ class AirportRecord(NamedTuple):
     field: bool = True
 
 
+class RunwayLine(NamedTuple):
+    """Where a runway end lies: its threshold, and the true bearing and the
+    metres from there to the other one."""
+
+    lat: float
+    lon: float
+    bearing: float
+    length_m: float
+
+
 class RunwayEnd(NamedTuple):
-    """One end of a runway: its designator ("29", "08L") and true heading."""
+    """One end of a runway: its designator ("29", "08L") and true heading.
+
+    ``line`` tells parallels apart, whose headings do not, and whether a
+    touchdown was on the runway at all. None where the list does not place
+    both thresholds.
+    """
 
     designator: str
     heading: float
+    line: RunwayLine | None = None
 
 
 class _CsvDatabase(NamedTuple):
@@ -498,6 +517,13 @@ def _kept_airport(record: list[Any]) -> AirportRecord:
     )
 
 
+def _kept_runway(end: list[Any]) -> RunwayEnd:
+    designator, heading, line = end
+    if line is not None:
+        line = RunwayLine(*map(float, line))
+    return RunwayEnd(str(designator), float(heading), line)
+
+
 _STORED_AIRPORTS = _StoredRows[dict[str, AirportRecord]](
     "airports",
     lambda airports: {icao: list(record) for icao, record in airports.items()},
@@ -509,8 +535,7 @@ _STORED_RUNWAYS = _StoredRows[dict[str, tuple[RunwayEnd, ...]]](
         ident: [list(end) for end in ends] for ident, ends in runways.items()
     },
     lambda data: {
-        ident: tuple(RunwayEnd(str(name), float(heading)) for name, heading in ends)
-        for ident, ends in data.items()
+        ident: tuple(_kept_runway(end) for end in ends) for ident, ends in data.items()
     },
 )
 
@@ -661,8 +686,10 @@ def _float(text: str | None) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def _threshold_bearing(row: dict[str, str]) -> float | None:
-    """The true bearing from the low end's threshold to the high end's."""
+def _centrelines(
+    row: dict[str, str],
+) -> tuple[RunwayLine, RunwayLine] | None:
+    """The ``RunwayEnd.line`` of the low end and of the high end."""
     coordinates = [
         _float(row.get(key))
         for key in (
@@ -677,7 +704,12 @@ def _threshold_bearing(row: dict[str, str]) -> float | None:
     lat0, lon0, lat1, lon1 = (value or 0.0 for value in coordinates)
     if (lat0, lon0) == (lat1, lon1):
         return None
-    return true_bearing(lat0, lon0, lat1, lon1)
+    bearing = true_bearing(lat0, lon0, lat1, lon1)
+    length_m = planar_km(lat0, lon0, lat1, lon1) * 1000
+    return (
+        RunwayLine(lat0, lon0, bearing, length_m),
+        RunwayLine(lat1, lon1, (bearing + 180) % 360, length_m),
+    )
 
 
 def _listed_heading(
@@ -721,7 +753,8 @@ def _runway_ends(row: dict[str, str]) -> list[RunwayEnd]:
     else:
         return []
     high, high_named = high_end or (None, low_named + 180)
-    bearing = _threshold_bearing(row)
+    low_line, high_line = _centrelines(row) or (None, None)
+    bearing = None if low_line is None else low_line.bearing
     low_heading = _listed_heading(row.get("le_heading_degT"), bearing, low_named)
     high_heading = _listed_heading(
         row.get("he_heading_degT"),
@@ -740,8 +773,19 @@ def _runway_ends(row: dict[str, str]) -> list[RunwayEnd]:
     if high_heading is None:
         high_heading = low_heading + 180 if one_strip else high_named
     return [
-        RunwayEnd(designator, heading % 360)
-        for designator, heading in ((low, low_heading), (high, high_heading))
+        RunwayEnd(
+            designator,
+            heading % 360,
+            # Thresholds the heading disagrees with are wrong
+            line
+            if line is not None
+            and heading_difference(heading, line.bearing) <= _THRESHOLDS_MAX_OFF_DEGREES
+            else None,
+        )
+        for designator, heading, line in (
+            (low, low_heading, low_line),
+            (high, high_heading, high_line),
+        )
         if designator is not None
     ]
 

@@ -28,6 +28,8 @@ CACHE_DIR ?= $(or $(FLOWN_CACHE_DIR),$(HOME)/.cache/flown)
 # Absolute for the bind mount: a relative one names a volume of the runtime
 # instead. Not with abspath, which splits a path with spaces.
 CACHE_MOUNT = $(if $(filter /%,$(CACHE_DIR)),$(CACHE_DIR),$(CURDIR)/$(CACHE_DIR))
+# More options for the generator, such as "--private --trim-ends 300"
+FLOWN_ARGS ?=
 HOST_BIND ?= 127.0.0.1
 PORT ?= 8000
 IMAGE_NAME := flown
@@ -83,6 +85,7 @@ help: ## Show available targets and variables
 	@echo "  INPUT_DIR=$(INPUT_DIR)"
 	@echo "  OUTPUT_DIR=$(OUTPUT_DIR)"
 	@echo "  CACHE_DIR=$(CACHE_DIR)"
+	@echo '  FLOWN_ARGS=$(FLOWN_ARGS)'
 	@echo "  HOST_BIND=$(HOST_BIND)"
 	@echo "  PORT=$(PORT)"
 	@echo "  LINT_BASE=$(LINT_BASE)"
@@ -131,7 +134,7 @@ build: require-runtime ## Build the image and generate OUTPUT_DIR from INPUT_DIR
 	  -v "$(abspath $(INPUT_DIR)):$(INPUT_MOUNT):$(MOUNT_RO)" \
 	  -v "$(abspath $(OUTPUT_DIR)):$(OUTPUT_MOUNT):$(MOUNT_RW)" \
 	  -v "$(CACHE_MOUNT):/cache:$(MOUNT_CACHE)" \
-	  $(IMAGE_NAME) "$(INPUT_MOUNT)" --output-dir "$(OUTPUT_MOUNT)"
+	  $(IMAGE_NAME) "$(INPUT_MOUNT)" --output-dir "$(OUTPUT_MOUNT)" $(FLOWN_ARGS)
 
 serve: require-runtime ## Serve OUTPUT_DIR on http://HOST_BIND:PORT (run 'make build' first)
 	@test -f "$(OUTPUT_DIR)/index.html" || { \
@@ -215,26 +218,66 @@ hooks: ## Install the pre-push hook that refuses to push KML files with real dat
 	@if command -v pre-commit >/dev/null 2>&1; then pre-commit install; else \
 	  echo "warning: pre-commit is not installed, skipping its hooks (see CONTRIBUTING.md)" >&2; fi
 
-# Every check of the CI lint job. The file checks are the fixers of the
-# pre-commit hooks, which fix what they find (as the hooks do) and fail
-# naming the file, over every tracked text file but the flights of data/ and
-# INPUT_DIR. The commits of the branch that main (LINT_BASE) does not have
-# are checked one by one with their messages, as the pre-push hook and CI
-# check them (scripts/pre_push.py --range).
+# Every check of the CI lint job, each a target of its own: make ends a
+# recipe at the first command that fails, and -k only goes on to the next
+# target, so this way one failure hides no other, as in CI. The real flight
+# dates come first, as nothing else here is as bad to miss, and the checks
+# that need the network last. One at a time even under `make -j`: the fixers
+# of lint-files write the files the other checks read.
+LINT_CHECKS := lint-dates lint-commits lint-ruff lint-ruff-format lint-mypy \
+  lint-typecheck lint-typecheck-tests lint-eslint lint-knip lint-prettier \
+  lint-zizmor lint-files lint-typos lint-lock lint-pins
+.PHONY: $(LINT_CHECKS)
+
+# The commits of the branch that main (LINT_BASE) does not have are checked
+# one by one with their messages, as the pre-push hook and CI check them
+# (scripts/pre_push.py --range).
 LINT_BASE ?= origin/main
 
-lint: ## Run the linters, formatters (check only), type checkers, file checks and typos of the CI lint job
-	$(UV) lock --check
-	python scripts/check_pins.py --online
+lint: ## Run the linters, formatters (check only), type checkers, file checks and typos of the CI lint job, every one even when another fails
+	@$(MAKE) --no-print-directory -k -j1 $(LINT_CHECKS)
+
+lint-dates:
+	@status=0; set -x; \
+	  python -m flown.obfuscate data --check || status=1; \
+	  test "$(INPUT_DIR)" = data || python -m flown.obfuscate "$(INPUT_DIR)" --check || status=1; \
+	  python -m flown.obfuscate tests/fixtures/visual --check || status=1; \
+	  exit $$status
+
+lint-commits:
+	python scripts/pre_push.py --range "$(LINT_BASE)" HEAD
+
+lint-ruff:
 	ruff check .
+
+lint-ruff-format:
 	ruff format --check .
+
+lint-mypy:
 	mypy .
+
+lint-typecheck:
 	npm run typecheck
+
+lint-typecheck-tests:
 	npm run typecheck:tests
+
+lint-eslint:
 	npm run lint
+
+lint-knip:
 	npm run lint:unused
+
+lint-prettier:
 	npm run format:check
+
+lint-zizmor:
 	zizmor --min-severity medium .github
+
+# The fixers of the pre-commit hooks, which fix what they find (as the hooks
+# do) and fail naming the file, over every tracked text file but the flights
+# of data/ and INPUT_DIR
+lint-files:
 	@files=$$(mktemp) || exit 1; status=0; \
 	  git grep -Izl -e '' -- ':(exclude)data/' ':(exclude,glob,icase)**/*.km[lz]' > "$$files" || status=1; \
 	  xargs -0 end-of-file-fixer < "$$files" || status=1; \
@@ -243,11 +286,15 @@ lint: ## Run the linters, formatters (check only), type checkers, file checks an
 	  git ls-files -z -- '*.toml' | xargs -0 check-toml || status=1; \
 	  git ls-files -z -- '*.yml' '*.yaml' | xargs -0 check-yaml || status=1; \
 	  rm -f "$$files"; exit $$status
-	python -m flown.obfuscate data --check
-	test "$(INPUT_DIR)" = data || python -m flown.obfuscate "$(INPUT_DIR)" --check
-	python -m flown.obfuscate tests/fixtures/visual --check
-	python scripts/pre_push.py --range "$(LINT_BASE)" HEAD
+
+lint-typos:
 	typos
+
+lint-lock:
+	$(UV) lock --check
+
+lint-pins:
+	python scripts/check_pins.py --online
 
 format: ## Run formatters
 	ruff format .

@@ -29,12 +29,23 @@ export function isValidYear(year: string): boolean {
 }
 
 /**
- * How long a data file may take to load. The largest year file is a few MB,
- * so this leaves room for a slow connection; a request that neither loads
- * nor errors within it (a stalled connection) is aborted, so the year can be
- * requested again instead of staying in flight forever.
+ * How long a year file may take to answer, which on a slow line includes
+ * its turn behind the other files, and to load where the browser cannot
+ * say what of it has arrived. A request that neither loads nor errors (a
+ * stalled connection) is aborted, so the year can be requested again
+ * instead of staying in flight forever.
  */
 const LOAD_TIMEOUT_MS = 120_000;
+
+/**
+ * How long a year file that is arriving may go without a chunk. The largest
+ * is a few MB: a limit on the whole of it aborted one that came in steadily
+ * on a slow line, and every Retry again at the same point.
+ */
+const LOAD_IDLE_MS = 60_000;
+
+/** How long an index file, of a few KB, may take, headers and body */
+const INDEX_TIMEOUT_MS = 15_000;
 
 /**
  * The body of a response, counted as it passes through.
@@ -54,19 +65,22 @@ const LOAD_TIMEOUT_MS = 120_000;
  * network, nothing buffers for a slower branch, and an abort or a broken
  * connection errors the one pipe from end to end.
  * @param body - Body stream of the response
+ * @param onChunk - Called on every chunk
  * @param onProgress - Called with the running total after every chunk
  * @returns A stream of the same bytes
  */
 function countBytes(
   body: ReadableStream<Uint8Array>,
-  onProgress: (loadedBytes: number) => void,
+  onChunk: () => void,
+  onProgress: ((loadedBytes: number) => void) | undefined,
 ): ReadableStream<Uint8Array> {
   let loadedBytes = 0;
-  let report: typeof onProgress | null = onProgress;
+  let report = onProgress;
   return body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
         controller.enqueue(chunk);
+        onChunk();
         loadedBytes += chunk.byteLength;
         // A throw in here would error the stream, and with it fail the
         // download of a file that is arriving fine. Whoever listens is
@@ -74,7 +88,7 @@ function countBytes(
         try {
           report?.(loadedBytes);
         } catch (error) {
-          report = null;
+          report = undefined;
           logError("Progress callback failed:", error);
         }
       },
@@ -87,28 +101,42 @@ function countBytes(
  * @param url - URL to load
  * @param options - Timeout and progress callback, see FetchJsonOptions
  * @param read - Reads the body off the response, which may be a counted one
+ * @param idleMs - How long the body may go without a chunk, from its
+ *   headers on; without it the timeout spans the body as well
  * @returns What `read` made of the body
  */
 async function fetchBody<T>(
   url: string,
-  options: FetchJsonOptions,
+  { timeoutMs, onProgress }: FetchJsonOptions,
   read: (response: Response) => Promise<T>,
+  idleMs?: number,
 ): Promise<T> {
-  const { timeoutMs = LOAD_TIMEOUT_MS, onProgress } = options;
   const controller = new AbortController();
-  // The timer spans the body as well: a response whose headers arrived can
-  // still stall halfway through a year file
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const abort = (): void => controller.abort();
+  // Not only until the headers: a response can still stall halfway through
+  let timer = setTimeout(abort, timeoutMs);
   try {
     const response = await fetch(url, { signal: controller.signal });
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
-    // Counting is paid for only when somebody asked for the count
-    if (!onProgress || !response.body || !("TransformStream" in globalThis)) {
+    // The body goes through a stream only for who asked about its chunks
+    if (
+      (!idleMs && !onProgress) ||
+      !response.body ||
+      !("TransformStream" in globalThis)
+    ) {
       return await read(response);
     }
-    return await read(new Response(countBytes(response.body, onProgress)));
+    const arriving = (): void => {
+      if (!idleMs) return;
+      clearTimeout(timer);
+      timer = setTimeout(abort, idleMs);
+    };
+    arriving();
+    return await read(
+      new Response(countBytes(response.body, arriving, onProgress)),
+    );
   } catch (error) {
     const reason = controller.signal.aborted
       ? "Timed out loading"
@@ -122,7 +150,7 @@ async function fetchBody<T>(
 }
 
 /**
- * Fetch and parse a JSON file of the site
+ * Fetch and parse an index file of the site
  * @param url - URL to load
  * @param options - Timeout and progress callback, see FetchJsonOptions
  * @returns The parsed contents
@@ -131,7 +159,11 @@ export function fetchJson(
   url: string,
   options: FetchJsonOptions = {},
 ): Promise<unknown> {
-  return fetchBody(url, options, (response) => response.json());
+  return fetchBody(
+    url,
+    { timeoutMs: INDEX_TIMEOUT_MS, ...options },
+    (response) => response.json(),
+  );
 }
 
 /**
@@ -146,7 +178,12 @@ export function fetchBytes(
   url: string,
   options: FetchJsonOptions = {},
 ): Promise<ArrayBuffer> {
-  return fetchBody(url, options, (response) => response.arrayBuffer());
+  return fetchBody(
+    url,
+    { timeoutMs: LOAD_TIMEOUT_MS, ...options },
+    (response) => response.arrayBuffer(),
+    LOAD_IDLE_MS,
+  );
 }
 
 /** What build.js names the bundle of ./yearWorker, next to this one */
@@ -533,9 +570,11 @@ export class DataLoader {
    * came up with the first year file, which is asked for once the index
    * of years is in: on a slow line the page was an empty map for a second
    * and more before it, with a legend and a filter that said nothing of
-   * a load.
+   * a load. Not one the page does not wait for (`quiet`): the indicator
+   * stood over flights that were drawn already, and said they were loading.
    */
-  private async indexing<T>(request: Promise<T>): Promise<T> {
+  private async indexing<T>(request: Promise<T>, quiet: boolean): Promise<T> {
+    if (quiet) return request;
     this.loadingDepth++;
     this.report();
     try {
@@ -680,8 +719,8 @@ export class DataLoader {
       // The rejection is met where it is awaited, below.
       const decoder = this.getDecoder();
       decoder.catch(() => {});
-      // The template preloads the latest year, so this request is usually
-      // answered by one that is already under way, which is why the file is
+      // The page preloads the year it opens on (yearPreload.ts), so this
+      // request is usually answered by one that is already under way, which is why the file is
       // fetched here and not by the worker: a preload serves the page that
       // made it. Bytes are counted only for a file whose size is known:
       // without it no bar is drawn. A preload (`early`) starts before the
@@ -770,7 +809,8 @@ export class DataLoader {
     // indicator draws once per frame, so it shows the last of them.
     this.report();
     try {
-      const metadata = await this.loadMetadata();
+      // On the indicator with the load, for as long as anybody waits for it
+      const metadata = await this.loadMetadata(true);
       if (signal.aborted) return null;
       if (!metadata || !metadata.available_years) {
         logError("No metadata or available years found");
@@ -815,17 +855,18 @@ export class DataLoader {
   /**
    * Load airports data, published in state/siteData.ts, which is where the
    * code that needs it without a loader at hand reads it from
+   * @param quiet - Keep it off the indicator, see indexing
    * @returns Array of airport objects, null when it could not be loaded
    *   (asked for again on the next call)
    */
-  async loadAirports(): Promise<Airport[] | null> {
+  async loadAirports(quiet = false): Promise<Airport[] | null> {
     try {
       if (!siteData.airports) {
         this.airportsRequest ??= this.fetchJson(
           this.dataDir + "/airports.json",
         ).then((json) => checked(json, isAirports, "airports.json"));
         siteData.airports = (
-          await this.indexing(this.airportsRequest)
+          await this.indexing(this.airportsRequest, quiet)
         ).airports;
       }
       return siteData.airports;
@@ -839,15 +880,16 @@ export class DataLoader {
 
   /**
    * Load metadata, published in state/siteData.ts like the airports
+   * @param quiet - Keep it off the indicator, see indexing
    * @returns Metadata object or null on error
    */
-  async loadMetadata(): Promise<Metadata | null> {
+  async loadMetadata(quiet = false): Promise<Metadata | null> {
     try {
       if (!siteData.metadata) {
         this.metadataRequest ??= this.fetchJson(
           this.dataDir + "/metadata.json",
         ).then((json) => checked(json, isMetadata, "metadata.json"));
-        const metadata = await this.indexing(this.metadataRequest);
+        const metadata = await this.indexing(this.metadataRequest, quiet);
         // Callers that shared the request are told once
         if (!siteData.metadata) {
           siteData.metadata = metadata;

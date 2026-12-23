@@ -7,7 +7,7 @@
 # uv, which installs the Python dependencies from uv.lock below. Only its
 # binary is used, mounted into the step that runs it, so it never becomes a
 # layer of the image. The same release as CI (scripts/check_pins.py).
-FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
 # Stage 1: build the JavaScript bundles
 FROM docker.io/library/node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS js-builder
@@ -25,8 +25,9 @@ WORKDIR /build
 # npm ci would refuse the edited package.json; npm install takes every
 # version and integrity hash from the unchanged package-lock.json and
 # --no-save leaves it as it is. A package build.js starts to import without
-# being listed here fails the image build, not the site.
-COPY package.json package-lock.json ./
+# being listed here fails the image build, not the site. .npmrc has npm refuse
+# an install script that allowScripts in package.json does not list.
+COPY package.json package-lock.json .npmrc ./
 RUN node -e ' \
       const fs = require("node:fs"); \
       const manifest = JSON.parse(fs.readFileSync("package.json", "utf8")); \
@@ -50,7 +51,7 @@ RUN npm run build
 # Stage 2: the Python package without the TypeScript sources. A stage of its
 # own so the sources never become a layer of the image; they are dropped here
 # rather than in .dockerignore, which would hide them from the build as well.
-FROM docker.io/library/python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS package
+FROM docker.io/library/python:3.14.11-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS package
 COPY flown/ /package/flown/
 RUN rm -rf /package/flown/frontend
 
@@ -60,7 +61,7 @@ RUN rm -rf /package/flown/frontend
 # pyproject.toml that leaves them as they were (a ruff or mypy setting)
 # writes the same file. --locked fails the build when uv.lock no longer
 # matches pyproject.toml instead of resolving again.
-FROM docker.io/library/python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS requirements
+FROM docker.io/library/python:3.14.11-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS requirements
 WORKDIR /build
 COPY pyproject.toml uv.lock ./
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
@@ -69,7 +70,7 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
       --quiet --output-file requirements.txt
 
 # Stage 4: Python runtime
-FROM docker.io/library/python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
+FROM docker.io/library/python:3.14.11-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1

@@ -17,7 +17,7 @@ import type {
   MapMouseEvent,
   Point,
 } from "maplibre-gl";
-import { Point as PointClass, Popup } from "../utils/maplibre";
+import { Popup } from "../utils/maplibre";
 import type { MapApp } from "../mapApp";
 import type {
   PathHit,
@@ -28,10 +28,12 @@ import type {
 import { isTouchDevice } from "../utils/device";
 import { frameCoalescer } from "../utils/frameCoalescer";
 import { PICK_INTENT_MS } from "../utils/constants";
+import { DEGREES_TO_RADIANS, focalLengthPx } from "../utils/geometry";
 import {
   closeWhenBehindGlobe,
   isInMarker,
   isOnMarker,
+  mapSize,
   toLngLat,
   unwrapLng,
   type LatLon,
@@ -51,6 +53,15 @@ const SEGMENT_DETAILS_CLASS = "segment-details";
 const HIT_PADDING_PX = 5;
 const TOUCH_HIT_PADDING_PX = 12;
 
+/**
+ * How much further above and below the pointer the map is asked for ribbons
+ * over the relief, in pixels. Its query leaves the relief out (see
+ * ui/ribbonPick.ts), so it finds a ribbon off by as much as the ground under
+ * it is higher or lower than the ground at the pointer; how near they are is
+ * told after. Hardly any further to the sides (see plumbSlant).
+ */
+const RELIEF_QUERY_PADDING_PX = 32;
+
 /** Distance of the tooltip from the pointer, in pixels */
 const TOOLTIP_OFFSET_PX = 10;
 
@@ -60,6 +71,16 @@ export interface HoverRun {
   start: number;
   end: number;
   pathId: number;
+}
+
+/** How near a point of the map is to a ribbon of the 3D view as it is drawn */
+export interface NearRibbon {
+  /** In pixels, 0 on it */
+  distance: number;
+  /** How far in front of the camera it is there, in pixels */
+  depth: number;
+  /** The place on the ground under the part of it nearest to the point */
+  at: LngLatTuple;
 }
 
 /** What the features of one layer stand for */
@@ -74,12 +95,16 @@ export interface RunsOnLayer {
   /** A selection's layer, which is on top: it wins a tie */
   selected: boolean;
   /**
-   * Ribbons of the 3D view, drawn above their ground: how many pixels up
-   * the screen the feature with `properties` is drawn (see liftOffsetPx);
-   * null for lines
+   * Ribbons of the 3D view, drawn above their ground: how near `point` is
+   * to the ribbon of `feature`, in the copy of the world of the longitude
+   * `pointerLng` (see ui/ribbonPick.ts); null for lines
    */
-  lift:
-    | ((map: MapLibreMap, properties: Partial<PathRunProperties>) => number)
+  ribbon:
+    | ((
+        feature: MapGeoJSONFeature,
+        point: Point,
+        pointerLng: number,
+      ) => NearRibbon | null)
     | null;
   /**
    * The only paths the layer shows, null for every one: a selection in
@@ -149,7 +174,7 @@ function nearPointer(latLon: LatLon, pointerLng: number): LngLatTuple {
  * that is the one drawn under the pointer, which near the antimeridian need
  * not be the copy the pointer itself is in.
  */
-function pixelDistance(
+export function pixelDistance(
   map: MapLibreMap,
   point: Point,
   pointerLng: number,
@@ -168,10 +193,12 @@ function pixelDistance(
   return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
 }
 
+/** How near a flight is to the pointer: a line has no depth */
+type Nearness = Pick<NearRibbon, "distance" | "depth">;
+
 /** A flight under the pointer, and how far from it in pixels */
-interface Candidate {
+interface Candidate extends Nearness {
   hit: PathHit;
-  distance: number;
   selected: boolean;
 }
 
@@ -392,15 +419,20 @@ export class PathHover {
     if (layers.size === 0) return { result: null, found: false };
     const nothing: PathHitResult = stale ? "stale" : null;
 
-    const pad = isTouchDevice() ? TOUCH_HIT_PADDING_PX : HIT_PADDING_PX;
+    const reach = isTouchDevice() ? TOUCH_HIT_PADDING_PX : HIT_PADDING_PX;
+    const wide =
+      map.getTerrain() !== null &&
+      [...layers.values()].some((drawn) => drawn.ribbon);
+    const rise = wide ? RELIEF_QUERY_PADDING_PX : 0;
+    const padY = reach + rise;
+    const padX = reach + Math.ceil(rise * Math.min(1, plumbSlant(map, point)));
     const features = map.queryRenderedFeatures(
       [
-        [point.x - pad, point.y - pad],
-        [point.x + pad, point.y + pad],
+        [point.x - padX, point.y - padY],
+        [point.x + padX, point.y + padY],
       ],
       { layers: [...layers.keys()] },
     );
-    if (features.length === 0) return { result: nothing, found: false };
 
     // World copies are drawn, and a point in one of them is 360 degrees
     // away from the segments, which would all be equally far. Both the
@@ -409,11 +441,15 @@ export class PathHover {
     // world nearest to it (see findNearestSegment and pixelDistance).
     const pointer = map.unproject(point);
     const seen = new Set<HoverRun>();
+    let found = false;
     let outdated = false;
     let best: Candidate | null = null;
     for (const feature of features) {
       const drawn = layers.get(feature.layer.id);
       if (!drawn) continue;
+      const ribbon = drawn.ribbon?.(feature, point, pointer.lng);
+      if (drawn.ribbon && !(ribbon && ribbon.distance <= reach)) continue;
+      found = true;
       const run = runOf(feature, drawn);
       if (run === "outdated") {
         outdated = true;
@@ -426,67 +462,66 @@ export class PathHover {
       if (!run || seen.has(run) || drawn.only?.has(run.pathId) === false) {
         continue;
       }
+      if (ribbon) {
+        // Every piece of a run is a feature of its own, at its own height
+        const { selected } = drawn;
+        if (isBetter({ ...ribbon, selected }, best)) {
+          best = onRibbon(drawn, run, ribbon) ?? best;
+        }
+        continue;
+      }
       seen.add(run);
-      const candidate = this.nearest(map, point, pointer, feature, drawn, run);
-      if (candidate && isBetter(candidate, best)) best = candidate;
+      const candidate = this.nearest(map, point, pointer, drawn, run);
+      // The 3D view zoomed in close draws lines, asked for as far around
+      if (!candidate || (wide && candidate.distance > reach)) continue;
+      if (isBetter(candidate, best)) best = candidate;
     }
     return {
       result: best?.hit ?? (outdated ? "stale" : nothing),
-      found: true,
+      found,
     };
   }
 
-  /** The segment of `run` nearest to the pointer at `point`, if any */
+  /** The segment of the line `run` nearest to the pointer at `point`, if any */
   private nearest(
     map: MapLibreMap,
     point: Point,
     pointer: LngLat,
-    feature: MapGeoJSONFeature,
     drawn: RunsOnLayer,
     run: HoverRun,
   ): Candidate | null {
-    // A ribbon is drawn above the ground it stands on: the pointer is
-    // taken down by as much before the segment and the distance to it
-    // are looked for (see ribbonLiftPx in ui/pathRibbons.ts). Over the
-    // relief that ground is raised too, but `project` and `unproject`
-    // meet the relief themselves, of the level of the map's zoom, as the
-    // ribbon's own height is taken.
-    const properties = feature.properties as Partial<PathRunProperties>;
-    const liftOf = properties.h === undefined ? undefined : drawn.lift;
-    const ribbon = liftOf !== undefined;
-    const lift = liftOf ? liftOf(map, properties) : 0;
-    const ground = lift ? map.unproject([point.x, point.y + lift]) : pointer;
     // A line is drawn along its flight's curve, and its points belong to
     // the segment they lie on (see calculations/curves.ts); only the
     // flight under the pointer is smoothed for it
-    const flight = ribbon ? null : flightCurves(drawn.segments, run.pathId);
+    const flight = flightCurves(drawn.segments, run.pathId);
     const onCurve =
       flight &&
       findNearestOnCurve(
         flight.curves,
         run.start - flight.from,
         run.end - flight.from,
-        ground.lat,
-        ground.lng,
+        pointer.lat,
+        pointer.lng,
       );
     const segment =
       flight && onCurve
         ? drawn.segments[onCurve.index + flight.from]
         : findNearestSegment(
             drawn.segments.slice(run.start, run.end),
-            ground.lat,
-            ground.lng,
+            pointer.lat,
+            pointer.lng,
           );
     if (!segment) return null;
     const distance = pixelDistance(
       map,
-      new PointClass(point.x, point.y + lift),
+      point,
       pointer.lng,
       onCurve?.piece ?? segment.coords,
     );
     return {
       hit: { pathId: run.pathId, segment },
       distance,
+      depth: 0,
       selected: drawn.selected,
     };
   }
@@ -603,6 +638,31 @@ export class PathHover {
 }
 
 /**
+ * How many pixels to the side of the map a plumb line at `point` leads for
+ * each pixel up it. All of them run through the point right under the
+ * camera, below the middle of a tilted map, so near the middle they stand
+ * nearly upright on the screen. What the relief raises or lowers moves along
+ * its own, and the map is asked no further to the sides than that: around a
+ * busy field a square box brought back thousands of pieces for every move of
+ * the pointer, three times what this one does, and most of the time of a
+ * look went into them.
+ */
+function plumbSlant(map: MapLibreMap, point: Point): number {
+  const { width, height } = mapSize(map);
+  const { top = 0, right = 0, bottom = 0, left = 0 } = map.getPadding();
+  const fov = map.getVerticalFieldOfView() * DEGREES_TO_RADIANS;
+  const pitch = map.getPitch() * DEGREES_TO_RADIANS;
+  const across = point.x - (width + left - right) / 2;
+  const down =
+    (height + top - bottom) / 2 +
+    focalLengthPx(height, fov) * Math.tan(pitch) -
+    point.y;
+  // Right under the camera the map is seen from straight above, and nothing
+  // moves whichever way: a pixel at least, for no division of 0 by 0
+  return Math.abs(across) / Math.max(1, Math.abs(down));
+}
+
+/**
  * The run a feature stands for, if any. Tiles cut from the data before the
  * last `setData` still answer for a while, with indices into a table that
  * is gone: "outdated".
@@ -616,14 +676,48 @@ function runOf(
   return r === undefined ? null : (drawn.table.runs[r] ?? null);
 }
 
+/** The segment of `run` that `ribbon`, a piece of it, is drawn for */
+function onRibbon(
+  drawn: RunsOnLayer,
+  run: HoverRun,
+  { distance, depth, at: [lng, lat] }: NearRibbon,
+): Candidate | null {
+  const segment = findNearestSegment(
+    drawn.segments.slice(run.start, run.end),
+    lat,
+    lng,
+  );
+  if (!segment) return null;
+  return {
+    hit: { pathId: run.pathId, segment },
+    distance,
+    depth,
+    selected: drawn.selected,
+  };
+}
+
 /**
- * Whether `candidate` is nearer than `best`, or as near and on a
- * selection's layer where `best` is not: the selection is drawn on top
+ * Whether `a` is nearer to the pointer than `b`, or as near and in front of
+ * it: of the ribbons the pointer is on, the nearest to the camera is seen
  */
-function isBetter(candidate: Candidate, best: Candidate | null): boolean {
-  const distance = best?.distance ?? Infinity;
+export function isNearer(a: Nearness, b: Nearness | null): boolean {
   return (
-    candidate.distance < distance ||
-    (candidate.distance === distance && candidate.selected && !best?.selected)
+    !b ||
+    a.distance < b.distance ||
+    (a.distance === b.distance && a.depth < b.depth)
+  );
+}
+
+/**
+ * Whether `candidate` is nearer than `best` (isNearer), or just as near and
+ * on a selection's layer where `best` is not: the selection is drawn on top
+ */
+function isBetter(
+  candidate: Omit<Candidate, "hit">,
+  best: Candidate | null,
+): boolean {
+  return (
+    isNearer(candidate, best) ||
+    (!isNearer(best!, candidate) && candidate.selected && !best!.selected)
   );
 }

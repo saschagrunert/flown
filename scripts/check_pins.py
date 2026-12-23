@@ -2,20 +2,28 @@
 """Check what has to agree across files and that no one tool checks: that
 uv.lock pins what build-system.requires asks for, that no
 exclude-newer-package entry of pyproject.toml has fallen behind the cutoff
-of exclude-newer, that CI and the container image run the same uv, that the
-Playwright image is pinned by digest and matches the pinned library (the
-workflow and the commands the documentation quotes read it from one file),
-that the package version is the same on both sides of the project, that
-every file that names the Python or Node.js version names the same one, and
-that the gitleaks image of CI is the release of the pre-commit hook.
+of exclude-newer, that CI and the container image run the same uv, that this
+uv can install the Python of .python-version, that the Playwright image is
+pinned by digest and matches the pinned library (the workflow and the
+commands the documentation quotes read it from one file), that the package
+version is the same on both sides of the project, that every file that names
+the Python or Node.js version names the same one, and that the gitleaks
+image of CI is the release of the pre-commit hook.
 
 With --online it also asks the registries whether the digest of each of the
 two images, and of the uv image of the Dockerfile, is still the one of its
 tag, which a tag edited by hand alone leaves behind: docker pulls by the
 digest, whatever the tag next to it says.
-A registry that cannot be reached is a warning, not a failure. --fix writes
-the tag the library and the hook ask for into the two image files, with the
-digest the registry gives for it, then checks as --online does.
+A registry that cannot be reached is a warning, not a failure.
+
+An exclude-newer-package entry the cutoff of exclude-newer has passed is a
+warning too: it goes stale with the calendar, not with a commit, and as an
+error it would block every merge and deployment from one day to the next.
+--strict-dates makes it an error, for the weekly run, which gates neither.
+
+--fix writes the tag the library and the hook ask for into the two image
+files, with the digest the registry gives for it, then checks as --online
+does.
 --uv-requirement prints the uv release of the composite action (or of a copy
 of it) as a requirement, for the security job to audit, and checks nothing.
 
@@ -41,7 +49,10 @@ import argparse
 import functools
 import http.client
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 import tomllib
 import urllib.error
@@ -58,6 +69,12 @@ ROOT = Path(__file__).resolve().parent.parent
 # The dependency group of pyproject.toml that has uv.lock pin
 # build-system.requires
 BUILD_GROUP = "build"
+# What to do about an exclude-newer-package entry the cutoff has passed
+PASSED_ENTRY_HINT = (
+    "Remove the exclude-newer-package entries of pyproject.toml that the "
+    "cutoff has passed, with their comment, then run `uv lock`, which "
+    "keeps every pin (`make lock` would move every package as well)."
+)
 # The composite action that installs uv in CI, and the release it installs:
 # the version input of its setup-uv step, up to the next step, quoted or not
 # (YAML reads a bare 0.13.0 as a string too)
@@ -119,6 +136,8 @@ MANIFEST_TYPES = ", ".join(
 )
 # How long a registry gets to answer, in seconds
 REGISTRY_TIMEOUT = 15
+# How long uv gets to say what it is and what it can install, in seconds
+UV_TIMEOUT = 30
 # The challenge of a registry that wants an anonymous token first (ghcr.io,
 # Docker Hub): Bearer realm="...",service="...",scope="..."
 BEARER_CHALLENGE = re.compile(r'(\w+)="([^"]*)"')
@@ -135,10 +154,10 @@ GITLEAKS_HOOK = re.compile(
     r"[ \t]*rev:[ \t]*(\S+)(?:[ \t]*#[ \t]*frozen:[ \t]*(\S+))?",
     re.MULTILINE,
 )
-# An exact release of Node.js, as .nvmrc names it
+# An exact release, as .python-version and .nvmrc name one
 EXACT_RELEASE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 # A base image of the Dockerfile and the version of its tag, the part before
-# the first hyphen: python of "FROM docker.io/library/python:3.14-slim@...",
+# the first hyphen: python of "FROM docker.io/library/python:3.14.11-slim@...",
 # also after options such as "FROM --platform=$BUILDPLATFORM"
 DOCKER_BASE_IMAGE = re.compile(
     r"^FROM\s+(?:--\S+\s+)*(?:\S+/)?(python|node):([0-9][0-9.]*)", re.MULTILINE
@@ -370,8 +389,12 @@ def _as_text(value: object) -> str | None:
 
 def exclude_newer_mismatches(
     pyproject: dict[str, Any], now: datetime | None = None
-) -> list[str]:
+) -> tuple[list[str], list[str]]:
     """Check that every exclude-newer-package entry still lets a release in.
+
+    Returns the values that cannot be read, and the entries the cutoff has
+    passed. The two apart, as the second depends on the day it is asked and
+    fails the check with --strict-dates alone.
 
     An entry with a date lets its package take a release younger than the
     cutoff of exclude-newer, such as a security fix that cannot wait for it.
@@ -384,15 +407,17 @@ def exclude_newer_mismatches(
     uv = pyproject.get("tool", {}).get("uv", {})
     entries = uv.get("exclude-newer-package", {})
     if not entries or "exclude-newer" not in uv:
-        return []
+        return [], []
     now = now or datetime.now(UTC)
     # A value written as a TOML date rather than a string reads as one
     window = _as_text(uv["exclude-newer"])
     cutoff = parse_cutoff(window, now) if window is not None else None
     if cutoff is None:
         setting = uv["exclude-newer"]
-        return [f'pyproject.toml: [tool.uv] exclude-newer "{setting}" cannot be read']
-    problems = []
+        return [
+            f'pyproject.toml: [tool.uv] exclude-newer "{setting}" cannot be read'
+        ], []
+    unreadable, passed = [], []
     for name, entry in entries.items():
         value = _as_text(entry)
         # false and the like take a package out of the cutoff; no date to pass
@@ -400,18 +425,32 @@ def exclude_newer_mismatches(
             continue
         moment = parse_cutoff(value, now)
         if moment is None:
-            problems.append(
+            unreadable.append(
                 f'pyproject.toml: exclude-newer-package "{name} = {value}" '
                 "cannot be read"
             )
         elif moment < cutoff:
-            problems.append(
+            passed.append(
                 f"pyproject.toml: exclude-newer-package holds {name} at {value}, "
                 f'which the cutoff of exclude-newer ("{window}", now '
                 f"{cutoff:%Y-%m-%d %H:%M} UTC) has passed: it keeps every newer "
                 f"release of {name} out"
             )
-    return problems
+    return unreadable, passed
+
+
+def cutoff_problems_or_warn(pyproject: dict[str, Any], strict: bool) -> list[str]:
+    """What exclude_newer_mismatches finds that fails the check: the entries
+    the cutoff has passed only when ``strict``, else they are printed as
+    warnings, with what to do about them."""
+    unreadable, passed = exclude_newer_mismatches(pyproject)
+    if strict:
+        return unreadable + passed
+    for entry in passed:
+        print(f"warning: {entry}", file=sys.stderr)
+    if passed:
+        print(PASSED_ENTRY_HINT, file=sys.stderr)
+    return unreadable
 
 
 def toolchain_mismatches(pyproject: dict[str, Any]) -> list[str]:
@@ -423,10 +462,11 @@ def toolchain_mismatches(pyproject: dict[str, Any]) -> list[str]:
     of one of them alone passes every job that does not read the others
     (the image kept building on the old Python), so they are compared here.
 
-    .nvmrc names an exact release, not a major version: the gzipped size
-    budgets of build.js depend on the zlib Node.js bundles and are nearly
-    full, so a new release CI picked up on its own could turn main red
-    without a change. ``engines`` asks for its major version or newer.
+    Both files name an exact release, so a new one CI picked up on its own
+    cannot turn main red without a change: a Python patch release has broken
+    a test before, and the gzipped size budgets of build.js depend on the
+    zlib Node.js bundles and are nearly full. pyproject.toml names the minor
+    release of Python, ``engines`` the major version of Node.js or newer.
     """
     problems: list[str] = []
     versions: dict[str, str] = {}
@@ -447,17 +487,23 @@ def toolchain_mismatches(pyproject: dict[str, Any]) -> list[str]:
         engines = json.load(f).get("engines", {})
     expected: dict[str, tuple[Any, str]] = {}
     if python is not None:
+        if not EXACT_RELEASE.fullmatch(python):
+            problems.append(
+                f".python-version names Python {python}, not an exact release "
+                "such as 3.14.11"
+            )
+        minor = ".".join(python.split(".")[:2])
         expected["pyproject.toml requires-python"] = (
             pyproject["project"].get("requires-python"),
-            f">={python}",
+            f">={minor}",
         )
         expected["pyproject.toml [tool.mypy] python_version"] = (
             tool.get("mypy", {}).get("python_version"),
-            python,
+            minor,
         )
         expected["pyproject.toml [tool.ruff] target-version"] = (
             tool.get("ruff", {}).get("target-version"),
-            "py" + python.replace(".", ""),
+            "py" + minor.replace(".", ""),
         )
     if node is not None:
         if not EXACT_RELEASE.fullmatch(node):
@@ -603,6 +649,54 @@ def uv_mismatches() -> list[str]:
         if ci is not None and tag != ci:
             problems.append(f"the Dockerfile takes uv {tag}, {UV_ACTION} installs {ci}")
     return problems
+
+
+def uv_python_mismatches() -> list[str] | None:
+    """Check that the pinned uv can install the Python of .python-version.
+
+    Each release of uv knows the Pythons that were out before it. CI and the
+    image get theirs elsewhere, so an older uv passes there, while the setup
+    of CONTRIBUTING.md fails: `uv python install`, `uv sync` and `uv lock`
+    find no such Python. Only the uv itself tells, so None, for not checked,
+    unless the one on PATH is the pinned release, as in the CI lint job.
+    """
+    uv = shutil.which("uv")
+    try:
+        pinned = read_uv_release((ROOT / UV_ACTION).read_text(encoding="utf-8"))
+        python = (ROOT / ".python-version").read_text(encoding="utf-8").strip()
+    except OSError:
+        # Said by the checks of each file
+        return None
+    if uv is None or pinned is None or not EXACT_RELEASE.fullmatch(python):
+        return None
+
+    def ask(*args: str) -> str:
+        return subprocess.run(  # noqa: S603
+            [uv, *args],
+            # Where the environment asks for no Python of uv's own, the list
+            # would be empty for any uv
+            env={k: v for k, v in os.environ.items() if k != "UV_PYTHON_PREFERENCE"},
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=UV_TIMEOUT,
+        ).stdout
+
+    try:
+        # The word after "uv", ahead of the platform in brackets
+        if ask("--version").split()[1:2] != [pinned]:
+            return None
+        offered = ask("python", "list", "--only-downloads", python)
+    except (OSError, subprocess.SubprocessError) as e:
+        return [f"uv {pinned} does not say which Pythons it can install ({e})"]
+    if f"cpython-{python}-" in offered:
+        return []
+    problem = (
+        f"uv {pinned} does not know Python {python} of .python-version: move it, "
+        f"in {UV_ACTION} and the Dockerfile, to a release whose "
+        f"`uv python list --only-downloads {python}` prints it"
+    )
+    return [problem]
 
 
 def head_digest(url: str, headers: dict[str, str]) -> str:
@@ -787,6 +881,12 @@ def main(argv: list[str] | None = None) -> int:
         "files, with its digest, then check as --online does",
     )
     parser.add_argument(
+        "--strict-dates",
+        action="store_true",
+        help="fail on an exclude-newer-package entry the cutoff has passed "
+        "rather than warn about it",
+    )
+    parser.add_argument(
         "--uv-requirement",
         nargs="?",
         const=ROOT / UV_ACTION,
@@ -806,8 +906,9 @@ def main(argv: list[str] | None = None) -> int:
     with open(ROOT / "pyproject.toml", "rb") as f:
         pyproject = tomllib.load(f)
     build_problems = build_mismatches(pyproject)
-    cutoff_problems = exclude_newer_mismatches(pyproject)
+    cutoff_problems = cutoff_problems_or_warn(pyproject, args.strict_dates)
     uv_problems = uv_mismatches()
+    uv_python_problems = uv_python_mismatches()
     image_problems = playwright_image_mismatches()
     version_problems = version_mismatches()
     toolchain_problems = toolchain_mismatches(pyproject)
@@ -829,6 +930,7 @@ def main(argv: list[str] | None = None) -> int:
         build_problems
         + cutoff_problems
         + uv_problems
+        + (uv_python_problems or [])
         + image_problems
         + version_problems
         + toolchain_problems
@@ -838,13 +940,19 @@ def main(argv: list[str] | None = None) -> int:
     if not everything:
         print(
             "uv.lock satisfies build-system.requires, the exclude-newer entries "
-            "are current, CI and the image run the same uv, the Playwright "
+            "can be read, CI and the image run the same uv, the Playwright "
             "image matches, the package version agrees, the Python and Node.js "
             "versions agree and CI runs the gitleaks of the pre-commit hook"
             + (
                 ", each image by the digest of its tag."
                 if (args.online or args.fix) and not warnings
                 else "."
+            )
+            + (
+                " Whether that uv can install this Python was not checked: the uv "
+                "on PATH is not the pinned release."
+                if uv_python_problems is None
+                else ""
             )
         )
         return 0
@@ -858,12 +966,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
     if cutoff_problems:
-        print(
-            "Remove the exclude-newer-package entries of pyproject.toml that the "
-            "cutoff has passed, with their comment, then run `uv lock`, which "
-            "keeps every pin (`make lock` would move every package as well).",
-            file=sys.stderr,
-        )
+        print(PASSED_ENTRY_HINT, file=sys.stderr)
     if uv_problems:
         print(
             f"Set the same uv release in {UV_ACTION} and the uv image of the "

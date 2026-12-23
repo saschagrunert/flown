@@ -5,6 +5,7 @@
  */
 
 import type { LocalInfo } from "../services/localStore";
+import { formatFileSize } from "../utils/formatters";
 
 export const ACCEPTED = /\.(kml|kmz)$/i;
 export const AIRCRAFT_FILE = "aircraft.json";
@@ -31,10 +32,20 @@ export function aircraftNumber(name: string): number {
   return ACCEPTED.test(name) ? 0 : parseInt(name.slice(9)) || 1;
 }
 
+/**
+ * Whether any of `files` is a KML or KMZ file: aircraft files alone make no
+ * flights, so there is nothing to build of them or to show
+ */
+export function holdsFlights(files: readonly { name: string }[]): boolean {
+  return files.some(({ name }) => ACCEPTED.test(name));
+}
+
 export const SITE_FLIGHTS_MESSAGE = "Showing the site's flights";
 export const UNSUPPORTED_FILES_MESSAGE =
   "Only KML and KMZ files, and an aircraft.json next to them, can be shown";
 export const BUILDING_MESSAGE = "Building your flights…";
+/** The name of the button, and beside the phone's More, while one builds */
+export const BUSY_LABEL = "Your flights: building…";
 export const REBUILDING_MESSAGE =
   "The site was updated: building your flights again…";
 export const BUILT_MESSAGE = "Built, opening your flights…";
@@ -51,14 +62,30 @@ export const STORAGE_FAILED_MESSAGE =
 export const STORAGE_FULL_MESSAGE =
   "The browser's storage for this page is full; remove some files";
 export const REMOVED_MESSAGE = "Your files are removed from this browser";
+/** The same for the last KML or KMZ file, where aircraft files stay */
+export const FLIGHTS_REMOVED_MESSAGE =
+  "Your flights are removed from this browser; only aircraft files are kept";
+/** Said where aircraft files are all there is to build */
+export const NO_FLIGHTS_MESSAGE =
+  "Add a KML or KMZ file to go with your aircraft.json";
 /**
  * What the files kept may come to in all: every build takes all of them,
  * and holds some copies of them while it runs. The build refuses as much
  * KML once the KMZ files are unpacked (MAX_INPUT_BYTES in flown/browser.py)
  */
 export const MAX_KEPT_BYTES = 200 * 1024 * 1024;
-export const TOO_LARGE_MESSAGE =
-  "Your files would come to more than 200 MB; remove some first";
+/**
+ * Said of a drop that would take the files past MAX_KEPT_BYTES: `dropped`
+ * the bytes of its files, `kept` those of the files kept beside them.
+ * Removing some is no way out where the drop is too large on its own.
+ */
+export function tooLargeMessage(kept: number, dropped: number): string {
+  const mb = 1024 * 1024;
+  const limit = `${MAX_KEPT_BYTES / mb} MB`;
+  return dropped > MAX_KEPT_BYTES
+    ? `These files come to ${Math.ceil(dropped / mb)} MB, more than the ${limit} kept here; choose fewer`
+    : `With the ${formatFileSize(kept)} already kept, these files would come to more than ${limit}; remove some or choose fewer`;
+}
 /**
  * The largest file the build in the browser reads (MAX_KML_BYTES in
  * flown/browser.py, which says why): a third of what the site build reads
@@ -75,17 +102,32 @@ export const CONFIRM_LAPSED_MESSAGE = "Nothing was removed";
 
 /**
  * Said in a page framed by another: Your flights does not open there (see
- * framed in ui/localFlights.ts)
+ * framed in ui/localDataset.ts)
  */
 export const FRAMED_MESSAGE =
   "Your flights opens only on the site itself, not inside another page";
+
+/** How many files a message names before it only counts the rest */
+const MAX_NAMED = 3;
+
+/**
+ * The names of files in a message: the first few and how many more there
+ * are, as the build says it too. A folder dropped again may hold hundreds,
+ * which pushed Stop the build out of sight and were all read out.
+ */
+function named(names: readonly string[]): string {
+  const more = names.length - MAX_NAMED;
+  return more > 0
+    ? `${names.slice(0, MAX_NAMED).join(", ")} and ${more} more`
+    : names.join(", ");
+}
 
 /**
  * Said of dropped files that took the place of others kept under their
  * names, which were of another size: the store keeps one file a name
  */
 export function replacedMessage(names: readonly string[]): string {
-  return `${names.join(", ")} replaced ${names.length === 1 ? "a file" : "files"} of the same name`;
+  return `${named(names)} replaced ${names.length === 1 ? "a file" : "files"} of the same name`;
 }
 
 /**
@@ -93,7 +135,7 @@ export function replacedMessage(names: readonly string[]): string {
  * the store keeps one file a name, the first
  */
 export function duplicateMessage(names: readonly string[]): string {
-  return `More than one file is named ${names.join(", ")}; the first is kept, rename the others`;
+  return `More than one file is named ${named(names)}; the first is kept, rename the others`;
 }
 
 /** What each kind of LocalInfo.degraded is said as */
@@ -125,12 +167,12 @@ export const READING_MESSAGE = "Reading the folders…";
 
 /** Said of files the browser would not read (one moved since it was picked) */
 export function unreadableMessage(names: readonly string[]): string {
-  return `Could not read ${names.join(", ")}; pick ${names.length === 1 ? "it" : "them"} again`;
+  return `Could not read ${named(names)}; pick ${names.length === 1 ? "it" : "them"} again`;
 }
 
 /** Said of files larger than the build reads (MAX_FILE_BYTES) */
 export function oversizedMessage(names: readonly string[]): string {
-  return `${names.join(", ")} ${names.length === 1 ? "is" : "are"} larger than ${MAX_FILE_BYTES / 1024 / 1024} MB, which the build in the browser cannot read`;
+  return `${named(names)} ${names.length === 1 ? "is" : "are"} larger than ${MAX_FILE_BYTES / 1024 / 1024} MB, which the build in the browser cannot read`;
 }
 
 /** What a failure to keep something in the store is said as */

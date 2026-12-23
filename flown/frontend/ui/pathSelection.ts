@@ -47,10 +47,12 @@ import { announceStatus, showToast } from "../utils/toast";
 export const NOT_SHARED_HINT =
   "Not one of the shared flights: tick its box to add it";
 
-/** Said for a press on Share mode with nothing selected */
-export const ISOLATE_HINT =
-  NO_SELECTION_MESSAGE +
-  ": pick one on the map, or tick one under Flights in the statistics";
+/**
+ * Said for a press on Share mode with nothing selected. Flights are picked
+ * on the map in a colour layer alone: without one, only the list is named.
+ */
+const isolateHint = (onMap: boolean): string =>
+  `${NO_SELECTION_MESSAGE}: ${onMap ? "pick one on the map, or " : ""}tick one under Flights in the statistics`;
 
 /** The control columns, which the phone's bar replaces */
 export const CONTROL_COLUMNS = "#left-buttons, #right-buttons";
@@ -321,6 +323,19 @@ export class PathSelection {
   }
 
   /**
+   * Bring the flights a link opened on into view, those the filter shows,
+   * as a flight picked from a list is (see frame). Resolves once the map is
+   * on its way there, or stays where it is.
+   */
+  async frameLinked(): Promise<void> {
+    const app = this.app;
+    const linked = app.selectedPathIds;
+    const shown = shownSelection(app);
+    if (shown.size)
+      await this.frame(shown, () => app.selectedPathIds === linked);
+  }
+
+  /**
    * A flight picked on its own from a list can be anywhere: off the screen,
    * or under the profile of the flight that opens with it at the bottom of
    * the map. That profile is drawn by the feature bundle, which the
@@ -344,6 +359,21 @@ export class PathSelection {
       app.statsPanelVisible = false;
       app.airportManager.closePopup();
     }
+    void this.frame(
+      new Set([pathId]),
+      () => app.selectedPathIds.has(pathId) && still(),
+    );
+  }
+
+  /**
+   * Frame flights unless they are in view, once their profile is laid out,
+   * as bringIntoView says, while they are `wanted`
+   */
+  private async frame(
+    pathIds: ReadonlySet<number>,
+    wanted: () => boolean,
+  ): Promise<void> {
+    const app = this.app;
     const map = app.map;
     if (!map) return;
     let moved = false;
@@ -351,25 +381,23 @@ export class PathSelection {
       if (event.originalEvent) moved = true;
     };
     map.on("movestart", onMoveStart);
-    void loadFeatures().then(async (features) => {
-      await afterLayout();
-      map.off("movestart", onMoveStart);
-      // Unless the selection moved on while the bundle loaded
-      const wanted = app.selectedPathIds.has(pathId) && still();
-      if (!wanted || moved || app.mapHeld) return;
-      if (features) {
-        features.frameFlights(app, new Set([pathId]), true);
-        return;
-      }
-      // Without the bundle, a fit of its bounds as the map is flat
-      const data = app.currentData;
-      const segments = data && segmentsForPathIds(data.path_segments, [pathId]);
-      const bounds = segments && segmentBounds(segments);
-      if (bounds) {
-        endGesture(map);
-        map.fitBounds(toBounds(bounds), { padding: mapChromePadding(map) });
-      }
-    });
+    const features = await loadFeatures();
+    await afterLayout();
+    map.off("movestart", onMoveStart);
+    // Unless the selection moved on while the bundle loaded
+    if (!wanted() || moved || app.mapHeld) return;
+    if (features) {
+      features.frameFlights(app, pathIds, true);
+      return;
+    }
+    // Without the bundle, a fit of its bounds as the map is flat
+    const data = app.currentData;
+    const segments = data && segmentsForPathIds(data.path_segments, pathIds);
+    const bounds = segments && segmentBounds(segments);
+    if (bounds) {
+      endGesture(map);
+      map.fitBounds(toBounds(bounds), { padding: mapChromePadding(map) });
+    }
   }
 
   /**
@@ -467,13 +495,16 @@ export class PathSelection {
   /** Share the selection, or leave share mode and keep the flights */
   toggleIsolateSelection(): void {
     if (this.held()) return;
+    const app = this.app;
     // Dimmed, and a press said nothing of how to get a selection
-    if (this.app.selectedPathIds.size === 0) {
-      showToast(ISOLATE_HINT);
+    if (app.selectedPathIds.size === 0) {
+      const onMap = app.altitudeVisible || app.airspeedVisible;
+      // The list it names opens, as for Replay (ReplayManager.toggleReplay)
+      if (!onMap) app.statsPanelVisible = app.flightListVisible = true;
+      showToast(isolateHint(onMap));
       return;
     }
 
-    const app = this.app;
     const sharing = !app.isolateSelection;
     app.store.batch(() => {
       app.isolateSelection = sharing;
@@ -549,10 +580,10 @@ export class PathSelection {
           ? "Sharing " + flights + hiddenText + filterWords
           : flights + " selected";
     const changed = count.textContent !== text;
-    // The words in a .selection-chip-word go on a phone and beside the
-    // statistics under 1280 px, where the chip's mark says it is shared
-    // (styles.css): "3 flights, 1 hidden". Its " selected" goes, as
-    // `-tail`, there beside the statistics and on the narrowest phones.
+    // The words in a .selection-chip-word go on a phone and in a window
+    // under 1320 px, where the chip's mark says it is shared (styles.css):
+    // "3 flights, 1 hidden". Its " selected" goes, as `-tail`, under
+    // 1280 px and on the narrowest phones.
     const word = (words: string, kind = "word"): HTMLElement => {
       const span = document.createElement("span");
       span.className = "selection-chip-" + kind;
@@ -603,7 +634,7 @@ export class PathSelection {
     const label = link?.querySelector(".control-label");
     if (!link || !label) return;
     label.textContent = shareLinkLabel();
-    // The visitor's flights: its title says why it cannot (localFlights.ts)
+    // The visitor's flights: its title says why it cannot (localStart.ts)
     if (this.app.config.localFlights) return;
     link.title = label.textContent + " to these flights";
     link.setAttribute("aria-label", link.title);

@@ -6,6 +6,7 @@ import {
   STILL_LOADING_MESSAGE,
   bindActions,
   runAction,
+  showLoading,
   type ActionName,
 } from "../../../../flown/frontend/ui/actions";
 import * as toast from "../../../../flown/frontend/utils/toast";
@@ -258,6 +259,121 @@ describe("bindActions", () => {
     expect(app.wrappedManager.closeWrapped).toHaveBeenCalledTimes(1);
   });
 
+  /** loadWrapped held back until `deliver`, as on a slow connection */
+  const holdWrapped = (): (() => void) => {
+    let deliver!: () => void;
+    app.loadWrapped.mockReturnValue(
+      new Promise((resolve) => {
+        deliver = () => resolve(app.wrappedManager);
+      }),
+    );
+    return () => deliver();
+  };
+
+  it.each([
+    [
+      "a sheet of the phone",
+      '<div aria-modal="true" id="late" hidden></div>',
+      (late: HTMLElement) => (late.hidden = false),
+    ],
+    [
+      "the search",
+      '<button data-action="toggleSearch" aria-expanded="false" id="late">',
+      (late: HTMLElement) => late.setAttribute("aria-expanded", "true"),
+    ],
+  ])(
+    "does not open Wrapped over %s opened while its code came",
+    async (_, html, open) => {
+      // It took over the screen seconds after the visitor had moved on
+      document.body.insertAdjacentHTML("beforeend", html);
+      const deliver = holdWrapped();
+
+      elements["showWrapped"]!.click();
+      open(document.getElementById("late")!);
+      deliver();
+      await new Promise((resolve) => setTimeout(resolve));
+
+      expect(app.wrappedManager.showWrapped).not.toHaveBeenCalled();
+      document.getElementById("late")!.remove();
+    },
+  );
+
+  it("opens Wrapped over what was open at the press", async () => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<button data-action="toggleStats" aria-expanded="true" id="early">',
+    );
+    const deliver = holdWrapped();
+
+    elements["showWrapped"]!.click();
+    deliver();
+
+    await vi.waitFor(() =>
+      expect(app.wrappedManager.showWrapped).toHaveBeenCalledOnce(),
+    );
+    document.getElementById("early")!.remove();
+  });
+
+  it.each([
+    ["opens Wrapped over the cross-section a link opens", "51,8,52,9", 1],
+    ["does not open Wrapped over a cross-section opened since", "", 0],
+  ])("%s while its code came", async (_, line, times) => {
+    // The restored one was taken for a later press, and Wrapped never came
+    const section = elements["toggleCrossSection"]!;
+    section.id = "cross-section-btn";
+    app.crossSectionLine = line;
+    const deliver = holdWrapped();
+
+    elements["showWrapped"]!.click();
+    section.classList.add("active");
+    app.crossSectionLine = "51,8,52,9";
+    deliver();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(app.wrappedManager.showWrapped).toHaveBeenCalledTimes(times);
+  });
+
+  it.each([
+    ["the search", "toggleSearch", "aria-expanded"],
+    ["Your flights", "toggleLocalFlights", "aria-expanded"],
+    ["the cross-section", "toggleCrossSection", "active"],
+  ])(
+    "counts %s by its press, not by when its code came",
+    async (_, action, shows) => {
+      // Pressed before Wrapped and opened since, it was taken for the later
+      // press, and Wrapped never came
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<button data-action="${action}" id="cross-section-btn">`,
+      );
+      const control = document.getElementById("cross-section-btn")!;
+      const open = (): void =>
+        shows === "active"
+          ? control.classList.add(shows)
+          : control.setAttribute(shows, "true");
+      const press = async (...pressed: string[]): Promise<void> => {
+        const deliver = holdWrapped();
+        for (const name of pressed) {
+          if (name === action) app.pendingToggles.add(name);
+          else elements[name]!.click();
+        }
+        open();
+        app.pendingToggles.clear();
+        deliver();
+        await new Promise((resolve) => setTimeout(resolve));
+      };
+
+      await press("showWrapped", action);
+      expect(app.wrappedManager.showWrapped).not.toHaveBeenCalled();
+
+      control.classList.remove("active");
+      control.removeAttribute("aria-expanded");
+      await press(action, "showWrapped");
+      expect(app.wrappedManager.showWrapped).toHaveBeenCalledOnce();
+      control.remove();
+    },
+  );
+
   it("binds the isolate toggle", () => {
     elements["toggleIsolateSelection"]!.click();
 
@@ -315,6 +431,62 @@ describe("bindActions", () => {
     expect(app.uiToggles.toggleHeatmap).toHaveBeenCalledTimes(1);
     expect(app.uiToggles.toggleAltitude).toHaveBeenCalledTimes(1);
     expect(app.store.get("statsPanelVisible")).toBe(true);
+  });
+});
+
+describe("showLoading", () => {
+  let settle!: (module: string) => void;
+  let load: Promise<string>;
+  const busy = (): string[] =>
+    [...document.querySelectorAll('[aria-busy="true"]')].map(({ id }) => id);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `
+      <button id="wrapped-btn" data-action="showWrapped"><span class="control-label">Wrapped</span></button>
+      <button id="search-btn" data-action="toggleSearch"><span class="control-label">Search</span></button>
+      <button id="mobile-tab-wrapped"></button>
+      <button id="mobile-tab-more"></button>
+      <div id="toast-status"></div>`;
+    load = new Promise((resolve) => (settle = resolve));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.innerHTML = "";
+  });
+
+  it("shows on the control and the phone's tab that its code is on its way", async () => {
+    // The control looked dead for as long as the bundle took
+    const loading = showLoading("showWrapped", load);
+    await vi.advanceTimersByTimeAsync(199);
+    expect(busy()).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(busy()).toEqual(["wrapped-btn", "mobile-tab-wrapped"]);
+    expect(document.getElementById("toast-status")!.textContent).toBe(
+      "Loading Wrapped…",
+    );
+    settle("module");
+    await expect(loading).resolves.toBe("module");
+    expect(busy()).toEqual([]);
+  });
+
+  it("stands on the More tab for a row of its sheet, which closed", async () => {
+    void showLoading("toggleSearch", load);
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(busy()).toEqual(["search-btn", "mobile-tab-more"]);
+  });
+
+  it("shows nothing for code that is there at once", async () => {
+    settle("module");
+    await showLoading("showWrapped", load);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(busy()).toEqual([]);
+    expect(document.getElementById("toast-status")!.textContent).toBe("");
   });
 });
 

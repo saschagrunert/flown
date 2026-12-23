@@ -13,13 +13,18 @@ import {
   filterStatistics,
   filterStatisticsInSlices,
   landingTotals,
+  perPathSeconds,
 } from "../../../../flown/frontend/calculations/panelStats";
 import { datasetIndex } from "../../../../flown/frontend/calculations/datasetIndex";
 import {
   FEET_TO_METERS,
   METERS_TO_FEET,
 } from "../../../../flown/frontend/utils/constants";
-import type { PathInfo, PathSegment } from "../../../../flown/frontend/types";
+import type {
+  PathInfo,
+  PathSegment,
+  SpeedStats,
+} from "../../../../flown/frontend/types";
 import {
   MOCK_PATH_INFO,
   MOCK_SEGMENTS,
@@ -45,7 +50,10 @@ describe("panel statistics", () => {
       altitude_gain_ft: FT(gain!),
     }))[i],
   }));
-  const mockSegments = MOCK_SEGMENTS;
+  /** The first flight takes two and a half hours, as its distance asks for */
+  const mockSegments = MOCK_SEGMENTS.map((segment) =>
+    segment.time === 1100 ? { ...segment, time: 10000 } : segment,
+  );
 
   describe("collectAirports", () => {
     it("collects unique airports", () => {
@@ -222,26 +230,135 @@ describe("panel statistics", () => {
   });
 
   describe("calculateSpeedStats", () => {
-    it("calculates speed statistics", () => {
-      const stats = calculateSpeedStats(mockSegments);
+    /**
+     * A segment due north, a minute of latitude to the nautical mile, with
+     * the time it starts and, as the last of a flight, the one it ends
+     */
+    const northward = (
+      pathId: number,
+      nm: number,
+      knots: number,
+      time?: number,
+      end_time?: number,
+    ): PathSegment =>
+      segmentOf({
+        path_id: pathId,
+        coords: [
+          [50, 8],
+          [50 + nm / 60, 8],
+        ],
+        groundspeed_knots: knots,
+        ...(time !== undefined && { time }),
+        ...(end_time !== undefined && { end_time }),
+      });
+    /** The statistics with the flight times the panel works out for them */
+    const speedStats = (segments: PathSegment[]): SpeedStats =>
+      calculateSpeedStats(segments, perPathSeconds(segments));
 
-      expect(stats.max).toBe(140);
-      expect(stats.avg).toBe(130); // (120+130+125+140+135)/5
+    it("calculates speed statistics", () => {
+      // 60 nm in an hour and 30 nm in two: 90 nm in three hours. A mean of
+      // the segments, most of them in the fast flight, gave 52.5 kt.
+      const segments: PathSegment[] = [
+        northward(1, 20, 60, 0),
+        northward(1, 20, 60, 1200),
+        northward(1, 20, 75, 2400, 3600),
+        northward(2, 30, 15, 0, 7200),
+      ];
+
+      const stats = calculateSpeedStats(
+        segments,
+        new Map([
+          [1, 3600],
+          [2, 7200],
+        ]),
+      );
+
+      expect(stats.max).toBe(75);
+      expect(stats.avg).toBeCloseTo(30, 1);
+    });
+
+    it("counts the time a flight stood", () => {
+      // 10 nm at 100 kt, and 54 minutes on the ground
+      const segments = [
+        northward(1, 10, 100, 0),
+        northward(1, 0, 0, 360, 3600),
+      ];
+
+      expect(
+        calculateSpeedStats(segments, new Map([[1, 3600]])).avg,
+      ).toBeCloseTo(10, 1);
+    });
+
+    it("weighs a flight without times by the time its speeds take", () => {
+      // 60 nm at 60 kt and 60 nm at 120 kt, 1.5 hours, beside 30 nm in half
+      // an hour with times
+      const untimed = [northward(1, 60, 60), northward(1, 60, 120)];
+      expect(calculateSpeedStats(untimed, new Map()).avg).toBeCloseTo(80, 1);
+
+      expect(
+        calculateSpeedStats(
+          [...untimed, northward(2, 30, 90, 0, 1800)],
+          // A single time is no duration
+          new Map([
+            [1, 0],
+            [2, 1800],
+          ]),
+        ).avg,
+      ).toBeCloseTo(75, 1);
+    });
+
+    // A steady 100 kt over 60 nm, a sixth of it every six minutes: whichever
+    // times its log lacks, the average is no higher than the speed flown
+    it.each<[string, (number | undefined)[], number | undefined]>([
+      ["at every fix", [0, 360, 720, 1080, 1440, 1800], 2160],
+      [
+        "only once its clock was set in the air",
+        [undefined, undefined, undefined, 0, 360, 720],
+        1080,
+      ],
+      [
+        "but for its second half",
+        [0, 360, 720, undefined, undefined, undefined],
+        undefined,
+      ],
+      ["but for the middle", [0, 360, undefined, undefined, 1440, 1800], 2160],
+      [
+        "but for the end of its last segment",
+        [0, 360, 720, 1080, 1440, 1800],
+        undefined,
+      ],
+    ])("averages the distance of a flight with times %s", (_, times, end) => {
+      const segments = times.map((time, i) =>
+        northward(1, 10, 100, time, i === times.length - 1 ? end : undefined),
+      );
+      // Another flight's segments in between are none of its own
+      const mixed = segments.flatMap((segment, i) => [
+        segment,
+        northward(2, 10, 100, i * 360, i === 5 ? 2160 : undefined),
+      ]);
+
+      for (const flown of [segments, mixed]) {
+        const { avg, max } = speedStats(flown);
+        expect(max).toBe(100);
+        expect(avg).toBeCloseTo(100, 0);
+      }
     });
 
     it("returns zeros for empty segments", () => {
-      expect(calculateSpeedStats([])).toEqual({ max: 0, avg: 0 });
+      expect(calculateSpeedStats([], new Map())).toEqual({ max: 0, avg: 0 });
     });
 
-    it("filters out zero, negative and undefined speeds", () => {
+    it("filters out zero, negative and undefined speeds without times", () => {
       const segments: PathSegment[] = [
-        segmentOf({ path_id: 1, groundspeed_knots: 0 }),
-        segmentOf({ path_id: 1, groundspeed_knots: -10 }),
-        segmentOf({ path_id: 1 }),
-        segmentOf({ path_id: 1, groundspeed_knots: 100 }),
-        segmentOf({ path_id: 1, groundspeed_knots: 200 }),
+        northward(1, 500, 0),
+        northward(1, 500, -10),
+        { ...segmentOf({ path_id: 1 }), coords: northward(1, 500, 0).coords },
+        northward(1, 60, 60),
+        northward(1, 60, 120),
       ];
-      expect(calculateSpeedStats(segments)).toEqual({ max: 200, avg: 150 });
+      const stats = calculateSpeedStats(segments, new Map());
+      expect(stats.max).toBe(120);
+      expect(stats.avg).toBeCloseTo(80, 1);
     });
   });
 
@@ -300,9 +417,12 @@ describe("panel statistics", () => {
       expect(stats.max_altitude_m).toBeCloseTo(2000, 6);
       expect(stats.max_altitude_ft).toBeCloseTo(FT(2000), 6);
       expect(stats.max_groundspeed_knots).toBe(140);
-      expect(stats.avg_groundspeed_knots).toBe(130);
-      expect(stats.total_flight_time_seconds).toBe(100);
-      expect(stats.total_flight_time_str).toBe("0h 01m");
+      // What the first flight flew in its 2.5 hours, without its last
+      // segment, whose end was not logged; the others, with a single time
+      // each, at their own speeds
+      expect(stats.avg_groundspeed_knots).toBeCloseTo(121, 0);
+      expect(stats.total_flight_time_seconds).toBe(9000);
+      expect(stats.total_flight_time_str).toBe("2h 30m");
       // 5 segments plus the end point of each of the 4 paths they belong to
       expect(stats.total_points).toBe(9);
     });

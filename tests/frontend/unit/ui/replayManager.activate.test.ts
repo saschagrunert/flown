@@ -3,10 +3,8 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { ReplayManager } from "../../../../flown/frontend/ui/replayManager";
-import {
-  REPLAY_LEGEND_HEIGHT_VAR,
-  REPLAY_PANEL_HEIGHT_VAR,
-} from "../../../../flown/frontend/ui/replayManager";
+import { REPLAY_LEGEND_HEIGHT_VAR } from "../../../../flown/frontend/ui/replayManager";
+import { REPLAY_PANEL_HEIGHT_VAR } from "../../../../flown/frontend/ui/panelHeight";
 import {
   REPLAY_PRECONDITION_MESSAGE,
   REPLAY_TOO_MANY_MESSAGE,
@@ -30,6 +28,7 @@ import {
   liveRegionText,
   mockAnimationFrame,
   mountReplayDom,
+  panelAt,
   replaySources,
   unmountReplayDom,
   type MockApp,
@@ -281,7 +280,9 @@ describe("ReplayManager activation", () => {
           [16, 48],
           [16.3, 48.3],
         ],
-        expect.objectContaining({ padding: 50 }),
+        expect.objectContaining({
+          padding: { top: 80, right: 48, bottom: 75, left: 48 },
+        }),
       );
       expectGestureEndedBefore(mockApp.map!.stop, mockApp.map!.fitBounds);
       replayManager.toggleReplay();
@@ -293,55 +294,37 @@ describe("ReplayManager activation", () => {
       expect(fitBounds).not.toHaveBeenCalled();
     });
 
-    it("fits the flight above the panel, but for a window it would leave too little of", () => {
+    it.each([
+      // An eighth of what shows under the flight, more than the margin the
+      // follow starts at, and over it the room for the chip of the selection
+      ["a window", 440, { top: 80, bottom: 160 + 55 }],
+      // A phone on its side: the panel leaves little height
+      ["a phone on its side", 168, { top: 56, bottom: 432 + 21 }],
+    ])("fits the flight above the panel of %s", (_, top, padding) => {
       mockApp.selectedPathIds = new Set([1]);
       const fitBounds = vi.mocked(mockApp.map!.fitBounds);
-      Object.defineProperty(el("replay-controls"), "offsetHeight", {
-        value: 167,
-        configurable: true,
-      });
+      panelAt(top);
       fitBounds.mockClear();
 
       replayManager.toggleReplay();
       expect(fitBounds).toHaveBeenCalledWith(
         expect.any(Array),
         expect.objectContaining({
-          padding: { top: 80, right: 48, bottom: 167 + 55, left: 48 },
+          padding: { ...padding, right: 48, left: 48 },
         }),
       );
-      replayManager.toggleReplay();
-
-      // A phone on its side: the panel takes most of the height
-      const height = window.innerHeight;
-      Object.defineProperty(window, "innerHeight", {
-        value: 167 + 180,
-        configurable: true,
-      });
-      try {
-        fitBounds.mockClear();
-        replayManager.toggleReplay();
-        expect(fitBounds).toHaveBeenCalledWith(
-          expect.any(Array),
-          expect.objectContaining({ padding: 50 }),
-        );
-      } finally {
-        Object.defineProperty(window, "innerHeight", {
-          value: height,
-          configurable: true,
-        });
-      }
     });
 
-    it("keeps the tilt of the map, or the one a lay-back it cuts short goes to", () => {
+    it("keeps the turn and tilt of the map, or those a move it cuts short goes to", () => {
       mockApp.selectedPathIds = new Set([1]);
       const fitBounds = vi.mocked(mockApp.map!.fitBounds);
-      mockApp.map!.jumpTo({ pitch: 25 });
+      mockApp.map!.jumpTo({ pitch: 25, bearing: 30 });
       fitBounds.mockClear();
 
       replayManager.toggleReplay();
       expect(fitBounds).toHaveBeenCalledWith(
         expect.any(Array),
-        expect.objectContaining({ pitch: 25 }),
+        expect.objectContaining({ pitch: 25, bearing: 30 }),
       );
       replayManager.toggleReplay();
 
@@ -349,24 +332,28 @@ describe("ReplayManager activation", () => {
       // going: so does ending the gesture for the replay's own (regression)
       mockApp.map!.stop.mockImplementation(() => {
         mockApp.replayState.layingBack = null;
+        mockApp.replayState.turningBack = null;
         mockApp.replayState.returningTo = null;
         return mockApp.map!;
       });
 
-      // The replay of all flights lays the map back flat
-      mockApp.map!.jumpTo({ pitch: 40 });
+      // The replay of all flights turns the map back north up, and lays it
+      // back flat
+      mockApp.map!.jumpTo({ pitch: 40, bearing: 12 });
       mockApp.replayState.layingBack = 0;
+      mockApp.replayState.turningBack = 0;
       fitBounds.mockClear();
       replayManager.toggleReplay();
       expect(fitBounds).toHaveBeenCalledWith(
         expect.any(Array),
-        expect.objectContaining({ pitch: 0 }),
+        expect.objectContaining({ pitch: 0, bearing: 0 }),
       );
       replayManager.toggleReplay();
 
       // The tour flies back to the user's view, flat, half way there
       mockApp.replayState.layingBack = null;
-      mockApp.map!.jumpTo({ pitch: 40 });
+      mockApp.replayState.turningBack = null;
+      mockApp.map!.jumpTo({ pitch: 40, bearing: 12 });
       mockApp.replayState.returningTo = {
         center: { lat: 47, lng: 11 },
         zoom: 9,
@@ -377,7 +364,19 @@ describe("ReplayManager activation", () => {
       replayManager.toggleReplay();
       expect(fitBounds).toHaveBeenCalledWith(
         expect.any(Array),
-        expect.objectContaining({ pitch: 0 }),
+        expect.objectContaining({ pitch: 0, bearing: 0 }),
+      );
+      replayManager.toggleReplay();
+
+      // With auto-zoom, which goes to the start of the flight instead
+      mockApp.replayState.returningTo = null;
+      mockApp.map!.jumpTo({ pitch: 40, bearing: 12 });
+      mockApp.replayState.layingBack = 0;
+      mockApp.replayState.turningBack = 0;
+      mockApp.replayState.autoZoom = true;
+      replayManager.toggleReplay();
+      expect(mockApp.map!.easeTo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ pitch: 0, bearing: 0 }),
       );
     });
 
@@ -969,9 +968,11 @@ describe("ReplayManager activation", () => {
     it("moves focus into the panel and back out again", () => {
       const panel = activate();
 
-      const exit = panel.querySelector<HTMLButtonElement>(".replay-exit")!;
-      expect(document.activeElement).toBe(exit);
+      // On Play, so the next Space starts the replay it opened
+      expect(document.activeElement).toBe(el("replay-play-btn"));
 
+      const exit = panel.querySelector<HTMLButtonElement>(".replay-exit")!;
+      exit.focus();
       // Closing hides the panel the focused control lives in; without a
       // hand-off focus would drop to <body>
       exit.click();
@@ -1244,13 +1245,15 @@ describe("ReplayManager activation", () => {
       mockApp.selectedPathIds = new Set([1]);
       replayManager.state.autoZoom = true;
 
-      replayManager.initializeReplay();
+      replayManager.toggleReplay();
 
       // The follow zoom in map units (16 under Leaflet); 0.8 s in ms
       expect(mockApp.map!.easeTo).toHaveBeenCalledWith({
         center: [16.0, 48.0],
         zoom: 15,
+        bearing: 0,
         pitch: 0,
+        offset: [0, 0],
         duration: 800,
         animate: true,
       });
@@ -1260,34 +1263,35 @@ describe("ReplayManager activation", () => {
       vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(true);
       mockApp.selectedPathIds = new Set([1]);
 
-      replayManager.initializeReplay();
       replayManager.state.autoZoom = true;
-      replayManager.initializeReplay();
+      replayManager.toggleReplay();
 
-      const moves = mockApp.map!.easeTo.mock.calls.map(([options]) => options);
-      expect(moves).toHaveLength(2);
-      expect(moves[0]).toMatchObject({ center: [16.0, 48.0], animate: false });
-      expect(moves[0]).not.toHaveProperty("zoom");
-      expect(moves[1]).toMatchObject({
+      expect(mockApp.map!.easeTo).toHaveBeenCalledOnce();
+      expect(mockApp.map!.easeTo.mock.calls[0]![0]).toMatchObject({
         center: [16.0, 48.0],
         zoom: 15,
         animate: false,
       });
     });
 
-    it("pans to start position without changing zoom when autoZoom is disabled", () => {
+    it("moves the map only once the panel is up, whose height the view allows for", () => {
       mockApp.selectedPathIds = new Set([1]);
-      replayManager.state.autoZoom = false;
+      replayManager.state.autoZoom = true;
 
       replayManager.initializeReplay();
 
-      expect(mockApp.map!.easeTo).toHaveBeenCalledTimes(1);
-      expect(mockApp.map!.easeTo).toHaveBeenCalledWith({
-        center: [16.0, 48.0],
-        pitch: 0,
-        duration: 800,
-        animate: true,
-      });
+      expect(mockApp.map!.easeTo).not.toHaveBeenCalled();
+      expect(mockApp.map!.jumpTo).not.toHaveBeenCalled();
+    });
+
+    it("leaves the camera to a chase left on, though auto-zoom is on as well", () => {
+      mockApp.selectedPathIds = new Set([1]);
+      replayManager.state.autoZoom = replayManager.state.chase = true;
+
+      replayManager.toggleReplay();
+
+      expect(mockApp.map!.jumpTo).toHaveBeenCalled();
+      expect(mockApp.map!.easeTo).not.toHaveBeenCalled();
     });
 
     it("updates altitude and airspeed legends with the replay ranges", () => {
@@ -1531,7 +1535,7 @@ describe("ReplayManager activation", () => {
     });
 
     it("arrives where a replay that started with it on would be", () => {
-      // Same zoom as initializeReplay uses, so the two agree
+      // Same zoom as toggleReplay opens at, so the two agree
       const zoomOfFirstMove = (): unknown =>
         (mockApp.map!.easeTo.mock.calls[0]?.[0] as { zoom?: number }).zoom;
 
@@ -1542,7 +1546,7 @@ describe("ReplayManager activation", () => {
 
       replayManager.state.autoZoom = true;
       mockApp.map!.easeTo.mockClear();
-      replayManager.initializeReplay();
+      replayManager.toggleReplay();
 
       expect(switchedOn).toBe(zoomOfFirstMove());
     });

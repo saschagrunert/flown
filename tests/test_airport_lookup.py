@@ -21,6 +21,7 @@ from flown.airport_lookup import (
     AirportNames,
     AirportRecord,
     RunwayEnd,
+    RunwayLine,
     _airport_rows,
     _download_airport_database,
     _is_cache_valid,
@@ -41,7 +42,13 @@ from flown.airport_lookup import (
 )
 from flown.cache import REGULAR_FILE_MODE, encode_entry
 from flown.exceptions import AirportDatabaseError
-from tests.conftest import WITHOUT_EFFECT_MODULES, package_imports
+from flown.geometry import planar_km
+from tests.conftest import (
+    LINEAR_GROWTH,
+    WITHOUT_EFFECT_MODULES,
+    growth,
+    package_imports,
+)
 
 VALID_CSV = (
     b'"id","ident","type","name","latitude_deg","longitude_deg","iso_country"\n'
@@ -743,7 +750,11 @@ class TestKeptDatabases:
         database = tmp_path / "airports.csv"
         database.write_bytes(VALID_CSV)
         runways = tmp_path / "runways.csv"
-        runways.write_text("airport_ident,le_ident,he_ident,closed\nTEST,09,27,0\n")
+        runways.write_text(
+            "airport_ident,le_ident,he_ident,closed,le_latitude_deg,"
+            "le_longitude_deg,he_latitude_deg,he_longitude_deg\n"
+            "TEST,09,27,0,50.0,8.5,50.0,8.51\nEXMP,18,36,0,,,,\n"
+        )
         monkeypatch.setattr(lookup_module, "CACHE_FILE", database)
         monkeypatch.setattr(lookup_module, "RUNWAYS_CACHE_FILE", runways)
         monkeypatch.setattr(lookup_module, "_ensure_cache_file", lambda *_: None)
@@ -772,7 +783,12 @@ class TestKeptDatabases:
 
         assert second == first
         assert second[0]["TEST"] == AirportRecord(50.0, 8.5, "Test Airport", "DE")
-        assert second[1]["TEST"] == (RunwayEnd("09", 90.0), RunwayEnd("27", 270.0))
+        length_m = planar_km(50.0, 8.5, 50.0, 8.51) * 1000
+        assert second[1]["TEST"] == (
+            RunwayEnd("09", 90.0, RunwayLine(50.0, 8.5, 90.0, length_m)),
+            RunwayEnd("27", 270.0, RunwayLine(50.0, 8.51, 270.0, length_m)),
+        )
+        assert second[1]["EXMP"] == (RunwayEnd("18", 180.0), RunwayEnd("36", 0.0))
         # Of the files, whichever way they were read
         assert database_fingerprint() == fingerprint
 
@@ -1109,6 +1125,15 @@ class TestSplitRouteName:
     )
     def test_not_routes(self, name):
         assert split_route_name(name) is None
+
+    @pytest.mark.parametrize("read", [split_route_name, standardize_airport_names])
+    @pytest.mark.parametrize("space", [" ", "\t"], ids=["spaces", "tabs"])
+    @pytest.mark.parametrize("ends", [("EDDS", "EDDP x"), ("x", "!")])
+    def test_a_long_run_of_white_space_in_a_name_is_linear(self, read, space, ends):
+        # Every space of the run was tried as the start of a separator: 32 KB
+        # of them between two codes took 45 s to build
+        ratio = growth(read, lambda size: (space * size).join(ends), 5_000)
+        assert ratio < LINEAR_GROWTH
 
 
 class TestStandardizeAirportNames:

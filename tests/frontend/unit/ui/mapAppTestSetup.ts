@@ -43,6 +43,7 @@ export const mockDataManagerInstance = {
   updateLayers: vi.fn(),
   showLoading: vi.fn(),
   hideLoading: vi.fn(),
+  writeSource: vi.fn(),
   destroy: vi.fn(),
   applyHeatmapEmphasis: vi.fn(),
   showHeatmap: vi.fn(),
@@ -69,6 +70,7 @@ export const mockAirportManagerInstance = {
   showAirports: vi.fn(),
   updateAirportMarkerSizes: vi.fn(),
   closePopup: vi.fn(),
+  isPopupOpen: vi.fn(() => false),
   activateAirport: vi.fn(),
   destroy: vi.fn(),
 } satisfies StandIn<AirportManager>;
@@ -90,6 +92,9 @@ export const mockReplayManagerInstance = {
   destroy: vi.fn(),
 } satisfies StandIn<ReplayManager>;
 
+/** Of the extras bundle, which has come */
+export const hintAtPicking = vi.fn();
+
 export const mockLayerManagerInstance = {
   updateAirspeedLegend: vi.fn(),
   clearLayer: vi.fn(),
@@ -107,6 +112,9 @@ export const mockStateManagerInstance = {
   flush: vi.fn(),
   cancelSave: vi.fn(),
   visiting: false,
+  unread: false,
+  linked: false,
+  unframed: false,
 } satisfies StandIn<StateManager>;
 
 export const mockWrappedManagerInstance = {
@@ -151,6 +159,7 @@ export const mockPathSelectionInstance = {
   selectPathsByAirport: vi.fn(),
   togglePathSelection: vi.fn(),
   toggleIsolateSelection: vi.fn(),
+  frameLinked: vi.fn(() => Promise.resolve()),
 } satisfies StandIn<PathSelection>;
 
 /**
@@ -314,6 +323,12 @@ export const modules = {
             typeof import("../../../../flown/frontend/extras")
           >,
         ),
+      ),
+      loadedExtras: vi.fn(
+        () =>
+          ({ hintAtPicking }) satisfies StandIn<
+            typeof import("../../../../flown/frontend/extras")
+          >,
       ),
       wasSiteUpdated: vi.fn(() => false),
       noticeSiteUpdate: vi.fn(() => null),
@@ -537,6 +552,7 @@ export function resetManagerMocks(): void {
   fetchBaseStyle.mockReturnValue(new Promise(() => {}));
   vi.stubGlobal("fetch", fetchBaseStyle);
   mockStateManagerInstance.loadState.mockReturnValue(null);
+  mockStateManagerInstance.linked = false;
   mockReplayManagerInstance.state.airplaneMarker = null;
 }
 

@@ -1,6 +1,8 @@
 /**
  * The layer handles, on the mock app every ported suite builds on.
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import type {
@@ -21,6 +23,7 @@ import { heatmapRadiusPx } from "../../../flown/frontend/ui/heatmapPaint";
 import {
   HEAT_LINES,
   HEATMAP_CLUSTER,
+  MAP_BACKGROUND,
   MAP_LAYERS,
   MAP_MIN_ZOOM,
   MAP_SOURCES,
@@ -614,7 +617,7 @@ describe("withDataLayers", () => {
     expect(paint("place-labels")).toEqual({
       "text-color": "#fff",
       "text-opacity": byZoom(0.78, 1),
-      "text-halo-color": byZoom("rgba(14, 14, 14, 0.9)", "rgba(0, 0, 0, 0)"),
+      "text-halo-color": byZoom("#0b111ae6", "rgba(0, 0, 0, 0)"),
       "text-halo-width": byZoom(1.6, 0),
     });
     // Valid for MapLibre, as the style of the map is not validated
@@ -788,6 +791,16 @@ describe("setBaseStyle", () => {
       type: "geojson",
       data: fixes,
     });
+  });
+});
+
+describe("the background of the map", () => {
+  it("is the one the page paints while the map loads", () => {
+    const css = readFileSync(
+      resolve(__dirname, "../../../flown/static/styles.css"),
+      "utf8",
+    );
+    expect(/--color-map-bg:\s*([^;]+);/.exec(css)?.[1]).toBe(MAP_BACKGROUND);
   });
 });
 

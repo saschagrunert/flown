@@ -17,6 +17,7 @@ import {
   CACHE_GONE_MESSAGE,
   FILES_CHANGED_MESSAGE,
   clearAll,
+  clearDataset,
   closeStore,
   deleteCache,
   fileStamp,
@@ -241,6 +242,30 @@ describe("clearAll", () => {
   });
 });
 
+describe("clearDataset", () => {
+  const holdsKml = (files: { name: string }[]): boolean =>
+    files.some(({ name }) => name.endsWith(".kml"));
+
+  it("lets the dataset go, and keeps the aircraft file with its bytes", async () => {
+    await putFiles([file("a.kml", 10), file("aircraft.json", 20)]);
+    const kept = await listFiles();
+    await putDataset([{ path: "metadata.json", bytes: bytes("{}") }], {
+      ...INFO,
+      stamp: fileStamp(kept),
+    });
+    await removeFile("a.kml");
+
+    await expect(clearDataset(holdsKml)).resolves.toBe(true);
+
+    expect((await listFiles()).map(({ name }) => name)).toEqual([
+      "aircraft.json",
+    ]);
+    await expect(readFileBytes("aircraft.json")).resolves.not.toBeNull();
+    await expect(readInfo()).resolves.toBeNull();
+    await expect(readDatasetFile("metadata.json")).resolves.toBeNull();
+  });
+});
+
 describe("the connection", () => {
   it("is opened once for the page, under the name of its directory", async () => {
     const open = vi.spyOn(indexedDB, "open");
@@ -417,7 +442,7 @@ describe("a transaction that fails", () => {
 
   it("keeps concurrently added files when cleaning up after the last removal", async () => {
     await putFiles([file("new.kml", 20)]);
-    await expect(clearAll(true)).resolves.toBe(false);
+    await expect(clearDataset(() => true)).resolves.toBe(false);
     await expect(blobText(await readFileBytes("new.kml"))).resolves.toBe(
       "new.kml",
     );

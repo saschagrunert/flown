@@ -357,6 +357,40 @@ describe("the heat cloud", () => {
     expect(latitudesOf(drawn())).toEqual([48, 49]);
   });
 
+  it("draws every flight in Wrapped, at full strength and with the Heatmap switch off too, and is the user's again after it", async () => {
+    app.store.batch(() => {
+      app.threeDVisible = true;
+      app.selectedPathIds = new Set([1]);
+      app.isolateSelection = true;
+      app.heatmapVisible = false;
+    });
+    await follow();
+    expect(drawn()).toBeNull();
+
+    app.wrappedVisible = true;
+    expect(latitudesOf(drawn())).toEqual([47, 48, 49]);
+    expect(style()!.opacity).toBe(1);
+
+    app.store.batch(() => {
+      app.wrappedVisible = false;
+      app.heatmapVisible = true;
+    });
+    expect(latitudesOf(drawn())).toEqual([47]);
+    expect(style()!.opacity).toBeLessThan(1);
+  });
+
+  it("is at full strength under the hotspot tour, whatever is selected", async () => {
+    app.threeDVisible = true;
+    app.selectedPathIds = new Set([1]);
+    await follow();
+    expect(style()!.opacity).toBeLessThan(1);
+
+    app.tourView = {} as NonNullable<MockApp["tourView"]>;
+    expect(style()!.opacity).toBe(1);
+    app.tourView = null;
+    expect(style()!.opacity).toBeLessThan(1);
+  });
+
   it("draws every flight while share mode has nothing to share, and follows the selection only in share mode", async () => {
     app.threeDVisible = true;
     await follow();
