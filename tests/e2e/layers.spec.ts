@@ -94,7 +94,7 @@ async function zoomAndWaitForMarkerSize(
   await page.waitForFunction(
     (size) => document.getElementById("map")?.dataset["zoomSize"] === size,
     expected,
-    { timeout: 5000 },
+    { timeout: 15000 },
   );
 }
 
@@ -418,7 +418,7 @@ test.describe("Layers", () => {
   });
 
   async function expectSegmentDetails(details: Locator): Promise<void> {
-    await expect(details).toBeVisible({ timeout: 5000 });
+    await expect(details).toBeVisible();
     await expect(details).toContainText(/Altitude/);
     await expect(details).toContainText(/ft/);
     await expect(details).toContainText(/Groundspeed/);

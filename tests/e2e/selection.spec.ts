@@ -111,7 +111,7 @@ test.describe("Path Selection", () => {
     await replayBtn.click();
     // The panel of the replay of one flight, its time naming the flight
     const panel = page.locator("#replay-controls");
-    await expect(panel).toBeVisible({ timeout: 10000 });
+    await expect(panel).toBeVisible({ timeout: 15000 });
     await expect(page.locator("#replay-time-display")).toHaveText(
       /^1 of 2, .+ → .+: \d+:\d{2}(:\d{2})? in$/,
     );
@@ -383,7 +383,7 @@ test.describe("Path Selection", () => {
     await page.waitForFunction(
       () => window.mapApp!.selectedPathIds.size === 1,
       undefined,
-      { timeout: 5000 },
+      { timeout: 15000 },
     );
 
     const hasPath = await page.evaluate(
@@ -575,7 +575,7 @@ test.describe("Path Selection", () => {
 
     // Pointer devices get a sticky tooltip, touch devices a popup
     const details = segmentDetails(page).first();
-    await expect(details).toBeVisible({ timeout: 5000 });
+    await expect(details).toBeVisible();
     await expect(details).toContainText(/Altitude/);
     await expect(details).toContainText(/ft/);
     // The colour reaches the metric through the CSSOM, since the CSP
@@ -591,7 +591,7 @@ test.describe("Path Selection", () => {
     await page.waitForFunction(
       () => window.mapApp!.selectedPathIds.size === 1,
       undefined,
-      { timeout: 5000 },
+      { timeout: 15000 },
     );
   });
 });

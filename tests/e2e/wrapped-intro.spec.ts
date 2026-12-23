@@ -74,7 +74,7 @@ async function openWithIntro(page: Page) {
     .toBe(true);
   await button.click();
   const modal = page.locator("#wrapped-modal");
-  await expect(modal).toBeVisible({ timeout: 5000 });
+  await expect(modal).toBeVisible();
   return modal;
 }
 
