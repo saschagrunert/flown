@@ -385,10 +385,13 @@ degrees north, `z` 14 in the UI), the last that adds detail, and stretches it
 beyond. It is licensed
 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) for
 non-commercial use, which this site is; a commercial one would need another
-source. The map credits it while it is drawn, and an exported image carries the
-credit:
+source. The map credits it while it is drawn, with a link to the licence, and an
+exported image or poster that shows it carries the credit:
 
 > EOxCloudless [cloudless.eox.at](https://cloudless.eox.at) by EOX IT Services
-> GmbH (Contains modified Copernicus Sentinel data 2024)
+> GmbH (Contains modified Copernicus Sentinel data 2024),
+> [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+
+Such a picture falls under the same licence, wherever it is shared.
 
 Nothing about the imagery is part of the build.

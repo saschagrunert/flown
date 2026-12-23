@@ -258,7 +258,7 @@ export class AirportManager {
    * Flights per airport under the current filter, kept with the dataset for
    * as long as the filter stays
    */
-  private airportFlightCounts(): AirportCounts {
+  airportFlightCounts(): AirportCounts {
     const data = this.app.currentData;
     if (!data) return {};
     return datasetIndex(data)

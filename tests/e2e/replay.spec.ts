@@ -12,6 +12,7 @@ import {
   centerOnAirport,
   expectHeatUnderPaths,
   expectPopupAboveAirplane,
+  mapSurface,
   mapMarkers,
   mapPopupContent,
   openAirportPopup,
@@ -288,6 +289,26 @@ test.describe("Replay", () => {
       true,
     );
     await expect(page.locator("#replay-live")).toHaveText("Replay playing");
+  });
+
+  test("Space plays and pauses it after a click on the map", async ({
+    page,
+  }) => {
+    await activateReplay(page);
+    // A click on the map leaves the focus on it, clear of any marker
+    await mapSurface(page).click({ position: { x: 640, y: 200 } });
+    await expect(mapSurface(page)).toBeFocused();
+
+    await page.keyboard.press("Space");
+    await expect(page.locator("#replay-pause-btn")).toBeVisible();
+
+    await page.keyboard.press("Space");
+    await expect(page.locator("#replay-play-btn")).toBeVisible();
+
+    // On the button it is the button's, once
+    await page.locator("#replay-play-btn").focus();
+    await page.keyboard.press("Space");
+    await expect(page.locator("#replay-pause-btn")).toBeVisible();
   });
 
   test("Play answers the pointer as the other controls do", async ({
@@ -828,6 +849,14 @@ test.describe("Replay", () => {
     const popup = mapPopupContent(page);
     await expect(popup).toBeVisible();
     await expect(popup).toContainText("Current position");
+
+    // A click on its text leaves the focus on the map's element, where
+    // Space still plays
+    await popup.getByText("Current position").click();
+    await page.keyboard.press("Space");
+    await expect(page.locator("#replay-pause-btn")).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(page.locator("#replay-play-btn")).toBeVisible();
 
     // Closed through the marker: the test is of what the popup shows
     await page.evaluate(() => {

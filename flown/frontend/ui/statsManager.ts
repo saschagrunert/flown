@@ -535,8 +535,8 @@ function landingMetrics(stats: FilteredStatistics): Metric[] {
   return [
     count("Full-stop landings", landings.landings),
     count("Touch-and-goes", landings.touchAndGoes),
-    // Low approaches among them: GPS cannot tell the two apart
-    count("Go-arounds", landings.goArounds),
+    // GPS cannot tell the two apart
+    count("Go-arounds and low passes", landings.goArounds),
   ];
 }
 

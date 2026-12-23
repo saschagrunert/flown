@@ -26,6 +26,7 @@ const LINKS = [
   "https://www.google.com/maps?",
   "https://www.openflightmaps.org",
   "https://cloudless.eox.at",
+  "https://creativecommons.org/licenses/by-nc-sa/4.0/",
   "https://registry.opendata.aws/terrain-tiles/",
   "https://github.com/saschagrunert/flown",
   // The credit of the search of places; the link to Photon's own page is
