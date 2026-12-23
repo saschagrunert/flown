@@ -352,6 +352,12 @@ class _Timed:
             self._cells = _index_lines(self.times, self.lats, self.lons, self.lon_scale)
         return self._cells
 
+    def forget_index(self) -> None:
+        """Let go of the cells, which are made again when needed."""
+        self._cells = self._reach = None
+        if self._moving is not None:
+            self._moving.forget_index()
+
 
 def _index_lines(
     times: list[float], lats: list[float], lons: list[float], lon_scale: float
@@ -903,7 +909,9 @@ def _pair_recordings(
     """Add the recordings of one flight among ``timed`` to ``pairs``.
 
     The one dropped of each pair goes into ``dropped`` as well; no
-    recording is compared with one in it.
+    recording is compared with one in it. The recordings lose their cells
+    again: held for every year until the last one was compared, those of a
+    thousand flights took 1 GB, most of the peak of a build.
     """
     # The order the recordings started in, and a recording's place in it
     started = {index: (recording.times[0], index) for index, recording in timed.items()}
@@ -947,3 +955,5 @@ def _pair_recordings(
                 break
         if index not in dropped:
             (real if recording.clock_known else other_clocks).append(index)
+    for recording in timed.values():
+        recording.forget_index()

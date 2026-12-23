@@ -6,8 +6,9 @@ the time of day of a flight is kept. The flight starts with its first track,
 and the time of a view, a marker or a TimeSpan in none of its tracks moves to
 the end of the one before, or to its start (see ``_Flight``), but for a
 TimeSpan that a path without a time of its own takes its times from (see
-``_inherited_spans``). The midnight that a logger writes until its clock is
-set moves to the start as well (see ``_without_stale_starts``).
+``_inherited_spans``). A time of a track that the parser drops, such as the
+midnight that a logger writes until its clock is set, is held to those it keeps
+(see ``_with_consistent_times``).
 A flight moves by one offset of whole seconds, so everything computed from its
 timestamps stays exactly as it was: the intervals between its points, the gaps
 between its tracks, their order, its durations, speeds, landings and flight
@@ -49,6 +50,7 @@ from datetime import UTC, datetime, time, timedelta
 from enum import Enum, auto
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
+from urllib.parse import unquote
 
 from .aircraft import parse_aircraft_from_filename
 from .cache import atomic_write
@@ -63,14 +65,19 @@ from .date_tokens import (
     dated_name,
     epoch_is_obfuscated,
     epoch_spans,
+    field_may_be_date,
     find_date_tokens,
     find_holiday_tokens,
+    find_named_date_parts,
     find_partial_date_tokens,
     find_possible_date_tokens,
     find_recorder_names,
     find_time_tokens,
     find_times_after_jan_first,
     find_weekday_tokens,
+    flight_log_date,
+    glider_year,
+    is_style_of_a_flight_word,
     merged_spans,
     month_number,
     stray_date_spans,
@@ -78,17 +85,18 @@ from .date_tokens import (
 )
 from .date_words import MONTHS_LONG, MONTHS_SHORT
 from .helpers import (
-    DATE_PATTERN,
+    last_stamps_after_gap,
     leading_stamps_before_gap,
     normalize_timestamp_text,
     parse_iso_timestamp,
-    stale_midnight_stamps,
+    utc_offset_seconds,
 )
 from .logger import logger
+from .parser_gx_track import consistent_timestamps
 from .validation import KmlListing, list_kml_files
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Iterator
 
 __all__ = [
     "ObfuscationCheck",
@@ -206,6 +214,13 @@ _LEAF_ELEMENT_PATTERN = re.compile(
     r"""(?:\s(?:[^<>"']|"[^"<]*"|'[^'<]*')*)?(?<!/)>"""
     + _ELEMENT_BODY
     + r"</(?P=tag)\s*>"
+)
+# A field of an ExtendedData, a Data or a SimpleData: its name and its text
+_FIELD_PATTERN = re.compile(
+    r"<" + _PREFIX + r"(?:Simple)?Data\b[^<>]*?\sname\s*=\s*(?P<quote>[\"'])"
+    r"(?P<name>[^\"'<>]*)(?P=quote)[^<>]*>"
+    r"(?:\s*<" + _PREFIX + r"displayName>[^<]*</" + _PREFIX + r"displayName>)?"
+    r"(?:\s*<" + _PREFIX + r"value>)?(?:\s*<!\[CDATA\[)?(?P<value>[^<\]]*)"
 )
 # A number and nothing else: in an element other than a name or a
 # description, a decimal ("16.8", "12.10") is the speed of a point or the
@@ -460,7 +475,7 @@ class _Stamp(NamedTuple):
     """A full timestamp of a document, in UTC."""
 
     # When it counts as: the midnight a track starts with before its clock is
-    # set counts as the first time after it (see _without_stale_starts)
+    # set counts as the first time after it (see _with_consistent_times)
     time: datetime
     role: _Role
     # The container that holds it (see _scan_timestamps), None for none
@@ -619,12 +634,16 @@ class _Timestamps(NamedTuple):
     groups: list[list[datetime]]
     # The full timestamps in the order of the document
     stamps: list[_Stamp]
-    # A track starts at a midnight its clock was not set at, which moves with
-    # the rest of the flight
-    has_stale_start: bool
+    # The times of a track before its start or after its end, such as a midnight
+    # its clock was not set at (see _with_consistent_times)
+    outside_tracks: list[str]
     # The first time after a gap of hours at the start of a track on January
-    # 1st (see STALE_START_GAP)
+    # 1st, and the last after one at its end (see STALE_START_GAP)
     after_long_gaps: list[datetime]
+    at_long_ends: list[datetime]
+    # The two times of each path without a gx:Track of which one alone is at
+    # midnight, unless it is on January 1st (see _day_end_warnings)
+    to_midnight: list[str]
     # A full timestamp with a UTC offset other than Z: its local date may not
     # be the UTC date that the check expects, so it is rewritten even unshifted
     has_utc_offset: bool
@@ -661,54 +680,97 @@ class _Spans:
         return None
 
 
-def _without_stale_starts(
+def _held_to_track(times: list[datetime], keep: list[bool]) -> list[datetime]:
+    """The times of a track, those outside the ones to ``keep`` held to them.
+
+    Each to the one before it, or to the first, so that the order of the rest
+    says the same afterwards. One days away is a clock error with a date of its
+    own, which ``_timestamp_groups`` moves on its own.
+    """
+    kept = [dt for dt, is_kept in zip(times, keep, strict=True) if is_kept]
+    first, last = kept[0].replace(microsecond=0), kept[-1]
+    limit = timedelta(seconds=MAX_TIMESTAMP_DISTANCE_SECONDS)
+    before = kept[0]
+    held = []
+    for dt, is_kept in zip(times, keep, strict=True):
+        if is_kept:
+            before = dt
+        is_outside = first - limit <= dt < first or last < dt <= last + limit
+        held.append(before if is_outside else dt)
+    return held
+
+
+def _with_consistent_times(
     first_text: dict[datetime, str],
     stamps: list[_Stamp],
     tracks: dict[tuple[int, int], list[datetime]],
-) -> list[_Stamp] | None:
-    """The stamps, with those of a clock not set yet at the start of the flight.
+) -> tuple[list[_Stamp], list[str]]:
+    """The stamps, with those before the start of a track or after its end held.
 
-    None when no track has such stamps. ``tracks`` are the times of each
-    gx:Track, in its order. A midnight that ``helpers.stale_midnight_stamps``
-    tells is none of the flight, whose time of day would be the gap after it:
-    it counts as the first time after it, and goes from ``tracks`` and,
-    unless another timestamp has it, from ``first_text``.
+    ``tracks`` are the times of each gx:Track, in its order. The parser starts
+    a flight at the first time that ``consistent_timestamps`` keeps. The
+    midnight of a clock that is not set yet, or that lost its fix, is before
+    that: with it as the start, every time of the flight would be its time of
+    day. It counts as the time before it in the track that the parser keeps,
+    and goes from ``tracks`` and, unless another timestamp has it, from
+    ``first_text``. Also returns the texts of those.
     """
-    stale: dict[tuple[int, int], tuple[datetime, datetime]] = {}
+    held: dict[tuple[int, int], Iterator[datetime]] = {}
     for source, times in tracks.items():
-        if count := stale_midnight_stamps([dt.timestamp() for dt in times]):
-            stale[source] = (times[0], times[count])
-            # One further on is out of order, as a clock error the parser drops
-            times[:] = [dt for dt in times if dt != times[0]]
-    if not stale:
-        return None
+        keep = consistent_timestamps(
+            [dt.timestamp() for dt in times], utc_offset_seconds(first_text[times[0]])
+        )
+        if not all(keep):
+            times[:] = _held_to_track(times, keep)
+            held[source] = iter(times)
+    if not held:
+        return stamps, []
+    # The stamps of a track are in its order as well
     moved = [
-        stamp._replace(time=stale[stamp.source][1])
-        if stamp.source in stale and stamp.time == stale[stamp.source][0]
-        else stamp
+        stamp._replace(time=next(held[stamp.source])) if stamp.source in held else stamp
         for stamp in stamps
     ]
     counted = {stamp.time for stamp in moved}
-    for midnight, _ in stale.values():
-        if midnight not in counted:
-            first_text.pop(midnight, None)
-    return moved
+    outside = {
+        stamp.time: first_text[stamp.time]
+        for stamp, inside in zip(stamps, moved, strict=True)
+        if stamp.time != inside.time
+    }
+    for dt in outside:
+        if dt not in counted:
+            del first_text[dt]
+    return moved, list(outside.values())
 
 
-def _times_after_long_gaps(tracks: Iterable[list[datetime]]) -> list[datetime]:
-    """The time after the start of each track that may be a stale midnight.
+def _times_at_long_gaps(
+    tracks: Iterable[list[datetime]],
+) -> tuple[list[datetime], list[datetime]]:
+    """The times after a gap at the start of a track, and at its end.
 
     Only of a track at midnight on January 1st, where the rewrite cannot tell
-    such a start from a gap in the recording (see ``STALE_START_GAP``).
+    a stale midnight or the end of the day from a gap in the recording (see
+    ``STALE_START_GAP``).
     """
     gap = STALE_START_GAP.total_seconds()
-    found = []
+    starts, ends = [], []
     for times in tracks:
         if not _is_canonical_start(times[0]):
             continue
-        if count := leading_stamps_before_gap([dt.timestamp() for dt in times], gap):
-            found.append(times[count])
-    return found
+        seconds = [dt.timestamp() for dt in times]
+        if count := leading_stamps_before_gap(seconds, gap):
+            starts.append(times[count])
+        if last_stamps_after_gap(seconds, gap):
+            ends.append(times[-1])
+    return starts, ends
+
+
+def _touches_midnight(text: str) -> bool:
+    """Whether a timestamp is the start or the end of a day, there or in UTC."""
+    dt = parse_iso_timestamp(text)
+    return dt is not None and any(
+        (at.hour, at.minute, at.second) in ((0, 0, 0), (23, 59, 59))
+        for at in (dt, dt - (dt.utcoffset() or timedelta()))
+    )
 
 
 class _Container:
@@ -884,7 +946,16 @@ def _scan_timestamps(content: str) -> _Timestamps:
     if loose and untimed:
         inherited = _inherited_spans(content, understood, untimed)
         tracks.update(_give_to_paths(inherited, stamps, loose))
-    moved_stamps = _without_stale_starts(first_text, stamps, gx_tracks)
+    to_midnight = [
+        " to ".join(texts)
+        for source, times in tracks.items()
+        if source not in gx_tracks and source not in around_tracks
+        if len(times) == 2 and not _is_canonical_start(min(times))
+        for texts in [[first_text[dt] for dt in times]]
+        if sum(map(_touches_midnight, texts)) == 1
+    ]
+    stamps, outside_tracks = _with_consistent_times(first_text, stamps, gx_tracks)
+    after_long_gaps, at_long_ends = _times_at_long_gaps(gx_tracks.values())
     groups = _timestamp_groups(first_text, tracks.values())
     return _Timestamps(
         first_text,
@@ -893,10 +964,12 @@ def _scan_timestamps(content: str) -> _Timestamps:
             _Stamp(stamp.time, _Role.LOOSE, None)
             if stamp.source in around_tracks
             else stamp
-            for stamp in moved_stamps or stamps
+            for stamp in stamps
         ],
-        moved_stamps is not None,
-        _times_after_long_gaps(gx_tracks.values()),
+        outside_tracks,
+        after_long_gaps,
+        at_long_ends,
+        to_midnight,
         has_utc_offset,
         dates_to_move,
         has_loose_text,
@@ -1020,19 +1093,16 @@ def _date_giving_the_year(name: str) -> tuple[int, int, str] | None:
 
     Its start and its end, and January 1st of its year in a form that counts
     for the parser as much as the one it read (see
-    ``parser_common.extract_placemark_metadata``): the forms of
-    ``helpers.DATE_PATTERN`` go before the other times of a flight, the
-    others after them. The word of those need not be a month ("10:45 DLH
-    1234"): the parser reads no year then, and none is made up.
+    ``parser_common.extract_placemark_metadata``): those of
+    ``date_tokens.flight_log_date`` go before the other times of a flight,
+    the others after them, and the year after the number of a glider last
+    (``date_tokens.glider_year``), whose span is the year alone.
     """
-    if match := DATE_PATTERN.search(name):
-        date = match.group(1)
-        words = date.split()
-        if len(words) == 3 and any_month_number(words[1]) is None:
-            return None
+    if match := flight_log_date(name):
+        date = match[1]
         year = date[:4] if date[:4].isdigit() else date[-4:]
         return *match.span(1), f"{year}-01-01"
-    found = dated_name(name)
+    found = dated_name(name) or glider_year(name)
     return None if found is None else (*found[:2], f"01.01.{found[2]}")
 
 
@@ -1123,8 +1193,13 @@ def _shifted_timestamps(content: str) -> str:
             stamp = next(stamps)
             flight = flights[stamp.time]
             # One held at the start or the end of the flight stands on the
-            # whole second
-            frac = _extract_frac(ts_str) if flight.held(stamp) == dt else ""
+            # whole second, and one held to a time of its track on that time:
+            # before it, the parser would drop the real one
+            if dt != stamp.time != flight.start:
+                ts_str = timestamps.first_text[stamp.time]
+            elif flight.held(stamp) != dt:
+                ts_str = ""
+            frac = _extract_frac(ts_str)
             shifted = _format_timestamp(flight.moved(stamp), frac)
         else:
             date_only = _date_only_on_jan_first(ts_str)
@@ -1138,7 +1213,7 @@ def _shifted_timestamps(content: str) -> str:
     if (
         timestamps.has_utc_offset
         or timestamps.has_loose_text
-        or timestamps.has_stale_start
+        or timestamps.outside_tracks
         or timestamps.dates_to_move
         or any(
             flights[stamp.time].moved(stamp) != stamp.time
@@ -1269,6 +1344,9 @@ def obfuscate_kml_file(filepath: Path) -> bool:
         logger.error("Cannot obfuscate %s: the file is not writable", filepath)
         return False
 
+    # The rewritten file shows it no more
+    for warning in _day_end_warnings(_scan_timestamps(content)):
+        logger.warning("%s: %s", filepath, warning)
     return _write_atomic(filepath, new_content)
 
 
@@ -1576,6 +1654,40 @@ _REFERENCE_PATTERN = re.compile(
 )
 
 
+# The ids of styles and schemas, where one is declared (Style, StyleMap, Schema
+# and the parts of a style) and after the "#" of a reference to one (styleUrl,
+# schemaUrl). Not those of a Placemark and the other features, which an app
+# may name after the takeoff it marks, and none with a space, a ":" or a "/",
+# which is no id.
+_STYLE_ID_PATTERN = re.compile(
+    r"(?P<head><"
+    + _PREFIX
+    + r"(?:[A-Za-z]*Style|StyleMap|Pair|Schema)(?=\s)[^<>]*?\sid\s*=\s*[\"']"
+    r"|\sschemaUrl\s*=\s*[\"'][^\"'<>#]*#"
+    r"|<" + _PREFIX + r"styleUrl\b[^<>]*>[^<>#]*#)"
+    r"(?P<id>[\w.-]+)(?=\s*[\"'<])"
+)
+# A pair of coordinates in a link: after what a map calls its place, or in the
+# path of one
+_LINK_COORDINATE = r"[-+]?1?\d{1,2}\.\d+"
+_LINK_COORDINATES_PATTERN = re.compile(
+    r"(?:(?<![^\W_])(?i:q|query|s?ll|cbll|cent(?:er|re)|[sd]addr|origin|destination"
+    r"|loc|location|pos|position|point|coords?|coordinates|lat(?:lng|lon)|lonlat"
+    r"|markers?|viewpoint)=(?:loc:)?|(?<![^\W_])(?:geo|loc):|/@"
+    r"|/(?:place|search|dir)/)"
+    rf"(?P<first>{_LINK_COORDINATE})\s?,\s?(?P<second>{_LINK_COORDINATE})"
+    r"(?![.\d]|[\s,;/+-]*(?:19|20)\d{2}(?!\d))"
+)
+# The last day of a month, and more than the last hour of a day
+_LAST_DAY = 31
+# The decimals of a day and month or of a time ("16.08", "14.30")
+_DAY_DECIMALS = 2
+
+
+# What no date runs across
+_NO_JOINT = " \0 "
+
+
 def _with_markup_dropped(content: str) -> str:
     """The content, and after it again without comments, PIs and CDATA marks.
 
@@ -1603,9 +1715,55 @@ def _unescaped(text: str) -> str:
     return html.unescape(html.unescape(text)) if "&" in text else text
 
 
+def _with_decoded(text: str) -> str:
+    """``text``, and after it again without the percent codes of a link.
+
+    "2026%2D08%2D16" is a date to whoever follows the link.
+    """
+    decoded = unquote(text) if "%" in text else text
+    return text if decoded == text else text + _NO_JOINT + decoded
+
+
+def _is_no_day_or_time(number: str) -> bool:
+    """Whether a decimal can be no day and month, month and year or time."""
+    whole, _, decimals = number.lstrip("+-").partition(".")
+    return int(whole) > _LAST_DAY or (
+        len(decimals) > _DAY_DECIMALS and not _day_tokens(number)
+    )
+
+
+def _partial_tokens_of_a_link(decoded: str) -> list[str]:
+    """The parts of dates in a text whose percent codes are read.
+
+    Without the halves of the coordinates of a link ("?q=48.12%2C11.10", see
+    ``_LINK_COORDINATES_PATTERN``), which the rewrite cannot reach, when the
+    other half can be no day and no time: "?q=16.08%2C14.30" may be both. What
+    runs past the half ("11.10 2026") counts, and so does the same number
+    anywhere else.
+    """
+    halves: set[str] = set()
+
+    def without(match: re.Match[str]) -> str:
+        pair = match["first"], match["second"]
+        if not any(map(_is_no_day_or_time, pair)):
+            return match.group(0)
+        halves.update(number.lstrip("+-") for number in pair)
+        return _NO_JOINT
+
+    rest = _LINK_COORDINATES_PATTERN.sub(without, decoded)
+    found = find_partial_date_tokens(decoded)
+    if not halves:
+        return found
+    return find_partial_date_tokens(rest) + [
+        token for token in found if token not in halves
+    ]
+
+
 def _with_unescaped(content: str) -> str:
     unescaped = _unescaped(content)
-    return content if unescaped == content else content + "\n" + unescaped
+    if unescaped != content:
+        content += "\n" + unescaped
+    return _with_decoded(content)
 
 
 def _epoch_text(content: str) -> str:
@@ -1658,12 +1816,20 @@ def _find_stray_times(content: str, stray_dates: list[str]) -> list[str]:
 
     The rewrite takes them out of the free-text elements
     (``TEXT_ELEMENT_PATTERN``, ``stray_date_spans``); anywhere else they
-    have to go by hand. The timestamps, which ``_timestamp_violations``
-    checks, and the description dates of Charterware, which the rewrite
-    puts at 12:00AM, are left out, and so are the dates already reported:
-    the year of the next one in a list of dates ("2025-09-21 2025-09-22")
-    would read as a time after it.
+    have to go by hand. But not the number after the word of a flight in the
+    id of a style (``date_tokens.is_style_of_a_flight_word``), which no
+    viewer shows. The timestamps, which ``_timestamp_violations`` checks,
+    and the description dates of Charterware, which the rewrite puts at
+    12:00AM, are left out, and so are the dates already reported: the year
+    of the next one in a list of dates ("2025-09-21 2025-09-22") would read
+    as a time after it.
     """
+    content = _STYLE_ID_PATTERN.sub(
+        lambda match: (
+            match["head"] if is_style_of_a_flight_word(match["id"]) else match.group(0)
+        ),
+        content,
+    )
     text = _with_unescaped(
         CHARTERWARE_DATE_PATTERN.sub("", TIMESTAMP_PATTERN.sub("", content))
     )
@@ -1694,6 +1860,11 @@ def _timestamp_violations(timestamps: _Timestamps) -> list[str]:
         if flights[stamp.time].held(stamp) != stamp.time
         # The start above says it already
         and _is_canonical_start(flights[stamp.time].start)
+    )
+
+    violations.extend(
+        f"Time out of order, before the start of its track or after its end: {text}"
+        for text in timestamps.outside_tracks
     )
 
     # Legs less than FLIGHT_GAP apart are one flight, which keeps its
@@ -1728,8 +1899,6 @@ _INLINE_TAG_PATTERN = re.compile(
     r"|samp|small|span|strike|strong|sub|sup|time|tt|u|var|wbr)(?=[\s/>])"
     r"""[^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>"""
 )
-# What no date runs across
-_NO_JOINT = " \0 "
 _LETTERS = re.compile(r"[^\W\d_]+")
 _DIGITS = re.compile(r"\d+")
 
@@ -1821,7 +1990,11 @@ def _partial_date_violations(scanned: str) -> list[str]:
         free_text = _FREE_TEXT_TAG_PATTERN.fullmatch(tag) is not None
         if free_text:
             text = _unescaped(text)
-        violations.extend(label + token for token in find_partial_date_tokens(text))
+        tokens = find_partial_date_tokens(text)
+        if "%" in text and (decoded := unquote(text)) != text:
+            tokens += _partial_tokens_of_a_link(decoded)
+            text = _with_decoded(text)
+        violations.extend(label + token for token in tokens)
         if free_text:
             # What the rewrite takes out: an id of a style may look like one
             violations.extend(
@@ -1852,6 +2025,20 @@ _TIMESTAMP_ELEMENTS = frozenset(("when", "begin", "end"))
 _TEXT_BETWEEN_ELEMENTS = re.compile(r">([^<]*[^<\s][^<]*)")
 
 
+def _day_end_warnings(timestamps: _Timestamps) -> list[str]:
+    """What to look at before the rewrite, which keeps the length of a TimeSpan.
+
+    One from the start of the flight to the end of the day, or from the start
+    of the day to the end of the flight, cannot be told from a flight that long.
+    """
+    return [
+        "TimeSpan starts or ends at midnight. If that is the day and not the "
+        "flight, its length gives the time of day of the flight away: correct it "
+        f"before the rewrite: {text}"
+        for text in timestamps.to_midnight
+    ]
+
+
 def check_kml(filepath: Path) -> tuple[list[str], list[str]]:
     """The violations of a KML file, and what may be a date for a person to
     look at, which fails nothing.
@@ -1862,9 +2049,12 @@ def check_kml(filepath: Path) -> tuple[list[str], list[str]]:
     A day, a word and a year in a language the patterns do not know
     (``find_possible_date_tokens``) is as often a count and a place ("Day 2
     Stuttgart 2026"), a month name of a further language next to one of the
-    two may be a word, and what looks like the name of a flight recorder's
-    file (``find_recorder_names``) may be a name of someone's own: the
-    rewrite leaves them, so refusing them would leave the file to be renamed
+    two may be a word, a month apart from its year ("August tour 2026") a first
+    name, a day and a year after a nationality mark ("OE-1608-2026") a glider, a
+    number that only its name makes a day (``field_may_be_date``,
+    ``find_named_date_parts``) something else, and what looks like the name of
+    a flight recorder's file (``find_recorder_names``) a name of someone's own:
+    the rewrite leaves them, so refusing them would leave the file to be renamed
     by hand for nothing.
     """
     violations: list[str] = []
@@ -1909,7 +2099,7 @@ def check_kml(filepath: Path) -> tuple[list[str], list[str]]:
             for text in find_partial_date_tokens(stem)
         )
         warnings.extend(
-            f"File name may contain a date in another language: {text}"
+            f"File name may contain a date: {text}"
             for text in find_possible_date_tokens(stem)
         )
         warnings.extend(
@@ -1946,6 +2136,14 @@ def _check_content(content: str) -> tuple[list[str], list[str]]:
         f"file: {timestamps.first_text[dt]}"
         for dt in timestamps.after_long_gaps
     )
+    warnings.extend(
+        "Track ends long after the time before. If that is the end of the day "
+        "and not of the flight, it gives the time of day of the flight away: "
+        "remove the last <when> and its <gx:coord>: "
+        f"{timestamps.first_text[dt]}"
+        for dt in timestamps.at_long_ends
+    )
+    warnings.extend(_day_end_warnings(timestamps))
 
     violations.extend(
         f"Description date not on Jan 1 at 12:00AM: {match.group(0)}"
@@ -1999,11 +2197,26 @@ def _check_content(content: str) -> tuple[list[str], list[str]]:
         f"Time of day gives the flight away, remove it: {text}"
         for text in _find_stray_times(without_coordinates, stray_dates)
     )
-    # A date in a language the patterns do not know, which the rewrite
-    # leaves: a person has to tell
+    # A date in a language the patterns do not know, or a month apart from its
+    # year, which the rewrite leaves: a person has to tell
     warnings.extend(
-        f"May be a date in another language, remove it if it is: {text}"
+        f"May be a date, remove it if it is: {text}"
         for text in find_possible_date_tokens(unescaped)
+    )
+    # Also with the tags out, for the cells of a table
+    warnings.extend(
+        f"May be a date in parts, remove it if it is: {text}"
+        for text in find_named_date_parts(
+            unescaped + _NO_JOINT + " ".join(_TAG_PATTERN.sub(" ", unescaped).split())
+        )
+    )
+    warnings.extend(
+        f"Field may be part of a date, remove it if it is: {name} {text}"
+        for match in _FIELD_PATTERN.finditer(scanned)
+        for name, text in [
+            (html.unescape(match["name"]), html.unescape(match["value"]).strip())
+        ]
+        if field_may_be_date(name, text)
     )
     warnings.extend(
         f"Name may be a flight recorder's, which starts with the date: {text}"

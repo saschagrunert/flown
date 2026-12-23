@@ -1,5 +1,6 @@
 import { test, expect, holdElevationTiles, type Page } from "./fixtures";
 import {
+  attachErrorCollectors,
   closeMobileSheet,
   firstPathId,
   expectToggle,
@@ -7,13 +8,16 @@ import {
   knownYears,
   layerButton,
   openMobileSheet,
+  openWrapped,
   readSavedState,
+  relevantConsoleErrors,
   selectionParams,
   selectPathForReplay,
   setAircraftFilter,
   setYearFilter,
   toggleLayer,
   togglePathSelection,
+  toggleStatsPanel,
   usesMobileBar,
   waitForPathData,
   waitForAircraftFilter,
@@ -21,6 +25,7 @@ import {
   waitForStatsContent,
   waitForYearFilter,
 } from "./helpers";
+import { packShareToken } from "../../flown/frontend/state/shareTokenPack";
 import type { Metadata } from "../../flown/frontend/types";
 import {
   attributionControl,
@@ -614,10 +619,98 @@ test.describe("State Persistence", () => {
       await page.evaluate(() => window.mapApp!.stateManager.flush());
       expect(await readSavedState(page)).toEqual(own);
 
+      // Nor does a look at the statistics or Wrapped, which saved the
+      // defaults over it
+      await toggleStatsPanel(page);
+      await openWrapped(page);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#wrapped-modal")).toBeHidden();
+      await page.evaluate(() => window.mapApp!.stateManager.flush());
+      expect(await readSavedState(page)).toEqual(own);
+
       await toggleLayer(page, "aviation");
       await expect
         .poll(async () => (await readSavedState(page))["aviationVisible"])
         .toBe(true);
+    });
+
+    test("a link by the page of its preview opens the view it carries, also once that page is gone", async ({
+      page,
+    }) => {
+      const id = await firstPathId(page);
+      const year = await page.evaluate(() => window.mapApp!.selectedYear);
+      const view = "v=010100000&lat=50.500000&lng=9.500000&z=7.00";
+      const flight = `y=${year}&${selectionParams(id)}&${view}`;
+      // The page of a flight (previews.py), which goes on to the map
+      await gotoApp(
+        page,
+        `/f/${id.toString(36)}.html?c=${packShareToken(flight)}`,
+      );
+      expect(new URL(page.url()).pathname).toBe("/");
+      await expectToggle(layerButton(page, "altitude"), true);
+      await expect.poll(() => new URL(page.url()).search.slice(1)).toBe(flight);
+
+      // That of a flight that has left the site: a host that serves 404.html
+      // for a missing file answers with it
+      const gone = await page.request.get("/404.html");
+      await page.route("**/f/zzz.html*", async (route) =>
+        route.fulfill({
+          status: 404,
+          contentType: "text/html",
+          body: await gone.text(),
+        }),
+      );
+      const left = `y=${year}&${selectionParams(35 * 36 * 36 + 35 * 36 + 35)}`;
+      await gotoApp(page, `/f/zzz.html?c=${packShareToken(`${left}&${view}`)}`);
+      expect(new URL(page.url()).pathname).toBe("/");
+      await expect
+        .poll(() => new URL(page.url()).search.slice(1))
+        .toBe(`y=${year}&${view}`);
+      // And without a view, the map of a first visit
+      await gotoApp(page, "/f/zzz.html");
+      expect(new URL(page.url()).pathname).toBe("/");
+
+      // Any other missing address keeps the page: the map need not be the
+      // directory above it, which could answer with this page again
+      await page.route("**/zzz.html*", async (route) =>
+        route.fulfill({
+          status: 404,
+          contentType: "text/html",
+          body: await gone.text(),
+        }),
+      );
+      await page.goto("/zzz.html?c=1");
+      await expect(page.getByRole("link")).toHaveText("Open the map");
+      expect(new URL(page.url()).pathname).toBe("/zzz.html");
+    });
+
+    test("the pages of the link previews need no other file to send a link on", async ({
+      page,
+      context,
+    }) => {
+      const year = await page.evaluate(() => window.mapApp!.selectedYear);
+      const id = (await firstPathId(page)).toString(36);
+      const opened = await context.newPage();
+      const errors = await attachErrorCollectors(opened);
+      // The connection drops behind the page. The map stands in for itself:
+      // its own files would not arrive either
+      await opened.route("**/*", (route) => {
+        const { pathname } = new URL(route.request().url());
+        if (pathname === "/") return route.fulfill({ body: "The map" });
+        return route.request().isNavigationRequest()
+          ? route.fallback()
+          : route.abort();
+      });
+      for (const preview of [`f/${id}`, `y/${year}`]) {
+        await opened.goto(`/${preview}.html?c=token`);
+        await opened.waitForURL("/?c=token");
+        // Without a token, to the plain flight or year
+        await opened.goto(`/${preview}.html`);
+        await opened.waitForURL((url) => url.pathname === "/");
+        expect(new URL(opened.url()).searchParams.get("y")).toBe(String(year));
+      }
+      expect(errors.cspViolations).toEqual([]);
+      expect(relevantConsoleErrors(errors)).toEqual([]);
     });
 
     test("URL updates when state changes", async ({ page }) => {
@@ -841,12 +934,10 @@ test.describe("State Persistence", () => {
       const app = window.mapApp!;
       const map = app.map!;
       const [[south, west], [north, east]] = app.config.bounds;
+      const root = getComputedStyle(document.documentElement);
       const bar = phone
-        ? parseFloat(
-            getComputedStyle(document.documentElement).getPropertyValue(
-              "--mobile-bar-h",
-            ),
-          )
+        ? parseFloat(root.getPropertyValue("--mobile-bar-h")) +
+          parseFloat(root.getPropertyValue("--summary-h"))
         : 0;
       const fit = map.cameraForBounds(
         [

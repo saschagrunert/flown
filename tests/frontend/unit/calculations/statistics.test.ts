@@ -237,8 +237,9 @@ describe("statistics calculations", () => {
         ...Array.from({ length: 150 }, () =>
           segmentOf({ path_id: 1, altitude_ft: 3000 }),
         ),
-        ...Array.from({ length: 49 }, () =>
-          segmentOf({ path_id: 1, altitude_ft: 0 }),
+        segmentOf({ path_id: 1, altitude_ft: 0 }),
+        ...Array.from({ length: 48 }, () =>
+          segmentOf({ path_id: 1, altitude_ft: 20 }),
         ),
         segmentOf({ path_id: 2, altitude_ft: 500 }),
         segmentOf({ path_id: 2, altitude_ft: 400 }),

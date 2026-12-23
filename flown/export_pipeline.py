@@ -127,7 +127,7 @@ def build_path_info(
     """Build the path info entry of an exported path.
 
     Keys without a value are omitted from the entry. ``landings`` are what
-    ``landings.detect_landings`` found for the path, None for a path it
+    ``landings.path_landings`` found for the path, None for a path it
     could not read (no timestamps, no airport database).
 
     The build plan records each end's accepted marker in

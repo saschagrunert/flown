@@ -179,9 +179,11 @@ it has taken the next one, which is revoked then, and the page's CSP allows
 The heat lines take the same way, and so do the lines of every flight the colour
 layers draw (`services/flightLines.ts`). The page packs the segments of a
 dataset into columns (`flightColumns`) and hands them over with the first lines
-asked of them; the worker keeps them, smooths the flights once
+asked of them; the worker keeps them as columns, smooths the flights once
 (`calculations/curves.ts`, a flight smoothed for one dataset is not smoothed
-again for another) and writes the lines along them. A request for heat lines
+again for another) and writes the lines along them. The curves are columns as
+well: with an object per segment and per point of a curve, the worker held as
+much memory for the whole visit as the page itself. A request for heat lines
 then carries no more than the paths the heat keeps and its exposure, one for the
 colour lines the runs (`flatRuns`). On a desktop, for all years of `data/`, that
 took off the main thread about 60 ms of curves, 95 to 105 ms of heat lines and
@@ -204,7 +206,11 @@ answer is not written. The map is idle while the worker works, so Wrapped's map
 and the e2e tests wait for its answers as well (`heatRequests`, see
 `revealMapWhenPainted` in `ui/wrappedManager.ts` and `waitForMapIdle` in
 `tests/e2e/map.ts`). Where the worker cannot be used, the decoder does its part
-on the main thread from the same bundle, which still spares it the objects.
+on the main thread from the same bundle, which still spares it the objects. The
+page gives up on a worker that says nothing for half a minute. The heat or the
+heat lines of a thousand flights take it 4 to 6 s on a desktop, and a slow phone
+several times that, so it says about once a second that it is at work
+(`utils/signOfLife.ts`).
 
 The first visit went from 157.30 KB to 156.44 KB raw and from 54.26 KB to 53.78
 KB gzipped, the worker's bundle from 4.78 KB to 9.11 KB raw and from 2.28 KB to
@@ -397,7 +403,7 @@ along the curves the ribbons are cut from: every flight smoothed through its
 fixes on its ground at the relief level (`groundedFlights` in
 `calculations/groundProfile.ts`, which keeps the last for both; the layer
 manager lets go of it when no colour layer draws in 3D and the cloud does not
-show either, and with the 3D view).
+show either, and 15 s after the 3D view or the replay of all flights goes).
 
 A flight's curve and its smoothed altitudes are the same on every ground and at
 every level, so the curves of a dataset are smoothed once and a level only lays
@@ -864,11 +870,14 @@ on average (95th percentile 3.3 ms) with the heat and 0.66 ms (1.0 ms) without,
 and the frames came every 16.7 ms either way; with the CPU slowed down four
 times 2.1 ms against 2.6 ms, and in the 3D view 4.0 ms against 0.8 ms with the
 cloud's shadow at full strength. Opening the replay took about 45 ms more for
-cutting the cloud's points. With the flights and the heat lifted on the flat map
-(tilted to 50 degrees, the cloud and its shadow), the same view took 1.37 ms a
-frame (95th percentile 2.9 ms) against 0.97 ms (1.6 ms) flat, the median of
-three runs each on a machine busy with other work, and the frames still came
-every 16.7 ms.
+cutting the cloud's points. The flights smoothed for it are kept for 15 s after
+it closes (`GROUND_IDLE_MS`), as they are after the 3D view: opened again within
+that, the replay of all 110 flights held the page up for about 70 ms rather than
+200 (headless Chromium, no slowdown). With the flights and the heat lifted on
+the flat map (tilted to 50 degrees, the cloud and its shadow), the same view
+took 1.37 ms a frame (95th percentile 2.9 ms) against 0.97 ms (1.6 ms) flat, the
+median of three runs each on a machine busy with other work, and the frames
+still came every 16.7 ms.
 
 ## The readout of the heat cloud
 

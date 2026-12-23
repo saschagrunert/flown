@@ -7,7 +7,7 @@
  * figures: the highest altitude, the lowest height above the ground en
  * route and the time spent low (calculations/flightProfile.ts). Its data is
  * all in the browser already: the flight's segments, sliced out of the
- * dataset.
+ * dataset. The flight's route and aircraft stand over the chart.
  *
  * With two to DAY_MAX_FLIGHTS selected, say the flights of a day, it
  * draws them one after another in the order of their files (flightOrder),
@@ -42,6 +42,7 @@ import type { ReplayState } from "./replayState";
 import { segmentsForPathIds } from "../calculations/statistics";
 import { shownSelection } from "../calculations/datasetIndex";
 import {
+  cameDownUnmarked,
   flightOrder,
   flightProfile,
   joinProfiles,
@@ -54,7 +55,7 @@ import {
   type ProfilePoint,
 } from "../calculations/flightProfile";
 import { datasetIndex } from "../calculations/datasetIndex";
-import { flightRoute } from "../features/airports";
+import { flightName, flightRoute } from "../features/airports";
 import { airplaneLiftPx } from "../calculations/airplaneLift";
 import { liftExaggeration } from "../calculations/lift";
 import { legAt, prepareReplaySegments } from "../features/replay";
@@ -82,11 +83,10 @@ const VIEW_W = 1000;
 const VIEW_H = 100;
 
 /**
- * Share of the chart's height kept free above the highest point, and with
- * several flights, for their routes over them
+ * Share of the chart's height kept free above the highest point, for the
+ * routes of the flights over them
  */
-const HEADROOM = 0.12;
-const LEGS_HEADROOM = 0.3;
+const HEADROOM = 0.3;
 
 /** Whether the strip was put away, kept in the browser like a panel's */
 export const PROFILE_STORAGE_KEY = "flown-profile-collapsed";
@@ -139,9 +139,9 @@ function scaleX(value: number, x0: number, x1: number): number {
 
 /**
  * Draw the chart and the figures of `profile` into `parts`: each flight
- * of `legs` on its own, with nothing across the gaps, and its route
- * (`routeOf` its index) over it. Returns the chart's range: its first and
- * last x, lowest and highest feet.
+ * of `legs` on its own, with nothing across the gaps, and the route of each,
+ * or of the only one, over it (`routeOf` its index). Returns the chart's
+ * range: its first and last x, lowest and highest feet.
  */
 function drawChart(
   parts: ChartParts,
@@ -160,9 +160,7 @@ function drawChart(
   const x0 = x[0]!;
   const x1 = x[count - 1]!;
   const y0 = low;
-  const y1 =
-    low +
-    Math.max(high - low, 100) * (1 + (legs.length ? LEGS_HEADROOM : HEADROOM));
+  const y1 = low + Math.max(high - low, 100) * (1 + HEADROOM);
   const chartX = (value: number): number => scaleX(value, x0, x1);
   const xOf = (i: number): string => chartX(x[i]!).toFixed(1);
   const yOf = (feet: number): string =>
@@ -180,7 +178,6 @@ function drawChart(
       floor += `L${xOf(i)} ${yOf(groundFt[i]!)}`;
     }
     floor += `L${xOf(last)} ${VIEW_H}Z`;
-    if (!legs.length) return;
     // Its route over it, from the middle of the gap before it to the
     // middle of the one after, the gaps marked by its edges
     const from = k ? (x[runs[k - 1]!.last]! + x[first]!) / 2 : x0;
@@ -205,7 +202,8 @@ function drawChart(
   if (profile.lowSeconds !== null) {
     figures.push([
       `Below ${formatNumber(LOW_HEIGHT_FT)}${unit}`,
-      formatDuration(profile.lowSeconds),
+      // Not 0 min for a flight that was never en route
+      lowest === null ? "—" : formatDuration(profile.lowSeconds),
     ]);
   }
   parts.stats.replaceChildren();
@@ -222,9 +220,10 @@ function drawChart(
   parts.axisEnd.textContent = end;
   // The routes over the chart are hidden from a screen reader, which
   // hears them here, in their order
+  const flown = names.join(", ");
   parts.plot.setAttribute(
     "aria-label",
-    `Altitude over ${profile.timed ? "time" : "distance"}, ${legs.length ? `${end}: ${names.join(", ")}` : `${start} to ${end}`}, highest ${highest}`,
+    `Altitude over ${profile.timed ? "time" : "distance"}, ${legs.length ? `${end}: ${flown}` : `${flown && flown + ", "}${start} to ${end}`}, highest ${highest}`,
   );
   return { x0, x1, y0, y1 };
 }
@@ -256,6 +255,8 @@ export function followFlightProfile(app: MapApp): HTMLElement {
   root.setAttribute("aria-label", "Altitude profile");
   const head = element("div", "profile-head", root);
   const stats = element("div", "profile-stats", head);
+  // No room in the strip for the words
+  stats.title = "MSL: above sea level. AGL: above ground.";
   const readout = element("div", "profile-readout", head);
   const plot = element("div", "profile-plot", root);
   plot.setAttribute("role", "img");
@@ -271,7 +272,7 @@ export function followFlightProfile(app: MapApp): HTMLElement {
     cursor.setAttribute("y2", String(VIEW_H));
     cursor.setAttribute("visibility", "hidden");
   }
-  // The routes of the flights one after another, over the chart
+  // The routes of the flights, over the chart
   const routes = element("div", "profile-legs", plot);
   routes.setAttribute("aria-hidden", "true");
   const dot = element("span", "profile-dot", plot);
@@ -424,8 +425,10 @@ export function followFlightProfile(app: MapApp): HTMLElement {
     leave();
     setCursor(replayCursor, null);
     if (!profile) return;
+    // One flight has the room for its aircraft as well
+    const label = legs.length ? flightRoute : flightName;
     ({ x0, x1, y0, y1 } = drawChart(chart, profile, legs, (k) =>
-      flightRoute(datasetIndex(data!).pathInfoById.get(pathIds[k]!)!),
+      label(datasetIndex(data!).pathInfoById.get(pathIds[k]!)!),
     ));
   };
 
@@ -476,12 +479,15 @@ export function followFlightProfile(app: MapApp): HTMLElement {
         airport.lat,
         airport.lon,
       ]);
+      const codes = new Set(airports?.map((airport) => airport.code));
       // A flight of fewer than two segments has none, and is left out
       const parts = ids.flatMap((id) => {
+        const path = byId!.get(id);
         const part = flightProfile(
           profileSegments(current!, id),
           fields,
-          byId!.get(id)?.max_altitude_ft,
+          path?.max_altitude_ft,
+          !!path && cameDownUnmarked(path, codes),
         );
         return part ? [{ id, part }] : [];
       });

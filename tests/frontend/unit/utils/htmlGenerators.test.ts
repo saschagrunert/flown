@@ -101,19 +101,21 @@ describe("htmlGenerators", () => {
 
   describe("markFlightTimeUnits", () => {
     it("wraps the hour and minute units", () => {
-      expect(markFlightTimeUnits("47h 44m", "stat-unit")).toBe(
-        '47<span class="stat-unit">h</span> 44<span class="stat-unit">m</span>',
+      expect(markFlightTimeUnits("47 h 44 min", "stat-unit")).toBe(
+        '47<span class="stat-unit">h</span> 44<span class="stat-unit">min</span>',
       );
     });
 
-    it("leaves a time without both units alone", () => {
-      expect(markFlightTimeUnits("44m", "stat-unit")).toBe("44m");
+    it("wraps the minutes of a time under an hour, and nothing else", () => {
+      expect(markFlightTimeUnits("44 min", "stat-unit")).toBe(
+        '44<span class="stat-unit">min</span>',
+      );
       expect(markFlightTimeUnits("", "stat-unit")).toBe("");
     });
 
     it("escapes the text before marking it up", () => {
-      expect(markFlightTimeUnits("<b>1h 2m</b>", "stats-lead-unit")).toBe(
-        '&lt;b&gt;1<span class="stats-lead-unit">h</span> 2<span class="stats-lead-unit">m</span>&lt;/b&gt;',
+      expect(markFlightTimeUnits("<b>1 h 02 min</b>", "stats-lead-unit")).toBe(
+        '&lt;b&gt;1<span class="stats-lead-unit">h</span> 02<span class="stats-lead-unit">min</span>&lt;/b&gt;',
       );
     });
   });
@@ -216,7 +218,7 @@ describe("htmlGenerators", () => {
       expect(html).toContain("(914 m)");
       expect(html).toContain("120 kt");
       expect(html).toContain("222 km/h");
-      expect(html).toContain("Altitude (MSL)");
+      expect(html).toContain("Altitude above sea level");
       expect(html).toContain("Groundspeed");
 
       const altColor = getColorForAltitude(3000, 0, 5000);

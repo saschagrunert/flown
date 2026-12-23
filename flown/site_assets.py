@@ -26,7 +26,13 @@ from urllib.parse import quote
 from .cache import atomic_bytes_write, atomic_text_write
 from .exceptions import FlownError
 from .logger import logger
-from .previews import PREVIEW_FILE_PATTERNS, PREVIEW_FILES, page_preview_tags
+from .previews import (
+    PREVIEW_FILE_PATTERNS,
+    PREVIEW_FILES,
+    SITE_TITLE,
+    page_preview_tags,
+    site_description,
+)
 from .types import COORDINATE_DECIMALS
 
 if TYPE_CHECKING:
@@ -93,7 +99,7 @@ SHARED_BUNDLE_FILE = STATIC_DIR / "shared.bundle.js"
 # (frontend/services/yearWorker.ts). A build of its own in build.js.
 YEAR_WORKER_BUNDLE_FILE = STATIC_DIR / "yearWorker.bundle.js"
 LOCAL_WORKER_BUNDLE_FILE = STATIC_DIR / "localWorker.bundle.js"
-# The script that preloads the file of the year the page opens on, before the
+# The script that requests the file of the year the page opens on, before the
 # app runs (frontend/yearPreload.ts)
 YEAR_PRELOAD_BUNDLE_FILE = STATIC_DIR / "yearPreload.bundle.js"
 BUNDLE_FILES = (
@@ -444,18 +450,22 @@ def render_html(
     latest_year: int | None = None,
     site_url: str | None = None,
     private: bool = False,
+    site_title: str = SITE_TITLE,
+    description: str = site_description(0, ()),
 ) -> None:
     """Render and minify the HTML template.
 
     ``latest_year`` is the year a first visit opens on, which the year
     filter shows from the first paint (the page adds the other years once it
     has read the metadata); None leaves the filter on all years. The file of
-    the year is preloaded by a script, as a link or the last visit may open
+    the year is requested by a script, as a link or the last visit may open
     the page on another (frontend/yearPreload.ts). CARTO's style is
     preloaded after the site's own files. ``site_url`` is
     where the site is published (see ``previews.normalize_site_url``),
     which the link preview of the page is named by; None leaves the image
     out. ``private`` asks search engines not to index the page.
+    ``site_title`` and ``description`` (see ``previews.site_description``)
+    are the page's in the tab, a link preview and a search engine.
     """
     logger.info("\nGenerating the page...")
 
@@ -473,6 +483,8 @@ def render_html(
         base_style_preload=_carto_preloads(_carto_api_key()),
         link_preview=page_preview_tags(site_url),
         robots=ROBOTS_META if private else "",
+        site_title=html.escape(site_title),
+        site_description=html.escape(description),
     )
 
     logger.info("\nMinifying HTML...")
@@ -632,7 +644,7 @@ def _generate_map_config(
         "cartoApiKey": carto_api_key,
         "dataDir": data_dir_name,
         # Those of metadata.json, which is not there yet when the page
-        # preloads the file of one of them (frontend/yearPreload.ts)
+        # asks for the file of one of them (frontend/yearPreload.ts)
         "years": sorted(years),
         "builtOn": build_date(built_at),
         "commit": commit.hash,
@@ -747,6 +759,13 @@ def _copy_favicon_files(output_dir: Path, static_dir: Path) -> None:
     logger.info("Favicon files copied")
 
 
+def _name_manifest(manifest: Path, site_title: str) -> None:
+    """Call the site by its owner's name for it, on a home screen."""
+    entries = json.loads(manifest.read_text(encoding="utf-8"))
+    entries["name"] = entries["short_name"] = site_title
+    atomic_text_write(manifest, json.dumps(entries, indent=2, ensure_ascii=False))
+
+
 def available_country_flags(codes: Iterable[str]) -> list[str]:
     """The given country codes that this checkout can publish a flag for.
 
@@ -785,12 +804,14 @@ def package_assets(
     country_codes: Iterable[str] = (),
     built_at: datetime | None = None,
     years: Iterable[int] = (),
+    site_title: str = SITE_TITLE,
 ) -> None:
     """Generate config and copy static assets (pre-built JS bundles, CSS, icons).
 
     ``extent`` is what the map opens on (see ``geometry.CoordinateExtent``),
     ``built_at`` the time of the build, ``build_time`` by default, and
-    ``years`` the years with a data file.
+    ``years`` the years with a data file. ``site_title`` is what a home
+    screen calls the site (see ``previews.normalize_site_title``).
     """
     _generate_map_config(output_dir, extent, data_dir_name, built_at, years)
     for bundle in BUNDLE_FILES:
@@ -800,4 +821,6 @@ def package_assets(
     _copy_vendor_files(output_dir, STATIC_DIR)
     _write_python_sources(output_dir)
     _copy_favicon_files(output_dir, STATIC_DIR)
+    if site_title != SITE_TITLE:
+        _name_manifest(output_dir / "manifest.json", site_title)
     _copy_country_flags(output_dir, country_codes)

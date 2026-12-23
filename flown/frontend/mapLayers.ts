@@ -73,8 +73,16 @@ export function aviationDrawsAt(zoom: number): boolean {
   return zoom >= AVIATION_BAND[0] && zoom < AVIATION_BAND[1];
 }
 
+/**
+ * Simplification of the flights' lines, in pixels. A flight is cut into a
+ * line per colour, and MapLibre leaves out every line shorter than this: at
+ * a quarter of a pixel two fifths of them were missing on the start view of
+ * a phone, and the flights looked perforated.
+ */
+const LINE_TOLERANCE = 0.05;
+
 /** Line widths and opacities of the data layers as they are created */
-const PATH_LINE = { width: 4, opacity: 0.85 };
+const PATH_LINE = { width: 4, opacity: 1 };
 const SELECTED_PATH_LINE = { width: 6, opacity: 1 };
 const REPLAY_ROUTE_LINE = { width: 2, opacity: 0.5 };
 const REPLAY_TRAIL_LINE = { width: 3, opacity: 0.8 };
@@ -293,12 +301,13 @@ function addDataLayersTo(map: MapLibreMap): void {
   // A flight is a line per step of heat, end to end: round caps overlapped
   // where one ends and the next begins, and the lines being translucent,
   // every change of heat was a brighter bead. Cut square they meet edge to
-  // edge, and the curve they run along bends too little at a point for a
-  // gap to show (see calculations/curves.ts).
+  // edge, as long as none is left out (LINE_TOLERANCE), and the curve they
+  // run along bends too little at a point for a gap to show (see
+  // calculations/curves.ts).
   map.addSource(MAP_SOURCES.heatLines, {
     type: "geojson",
     data: emptyGeoJson(),
-    tolerance: 0.25,
+    tolerance: LINE_TOLERANCE,
     maxzoom: 14,
   });
   for (const id of [MAP_LAYERS.heatLinesGlow, MAP_LAYERS.heatLinesCore]) {
@@ -364,10 +373,11 @@ function addDataLayersTo(map: MapLibreMap): void {
 
   // Main layers first, then both selections, so a selected flight is
   // never painted over by an unselected one of the other mode. A flight is
-  // a line per run of one colour, and the main lines are translucent: cut
-  // square, the runs meet edge to edge where round caps overlapped in a
-  // brighter bead at every change of colour, as the heat lines did. The
-  // selected lines are opaque and keep their round ends.
+  // a line per run of one colour, opaque and with round ends, which fill the
+  // bends where one run meets the next. Dimmed for a selection the main
+  // lines are cut square instead (see applyLook in ui/pathLook.ts): on a
+  // translucent line the round ends overlap in a brighter bead at every
+  // change of colour, as those of the heat lines did.
   const pathLayers = [
     [MAP_LAYERS.pathsAltitude, MAP_SOURCES.pathsAltitude, PATH_LINE],
     [MAP_LAYERS.pathsAirspeed, MAP_SOURCES.pathsAirspeed, PATH_LINE],
@@ -386,9 +396,8 @@ function addDataLayersTo(map: MapLibreMap): void {
     map.addSource(source, {
       type: "geojson",
       data: emptyGeoJson(),
-      // A quarter of a pixel, which is what the app simplified to itself
-      // under Leaflet; above 14 the tiles are overzoomed, not cut again
-      tolerance: 0.25,
+      // Above 14 the tiles are overzoomed, not cut again
+      tolerance: LINE_TOLERANCE,
       maxzoom: 14,
     });
     map.addLayer(
@@ -396,11 +405,7 @@ function addDataLayersTo(map: MapLibreMap): void {
         id,
         type: "line",
         source,
-        layout: {
-          ...round,
-          ...hidden,
-          ...(line === PATH_LINE && { "line-cap": "butt" }),
-        },
+        layout: { ...round, ...hidden },
         paint: {
           "line-color": ["get", "color"],
           "line-width": line.width,

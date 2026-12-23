@@ -865,6 +865,7 @@ describe("appInitializer", () => {
         expect(app.airspeedVisible).toBe(true);
         expect(app.statsManager.refresh).toHaveBeenCalled();
         expect(app.wrappedManager.refresh).toHaveBeenCalled();
+        expect(app.pathSelection.updateSelectionChip).toHaveBeenCalled();
         // Nobody had to be told
         expect(toastMock.showToast).not.toHaveBeenCalled();
       });

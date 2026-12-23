@@ -32,6 +32,7 @@
  */
 import { cellKey } from "../calculations/grid";
 import { exposedHeat } from "../calculations/heatExposure";
+import { signOfLife } from "../utils/signOfLife";
 
 /** How the heatmap draws a heat, see drawHeat */
 export interface DrawnHeat {
@@ -115,6 +116,7 @@ export function collection(
 ): Blob {
   const parts = ['{"type":"FeatureCollection","features":['];
   for (let start = 0; start < count; start += FEATURES_PER_PART) {
+    signOfLife();
     const end = Math.min(start + FEATURES_PER_PART, count);
     let part = start > 0 ? "," : "";
     for (let index = start; index < end; index++) {
@@ -159,6 +161,7 @@ function mergedPoints(heat: Float64Array, weights: Float64Array): number[] {
   const points: number[] = [];
   const moves: number[] = [];
   for (let index = 0; index < weights.length; index++) {
+    if (index % 1024 === 0) signOfLife();
     const lat = heat[3 * index]!;
     const lng = heat[3 * index + 1]!;
     const weight = weights[index]!;

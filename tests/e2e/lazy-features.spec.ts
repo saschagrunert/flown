@@ -15,6 +15,7 @@
 import { test, expect } from "./fixtures";
 import {
   gotoApp,
+  knownYears,
   openWrapped,
   toastMessage,
   toggleStatsPanel,
@@ -48,6 +49,17 @@ function trackBundleRequests(page: Page, name: string): string[] {
     if (request.url().includes(`/${name}`)) requested.push(request.url());
   });
   return requested;
+}
+
+/** Keep a bundle from arriving until what is returned is called */
+async function holdBundle(page: Page, name: string): Promise<() => void> {
+  let deliver = (): void => {};
+  const held = new Promise<void>((resolve) => (deliver = resolve));
+  await page.route(`**/${name}*`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  return () => deliver();
 }
 
 /** The requests the page made so far for a stylesheet */
@@ -105,6 +117,32 @@ test.describe("the lazy bundles", () => {
       PHONE_LAYOUT_QUERY,
     );
     expect(requested.map((urls) => urls.length > 0)).toEqual([phone, phone]);
+  });
+
+  test("open Wrapped pressed after Replay all, whose code comes first", async ({
+    page,
+  }) => {
+    const deliverFeatures = await holdBundle(page, FEATURES);
+    const deliverWrapped = await holdBundle(page, WRAPPED);
+    await gotoApp(page);
+    await waitForAppReady(page);
+
+    await page.locator("#replay-all-btn").click();
+    await page.locator("#wrapped-btn").click();
+    deliverFeatures();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          window.mapApp!.pendingToggles.has("toggleReplayAll"),
+        ),
+      )
+      .toBe(false);
+    expect(await page.evaluate(() => window.mapApp!.replayActive)).toBe(false);
+
+    deliverWrapped();
+    await expect
+      .poll(() => page.evaluate(() => window.mapApp!.wrappedVisible))
+      .toBe(true);
   });
 
   test("bring Wrapped when it is opened, only once and without replay", async ({
@@ -203,6 +241,82 @@ test.describe("the lazy bundles", () => {
     deliver();
     await expect(page.locator("#wrapped-modal")).toBeVisible();
     await expect(page.locator("[aria-busy]")).toHaveCount(0);
+  });
+
+  test("start no mode over the search opened while its code came @desktop", async ({
+    page,
+  }) => {
+    const deliver = await holdBundle(page, FEATURES);
+    await gotoApp(page);
+    await waitForAppReady(page);
+
+    await page.locator("#replay-all-btn").click();
+    await page.locator("#search-btn").click();
+    await page.locator("#location-search-input").pressSequentially("Lei");
+    // Marked after a moment: its end says nothing before that
+    await expect(page.locator("#replay-all-btn")).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    deliver();
+    await expect(page.locator("[aria-busy]")).toHaveCount(0);
+
+    // The replay closed it over the words being typed, and its Pause took
+    // the keys
+    const replaying = () => page.evaluate(() => window.mapApp!.replayState.all);
+    expect(await replaying()).toBe(false);
+    await expect(page.locator("#location-search-input")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.locator("#replay-all-btn").click();
+    await expect.poll(replaying).toBe(true);
+  });
+
+  test("play the year picked while the code of Replay all came @desktop", async ({
+    page,
+  }) => {
+    const deliver = await holdBundle(page, FEATURES);
+    await gotoApp(page);
+    await waitForPathData(page);
+    const year = (await knownYears(page)).at(-2)!;
+    let answer = (): void => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(`**/${year}/**`, async (route) => {
+      await held;
+      await route.continue();
+    });
+
+    await page.locator("#replay-all-btn").click();
+    const asked = page.waitForRequest(`**/${year}/**`);
+    await page.locator("#year-select").selectOption(year);
+    await asked;
+    // The replay came first, put the dropdown back and played the old year
+    deliver();
+    await expect(page.locator("#replay-all-btn")).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    answer();
+    await expect
+      .poll(() => page.evaluate(() => window.mapApp!.replayState.all))
+      .toBe(true);
+    expect(await page.evaluate(() => window.mapApp!.selectedYear)).toBe(year);
+    await expect(page.locator("#year-select")).toHaveValue(year);
+  });
+
+  test("start Replay all beside the statistics opened while its code came @desktop", async ({
+    page,
+  }) => {
+    const deliver = await holdBundle(page, FEATURES);
+    await gotoApp(page);
+    await waitForAppReady(page);
+
+    await page.locator("#replay-all-btn").click();
+    await page.locator("#stats-btn").click();
+    await expect(page.locator("#stats-rail")).toBeVisible();
+    deliver();
+
+    await expect(page.locator("#replay-all-controls")).toBeVisible();
+    await expect(page.locator("#stats-rail")).toBeVisible();
   });
 
   test("bring Wrapped over the cross-section of a link that opens meanwhile @desktop", async ({

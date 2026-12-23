@@ -331,6 +331,7 @@ export class Map
       | "isSourceLoaded"
       | "loaded"
       | "areTilesLoaded"
+      | "refreshTiles"
       | "getZoom"
       | "setZoom"
       | "getCenter"
@@ -399,6 +400,7 @@ export class Map
   private readonly canvas: HTMLCanvasElement;
 
   readonly touchZoomRotate = { ...mockHandler(), disableRotation: vi.fn() };
+  readonly touchPitch = mockHandler();
   readonly keyboard = { ...mockHandler(), disableRotation: vi.fn() };
   readonly dragPan = mockHandler();
   readonly dragRotate = mockHandler();
@@ -702,6 +704,9 @@ export class Map
    * view from it. The fake has no worker, so it always has; a test of the
    * time in between says otherwise with `mockReturnValue`.
    */
+  refreshTiles = vi.fn((id: string) => {
+    if (!this.source(id)) throw new Error(`No tile manager "${id}"`);
+  });
   isSourceLoaded = vi.fn((id: string) => this.source(id) !== undefined);
 
   /** Like MapLibre: the global state the style's expressions read */

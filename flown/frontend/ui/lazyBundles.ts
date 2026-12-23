@@ -8,12 +8,13 @@
  * tokens with the extras bundle, Your flights with the local bundle
  * (services/featureLoader.ts fetches them all). MapApp fetches the first
  * three the first time one of their controls is used (MapApp.loadReplay,
- * loadWrapped, loadStats, toggleFeature and toggleSearch), the phone bundle
- * for the phone layout (MapApp.followMobileBar), the extras once the page
- * has a moment (initMapApp) and for Export (ui/uiToggles.ts), and the local
- * bundle the first time Your flights opens or a file is dragged over the
- * page, and at the start of a page that shows a visitor's flights
- * (startApp); this module holds what those share:
+ * loadWrapped, loadStats, toggleMode, toggleCrossSection and
+ * toggleSearch), the phone bundle for the phone layout
+ * (MapApp.followMobileBar), the extras once the page has a moment
+ * (initMapApp) and for Export (ui/uiToggles.ts), and the local bundle the
+ * first time Your flights opens or a file is dragged over the page, and at
+ * the start of a page that shows a visitor's flights (startApp); this
+ * module holds what those share:
  * the message each part of the app shows when its code could not be
  * loaded, `loadLazyBundle`, which shows it and takes back the one of an
  * earlier failure once a later try has worked, the fetch of a bundle ahead

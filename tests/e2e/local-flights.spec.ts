@@ -340,7 +340,9 @@ test.describe("Your flights", () => {
         { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") },
       ]);
 
-    await expect(status(page)).toHaveText(/Only KML and KMZ files/);
+    await expect(status(page)).toHaveText(
+      /notes\.txt cannot be shown: only KML and KMZ files/,
+    );
     await expect(panel(page).locator(".local-flights-files li")).toHaveCount(0);
   });
 

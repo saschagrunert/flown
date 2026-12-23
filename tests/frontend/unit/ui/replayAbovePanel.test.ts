@@ -100,6 +100,26 @@ describe("The replay above its panel", () => {
     expect(offsets()[0]).toEqual([0, -150]);
   });
 
+  it("leaves the fitted flight alone as the airplane flies off from its edge", () => {
+    replayManager.toggleReplay();
+    const map = mockApp.map!;
+    // The fake's fit does not zoom: the airplane is put where the padding of
+    // a flight that fills the width leaves its start
+    const { left } = (
+      map.fitBounds.mock.calls.at(-1)![1] as { padding: { left: number } }
+    ).padding;
+    const [lat, lng] = replayManager.state.airplaneMarker!.position();
+    map.jumpTo({ center: [lng + (400 - left) / 1000, lat - 0.15] });
+    expect(airplaneAt().x).toBeCloseTo(left);
+    const { lng: centre } = map.getCenter();
+
+    replayManager.playReplay();
+    vi.advanceTimersByTime(500);
+
+    expect(replayManager.state.playing).toBe(true);
+    expect(map.getCenter().lng).toBe(centre);
+  });
+
   it("aims no further up than half way to the horizon of a tilted map", () => {
     replayManager.toggleReplay();
     mockApp.map!.jumpTo({ pitch: 85 });

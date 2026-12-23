@@ -44,8 +44,8 @@ describe("time at the last moving fix", () => {
     const replay = replayCurve(segments, () => 0, undefined, undefined, 5);
     expect(replay.legs.map((leg) => leg.finish)).toEqual([120, 157.3]);
     const carried = flightsOf(flightColumns(segments)).segments;
-    expect(segmentSeconds(carried[1]!, carried[2])).toBe(60);
-    expect(segmentSeconds(carried[2]!, undefined)).toBeCloseTo(32.3);
+    expect(segmentSeconds(carried.at(1)!, carried.at(2))).toBe(60);
+    expect(segmentSeconds(carried.at(2)!, undefined)).toBeCloseTo(32.3);
   });
 
   it("does not apply an invalid or unreachable end to the last surviving row", () => {

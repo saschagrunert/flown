@@ -441,6 +441,14 @@ describe("MapApp.initialize", () => {
       expect(mockDataManagerInstance.preloadYear).not.toHaveBeenCalled();
     });
 
+    it("loads no year of the site ahead over the visitor's own flights", async () => {
+      yearSelect().add(new Option("2025", "2025", true, true));
+      app.config.dataSource = {};
+      await initializeApp(app);
+
+      expect(mockDataManagerInstance.preloadYear).not.toHaveBeenCalled();
+    });
+
     it("leaves persistence to the store subscription and the map events", async () => {
       await initializeApp(app);
 
@@ -533,7 +541,14 @@ describe("MapApp.initialize", () => {
       mockMap(app).emit("moveend");
       expect(mockStateManagerInstance.unread).toBe(true);
 
-      mockMap(app).emit("moveend", { originalEvent: new Event("mouseup") });
+      // Nor one of the overview in Wrapped
+      const byHand = { originalEvent: new Event("mouseup") };
+      app.wrappedVisible = true;
+      mockMap(app).emit("moveend", byHand);
+      expect(mockStateManagerInstance.unread).toBe(true);
+
+      app.wrappedVisible = false;
+      mockMap(app).emit("moveend", byHand);
       expect(mockStateManagerInstance.unread).toBe(false);
     });
 
@@ -1665,7 +1680,7 @@ describe("startViewPadding", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-    document.documentElement.style.removeProperty("--mobile-bar-h");
+    document.documentElement.removeAttribute("style");
     resetSafeArea();
   });
 
@@ -1683,5 +1698,10 @@ describe("startViewPadding", () => {
 
     // The bar is not on the page yet when the first view is fitted
     expect(startViewPadding(document.body).bottom).toBe(48 + 56);
+
+    // Nor is the summary over it, which hid the southernmost airport of a
+    // phone nearly as wide as high
+    document.documentElement.style.setProperty("--summary-h", "44px");
+    expect(startViewPadding(document.body).bottom).toBe(48 + 56 + 44);
   });
 });

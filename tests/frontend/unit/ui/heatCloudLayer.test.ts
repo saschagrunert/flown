@@ -171,6 +171,8 @@ function mockMap(): MapLibreMap & {
     }),
     getZoom: vi.fn(() => 8),
     getPixelRatio: vi.fn(() => 2),
+    // 800 pixels of the drawing buffer over 400 CSS pixels: two a pixel
+    getCanvas: vi.fn(() => ({ style: { width: "400px" } })),
     getCenterElevation: vi.fn(() => 500),
     triggerRepaint: vi.fn(),
   } as unknown as MapLibreMap & {
@@ -776,6 +778,24 @@ describe("the heat cloud's layer", () => {
       gl.ONE,
       gl.ONE_MINUS_SRC_ALPHA,
     );
+  });
+
+  it("sizes its glow by the pixels MapLibre draws, not by those the screen asks for", () => {
+    layer.onAdd(map);
+    layer.setPoints(points());
+    const sigma = (): number =>
+      gl.uniform3f.mock.calls
+        .filter(
+          ([location]) => (location as { name: string }).name === "u_sigma",
+        )
+        .at(-1)![1] as number;
+    render();
+    const sharp = sigma();
+    // The same buffer over a wider map, as maxCanvasSize leaves it on a
+    // 5K screen, whose own ratio stays 2
+    (map.getCanvas as Mock).mockReturnValue({ style: { width: "500px" } });
+    render();
+    expect(sigma()).toBeCloseTo((sharp * 1.6) / 2, 9);
   });
 
   it("holds its narrowest blur to a pixel rather than to a part of the widest", () => {

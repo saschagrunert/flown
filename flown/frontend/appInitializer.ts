@@ -329,10 +329,12 @@ function followIndexFile<T>(
     if (said) dismissToast(message);
     apply(file);
     // The rail named the airports and the aircraft and counted the
-    // countries without it, and an open Wrapped its destinations; the
-    // profile took the ground around the fields for low flying
+    // countries without it, an open Wrapped its destinations and the
+    // selection chip the route of a flight; the profile took the ground
+    // around the fields for low flying
     app.statsManager?.refresh();
     app.wrappedManager?.refresh();
+    app.pathSelection.updateSelectionChip();
     featurePart(app, "flightProfile")?.refresh();
   };
   const load = (quiet = false): Promise<boolean> => {

@@ -281,7 +281,7 @@ describe("ReplayManager activation", () => {
           [16.3, 48.3],
         ],
         expect.objectContaining({
-          padding: { top: 80, right: 48, bottom: 75, left: 48 },
+          padding: { top: 80, right: 100, bottom: 75, left: 100 },
         }),
       );
       expectGestureEndedBefore(mockApp.map!.stop, mockApp.map!.fitBounds);
@@ -295,12 +295,24 @@ describe("ReplayManager activation", () => {
     });
 
     it.each([
-      // An eighth of what shows under the flight, more than the margin the
-      // follow starts at, and over it the room for the chip of the selection
-      ["a window", 440, { top: 80, bottom: 160 + 55 }],
+      // An eighth of what shows under the flight and beside it, more than
+      // the margin the follow starts at, and over it the room for the chip
+      // of the selection
+      ["a window", 800, 440, { top: 80, bottom: 160 + 55, side: 100 }],
       // A phone on its side: the panel leaves little height
-      ["a phone on its side", 168, { top: 56, bottom: 432 + 21 }],
-    ])("fits the flight above the panel of %s", (_, top, padding) => {
+      [
+        "a phone on its side",
+        800,
+        168,
+        { top: 56, bottom: 432 + 21, side: 100 },
+      ],
+      // Upright, an eighth of the width would be less than the least room
+      ["a phone", 360, 440, { top: 80, bottom: 160 + 55, side: 48 }],
+    ])("fits the flight above the panel of %s", (_, width, top, room) => {
+      const { side, ...padding } = room;
+      Object.defineProperty(mockApp.map!.getContainer(), "clientWidth", {
+        value: width,
+      });
       mockApp.selectedPathIds = new Set([1]);
       const fitBounds = vi.mocked(mockApp.map!.fitBounds);
       panelAt(top);
@@ -310,7 +322,7 @@ describe("ReplayManager activation", () => {
       expect(fitBounds).toHaveBeenCalledWith(
         expect.any(Array),
         expect.objectContaining({
-          padding: { ...padding, right: 48, left: 48 },
+          padding: { ...padding, right: side, left: side },
         }),
       );
     });
@@ -1198,7 +1210,9 @@ describe("ReplayManager activation", () => {
       const slider = el("replay-slider") as HTMLInputElement;
       expect(slider.max).toBe("240");
       expect(el("replay-slider-end").textContent).toBe("4:00");
-      expect(slider.getAttribute("aria-valuetext")).toBe("0:00 of 4:00");
+      expect(slider.getAttribute("aria-valuetext")).toBe(
+        "0:00 of 4:00, 3,000 ft, 100 kt",
+      );
     });
 
     it("sets the replay layer up with the route and an empty trail", () => {

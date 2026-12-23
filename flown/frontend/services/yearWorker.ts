@@ -27,6 +27,7 @@ import {
   type HeatLinesAsk,
 } from "./flightLines";
 import type { DecodedYear } from "./yearDataset";
+import { onSignOfLife } from "../utils/signOfLife";
 
 // What the page uses of this file (services/dataLoader.ts)
 export { createYearDecoder };
@@ -63,6 +64,11 @@ export type YearResponse = { id: number } & (
   | { source: Blob }
   | { error: string; name: string; format: number }
 );
+
+/** What the worker sends while an answer takes it long, see signOfLife */
+export interface SignOfLife {
+  busy: true;
+}
 
 /**
  * Answer one request. A file that cannot be decoded is an answer like any
@@ -109,7 +115,10 @@ export function handleRequest(request: YearRequest): {
 /** As much of a worker's global scope as this file uses */
 export interface YearWorkerScope {
   onmessage: ((event: MessageEvent<YearRequest>) => void) | null;
-  postMessage(message: YearResponse, transfer: Transferable[]): void;
+  postMessage(
+    message: YearResponse | SignOfLife,
+    transfer: Transferable[],
+  ): void;
 }
 
 /**
@@ -117,6 +126,7 @@ export interface YearWorkerScope {
  * @param scope - Global scope of the worker
  */
 export function serveRequests(scope: YearWorkerScope): void {
+  onSignOfLife(() => scope.postMessage({ busy: true }, []));
   scope.onmessage = (event) => {
     const { response, transfer } = handleRequest(event.data);
     scope.postMessage(response, transfer);

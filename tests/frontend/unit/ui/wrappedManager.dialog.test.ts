@@ -83,6 +83,35 @@ describe("WrappedManager dialog", () => {
     expect(button.disabled).toBe(false);
   });
 
+  it("says that a poster is being saved once it takes a while", async () => {
+    let saved = (): void => {};
+    vi.spyOn(loader, "loadExtras").mockResolvedValue({
+      ...extras,
+      exportPoster: () => new Promise((resolve) => (saved = resolve)),
+    });
+    openWrapped();
+    const saying = (): boolean =>
+      !!document.querySelector(
+        '.toast-visible[data-message="Saving the poster…"]',
+      );
+    el("wrapped-poster").click();
+    await vi.advanceTimersByTimeAsync(900);
+    expect(saying()).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(saying()).toBe(true);
+
+    saved();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(saying()).toBe(false);
+
+    // One that is quick says only what it says itself (exportPoster)
+    el("wrapped-poster").click();
+    await vi.advanceTimersByTimeAsync(500);
+    saved();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(saying()).toBe(false);
+  });
+
   it("allows another try after the poster bundle fails to load", async () => {
     const logged = vi.spyOn(logger, "logError").mockImplementation(() => {});
     vi.spyOn(loader, "loadExtras").mockResolvedValue(null);
@@ -122,6 +151,22 @@ describe("WrappedManager dialog", () => {
         top: 712,
         behavior: "smooth",
       });
+    });
+
+    it("moves the focus to the heading of the next card", () => {
+      openWrapped();
+      const heading = document.createElement("h2");
+      column().lastElementChild!.append(heading);
+      const focus = vi.spyOn(heading, "focus");
+
+      el("wrapped-more-btn").focus();
+      el("wrapped-more-btn").click();
+
+      expect(document.activeElement).toBe(heading);
+      // The column scrolls there itself, smoothly
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+      // Reached by the button alone, not by Tab
+      expect(heading.tabIndex).toBe(-1);
     });
 
     it("jumps there under reduced motion", () => {
@@ -202,7 +247,7 @@ describe("WrappedManager dialog", () => {
       expect(el("wrapped-cards-column").getAttribute("aria-busy")).toBe("true");
       const loading = el("wrapped-stats").querySelector(".stats-loading");
       expect(loading?.getAttribute("role")).toBe("status");
-      expect(loading?.textContent).toBe("Preparing your year…");
+      expect(loading?.textContent).toBe("Preparing the year…");
       expect(statValue("Flights")).toBeUndefined();
 
       // A second click while they are worked out changes nothing
@@ -245,7 +290,7 @@ describe("WrappedManager dialog", () => {
       wrappedManager.showWrapped();
 
       expect(el("wrapped-stats").textContent).toBe(
-        "Preparing your flight history…",
+        "Preparing the flight history…",
       );
     });
 

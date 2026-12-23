@@ -4,15 +4,17 @@ The exit status tells what went wrong: 0 for a site written (or a listing
 printed of inputs a build accepts), 2 for a problem with what the command
 was given (a usage error, a missing or invalid input, a listing of inputs a
 build would refuse, an output directory it must not write), 1 for a
-build that failed on the way and 130 when it was interrupted. Every failure
-ends in one line on stderr.
+build that failed on the way, 130 when it was interrupted and 143 when it was
+terminated. Every failure ends in one line on stderr.
 """
 
 import argparse
 import logging
 import math
 import os
+import signal
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
@@ -33,11 +35,14 @@ if TYPE_CHECKING:
 
 # Obfuscation violations listed per file before the rest are summarized
 MAX_REPORTED_VIOLATIONS = 5
+# The formats of flight logs no build reads, and the archive they come in
+OTHER_LOG_SUFFIXES = frozenset({".gpx", ".igc", ".zip"})
 
 # The exit statuses (see the module)
 EXIT_FAILED = 1
 EXIT_USAGE = 2
 EXIT_INTERRUPTED = 130
+EXIT_TERMINATED = 143
 
 
 # What the environment variables were called before the rename to Flown
@@ -88,6 +93,41 @@ def _fatal(message: str, status: int = EXIT_FAILED) -> NoReturn:
     sys.exit(status)
 
 
+class _TerminatedError(KeyboardInterrupt):
+    """A SIGTERM, which ends the run the way Ctrl-C does."""
+
+
+def _on_sigterm(*_: object) -> None:
+    """End the run with its cleanup: the signal alone would kill this process
+    and leave the workers and the staging directories behind.
+
+    A second one, during the cleanup, does kill it.
+    """
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    raise _TerminatedError
+
+
+def _warn_of_other_logs(directory: Path) -> None:
+    """Say how many flight logs of other formats a directory holds, if any.
+
+    Their flights would be missing without a word. Counted and not named:
+    nothing checks their names for dates, and anyone can read the log of a
+    public repository's build.
+    """
+    counts = Counter(
+        suffix
+        for path in directory.rglob("*")
+        if (suffix := path.suffix.lower()) in OTHER_LOG_SUFFIXES and path.is_file()
+    )
+    if counts:
+        logger.warning(
+            "Not reading %s file(s) in directory: %s. Export their flights as "
+            "KML or convert them (see doc/adding-flights.md)",
+            ", ".join(f"{count} {suffix}" for suffix, count in sorted(counts.items())),
+            directory,
+        )
+
+
 def _collect_kml_files(paths: list[str]) -> tuple[list[str], dict[str, Path]]:
     """Resolve KML files from file and directory arguments.
 
@@ -130,6 +170,7 @@ def _collect_kml_files(paths: list[str]) -> tuple[list[str], dict[str, Path]]:
                 )
             else:
                 logger.warning("No KML files found in directory: %s", path)
+            _warn_of_other_logs(p)
         elif p.is_file():
             add(path, p.parent)
         else:
@@ -346,6 +387,7 @@ def _generate(
     private: bool = False,
     quiet: bool = False,
     trim_ends: float = 0,
+    site_title: str | None = None,
 ) -> None:
     """Generate the site into ``output_dir``.
 
@@ -355,7 +397,8 @@ def _generate(
     no earlier run wrote (see ``pipeline.foreign_output_error``).
     ``site_url`` is where the site is published, which its link preview
     images are named by (see ``flown.previews``); None takes it from
-    ``FLOWN_SITE_URL``. ``private`` asks search engines not to index
+    ``FLOWN_SITE_URL``, and ``site_title`` what it is called, from
+    ``FLOWN_SITE_TITLE`` likewise. ``private`` asks search engines not to index
     the site. ``quiet`` leaves out the banner and prints one line at the end.
     ``trim_ends`` leaves out the ground of every flight before its takeoff
     and after its landing, and its points within that many metres of where
@@ -422,6 +465,7 @@ def _generate(
         site_url=site_url or "",
         private=private,
         trim_ends=trim_ends,
+        site_title=site_title,
     )
     if quiet:
         # The line the quiet run is for: where the site went
@@ -507,7 +551,8 @@ output directory untouched. An output directory with files of another site
 (map_config.js, data/metadata.json) is refused unless --force is given.
 
 exit status: 0 on success, 2 for a usage error, a missing or invalid input or
-a refused output directory, 1 when the build failed, 130 when interrupted.
+a refused output directory, 1 when the build failed, 130 when interrupted, 143
+when terminated.
 """,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -546,6 +591,15 @@ a refused output directory, 1 when the build failed, 130 when interrupted.
             "https://example.org/flights (default: $FLOWN_SITE_URL); "
             "with it every year and flight gets a link preview image, "
             "which needs an absolute URL"
+        ),
+    )
+    output.add_argument(
+        "--site-title",
+        metavar="TITLE",
+        help=(
+            "what the site is called in the browser tab, in link previews and "
+            'on a home screen, such as "Flights from EDAQ" (default: '
+            "$FLOWN_SITE_TITLE, else Flown); it is published, a name in it too"
         ),
     )
     output.add_argument(
@@ -675,6 +729,7 @@ def main() -> None:
 
         configure_workers(args.jobs)
 
+    previous = signal.signal(signal.SIGTERM, _on_sigterm)
     try:
         if args.refresh_airports:
             _refresh_airports()
@@ -691,7 +746,10 @@ def main() -> None:
             args.private,
             args.quiet and not args.debug,
             args.trim_ends,
+            args.site_title,
         )
+    except _TerminatedError:
+        _fatal("Terminated", EXIT_TERMINATED)
     except KeyboardInterrupt:
         _fatal("Interrupted", EXIT_INTERRUPTED)
     except (InvalidInputError, OutputRefusedError) as e:
@@ -700,3 +758,5 @@ def main() -> None:
         # Expected failures (an unwritable output directory, a missing airport
         # database) end in one line instead of a traceback
         _fatal(str(e))
+    finally:
+        signal.signal(signal.SIGTERM, previous)

@@ -187,10 +187,10 @@ describe("hotspot tour", () => {
 
     expect(panel().hidden).toBe(false);
     expect(text("hotspot-tour-count")).toBe("1 of 2");
-    expect(text("hotspot-tour-name")).toBe("Home field EDAQ Halle-Oppin");
+    expect(text("hotspot-tour-name")).toBe("Home base EDAQ Halle-Oppin");
     expect(text("hotspot-tour-detail")).toBe("1 h, 75% of the time");
     expect(await live()).toBe(
-      "1 of 2: Home field EDAQ Halle-Oppin, 1 h, 75% of the time",
+      "1 of 2: Home base EDAQ Halle-Oppin, 1 h, 75% of the time",
     );
     expect(el("hotspot-tour-live").getAttribute("aria-live")).toBe("polite");
 
@@ -590,7 +590,7 @@ describe("hotspot tour", () => {
     app.store.set("selectedAircraft", "D-EABC");
     tour.start();
     expect(tour.length).toBe(1);
-    expect(text("hotspot-tour-name")).toBe("Home field EDAQ Halle-Oppin");
+    expect(text("hotspot-tour-name")).toBe("Home base EDAQ Halle-Oppin");
   });
 
   it("finds the places once for a filter, and again for another", () => {

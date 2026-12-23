@@ -167,15 +167,17 @@ export interface FilteredStatistics {
   avg_groundspeed_knots?: number | undefined;
   cruise_speed_knots?: number | undefined;
   /**
-   * The cruise figures are heights above the terrain under the flights
-   * (AGL); false when some flight had no terrain in the export and was
-   * measured above its own airfield instead. Undefined without a cruise.
+   * Whether what counts as the cruise was measured above the terrain under
+   * the flights (AGL); false when some flight had no terrain in the export
+   * and was measured above its own airfield instead. Undefined without a
+   * cruise.
    */
   cruise_height_above_terrain?: boolean | undefined;
   longest_flight_km?: number | undefined;
   longest_flight_nm?: number | undefined;
   total_flight_time_seconds?: number | undefined;
   total_flight_time_str?: string | undefined;
+  /** Above sea level: the 100 ft the cruise spent the most time at */
   most_common_cruise_altitude_ft?: number | undefined;
   most_common_cruise_altitude_m?: number | undefined;
   /** Undefined when no flight of the filter carries its landings */

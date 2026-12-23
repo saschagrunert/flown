@@ -13,6 +13,7 @@ import {
 } from "./baseStyle";
 import { setBaseStyle } from "./mapLayers";
 import { logError } from "./utils/logger";
+import { onceStyled } from "./utils/mapHelpers";
 import { dismissToast, showToast } from "./utils/toast";
 
 /**
@@ -50,6 +51,10 @@ export function followBaseStyle(
       const response = await fetch(cartoStyleUrl(apiKey), { signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const style = (await response.json()) as StyleSpecification;
+      // A map without its WebGL context has no layers to carry over, and
+      // would keep this style in place of the one it is to restore: every
+      // flight was gone until a reload
+      await new Promise<void>((resolve) => onceStyled(map, resolve));
       // `destroy()` leaves the map as it is, also for an answer that was
       // already being read when the request was aborted
       if (signal.aborted) return;

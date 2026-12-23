@@ -142,11 +142,23 @@ tag of each of the two images and of the uv image of the `Dockerfile`, and fails
 when the pinned digest is another: the jobs pull by the digest, so a tag edited
 alone keeps running the old image (the bump of `@playwright/test` from 1.64.0 to
 1.64.1 kept the browsers, and every other check passed against the old image). A
-registry that cannot be reached is a warning, not a failure. `--fix` writes the
-tag the library and the hook ask for into the two files, with the digest the
-registry gives for it, and then checks as `--online` does; run it on the branch
-of a `@playwright/test` bump. `make lint` and the CI lint job run it with
-`--online`.
+registry that cannot be reached is a warning, not a failure. With
+`--base COMMIT` so is a digest that no longer belongs to its tag where that
+commit names the same image already: the registry moved the tag, and as an error
+it would block every merge and deployment from that day on. The CI lint job
+passes the commit before the change; the weekly run does not, and fails. `--fix`
+writes the tag the library and the hook ask for into the two files, with the
+digest the registry gives for it, and then checks as `--online` does; run it on
+the branch of a `@playwright/test` bump. `make lint` and the CI lint job run it
+with `--online`.
+
+With `--releases`, which only the weekly run passes, it fails when
+`.python-version` or `.nvmrc` has missed a release that has been out for a week:
+any newer patch release of that minor version of Python (python.org does not
+mark the ones with security fixes), and a release of the same major version of
+Node.js that nodejs.org marks as a security release. Both are taken by hand, so
+nothing else says so. An index that cannot be asked fails it as well: this gates
+no merge, and taken for up to date it would hide a missed release.
 
 `--uv-requirement [ACTION]` checks nothing: it prints the uv release of the
 setup-toolchain action, or of a copy of it, as `uv==<release>`. The `security`
@@ -213,7 +225,7 @@ configuration, the bundles and stylesheets `flown/site_assets.py` lists
 (`BUNDLE_FILES`, `CSS_FILES`), `start.js`, the vendored fonts, MapLibre and
 html-to-image files with the license files beside them and
 `data/metadata.json`), each of them not empty, or with `--package`, that the
-installed `flown` package ships the template and the same assets and none of
+installed `flown` package ships its templates and the same assets and none of
 their source maps. CI runs it on the wheel it installed, on the site that wheel
 generates and on the sites the container image generates (all in the `packaging`
 job), from the one list in the script. Run `--package` with the Python of the
@@ -316,7 +328,7 @@ generated and gitignored, and each build replaces them, so a file dropped from
 the list does not linger. A copy differs from its original in the closing
 `sourceMappingURL` comment, left off because the maps (five megabytes for
 MapLibre) are not shipped and every DevTools session would ask for them and get
-a 404, and the MapLibre modules in six fixes of a few characters each for what
+a 404, and the MapLibre modules in five fixes of a few characters each for what
 the app cannot do from the outside (`VENDOR_PATCHES` in `vendor.js`). Three are
 in `maplibre-gl.mjs`, for bugs: tiles of the chase view's trail culled below the
 camera on the relief, the raw data of before kept by a GeoJSON tile that loads
@@ -325,10 +337,9 @@ Playwright's WebKit), elevation tiles read into pixels on the main thread rather
 than sent to MapLibre's worker as bitmaps, which crashed or hung the page's
 process there (`LINUX_WEBKIT` in `vendor.js` tells that browser by
 `navigator.platform` and the user agent). The texts of their upstream issues are
-with the owner and not filed yet. A fourth there starts the worker from the URL
-the page preloads, without the `?v=` version MapLibre adds. The other two, in
-`maplibre-gl-worker.mjs`, let MapLibre's worker read a GeoJSON source from a
-`blob:` URL without the main thread, as the heat sources are given (see
+with the owner and not filed yet. The other two, in `maplibre-gl-worker.mjs`,
+let MapLibre's worker read a GeoJSON source from a `blob:` URL without the main
+thread, as the heat sources are given (see
 [The heat sources and the year worker](../doc/development/heat.md#the-heat-sources-and-the-year-worker)).
 A fix that no longer matches exactly once fails the build, so a MapLibre bump
 shows whether it is still needed. The stylesheet is copied without the styles of

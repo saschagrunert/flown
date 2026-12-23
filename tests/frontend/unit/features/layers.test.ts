@@ -466,7 +466,7 @@ describe("layers feature", () => {
       const props = calculateSegmentProperties({ pathId: 1 });
       expect(props).toEqual({
         weight: 4,
-        opacity: 0.85,
+        opacity: 1,
         color: "#3388ff",
         isSelected: false,
       });
@@ -479,7 +479,7 @@ describe("layers feature", () => {
         isolateSelection: true,
       });
       expect(props.weight).toBe(4);
-      expect(props.opacity).toBe(0.85);
+      expect(props.opacity).toBe(1);
       expect(props.isSelected).toBe(true);
     });
   });

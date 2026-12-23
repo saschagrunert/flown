@@ -134,25 +134,25 @@ new one that depends on the key the same way) on the desktop, one without. It
 builds both once, in the `e2e-sites` job, and runs every e2e job in the
 Playwright image the visual job uses (pulled by a step with a time limit and run
 with `docker run`), with a browser per core of the runner. The `desktop` project
-is split into three shards (`--shard`) and the `mobile` project into two, while
-the `webkit` project runs in one job; Playwright splits by the number of tests,
-not their time, so the `desktop` and `mobile` shards are weighted
-(`PWTEST_SHARD_WEIGHTS` in the workflow), since the slow specs sort last. The
-tests without a key run after the others in the `webkit-heavy` job, the
-shortest. The tests tagged `@heavy` (`HEAVY` in `tests/e2e/fixtures.ts`: the 3D
-view with its relief, heat cloud or chase view, and the globe turned with the
-flights loaded) of the `desktop` and `webkit-desktop` projects run in jobs of
-their own with two browsers (`--grep @heavy --workers=2`), since software WebGL
-takes seconds per frame of them; the other jobs of those projects leave them out
-(`--grep-invert @heavy`). Tag a new spec that waits on frames of either, a
-describe with `HEAVY` and a single test with `@heavy` at the end of its title.
-The relief tests run one after the other in one browser and take the longest, so
-they are in `3d-relief.spec.ts`, which sorts first and starts them at once, and
-in the `desktop` project the last two of them (`HEAVY_SECOND`, tagged
-`@heavy-2`) run in a second heavy job. The real build of Your flights with
-Pyodide (`local-flights-pyodide.spec.ts`, `FLOWN_E2E_PYODIDE=1`) runs in the
-`pyodide` job: weekly, in a manual run, and in a pull request or a push to main
-that changes any of its inputs (a push of more than one commit at once runs it
+is split into three shards (`--shard`) and the `mobile` and `webkit` projects
+into two each; Playwright splits by the number of tests, not their time, so the
+shards are weighted (`PWTEST_SHARD_WEIGHTS` in the workflow), since the slow
+specs sort last. The tests without a key run after the others in the
+`webkit-heavy` job, the shortest. The tests tagged `@heavy` (`HEAVY` in
+`tests/e2e/fixtures.ts`: the 3D view with its relief, heat cloud or chase view,
+and the globe turned with the flights loaded) of the `desktop` and
+`webkit-desktop` projects run in jobs of their own with two browsers
+(`--grep @heavy --workers=2`), since software WebGL takes seconds per frame of
+them; the other jobs of those projects leave them out (`--grep-invert @heavy`).
+Tag a new spec that waits on frames of either, a describe with `HEAVY` and a
+single test with `@heavy` at the end of its title. The relief tests run one
+after the other in one browser and take the longest, so they are in
+`3d-relief.spec.ts`, which sorts first and starts them at once, and in the
+`desktop` project the last two of them (`HEAVY_SECOND`, tagged `@heavy-2`) run
+in a second heavy job. The real build of Your flights with Pyodide
+(`local-flights-pyodide.spec.ts`, `FLOWN_E2E_PYODIDE=1`) runs in the `pyodide`
+job: weekly, in a manual run, and in a pull request or a push to main that
+changes any of its inputs (a push of more than one commit at once runs it
 regardless): the Python of the package, the template, the worker and what it
 imports, the panel of Your flights, the build of the bundles, the dependencies,
 the workflow and its actions, `playwright.config.ts` or the spec, the modules of
@@ -228,25 +228,25 @@ share of their timeout they took (see
 
 The published site is built on every push to `main` by the `site` job of the
 `test` workflow, alongside the tests, and published to GitHub Pages by the
-`deploy` job, which waits for every test job but `security` and `pyodide` to
-pass (a new advisory for a test dependency or an outage of Pyodide's CDN must
-not hold back new flights, and the weekly run reports either anyway) and skips a
-commit that is no longer the head of `main`. The `site` job runs the same steps
-as `make build`: the frontend bundle, then `python -m flown "$FLOWN_INPUT_DIR"`
-(`data/` unless the repository variable names another directory), with the
-airport database and the ground of every flight required
-(`FLOWN_REQUIRE_AIRPORT_DB`, `FLOWN_REQUIRE_TERRAIN`), stable modification times
-(`FLOWN_STABLE_MTIMES`), the site's address for the link previews
-(`FLOWN_SITE_URL`) and the options of the repository variable `FLOWN_ARGS`, none
-unless a copy sets it (see
+`deploy` job, which waits for every test job but `security`, `pyodide` and
+`coverage` to pass (a new advisory for a test dependency or an outage of
+Pyodide's CDN must not hold back new flights, and the weekly run reports either
+anyway; `coverage` only sends the reports of the `unit` job to Codecov) and
+skips a commit that is no longer the head of `main`. The `site` job runs the
+same steps as `make build`: the frontend bundle, then
+`python -m flown "$FLOWN_INPUT_DIR"` (`data/` unless the repository variable
+names another directory), with the airport database and the ground of every
+flight required (`FLOWN_REQUIRE_AIRPORT_DB`, `FLOWN_REQUIRE_TERRAIN`), stable
+modification times (`FLOWN_STABLE_MTIMES`), the site's address for the link
+previews (`FLOWN_SITE_URL`) and the options of the repository variable
+`FLOWN_ARGS`, none unless a copy sets it (see
 [Hosting](../hosting.md#keeping-it-out-of-search-engines)). See
 [Repository rules](../../CONTRIBUTING.md#repository-rules) for what is not
 committed. The `checks` job is the one status a merge needs (the ruleset on
 `main` requires it, see
 [Repository rules](../../CONTRIBUTING.md#repository-rules)), because it needs
-every job a pull request runs but `security` and `pyodide` and fails when any of
-them failed, was cancelled or was skipped where its own condition does not skip
-it.
+every job a pull request runs but these three and fails when any of them failed,
+was cancelled or was skipped where its own condition does not skip it.
 
 ## Test data generation
 

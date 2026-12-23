@@ -99,6 +99,9 @@ function createMockApp() {
     pendingToggles: new Set<string>(),
     // The hotspot tour, which the app fetches with the feature bundle
     toggleHotspotTour: vi.fn(),
+    toggleSearch: vi.fn(),
+    toggleLocalFlights: vi.fn(),
+    toggleCrossSection: vi.fn(),
     resetView: vi.fn(() => Promise.resolve()),
     // Something to reset unless a test says otherwise
     isReset: vi.fn(() => false),
@@ -360,7 +363,7 @@ describe("MobileBar", () => {
       ).toBe("24");
     });
 
-    it("says the year the map shows on the Filter tab", () => {
+    it("names the Filter tab with the year the map shows", () => {
       const label = (): string =>
         tab("filter").querySelector(".mobile-tab-label")!.textContent;
       expect(label()).toBe("Filter");
@@ -368,12 +371,12 @@ describe("MobileBar", () => {
 
       app.selectedYear = "2025";
 
-      expect(label()).toBe("2025");
+      expect(label()).toBe("Filter");
       expect(tab("filter").getAttribute("aria-label")).toBe("Filter, 2025");
 
       app.selectedYear = "all";
 
-      expect(label()).toBe("Filter");
+      expect(tab("filter").getAttribute("aria-label")).toBe("Filter");
     });
 
     it("marks sheet tabs as dialog openers", () => {
@@ -517,6 +520,51 @@ describe("MobileBar", () => {
         vi.unstubAllGlobals();
       }
     });
+
+    it.each([
+      ["search-btn", "toggleSearch", "aria-expanded"],
+      ["local-flights-btn", "toggleLocalFlights", "aria-expanded"],
+      ["cross-section-btn", "toggleCrossSection", "class"],
+    ] as const)(
+      "closes what %s opened over the statistics first on Android's Back",
+      async (id, action, attribute) => {
+        const back = stubCloseWatcher();
+        try {
+          const control = document.createElement("button");
+          control.id = id;
+          document.getElementById(LEGACY_IDS[0]!)!.append(control);
+          app[action].mockImplementation(() =>
+            control.removeAttribute(attribute),
+          );
+          app.store.set("statsPanelVisible", true);
+          control.setAttribute(
+            attribute,
+            attribute === "class" ? "active" : "true",
+          );
+          await Promise.resolve();
+
+          expect(back.press()).toBe(true);
+          await Promise.resolve();
+          expect(app[action]).toHaveBeenCalledOnce();
+          expect(app.store.get("statsPanelVisible")).toBe(true);
+          expect(back.press()).toBe(true);
+          expect(app.store.get("statsPanelVisible")).toBe(false);
+          expect(back.press()).toBe(false);
+
+          // Closed another way, it is not what Back is for
+          control.setAttribute(
+            attribute,
+            attribute === "class" ? "active" : "true",
+          );
+          await Promise.resolve();
+          control.removeAttribute(attribute);
+          await Promise.resolve();
+          expect(back.press()).toBe(false);
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      },
+    );
 
     it("opens the wrapped card and follows its state", async () => {
       tab("wrapped").click();
@@ -765,6 +813,27 @@ describe("MobileBar", () => {
       app.store.set("altitudeVisible", true);
 
       expect(row.getAttribute("aria-checked")).toBe("true");
+    });
+
+    it("says what the ends of a ramp stand for while its layer is on", () => {
+      const legend = document.createElement("div");
+      legend.id = "airspeed-legend";
+      legend.innerHTML =
+        '<div class="labels"><span>≤ <span>40 kt\n(74 km/h)</span></span>' +
+        "<span>90 kt\n(167 km/h)</span>" +
+        "<span>≥ <span>130 kt\n(241 km/h)</span></span></div>";
+      document.body.append(legend);
+      app.store.set("hasTimingData", true);
+      create();
+      tab("layers").click();
+      const row = document.querySelector('[data-row="speed"]')!;
+      const hint = row.querySelector<HTMLElement>(".sheet-row-hint")!;
+      expect(hint.hidden).toBe(true);
+
+      app.store.set("airspeedVisible", true);
+      expect(hint.hidden).toBe(false);
+      expect(hint.textContent).toBe("≤ 40 kt to ≥ 130 kt");
+      legend.remove();
     });
 
     it("says on the aviation row why the charts do not show", () => {

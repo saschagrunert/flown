@@ -188,7 +188,15 @@ test("shows no loading without JavaScript", async ({ browser, baseURL }) => {
   const page = await ownPage(browser, { javaScriptEnabled: false });
   await page.goto(`${baseURL}/index.html`);
 
-  await expect(page.locator(".noscript-message")).toBeVisible();
+  const message = page.locator(".noscript-message");
+  await expect(message).toBeVisible();
+  // The map covered it, which counts as visible all the same
+  expect(
+    await message.evaluate((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return document.elementFromPoint(x + width / 2, y + height / 2) === el;
+    }),
+  ).toBe(true);
   // It appears a moment late, so its display says more than what shows
   await expect(page.locator(loading)).toHaveCSS("display", "none");
   await page.context().close();

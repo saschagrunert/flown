@@ -16,7 +16,6 @@ from .export_writers import free_text_airport_names
 from .path_content import is_exportable_path
 from .pipeline import (
     ParsedFile,
-    landings_of,
     no_flight_reason,
     parse_files,
     published_airports,
@@ -97,7 +96,7 @@ def _listed_paths(
     for entry in parsed:
         paths.extend(entry.path_groups)
         metadata.extend(entry.path_metadata)
-        landings.extend(landings_of(entry))
+        landings.extend(entry.landings)
         files.extend([entry.kml_file] * len(entry.path_groups))
     return paths, metadata, landings, files
 

@@ -19,6 +19,7 @@ import {
   chooseSheetOption,
   closeMobileSheet,
   expectNoA11yViolations,
+  expectNoA11yViolationsCrowded,
   gotoApp,
   knownYears,
   layerButton,
@@ -121,10 +122,50 @@ test.describe("Mobile bar", () => {
     await page.locator(".location-search-close").tap();
     const summary = page.locator("#phone-summary");
     await expect(summary).toContainText("flights");
+    // The figures alone would not say what the button does
+    await expect(summary).toHaveAccessibleName(/^Statistics, Flight time \d/);
+    await expect(summary).toHaveAttribute("aria-expanded", "false");
     await summary.tap();
     await expect(page.locator("#stats-rail")).toBeVisible();
+    await expect(summary).toHaveAttribute("aria-expanded", "true");
     await expect(summary).toBeHidden();
   });
+
+  test(
+    "the summary names the aircraft filtered by, and keeps its text inside",
+    { tag: OWN_LOAD },
+    async ({ page }) => {
+      const response = await page.request.get("data/metadata.json");
+      const metadata = (await response.json()) as {
+        aircraft_models: Record<string, string>;
+      };
+      const [aircraft] = Object.keys(metadata.aircraft_models);
+      await gotoApp(page, `/?y=all&a=${aircraft}`);
+      const summary = page.locator("#phone-summary");
+      await expect(summary).toContainText(`${aircraft}: `);
+      await expect(summary).toHaveAccessibleName(
+        new RegExp(`^Statistics, Flight time, all years · ${aircraft} `),
+      );
+      await page.setViewportSize({ width: 320, height: 640 });
+      const beyond = () =>
+        summary.evaluate((pill) => {
+          const text = pill.querySelector(".overview-counts")!;
+          const { right, top, height } = pill.getBoundingClientRect();
+          const beside = document.elementFromPoint(right + 2, top + height / 2);
+          return {
+            text: text.getBoundingClientRect().right > right,
+            shown: pill.contains(beside),
+          };
+        });
+      await expect.poll(beyond).toEqual({ text: false, shown: false });
+      // One of the visitor's own flights can have a longer name, whose text ends
+      // with the button rather than running out over the map
+      await summary
+        .locator(".overview-counts")
+        .evaluate((text) => text.prepend("Motor glider "));
+      expect(await beyond()).toEqual({ text: true, shown: false });
+    },
+  );
 
   test("the summary totals a selection above its profile, and the chip takes the top", async ({
     page,
@@ -146,6 +187,150 @@ test.describe("Mobile bar", () => {
       .toBe(true);
   });
 
+  test("the selection's chip leaves the figures of the profile in view at 400% zoom", async ({
+    page,
+  }) => {
+    await selectPathForReplay(page);
+    const profile = page.locator("#flight-profile");
+    // 1280 x 1024 at 400%, the reflow case of WCAG 1.4.10, and lower still
+    for (const [width, height] of [
+      [320, 256],
+      [360, 225],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(profile).toBeVisible();
+      await expect
+        .poll(
+          async () => {
+            const chip = (await page.locator("#selection-chip").boundingBox())!;
+            return (await profile.boundingBox())!.y - chip.y - chip.height;
+          },
+          { message: `${width}x${height}` },
+        )
+        .toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  test(
+    "the start view keeps every airport clear of the summary",
+    { tag: OWN_LOAD },
+    async ({ page }) => {
+      // An unfolded phone: the height limits the fit there, not the width
+      await page.setViewportSize({ width: 673, height: 841 });
+      await gotoApp(page);
+      const summary = page.locator("#phone-summary");
+      await expect(summary).toBeVisible();
+      const { y } = (await summary.boundingBox())!;
+      const lowest = await page
+        .locator(".airport-marker")
+        .evaluateAll((dots) =>
+          Math.max(...dots.map((dot) => dot.getBoundingClientRect().bottom)),
+        );
+      expect(lowest).toBeGreaterThan(0);
+      expect(lowest).toBeLessThan(y);
+    },
+  );
+
+  test("a page pinched larger can be pinched back on the map", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "Sets the page's zoom over CDP");
+    const touchAction = (): Promise<string> =>
+      page
+        .locator(".maplibregl-canvas")
+        .evaluate((canvas) => getComputedStyle(canvas).touchAction);
+    expect(await touchAction()).toBe("none");
+
+    // As after a pinch on a sheet: with it closed, only the map may be in view
+    const cdp = await page.context().newCDPSession(page);
+    const zoomPage = (pageScaleFactor: number) =>
+      cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor });
+    // Two fingers one above the other, which the map takes for a tilt too;
+    // whether it kept a move of them from the browser
+    const pinch = async (): Promise<boolean> => {
+      await page.evaluate(() => {
+        document.body.dataset["kept"] = "false";
+        addEventListener("touchmove", (event) => {
+          if (event.defaultPrevented) document.body.dataset["kept"] = "true";
+        });
+      });
+      for (const [type, apart] of [
+        ["touchStart", 90],
+        ["touchMove", 70],
+        ["touchMove", 50],
+        ["touchMove", 30],
+        ["touchEnd", 0],
+      ] as const) {
+        await cdp.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: apart
+            ? [
+                { x: 200, y: 350 - apart, id: 0 },
+                { x: 200, y: 350 + apart, id: 1 },
+              ]
+            : [],
+        });
+      }
+      return page.evaluate(() => document.body.dataset["kept"] === "true");
+    };
+    expect(await pinch()).toBe(true);
+    await zoomPage(2);
+    await expect.poll(touchAction).toBe("auto");
+    expect(await pinch()).toBe(false);
+    await zoomPage(1);
+    await expect.poll(touchAction).toBe("none");
+  });
+
+  test("a line is drawn after the page was pinched larger and back", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "Sets the page's zoom over CDP");
+    await page.evaluate(() => window.mapApp!.toggleCrossSection());
+    await expect(page.locator("#cross-section .section-hint")).toBeVisible();
+
+    const cdp = await page.context().newCDPSession(page);
+    for (const [pageScaleFactor, zoomed] of [
+      [2, true],
+      [1, false],
+    ] as const) {
+      await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor });
+      await expect
+        .poll(() =>
+          page.evaluate(() => document.body.classList.contains("page-zoomed")),
+        )
+        .toBe(zoomed);
+    }
+
+    // The drag draws the line rather than pan the map under it
+    const center = () =>
+      page.evaluate(() => window.mapApp!.map!.getCenter().toArray());
+    const before = await center();
+    for (const [type, x] of [
+      ["touchStart", 100],
+      ["touchMove", 150],
+      ["touchMove", 200],
+      ["touchMove", 300],
+      ["touchEnd", 0],
+    ] as const) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: x ? [{ x, y: 300 }] : [],
+      });
+    }
+    await expect(page.locator("#cross-section .section-plot")).toBeVisible();
+    expect(await center()).toEqual(before);
+    const drawn = await page.evaluate(() => {
+      const map = window.mapApp!.map!;
+      const [latA, lonA, latB, lonB] = window
+        .mapApp!.crossSectionLine.split(",")
+        .map(Number) as [number, number, number, number];
+      return map.project([lonB, latB]).x - map.project([lonA, latA]).x;
+    });
+    expect(Math.abs(drawn - 200)).toBeLessThan(2);
+  });
+
   test("the bar replaces the control columns with five tabs", async ({
     page,
   }) => {
@@ -155,16 +340,14 @@ test.describe("Mobile bar", () => {
 
     const tabs = page.locator(".mobile-tab");
     await expect(tabs).toHaveCount(TABS.length);
-    // Filter says the year the map shows, still named as the tab
+    // The year the map shows is in the name of Filter and on the totals pill
     const year = await page.evaluate(() => window.mapApp!.selectedYear);
     for (const [index, spec] of TABS.entries()) {
       const tab = tabs.nth(index);
       await expect(tab).toHaveAttribute("id", `mobile-tab-${spec.id}`);
+      await expect(tab).toHaveText(spec.label);
       if (spec.id === "filter" && year !== "all") {
-        await expect(tab).toHaveText(year);
         await expect(tab).toHaveAccessibleName(`${spec.label}, ${year}`);
-      } else {
-        await expect(tab).toHaveText(spec.label);
       }
     }
 
@@ -370,14 +553,19 @@ test.describe("Mobile bar", () => {
         "aria-pressed",
         "true",
       );
-      // The ramp beside the switch stands in for the legend
+      // The ramp beside the switch stands in for the legend, with its ends
       await expect(altitude.locator(".gradient-chip")).toBeVisible();
+      await expect(altitude).toHaveAccessibleName(
+        /^Altitude [\d,]+ ft to [\d,]+ ft$/,
+      );
       await expect(page.locator("#altitude-legend")).toBeHidden();
 
       // Only one colour layer at a time
       await speed.click();
       await expect(speed).toHaveAttribute("aria-checked", "true");
       await expect(altitude).toHaveAttribute("aria-checked", "false");
+      await expect(altitude).toHaveAccessibleName("Altitude");
+      await expect(speed).toContainText(/≤ \d+ kt to ≥ \d+ kt/);
       await expect(layerButton(page, "airspeed")).toHaveAttribute(
         "aria-pressed",
         "true",
@@ -537,7 +725,7 @@ test.describe("Mobile bar", () => {
 
     await expect(flight).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("#selection-chip-count")).toHaveText(
-      "1 flight selected",
+      /^.+ → .+ selected$/,
     );
     await expect(page.locator("#stats-rail")).toBeHidden();
 
@@ -615,6 +803,50 @@ test.describe("Mobile bar", () => {
     await tab.click();
     await expect(page.locator("#wrapped-modal")).toBeVisible();
   });
+
+  for (const picks of [true, false]) {
+    test(`Replay all ${picks ? "plays the year picked in" : "leaves open, unused,"} a Filter sheet opened while its code comes`, async ({
+      page,
+    }) => {
+      let deliver = (): void => {};
+      const held = new Promise<void>((resolve) => (deliver = resolve));
+      await page.route("**/features.bundle.js*", async (route) => {
+        await held;
+        await route.continue();
+      });
+      const year = (await knownYears(page)).at(-2)!;
+      await openMobileSheet(page, "more");
+      await page.locator('#mobile-sheet [data-row="replay-all"]').click();
+      await openMobileSheet(page, "filter");
+      if (picks) {
+        await chooseSheetOption(
+          page.locator('.sheet-row[data-row="year"] select'),
+          year,
+        );
+      }
+      deliver();
+      await expect
+        .poll(() => page.evaluate(() => window.mapApp!.pendingToggles.size), {
+          timeout: 20000,
+        })
+        .toBe(0);
+
+      // The only place to pick a year on a phone counted as opened over the
+      // replay, which never started. Unused it would close under the finger.
+      const sheet = page.locator("#mobile-sheet");
+      const panel = page.locator("#replay-all-controls");
+      if (picks) {
+        await expect(panel).toBeVisible();
+        await expect(sheet).toBeHidden();
+        expect(await page.evaluate(() => window.mapApp!.selectedYear)).toBe(
+          year,
+        );
+      } else {
+        await expect(sheet).toBeVisible();
+        await expect(panel).toBeHidden();
+      }
+    });
+  }
 
   test.describe("Wrapped", () => {
     // Stacked layout: the map is the last card and the dialog content is the
@@ -702,7 +934,12 @@ test.describe("Mobile bar", () => {
       await expect(modal).toBeHidden();
       await openWrapped(page);
 
-      await expect.poll(() => content.evaluate((el) => el.scrollTop)).toBe(0);
+      // The page may still be drawing the map, see scrollToEnd
+      await expect
+        .poll(() => content.evaluate((el) => el.scrollTop), {
+          timeout: 20_000,
+        })
+        .toBe(0);
       await expect(page.locator("#wrapped-title")).toBeInViewport();
     });
   });
@@ -806,13 +1043,21 @@ test.describe("Mobile bar", () => {
       // Android's Back asks the browser's watchers first, Playwright's
       // goBack does not: they are asked to close here
       await page.addInitScript(() => {
-        const Native = window.CloseWatcher as unknown as new () => EventTarget;
-        const w = window as unknown as { watchers: EventTarget[] };
-        w.watchers = [];
+        interface Watcher extends EventTarget {
+          destroy(): void;
+        }
+        const Native = window.CloseWatcher as unknown as new () => Watcher;
+        const w = window as unknown as { watchers: Set<Watcher> };
+        w.watchers = new Set();
         window.CloseWatcher = class extends Native {
           constructor() {
             super();
-            w.watchers.push(this);
+            w.watchers.add(this);
+            this.addEventListener("close", () => w.watchers.delete(this));
+          }
+          override destroy(): void {
+            w.watchers.delete(this);
+            super.destroy();
           }
         } as unknown as NonNullable<typeof window.CloseWatcher>;
       });
@@ -821,10 +1066,9 @@ test.describe("Mobile bar", () => {
       const back = (): Promise<void> =>
         page.evaluate(() => {
           const { watchers } = window as unknown as {
-            watchers: { requestClose: () => void }[];
+            watchers: Set<{ requestClose: () => void }>;
           };
-          // Does nothing for one that was closed another way
-          watchers.at(-1)!.requestClose();
+          [...watchers].at(-1)!.requestClose();
         });
 
       for (const [tab, open] of [
@@ -837,6 +1081,25 @@ test.describe("Mobile bar", () => {
         await back();
         await expect(page.locator(open)).toBeHidden();
       }
+
+      // What was opened over the statistics goes first: Back closed the
+      // statistics under it
+      const stats = page.locator("#stats-panel");
+      await page.locator("#mobile-tab-stats").click();
+      await expect(stats).toBeVisible();
+      for (const [row, panel] of [
+        ["search", ".location-search"],
+        ["local-flights", ".local-flights"],
+      ] as const) {
+        await openMobileSheet(page, "more");
+        await page.locator(`#mobile-sheet [data-row="${row}"]`).click();
+        await expect(page.locator(panel)).toBeVisible();
+        await back();
+        await expect(page.locator(panel)).toBeHidden();
+        await expect(stats).toBeVisible();
+      }
+      await back();
+      await expect(stats).toBeHidden();
       await expect(page.locator("#mobile-bar")).toBeVisible();
     });
 
@@ -1436,16 +1699,21 @@ test.describe("Mobile bar", () => {
           "replay-chase-btn",
           "replay-time-display",
           "replay-exit-btn",
+          "replay-controls-inner",
         ].map((id) => {
           const el = document.getElementById(id)!;
-          const { top, bottom } = el.getBoundingClientRect();
-          return { top, bottom, fits: el.scrollWidth <= el.clientWidth };
+          const { top, bottom, left, right } = el.getBoundingClientRect();
+          const fits = el.scrollWidth <= el.clientWidth;
+          return { top, bottom, left, right, fits };
         }),
       );
-      const [play, stop, speed, zoom, chase, time, exit] = boxes;
+      const [play, stop, speed, zoom, chase, time, exit, inner] = boxes;
       for (const control of [stop, speed, zoom, chase]) {
         expect(control!.top).toBe(play!.top);
       }
+      // From edge to edge, as the chart and the readout under them
+      expect(play!.left).toBeCloseTo(inner!.left);
+      expect(chase!.right).toBeCloseTo(inner!.right);
       // Under the close, and the time in full beside it
       expect(play!.top).toBeGreaterThanOrEqual(exit!.bottom);
       expect(time!.bottom).toBeLessThanOrEqual(play!.top);
@@ -1472,26 +1740,6 @@ test.describe("Mobile bar", () => {
       expect(focused.onScreen).toBe(true);
     });
   });
-
-  /**
-   * Zoomed out to fit the flights into a short or a narrow screen, the
-   * airports crowd, and a marker whose neighbours' squares overlap its own
-   * keeps less than the 24 px target-size asks for (features/airports.ts).
-   * The search opens any airport's popup as its marker does, which is the
-   * criterion's equivalent exception (WCAG 2.5.8): the markers are left out
-   * of that rule there, and every other target is held to it.
-   */
-  async function expectNoA11yViolationsCrowded(
-    page: Page,
-    label: string,
-  ): Promise<void> {
-    await expectNoA11yViolations(page, label, (builder) =>
-      builder.disableRules(["target-size"]),
-    );
-    await expectNoA11yViolations(page, label + " (target size)", (builder) =>
-      builder.withRules(["target-size"]).exclude(".airport-marker-root"),
-    );
-  }
 
   for (const [width, height] of [
     [320, 568],

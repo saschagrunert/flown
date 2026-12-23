@@ -16,6 +16,7 @@ import multiprocessing
 import os
 import pickle
 import signal
+import threading
 from concurrent.futures import Executor, Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from typing import TYPE_CHECKING, Any, Literal
@@ -30,6 +31,7 @@ from .parser import parse_size
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
+    from multiprocessing.process import BaseProcess
     from types import TracebackType
 
 __all__ = [
@@ -118,6 +120,20 @@ def default_worker_count() -> int:
     return workers
 
 
+def _end_with(parent: BaseProcess) -> None:
+    """End this worker once ``parent`` is gone, killed without a word.
+
+    It would wait for its next task for good otherwise, and hold the output
+    of the run open, which whoever reads it waits for the end of.
+    """
+
+    def watch() -> None:
+        parent.join()
+        os._exit(1)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def init_worker(
     log_level: int,
     airport_database: bytes | None = None,
@@ -147,8 +163,10 @@ def init_worker(
     left the others waiting for that lock, and the run never ended.
     """
     # Not where a test calls this in its own process
-    if multiprocessing.parent_process() is not None:
+    parent = multiprocessing.parent_process()
+    if parent is not None:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
+        _end_with(parent)
     set_log_level(log_level)
     received = 0
     if airport_database is not None:

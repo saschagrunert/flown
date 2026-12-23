@@ -1,6 +1,7 @@
 /**
  * UI Toggles - Handles UI toggle functions (heatmap, altitude, airspeed, airports, aviation, satellite, export, share)
  */
+import type { ExtrasModule } from "../extras";
 import type { MapApp } from "../mapApp";
 import { AVIATION_BAND } from "../mapLayers";
 import { setControlLabel } from "../utils/buttonState";
@@ -14,7 +15,6 @@ import { SHARE_UNAVAILABLE_MESSAGE } from "../state/localFlags";
 import {
   encodeStateToUrl,
   SHARE_INTRO_PARAM,
-  SHARE_TOKEN_PARAM,
   withCommas,
 } from "../state/urlState";
 import {
@@ -245,19 +245,15 @@ export class UIToggles {
       // still beat it, the clipboard is handed the link to come, as it
       // takes one only in the moment of the press, which a fetch would
       // outlast in Safari; the share sheet takes the long link.
-      const page = `${location.origin}${location.pathname}`;
+      const root = location.origin + location.pathname;
       // Not the address, which has no room for a large selection
-      const long = shareable(`${page}?${query}`);
-      const linkOf = (token: string | null | undefined): string =>
-        token ? `${page}?${SHARE_TOKEN_PARAM}=${token}` : long;
+      const long = shareable(`${root}?${query}`);
+      // On the page whose link preview shows the view (ui/shareLink.ts)
+      const linkOf = (extras: ExtrasModule | null): string =>
+        extras?.packedLink(this.app, state, query, root) ?? long;
       const extras = loadedExtras();
-      url = linkOf(extras?.packShareToken(query));
-      if (!extras) {
-        packed = loadExtras().then(
-          (loaded) => linkOf(loaded?.packShareToken(query)),
-          () => long,
-        );
-      }
+      url = linkOf(extras);
+      if (!extras) packed = loadExtras().then(linkOf, () => long);
     }
 
     if (canShareLink()) {

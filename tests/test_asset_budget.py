@@ -80,10 +80,13 @@ from flown.site_assets import CSS_FILES, STATIC_DIR, _copy_and_minify_css
 # the toasts centred on the map beside a landscape phone's sheet (7,141 B
 # before, 7,415 B after).
 # The overview and compact controls take styles.css from 38,940 to 46,348 B
-# and phone.css from 7,415 to 8,896 B, 9,044 and 2,194 B gzipped.
+# and phone.css from 7,415 to 8,896 B, 9,044 and 2,194 B gzipped. Raised to
+# 49 KB for styles.css (48,554 B before, 49,196 B after) and to 22.5 KB for
+# features.css (21,993 B before, 22,374 B after): the message shown without
+# JavaScript, the page zoomed in on a phone, the timeline in forced colours.
 STYLESHEET_BUDGET_BYTES = {
-    "styles.css": 48 * 1024,
-    "features.css": int(21.5 * 1024),
+    "styles.css": 49 * 1024,
+    "features.css": int(22.5 * 1024),
     "wrapped.css": 36 * 1024,
     "search.css": int(5.75 * 1024),
     "local.css": int(6.5 * 1024),
@@ -106,10 +109,11 @@ STYLESHEET_BUDGET_BYTES = {
 # on a phone held sideways and at high zoom (3,888 B before, 4,139 B after),
 # search.css to 1.375 KB for its panel over the search button (1,274 B
 # before, 1,293 B after), and phone.css to 2.375 KB for the fade under a
-# sheet with more rows below (2,295 B after).
+# sheet with more rows below (2,295 B after). features.css raised to 4.5 KB
+# for the panel of Replay all on a tablet (4,342 B before, 4,350 B after).
 STYLESHEET_GZIP_BUDGET_BYTES = {
     "styles.css": int(9.5 * 1024),
-    "features.css": int(4.25 * 1024),
+    "features.css": int(4.5 * 1024),
     "wrapped.css": int(6.125 * 1024),
     "search.css": int(1.375 * 1024),
     "local.css": int(1.5 * 1024),

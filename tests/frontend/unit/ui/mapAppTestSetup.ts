@@ -56,6 +56,7 @@ export const mockFilterManagerInstance = {
   pickYear: vi.fn(),
   loadShownYear: vi.fn(),
   loading: false,
+  laterSwitch: vi.fn(() => () => Promise.resolve(false)),
   onLoadChange: null as (() => void) | null,
 } satisfies StandIn<FilterManager>;
 
@@ -155,6 +156,7 @@ const mockUITogglesInstance = {
 
 export const mockPathSelectionInstance = {
   updateIsolateButton: vi.fn(),
+  updateSelectionChip: vi.fn(),
   clearSelection: vi.fn(),
   selectPathsByAirport: vi.fn(),
   togglePathSelection: vi.fn(),

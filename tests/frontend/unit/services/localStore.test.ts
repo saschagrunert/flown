@@ -109,14 +109,15 @@ describe("the files", () => {
   });
 
   it("keeps them, lists them oldest first without their bytes, and reads the bytes by name", async () => {
-    await putFiles([file("b.kml", 20), file("a.kml", 10)]);
-    await putFiles([file("c.kml", 30)]);
+    // The database hands them over by name
+    await putFiles([file("a.kml", 20), file("c.kml", 10)]);
+    await putFiles([file("b.kml", 30)]);
 
     const files = await listFiles();
     expect(files).toEqual([
-      { name: "a.kml", size: 5, added: 10 },
-      { name: "b.kml", size: 5, added: 20 },
-      { name: "c.kml", size: 5, added: 30 },
+      { name: "c.kml", size: 5, added: 10 },
+      { name: "a.kml", size: 5, added: 20 },
+      { name: "b.kml", size: 5, added: 30 },
     ]);
     await expect(blobText(await readFileBytes("a.kml"))).resolves.toBe("a.kml");
     await expect(readFileBytes("none.kml")).resolves.toBeNull();

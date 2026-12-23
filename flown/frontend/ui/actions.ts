@@ -127,15 +127,39 @@ export const DEFERRED_WHILE_INITIALIZING: ReadonlySet<ActionName> =
   ]);
 
 /**
- * The dialogs and panels open on the page: a sheet of the phone's bar, the
- * statistics, the search, Your flights and the cross-section
+ * What is open on the page: a sheet of the phone's bar, the statistics, the
+ * search, Your flights, the cross-section and a popup of the map, but not
+ * the tooltip of a flight the mouse passes over. latestPress leaves out
+ * what a mode runs `beside`.
  */
-function openSurfaces(): Element[] {
-  return [
-    ...document.querySelectorAll(
-      '[aria-modal="true"]:not([hidden]),[data-action][aria-expanded="true"],#cross-section-btn.active',
-    ),
-  ];
+const OPEN_SURFACES =
+  '[aria-modal="true"]:not([hidden]),[data-action][aria-expanded="true"],#cross-section-btn.active,.maplibregl-popup:not(.segment-tooltip)';
+
+/**
+ * Asked at a press that has to wait for its code: returns whether it is
+ * still the latest once that has come. What takes the map or covers the
+ * page does not start over what was opened since, or pressed since and
+ * waiting itself: the later press counts. What was pressed before may open
+ * meanwhile, and so may the cross-section of a link or the last visit,
+ * which opens without a press and has its line by now. Nor does what is
+ * open `beside` it count, a selector asked for once the code has come: a
+ * replay runs next to the statistics, which Wrapped would cover.
+ */
+export function latestPress(app: MapApp): (beside?: string) => boolean {
+  const surfaces = (): Element[] => {
+    let selector = OPEN_SURFACES;
+    for (const name of app.pendingToggles) {
+      selector += `,[data-action="${name}"]`;
+    }
+    if (app.crossSectionLine) selector += ",#cross-section-btn";
+    return [...document.querySelectorAll(selector)];
+  };
+  const before = surfaces();
+  return (beside) =>
+    surfaces().every(
+      (surface) =>
+        before.includes(surface) || (!!beside && surface.matches(beside)),
+    );
 }
 
 /**
@@ -226,24 +250,19 @@ function actionHandlers(app: MapApp) {
     shareLink: () => {
       void app.uiToggles.shareLink();
     },
-    // Not over what was opened while its code came: the later press counts.
-    // The cross-section of a link or the last visit opens without one, once
-    // its own code is there: at the press it is open or has its line, and
-    // one opened later has none yet. Nor does what was pressed before and
-    // still waits for its own code count as later: it opens meanwhile.
+    // Not over what was opened while its code came. The press waits where
+    // the modes pressed before it see it (latestPress), and is taken off
+    // before it asks itself, or it would count as later than itself.
     showWrapped: () => {
-      const before = openSurfaces();
-      for (const name of app.pendingToggles) {
-        before.push(...document.querySelectorAll(`[data-action="${name}"]`));
-      }
-      if (app.crossSectionLine) {
-        before.push(...document.querySelectorAll("#cross-section-btn"));
-      }
-      void showLoading("showWrapped", app.loadWrapped())
+      const latest = latestPress(app);
+      const pending = app.pendingToggles;
+      pending.add("showWrapped");
+      const load = app
+        .loadWrapped()
+        .finally(() => pending.delete("showWrapped"));
+      void showLoading("showWrapped", load)
         .then((manager) => {
-          if (openSurfaces().every((surface) => before.includes(surface))) {
-            manager?.showWrapped(true);
-          }
+          if (latest()) manager?.showWrapped(true);
         })
         .catch(logError);
     },

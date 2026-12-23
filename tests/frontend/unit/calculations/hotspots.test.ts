@@ -256,9 +256,9 @@ describe("naming a place", () => {
     },
   ];
 
-  it("names the airport a place is at, and the home field as such", () => {
+  it("names the airport a place is at, and the home base as such", () => {
     expect(hotspotName(east(HOME, 1), airports, "EDAQ Halle-Oppin")).toBe(
-      "Home field EDAQ Halle-Oppin",
+      "Home base EDAQ Halle-Oppin",
     );
     expect(hotspotName([51.29, 13.36], airports, "EDAQ Halle-Oppin")).toBe(
       "EDAU Riesa-Göhlis",

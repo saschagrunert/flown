@@ -51,6 +51,7 @@ import {
   trailDone,
   trailFeatureCollection,
 } from "./replayTrail";
+import { speakValue } from "./spokenValue";
 import { trustedHtml } from "../utils/trustedHtml";
 
 /**
@@ -635,7 +636,7 @@ export class ReplayRenderer {
    * camera after it
    */
   updateDisplay(state: ReplayState, isManualSeek: boolean = false): void {
-    this.updateTransport(state);
+    this.updateTransport(state, isManualSeek);
     this.onTime?.(state);
     // Nothing of the map moves while it has lost its WebGL context, and
     // every frame threw asking it: the frames after the restore catch up,
@@ -726,8 +727,11 @@ export class ReplayRenderer {
     return `${this.legName(state, leg)}: ${formatTime(into, longest)} in`;
   }
 
-  /** Write the time and the slider of the transport row */
-  updateTransport(state: ReplayState): void {
+  /**
+   * Write the time and the slider of the transport row, at the time `sought`
+   * by the user or as it plays
+   */
+  updateTransport(state: ReplayState, sought = false): void {
     const currentTime = state.currentTime;
     // In the format of the total, so "0:03:26 / 3:22:57" rather than a
     // minute count beside an hour count
@@ -755,12 +759,21 @@ export class ReplayRenderer {
       this.transport.sliderValue = sliderValue;
       slider.value = sliderValue;
     }
-    // Rewriting this every frame would make screen readers announce
-    // continuously, so only do it when the spoken value changes
-    const valueText = legClock ?? currentLabel + " of " + maxLabel;
-    if (slider.getAttribute("aria-valuetext") !== valueText) {
-      slider.setAttribute("aria-valuetext", valueText);
-    }
+    speakValue(
+      slider,
+      currentTime,
+      () => {
+        const at = findSegmentIndexAtTime(state.segments, currentTime);
+        const segment = state.segments[at];
+        // And what the readout shows there, which the slider is the
+        // keyboard's only way through
+        const there = segment
+          ? `, ${formatNumber(segment.altitude_ft)} ft, ${formatSpeed(segment.groundspeed_knots)}`
+          : "";
+        return (legClock ?? currentLabel + " of " + maxLabel) + there;
+      },
+      state.playing && !sought,
+    );
   }
 
   /**

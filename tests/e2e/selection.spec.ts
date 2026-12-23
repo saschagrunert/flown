@@ -209,6 +209,7 @@ test.describe("Path Selection", () => {
     [1320, true],
     [1280, true],
     [1024, true],
+    [1080, true],
     [1054, true],
     [960, true],
     [768, true],
@@ -236,7 +237,7 @@ test.describe("Path Selection", () => {
 
       // Under the filters the count wraps before the right column's icons,
       // however long it is; between the columns it is cut short
-      if (width < 1054) {
+      if (width < 1080) {
         await page.locator("#selection-chip-count").evaluate((count) => {
           count.textContent = "12345 flights, 12345 not in 2024";
         });
@@ -246,8 +247,76 @@ test.describe("Path Selection", () => {
     });
   }
 
+  /** Select a flight between two airports that have long names and no codes */
+  async function selectLongRoute(page: Page): Promise<void> {
+    await waitForPathData(page);
+    const pathId = await page.evaluate(() => {
+      const path = window.mapApp!.fullPathInfo![0]!;
+      path.start_airport = "Bad Neuenahr-Ahrweiler";
+      path.end_airport = "Langenlonsheim";
+      return path.id;
+    });
+    await togglePathSelection(page, pathId, 1);
+    await expect(page.locator("#selection-chip-count")).toContainText(
+      "Bad Neuenahr-Ahrweiler → Langenlonsheim",
+    );
+  }
+
+  /** The chip of the selection stays off the columns, shared or not */
+  async function expectChipClearAt(
+    page: Page,
+    widths: readonly number[],
+  ): Promise<void> {
+    for (const mode of ["selected", "shared"]) {
+      if (mode === "shared") await page.locator("#selection-share-btn").click();
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 768 });
+        await expectChipClear(page, `a long route ${mode} at ${width} px`);
+      }
+    }
+  }
+
+  // It is as long as the names are where an airport has no code: a cap in
+  // characters alone let the chip run over the groups of both columns
+  test("beside the statistics the chip of a long route stands clear of the columns", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 768 });
+    await toggleStatsPanel(page);
+    await selectLongRoute(page);
+    await expectChipClearAt(
+      page,
+      [1440, 1366, 1320, 1280, 1100, 1080, 1054, 768],
+    );
+  });
+
+  test("the chip of a long route stands clear of the columns of a narrow window", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await selectLongRoute(page);
+    await expectChipClearAt(page, [1024, 820, 768]);
+  });
+
   test.describe("With a finger", () => {
     test.use({ hasTouch: true });
+
+    test("beside the statistics a route is named in full, a long one clear of the columns", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1180, height: 820 });
+      await toggleStatsPanel(page);
+      // Between the columns the wider buttons left less than its codes need
+      await selectPathForReplay(page);
+      for (const width of [1180, 1100, 1080, 1054, 1024]) {
+        await page.setViewportSize({ width, height: 820 });
+        await expectChipClear(page, `a route at ${width} px`);
+        await expectCountInFull(page);
+      }
+      await page.locator("#selection-clear-btn").click();
+      await selectLongRoute(page);
+      await expectChipClearAt(page, [1366, 1180, 1100, 1080, 1054]);
+    });
 
     for (const width of [768, 834, 1054]) {
       test(`beside the statistics the shared flights are counted in full at ${width} px`, async ({
@@ -689,7 +758,7 @@ test.describe("Share Mode", () => {
     // Entered from the chip, which then offers the link and the way out
     await page.locator("#selection-share-btn").click();
     await expect(page.locator("#selection-chip-count")).toHaveText(
-      "Sharing 1 flight",
+      /^Sharing .+ → /,
     );
     await expect(page.locator("#selection-link-btn")).toBeVisible();
     await expect(page.locator("#selection-clear-btn")).toBeHidden();
@@ -713,7 +782,7 @@ test.describe("Share Mode", () => {
       .toBe(false);
     expect(await selectedCount(page)).toBe(1);
     await expect(page.locator("#selection-chip-count")).toHaveText(
-      "1 flight selected",
+      /^.+ → .+ selected$/,
     );
   });
 

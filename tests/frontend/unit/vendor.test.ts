@@ -280,11 +280,11 @@ describe("vendored third-party files", () => {
         entry()
           .toString("latin1")
           .replace(/this\.collisionBoxArray=new/, "this.collisionBoxes=new")
-          .replace("searchParams.set(`v`,", "searchParams.append(`v`,"),
+          .replaceAll("readImageNow", "readImage"),
         "latin1",
       );
       expect(() => applyVendorPatches(moved, "maplibre-gl.mjs")).toThrow(
-        /"raw tile data kept by a tile that loads empty" matches 0 places.*; the fix "the worker started by a URL the page does not preload" matches 0 places/,
+        /"raw tile data kept by a tile that loads empty" matches 0 places.*; the fix "elevation tiles taken apart in the worker by Linux WebKit" matches 0 places/,
       );
     });
 

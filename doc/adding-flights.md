@@ -26,10 +26,28 @@ with the form for `flights/` next to them.
   time per point, so the speed layer, the flight time and the replay are not
   available for them (see
   [KML file naming convention](usage.md#kml-file-naming-convention)).
+- **Flightradar24, GPSBabel**: their KML files hold the track as a line without
+  times and a timed `Point` for every position of it. The line takes the times
+  of the points, so the speed layer, the flight time and the replay work. It
+  stays without when more than one position in twenty has no such point, or when
+  a long gap (more than ten minutes, and more than twenty of the usual
+  intervals) sets apart a quarter of an hour or less of the times at the start
+  or at the end: that may be a clock that was not set yet, or the end of the
+  day, and would give the time of the flight away.
 
 Other apps work as long as the file holds the track as a `LineString` or a
 `gx:Track` and a date somewhere the parser finds it (see
 [Troubleshooting](usage.md#troubleshooting)).
+
+GPX and IGC files are not read. Where the app has no KML export,
+[GPSBabel](https://www.gpsbabel.org) turns them into one with the times and the
+heights (`-i igc` for an IGC file, whose second track, of the other altitude, is
+left out with a warning):
+
+```bash
+gpsbabel -t -i gpx -f track.gpx \
+  -o kml,track=1,floating=1,lines=0,points=0 -F 1_DEHYL_DA40.kml
+```
 
 ## 2. Name the file and put it into `data/`
 
@@ -172,12 +190,15 @@ a push adds the flights of one trip, which it dates (see
 [Privacy](privacy.md#what-the-site-carries)). Install the hooks once: with the
 pre-commit hooks (see [CONTRIBUTING.md](../CONTRIBUTING.md)) the commit fails
 while a KML file it stages is not obfuscated, in `data/` or anywhere else, and
-the pre-push hook (`make hooks`) refuses to push a commit that carries one. The
-hook needs nothing but Python 3.14 or newer: it runs with the first of the
-worktree's `.venv`, `python3.14`, `python3` and `python` that is new enough, so
-it works from a Git GUI as well, and refuses the push where there is none (macOS
-ships an older `python3`). The CI lint job catches the same mistake only after
-the push, when the real dates are already public.
+the pre-push hook refuses to push a commit that carries one. `make hooks`
+installs both, the pre-commit hooks only where their tools are found: they need
+pre-commit, `uv sync --locked --extra test --extra dev` (step 5 installs the
+runtime dependencies alone) and `npm ci`. The pre-push hook needs nothing but
+Python 3.14 or newer: it runs with the first of the worktree's `.venv`,
+`python3.14`, `python3` and `python` that is new enough, so it works from a Git
+GUI as well, and refuses the push where there is none (macOS ships an older
+`python3`). The CI lint job catches the same mistake only after the push, when
+the real dates are already public.
 
 Open a pull request or push to `main`. On `main`, the `test` workflow runs every
 test job against the new data, including the obfuscation check; once they pass,

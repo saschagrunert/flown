@@ -1,11 +1,12 @@
 /**
- * The data the page opens on is preloaded, and fetched once.
+ * The data the page opens on is asked for early, and fetched once.
  *
  * The page asks for the two index files and the year it opens on before
- * MapLibre and the bundle have run. The loader's fetch() then has to take
- * those responses instead of downloading the largest file of the page a
- * second time, which it only does when the preload and the fetch agree on
- * the URL and on the request mode (the `crossorigin` on the link).
+ * MapLibre and the bundle have run. The loader then has to take those
+ * responses instead of downloading the largest file of the page a second
+ * time: the year's from the window, where yearPreload.ts leaves it, and the
+ * index files' from their preloads, which only match its fetch() when the two
+ * agree on the URL and on the request mode (the `crossorigin` on the link).
  */
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
@@ -22,6 +23,20 @@ function dataRequests(page: Page): string[] {
   return requested;
 }
 
+/** The files a page opened at `path` asks for while the app does not run */
+async function requestedWithoutApp(
+  page: Page,
+  path: string,
+): Promise<string[]> {
+  const context = page.context();
+  const other = await context.newPage();
+  await other.route("**/shared.bundle.js*", (route) => route.abort());
+  const requested = dataRequests(other);
+  await other.goto(path);
+  await other.close();
+  return requested.sort();
+}
+
 test("the first data files are preloaded and fetched once", async ({
   page,
 }) => {
@@ -36,11 +51,7 @@ test("the first data files are preloaded and fetched once", async ({
   const preloaded = await page
     .locator('link[rel="preload"][as="fetch"]:not([href^="https:"])')
     .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-  expect(preloaded).toEqual([
-    "data/metadata.json",
-    "data/airports.json",
-    `data/${latest}/data.json`,
-  ]);
+  expect(preloaded).toEqual(["data/metadata.json", "data/airports.json"]);
   expect(requested.sort()).toEqual(
     [`${latest}/data.json`, "airports.json", "metadata.json"].sort(),
   );
@@ -62,7 +73,7 @@ function filesOf(years: number[]): string[] {
   ].sort();
 }
 
-test("another year is preloaded in place of the latest", async ({ page }) => {
+test("another year is asked for in place of the latest", async ({ page }) => {
   const years = await siteYears(page);
   const other = Math.min(...years);
   expect(other).toBeLessThan(Math.max(...years));
@@ -78,13 +89,13 @@ test("another year is preloaded in place of the latest", async ({ page }) => {
     );
     expect(requested.sort(), path).toEqual(filesOf([other]));
     // Asked for by the page, and not only by the app
-    await expect(
-      page.locator(`link[rel="preload"][href="data/${other}/data.json"]`),
-    ).toHaveCount(1);
+    expect(await requestedWithoutApp(page, path), path).toEqual(
+      filesOf([other]),
+    );
   }
 });
 
-test("a link to all years preloads each of them once", async ({ page }) => {
+test("a link to all years asks for each of them once", async ({ page }) => {
   const years = await siteYears(page);
   const requested = dataRequests(page);
 
@@ -92,8 +103,8 @@ test("a link to all years preloads each of them once", async ({ page }) => {
   await waitForPathData(page);
 
   expect(requested.sort()).toEqual(filesOf(years));
-  await expect(page.locator('link[href$="/data.json"]')).toHaveCount(
-    years.length,
+  expect(await requestedWithoutApp(page, "/index.html?y=all")).toEqual(
+    filesOf(years),
   );
 });
 
@@ -138,15 +149,15 @@ test("the modules the app imports are preloaded", async ({ page }) => {
 
   // The chunk the bundle shares with the lazy ones, and the map library:
   // both are needed before anything draws, and neither is discovered until
-  // the bundle has been parsed. The two workers are started only once those
-  // have run.
+  // the bundle has been parsed, and the year worker's file, which is imported
+  // only once those have run. Not MapLibre's worker, which would hold them up.
   const preloaded = await page
     .locator('link[rel="modulepreload"]')
     .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
   expect(preloaded).toEqual([
+    "./mapApp.bundle.js",
     "./shared.bundle.js",
     "./vendor/maplibre-gl.mjs",
     "./yearWorker.bundle.js",
-    "./vendor/maplibre-gl-worker.mjs",
   ]);
 });

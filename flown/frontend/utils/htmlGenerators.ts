@@ -141,7 +141,7 @@ export function generateSegmentPopupHtml(params: SegmentPopupParams): string {
             ${lat} ${lon}<br><span class="popup-track">Track: ${trackStr}</span>
         </div>
         <div class="popup-block">
-            <div class="popup-section-label">Altitude (MSL)</div>
+            <div class="popup-section-label">Altitude above sea level</div>
             <div class="popup-metric popup-metric-colored" data-metric-color="${altColor}">
                 <span class="popup-metric-value">${formatNumber(altFtRounded)} ft</span>
                 <span class="popup-metric-unit">(${formatNumber(altMRounded)} m)</span>

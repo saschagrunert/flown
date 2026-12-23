@@ -355,6 +355,8 @@ body:has(#wrapped-modal:not([hidden]))
     color: var(--color-text);
   }
 }
+/* The heading of the card it goes to takes the focus */
+.wrapped-square-card h2:focus-visible,
 #wrapped-more-btn:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;
@@ -590,6 +592,11 @@ body:has(#wrapped-modal:not([hidden]))
   color: var(--color-text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.08em;
+}
+/* The same figure in the metric system */
+.wrapped-square-card .stat-alt {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
 }
 #wrapped-header .close-btn,
 #wrapped-skip-btn:not([hidden]) {

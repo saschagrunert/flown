@@ -35,6 +35,7 @@ import { endGesture, toBounds } from "../utils/mapHelpers";
 import { fitSelection } from "./filterManager";
 import { loadLazyBundle, SHARE_FRAME_UNAVAILABLE_MESSAGE } from "./lazyBundles";
 import { NO_SELECTION_MESSAGE } from "./actions";
+import { flightName, flightRoute } from "../features/airports";
 import { domCache } from "../utils/domCache";
 import { pluralFlights } from "../utils/htmlGenerators";
 import { safeAreaInsets } from "../utils/safeArea";
@@ -68,6 +69,7 @@ const MAP_CHROME_SELECTOR = [
   "#flight-profile",
   "#cross-section",
   "#mobile-bar",
+  "#phone-summary",
   ".color-legend",
 ].join(", ");
 
@@ -98,7 +100,7 @@ function afterLayout(): Promise<void> {
 /**
  * The padding a fit of the map needs to keep what it frames clear of the
  * panels over it: the control columns at the sides, the selection chip at
- * the top, the legend and the phone's bar at the bottom. Each panel counts
+ * the top, the legend, the phone's bar and its summary at the bottom. Each panel counts
  * at the edge it stands at from which it reaches in least, and no edge
  * takes more than a third of the map. Where the map fills the screen the
  * safe area is the least at each edge: the status bar, the island and the
@@ -140,6 +142,12 @@ export function mapChromePadding(
     }
     if (element.id === "right-buttons") {
       padding.right = Math.max(padding.right, box.right - r.left);
+      continue;
+    }
+    // Above the profile it is further up than EDGE_REACH_PX, and counted
+    // at a side
+    if (element.id === "phone-summary") {
+      padding.bottom = Math.max(padding.bottom, box.bottom - r.top);
       continue;
     }
     // [how far it is from the edge, how far it reaches in from it]
@@ -196,9 +204,12 @@ export interface PickList {
 
 export class PathSelection {
   private app: MapApp;
+  /** What the owner calls the site (--site-title), not the visitor's flights */
+  readonly siteTitle: string;
 
   constructor(app: MapApp) {
     this.app = app;
+    this.siteTitle = app.config.localFlights ? "Flown" : document.title;
 
     // The share mode button reads two keys, so it cannot use
     // syncToggleButton; this is its only writer
@@ -527,7 +538,9 @@ export class PathSelection {
   }
 
   /**
-   * Say what is selected, and offer the way out.
+   * Say what is selected, and offer the way out: one flight by its route
+   * and aircraft, which the tab's title says as well for one of the site's,
+   * several by how many.
    *
    * The selection is drawn on the paths, and the paths are only drawn once
    * the map is zoomed in far enough for them, so at the zoom levels that
@@ -536,9 +549,10 @@ export class PathSelection {
    * how much that was. Share mode is entered (Share) and left (Exit) here
    * too, next to the link that hands the flights on: while it is on, Exit
    * and the link take the place of Share and Clear, so the flights being
-   * shown to someone are not cleared away by a slip.
+   * shown to someone are not cleared away by a slip. Called again once
+   * airports.json has come, whose codes the route is named by.
    */
-  private updateSelectionChip(): void {
+  updateSelectionChip(): void {
     const chip = domCache.get("selection-chip");
     const count = domCache.get("selection-chip-count");
     if (!chip || !count) return;
@@ -573,29 +587,45 @@ export class PathSelection {
     } else if (hidden) {
       hiddenText = every ? ", none shown" : `, ${hidden} not shown`;
     }
+    const path =
+      selected === 1 && !hidden
+        ? known?.get([...app.selectedPathIds][0]!)
+        : undefined;
+    const name = flightName(path);
+    const what = name || flights;
     const text =
       selected === 0
         ? ""
         : sharing
-          ? "Sharing " + flights + hiddenText + filterWords
-          : flights + " selected";
+          ? "Sharing " + what + hiddenText + filterWords
+          : what + " selected";
+    // Not one of the visitor's own: a browser keeps the title in its history
+    // and its sync, which their address stays out of (see StateManager)
+    document.title =
+      (name && !app.config.localFlights ? name + " · " : "") + this.siteTitle;
     const changed = count.textContent !== text;
     // The words in a .selection-chip-word go on a phone and in a window
     // under 1320 px, where the chip's mark says it is shared (styles.css):
     // "3 flights, 1 hidden". Its " selected" goes, as `-tail`, under
-    // 1280 px and on the narrowest phones.
+    // 1280 px and on the narrowest phones. Of a flight's name the route
+    // stays, cut short by the stylesheet where it has no room.
     const word = (words: string, kind = "word"): HTMLElement => {
       const span = document.createElement("span");
       span.className = "selection-chip-" + kind;
       span.textContent = words;
       return span;
     };
-    if (changed && sharing) {
-      count.replaceChildren(word("Sharing "), new Text(flights + hiddenText));
-      if (filterWords) count.append(word(filterWords));
-    } else if (changed) {
-      count.replaceChildren();
-      if (text) count.append(new Text(flights), word(" selected", "tail"));
+    if (changed) {
+      const rest = sharing ? filterWords : " selected";
+      const route = name && flightRoute(path!);
+      const words = [
+        ...(sharing ? [word("Sharing ")] : []),
+        new Text(route || flights + hiddenText),
+        route
+          ? word(name.slice(route.length) + rest)
+          : word(rest, sharing ? "word" : "tail"),
+      ];
+      count.replaceChildren(...(text ? words : []));
     }
     chip.hidden = selected === 0;
     chip.classList.toggle("is-sharing", sharing);

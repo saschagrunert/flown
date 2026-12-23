@@ -4,6 +4,7 @@ import {
   expectToggle,
   gotoApp,
   setAircraftFilter,
+  toastMessage,
   toggleLayer,
   waitForAircraftFilter,
   waitForPathData,
@@ -324,6 +325,67 @@ test.describe("Layers", () => {
     await expect.poll(() => aviationOnMap(page)).toBe(false);
   });
 
+  // The 3D view asks for its tiles as it draws, at seconds a frame in
+  // software WebGL (see 3d-relief.spec.ts), so its waits are longer
+  for (const { layer, host, name, wait, tag } of [
+    {
+      layer: "satellite",
+      host: "tiles.maps.eox.at",
+      name: "satellite imagery",
+      wait: 20_000,
+      tag: "",
+    },
+    {
+      layer: "aviation",
+      host: "nwy-tiles-api.prod.newaydata.com",
+      name: "aviation charts",
+      wait: 20_000,
+      tag: "",
+    },
+    {
+      layer: "three-d",
+      host: "s3.amazonaws.com",
+      name: "relief",
+      wait: 60_000,
+      tag: " @heavy",
+    },
+  ] as const) {
+    test(`says that the ${name} cannot be loaded from a blocked host, with a Retry @desktop${tag}`, async ({
+      page,
+    }) => {
+      if (tag) {
+        test.setTimeout(4 * wait);
+        await page.setViewportSize({ width: 800, height: 500 });
+      }
+      let down = true;
+      const fromHost = (url: URL): boolean => url.hostname === host;
+      await page.route(fromHost, (route) =>
+        down ? route.abort("failed") : route.fallback(),
+      );
+      await setZoom(page, 9);
+      const toast = toastMessage(page, `The ${name} could not be loaded`);
+      const button = page.locator(`#${layer}-btn`);
+
+      await button.click();
+      await expect(toast).toBeVisible({ timeout: wait });
+      await expectToggle(button, true);
+
+      // The tiles that failed come, and none fails again. The 3D view asks
+      // for more tiles by itself, and one of those would take the toast away
+      // between a pointer's steps: it is pressed at once there.
+      const again = page.waitForResponse(
+        (response) => fromHost(new URL(response.url())),
+        { timeout: wait },
+      );
+      const retry = toast.getByRole("button", { name: "Retry" });
+      down = false;
+      if (tag) await retry.dispatchEvent("click");
+      else await retry.click();
+      expect((await again).ok()).toBe(true);
+      await expect(toast).toHaveCount(0, { timeout: wait });
+    });
+  }
+
   test("the base map is asked for with the CARTO key only when there is one @keys", async ({
     page,
   }) => {
@@ -545,5 +607,36 @@ test.describe("Layers", () => {
 
       await expect.poll(() => heatmapOpacity(page)).toBe(1);
     });
+  });
+
+  test("a text that changes restyles little of the page @desktop", async ({
+    page,
+    browser,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "Reads a trace of Chromium");
+    // The clock of a replay changes in every frame. A rule whose subject any
+    // element can be, behind a `:has()`, made each change one of the whole
+    // page: a few elements a pass, or every one there is.
+    await browser.startTracing(page, { categories: ["devtools.timeline"] });
+    const elements = await page.evaluate(() => {
+      const text = document.createElement("p");
+      document.body.append(text);
+      for (let i = 0; i < 20; i++) {
+        text.textContent = String(i);
+        text.getBoundingClientRect();
+      }
+      return document.querySelectorAll("body *").length;
+    });
+    const { traceEvents } = JSON.parse(
+      (await browser.stopTracing()).toString(),
+    ) as { traceEvents: { name: string; args: { elementCount?: number } }[] };
+    const passes = traceEvents
+      .filter(({ name }) => name === "UpdateLayoutTree")
+      .map(({ args }) => args.elementCount ?? 0)
+      .sort((a, b) => a - b);
+    expect(passes.length).toBeGreaterThanOrEqual(20);
+    // The one in the middle: the page may restyle something of its own too
+    expect(passes[passes.length >> 1]).toBeLessThan(elements / 10);
   });
 });

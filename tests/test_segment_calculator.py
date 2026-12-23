@@ -249,6 +249,48 @@ class TestCatchUps:
         speeds = self._speeds(self._track(fixes))
         assert speeds == [pytest.approx(100.0, abs=1.0)] * len(speeds)
 
+    def test_a_catch_up_slow_enough_to_be_measured_is_one(self):
+        """The logger all but stood for 35 s and flew the rest in 25 s, at 226
+        kt: the window after it read as 126 (regression)."""
+        at = 100 * 1852 / SECONDS_PER_HOUR
+        fixes = [(float(t), at * t) for t in range(0, 301, 5)]
+        fixes += [(335, at * 305), *((t, at * t) for t in range(360, 661, 5))]
+        speeds = self._speeds(self._track(fixes))
+        assert speeds == [pytest.approx(100.0, abs=1.0)] * len(speeds)
+
+    def test_a_fast_segment_without_a_stall_before_it_stays_measured(self):
+        """2 km further on within 25 s: nothing before it missed them."""
+        at = 100 * 1852 / SECONDS_PER_HOUR
+        fixes = [(float(t), at * t) for t in range(0, 301, 5)]
+        fixes += [(float(t), at * t + 2000) for t in range(325, 626, 5)]
+        segments = extract_segment_speeds(self._track(fixes), None)
+        assert all(s.valid and s.carried_distance == 0.0 for s in segments)
+        assert max(s.speed or 0.0 for s in segments) == pytest.approx(255.5, abs=1.0)
+
+    def test_a_fast_gap_after_a_stall_stays_measured(self):
+        """150 s without a fix, at 130 kt, after 40 s without a move: a gap is
+        in no window, so its way would only count where the logger stood."""
+        at = 100 * 1852 / SECONDS_PER_HOUR
+        fixes = [(float(t), at * t) for t in range(0, 301, 5)]
+        fixes += [(float(340 + t), at * (300 + 1.3 * t)) for t in (0, 150)]
+        fixes += [(float(490 + t), at * (495 + t)) for t in range(5, 306, 5)]
+        segments = extract_segment_speeds(self._track(fixes), None)
+        assert all(s.valid and s.carried_distance == 0.0 for s in segments)
+
+    def test_two_stalls_with_a_receiver_behind_between_them(self):
+        """It caught up on four seconds too few after the first, and on them
+        after the second: alone, that came to 120 kt (regression)."""
+        at = 100 * 1852 / SECONDS_PER_HOUR
+        # Measured at up to 104 kt before
+        fixes = [(float(t), at * (1.04 * t - 12)) for t in range(0, 301, 5)]
+        fixes += [(340, at * 300), (340.2, at * 336), (345, at * 341)]
+        fixes += [(365, at * 341), (365.2, at * 365)]
+        fixes += [(float(t), at * t) for t in range(370, 671, 5)]
+        speeds = self._speeds(self._track(fixes))
+        # From where the window holds nothing of the faster start
+        assert speeds[-60:] == [pytest.approx(100.0, abs=0.5)] * 60
+        assert max(speeds) == pytest.approx(104.0, abs=0.1)
+
     @pytest.mark.parametrize("kilometres", [2.0, 5.0, 50.0])
     @pytest.mark.parametrize("stalled", [0, 40])
     def test_a_position_error_stays_out(self, kilometres, stalled):
@@ -535,6 +577,29 @@ def test_running_totals_match_summing_every_window(name):
                 assert round(new, 1) == round(old, 1)
                 compared += 1
     assert compared > 500
+
+
+@pytest.mark.repo_data
+@pytest.mark.skipif(not DATA_DIR.is_dir(), reason="needs the data/ flights")
+@pytest.mark.parametrize(
+    ("name", "knots"),
+    [
+        ("42_DELGD_C182.kml", 147),
+        # 152, 158 and 165 with what the logger caught up on in the wrong place
+        ("65_DEHYL_DA40.kml", 142),
+        ("85_DELGD_C182.kml", 148),
+        ("91_DELGD_C182.kml", 153),
+    ],
+)
+def test_the_top_speed_of_a_disturbed_receiver(name, knots):
+    """It cruised at 110 (flight 65) to 140 kt. Pinned, as a wrong spike or
+    catch-up shows here first: after an intended change, check the new value
+    against how far the flight got within the two minutes around it."""
+    _, paths, _ = parse_kml_coordinates(str(DATA_DIR / name))
+    segments = extract_segment_speeds(paths[0], None)
+    window = SpeedWindow(segments)
+    speeds = [window.groundspeed(s.timestamp) for s in segments if s.timestamp]
+    assert round(max(speed for speed in speeds if speed is not None)) == knots
 
 
 class TestCalculateFallbackGroundspeed:

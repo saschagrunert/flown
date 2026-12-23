@@ -14,9 +14,10 @@ import type { PathInfo, PathSegment } from "../types";
 /**
  * How far around each field the en-route figures leave the flight out, in
  * km: the climb-out, the circuit's turns and the approach are low on
- * purpose
+ * purpose. An approach of 3 degrees comes down through 1,400 ft there; at 2
+ * km, at 340 ft, the approach was the lowest of nearly every flight.
  */
-export const FIELD_RADIUS_KM = 2;
+export const FIELD_RADIUS_KM = 8;
 
 /** Height above the ground below which the flight counts as low, in feet */
 export const LOW_HEIGHT_FT = 1000;
@@ -25,7 +26,29 @@ export const LOW_HEIGHT_FT = 1000;
  * About FIELD_RADIUS_KM in degrees of latitude and more: a field further
  * off than this in latitude is not measured at all
  */
-const FIELD_RADIUS_DEG = 0.03;
+const FIELD_RADIUS_DEG = 0.08;
+
+/**
+ * Height above the ground below which a flight that came down at a field
+ * without a marker is taken to be at it, in feet: a touchdown is within 60
+ * ft of the ground (flown/landings.py), and the elevation model has an error
+ */
+const TOUCHDOWN_FT = 100;
+
+/**
+ * Whether the build found a flight at a field that `codes`, the ICAO codes
+ * of the site's airports, may not name: a touchdown at another one, or a
+ * go-around, which comes without its field
+ */
+export function cameDownUnmarked(
+  path: PathInfo,
+  codes: ReadonlySet<string | undefined>,
+): boolean {
+  return (
+    !!path.go_arounds ||
+    !!path.touchdowns?.some(([airport]) => !codes.has(airport))
+  );
+}
 
 export interface FlightProfile {
   /** The flight's segments, in the order they were flown */
@@ -59,7 +82,10 @@ export interface FlightProfile {
  * The profile of one flight's `segments`, in the order they were flown.
  * `fields` are the airfields around which the en-route figures leave the
  * flight out; the flight's own first and last point count as fields too,
- * for an airfield the site has no marker for. `maxAltitudeFt` is the exact
+ * for an airfield the site has no marker for. `unmarked` says that the
+ * flight came down at some such field on the way as well
+ * (cameDownUnmarked), whose place no file has: it is where the flight is
+ * less than TOUCHDOWN_FT up. `maxAltitudeFt` is the exact
  * highest altitude where the export carries one (the segments' altitudes
  * are rounded). Null for a flight of fewer than two segments.
  */
@@ -67,6 +93,7 @@ export function flightProfile(
   segments: readonly PathSegment[],
   fields: readonly Coordinate[],
   maxAltitudeFt?: number,
+  unmarked = false,
 ): FlightProfile | null {
   const count = segments.length;
   if (count < 2) return null;
@@ -80,6 +107,17 @@ export function flightProfile(
   const altitudeFt = new Float64Array(count);
   const groundFt = new Float64Array(count);
   const places = [first.coords[0], last.coords[1], ...fields];
+  if (unmarked) {
+    for (const segment of segments) {
+      const place = segment.coords[1];
+      if (
+        heights.heightFt(segment, segment.altitude_ft) < TOUCHDOWN_FT &&
+        enRoute(place, places)
+      ) {
+        places.push(place);
+      }
+    }
+  }
   let highest = -Infinity;
   let lowest = Infinity;
   let lowSeconds = 0;

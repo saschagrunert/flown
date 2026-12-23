@@ -160,10 +160,10 @@ describe("LayerManager drawing", () => {
       // Nothing is selected: the selection's source stays as it was created
       expect(setDataCalls(ALTITUDE_SELECTED)).toBe(0);
       expect(setDataCalls(AIRSPEED)).toBe(0);
-      expect(paint(ALTITUDE)["line-opacity"]).toBe(0.85);
+      expect(paint(ALTITUDE)["line-opacity"]).toBe(1);
       expect(selectionFilter(ALTITUDE)).toBeNull();
       expect(drawn("altitude")).toEqual([
-        { pathId: 1, options: { color, weight: 4, opacity: 0.85 } },
+        { pathId: 1, options: { color, weight: 4, opacity: 1 } },
       ]);
     });
 
@@ -625,11 +625,15 @@ describe("LayerManager drawing", () => {
 
       // The main layer shows nothing; its visibility is the handle's
       expect(selectionFilter(ALTITUDE)).toEqual(["literal", false]);
-      expect(mockApp.map!.setLayoutProperty).not.toHaveBeenCalled();
+      expect(mockApp.map!.setLayoutProperty).not.toHaveBeenCalledWith(
+        ALTITUDE,
+        "visibility",
+        expect.anything(),
+      );
       expect(features(ALTITUDE_SELECTED)).toHaveLength(1);
       expect(paint(ALTITUDE_SELECTED)).toMatchObject({
         "line-width": 4,
-        "line-opacity": 0.85,
+        "line-opacity": 1,
       });
       expect(drawn("altitude")).toEqual([
         {
@@ -637,7 +641,7 @@ describe("LayerManager drawing", () => {
           options: {
             color: stepColor(altitudeColorAt, 3000, 3000, 3000, [3000]),
             weight: 4,
-            opacity: 0.85,
+            opacity: 1,
           },
         },
       ]);
@@ -655,7 +659,7 @@ describe("LayerManager drawing", () => {
       layerManager.updateSelectionStyles();
       expect(selectionFilter(ALTITUDE)).toBeNull();
       expect(features(ALTITUDE_SELECTED)).toEqual([]);
-      expect(paint(ALTITUDE)["line-opacity"]).toBe(0.85);
+      expect(paint(ALTITUDE)["line-opacity"]).toBe(1);
       expect(document.getElementById("legend-max")!.textContent).toBe(
         "5,000 ft\n(1,524 m)",
       );
@@ -683,6 +687,10 @@ describe("LayerManager drawing", () => {
         ["in", ["get", "pathId"], ["literal", [1]]],
       ]);
       expect(paint(ALTITUDE)["line-opacity"]).toBe(0.1);
+      // Round ends overlap in brighter beads on a translucent line
+      const cap = (): unknown =>
+        mockApp.map!.layer(ALTITUDE).layout["line-cap"];
+      expect(cap()).toBe("butt");
       expect(paint(ALTITUDE_SELECTED)["line-width"]).toBe(6);
       expect(drawn("altitude").map((entry) => entry.pathId)).toEqual([2, 1]);
 
@@ -690,7 +698,8 @@ describe("LayerManager drawing", () => {
       drawMode(layerManager, "altitude");
 
       expect(selectionFilter(ALTITUDE)).toBeNull();
-      expect(paint(ALTITUDE)["line-opacity"]).toBe(0.85);
+      expect(paint(ALTITUDE)["line-opacity"]).toBe(1);
+      expect(cap()).toBe("round");
     });
 
     it("sets the filter of the main layer only when it changes", () => {
@@ -1003,18 +1012,18 @@ describe("LayerManager drawing", () => {
 
       expect(setDataCalls(ALTITUDE)).toBe(1);
       expect(features(ALTITUDE_SELECTED)).toEqual([]);
-      expect(paint(ALTITUDE)["line-opacity"]).toBe(0.85);
+      expect(paint(ALTITUDE)["line-opacity"]).toBe(1);
       expect(selectionFilter(ALTITUDE)).toBeNull();
       expect(drawn("altitude").map((entry) => entry.options)).toEqual([
         {
           color: stepColor(altitudeColorAt, 3000, 0, 5000),
           weight: 4,
-          opacity: 0.85,
+          opacity: 1,
         },
         {
           color: stepColor(altitudeColorAt, 2000, 0, 5000),
           weight: 4,
-          opacity: 0.85,
+          opacity: 1,
         },
       ]);
       expect(document.getElementById("legend-max")!.textContent).toBe(
@@ -1045,7 +1054,7 @@ describe("LayerManager drawing", () => {
       layerManager.updateSelectionStyles();
 
       expect(setDataCalls(ALTITUDE_SELECTED)).toBe(0);
-      expect(paint(ALTITUDE)["line-opacity"]).toBe(0.85);
+      expect(paint(ALTITUDE)["line-opacity"]).toBe(1);
     });
 
     it("does nothing for a visible layer that was never drawn", () => {

@@ -41,8 +41,6 @@ export function holdsFlights(files: readonly { name: string }[]): boolean {
 }
 
 export const SITE_FLIGHTS_MESSAGE = "Showing the site's flights";
-export const UNSUPPORTED_FILES_MESSAGE =
-  "Only KML and KMZ files, and an aircraft.json next to them, can be shown";
 export const BUILDING_MESSAGE = "Building your flights…";
 /** The name of the button, and beside the phone's More, while one builds */
 export const BUSY_LABEL = "Your flights: building…";
@@ -136,6 +134,25 @@ export function replacedMessage(names: readonly string[]): string {
  */
 export function duplicateMessage(names: readonly string[]): string {
   return `More than one file is named ${named(names)}; the first is kept, rename the others`;
+}
+
+/** Flights in a format the build does not read, which GPSBabel converts */
+const OTHER_LOGS = /\.(gpx|igc|fit|csv)$/i;
+
+/**
+ * Said of files that are no KML, with the way to one: from the app a log is
+ * of, or out of the archive
+ */
+export function unsupportedMessage(names: readonly string[]): string {
+  return (
+    named(names) +
+    " cannot be shown: only KML and KMZ files, and an aircraft.json next to them, can" +
+    (names.some((name) => OTHER_LOGS.test(name))
+      ? "; export the flight as KML, or convert it with GPSBabel"
+      : names.some((name) => /\.zip$/i.test(name))
+        ? "; unzip it first"
+        : "")
+  );
 }
 
 /** What each kind of LocalInfo.degraded is said as */

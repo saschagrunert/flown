@@ -20,15 +20,16 @@
  */
 import type { PathSegment } from "../types";
 import type { Coordinate } from "../utils/geometry";
-import { toLngLat, type LngLatTuple } from "../utils/mapHelpers";
-import { appendCurve, flatCurves } from "../calculations/curves";
-import { heatLinesAlong, heatWeight } from "../calculations/heatLines";
+import { toLngLat, toLngLatAfter, type LngLatTuple } from "../utils/mapHelpers";
+import { signOfLife } from "../utils/signOfLife";
+import { FLAT_TURN_STEP_DEG } from "../calculations/curves";
+import {
+  heatLinesAlong,
+  heatWeight,
+  type SegmentList,
+} from "../calculations/heatLines";
 import { heatLineTone } from "../calculations/heatTone";
-import type {
-  ChainCache,
-  SmoothedFlights,
-  SmoothedLine,
-} from "../calculations/smoothing";
+import { smoothFlights } from "../calculations/smoothing";
 import {
   collection,
   degrees,
@@ -87,76 +88,134 @@ export function columnBuffers(columns: FlightColumns): ArrayBuffer[] {
 
 /** Flights to draw lines along: their segments and the curves through them */
 export interface Flights {
-  segments: readonly PathSegment[];
-  curves: SmoothedFlights;
+  segments: SegmentList;
+  /** One after another, by the runs of segments of one path */
+  curves: FlightCurve[];
+  /**
+   * Carry `line`, which ends where the segment at `index` starts, on to its
+   * end along the curve, as appendCurve of calculations/curves.ts does
+   */
+  append: (line: LngLatTuple[], index: number) => void;
 }
 
-/**
- * The curves the worker smoothed, by the path and the segment of it their
- * chain starts with: every dataset it is handed brings segments of its
- * own, and the flights of a year are those of all years as well, their
- * segments in the same order. The place of the segment in its path, not
- * where it is: two chains of a flight may start at one point (a gap while
- * parked), with as many segments.
- */
-const chainLines = new Map<string, SmoothedLine>();
+/** The curve of a flight, see SmoothedFlights, as columns */
+interface FlightCurve {
+  /** Latitude and longitude of each point */
+  points: Float64Array;
+  /** Per segment of the flight: where its start and its end are in `points` */
+  from: Int32Array;
+  to: Int32Array;
+}
 
-/**
- * chainLines, for the chains of `segments`, which the flights handed over
- * last hold: the curves of other paths go as new flights arrive, so the
- * worker keeps those of the dataset shown and no more
- */
-function heldChains(segments: readonly PathSegment[]): ChainCache {
-  // The first segment of each path, the segments of a path being together
-  const starts = new Map<number, number>();
-  segments.forEach(({ path_id }, index) => {
-    if (!starts.has(path_id)) starts.set(path_id, index);
+/** The curve of a flight, whose segments are `segments` */
+function curveOf(segments: readonly PathSegment[]): FlightCurve {
+  const { chains, chainOf, from, to } = smoothFlights(segments, () => 0, {
+    turnStepDeg: FLAT_TURN_STEP_DEG,
   });
-  for (const key of chainLines.keys()) {
-    if (!starts.has(Number(key.slice(0, key.indexOf(","))))) {
-      chainLines.delete(key);
+  // The chains of the flight, which a gap in its log parts, one after another
+  const starts: number[] = [];
+  let count = 0;
+  for (const { points } of chains) {
+    starts.push(count);
+    count += points.length;
+  }
+  const points = new Float64Array(count * 2);
+  let at = 0;
+  for (const chain of chains) {
+    for (const [lat, lng] of chain.points) {
+      points[at++] = lat;
+      points[at++] = lng;
     }
   }
-  const key = (first: number): string => {
-    const { path_id } = segments[first]!;
-    return path_id + "," + (first - starts.get(path_id)!);
-  };
-  return {
-    get: (first) => chainLines.get(key(first)),
-    set: (first, line) => chainLines.set(key(first), line),
-  };
+  const inPoints = (index: number, i: number): number =>
+    starts[chainOf[i]!]! + index;
+  return { points, from: from.map(inPoints), to: to.map(inPoints) };
 }
 
 /**
- * The flights of `columns`: segments as the lines read them, with no
- * altitude, and their curves
+ * The curves the worker smoothed, by path: every dataset it is handed
+ * brings segments of its own, and the flights of a year are those of all
+ * years as well, their segments in the same order. Those of the flights
+ * handed over last and no more.
+ */
+let heldCurves = new Map<number, FlightCurve>();
+
+/**
+ * The flights of `columns`, which it keeps and reads: segments as the lines
+ * read them, with no altitude, made as they are asked for, and their
+ * curves. An object per segment and per point of a curve was the largest
+ * thing the worker held for the whole visit, a multiple of the columns.
  */
 export function flightsOf(columns: FlightColumns): Flights {
-  const { pathIds, coords, speeds, times } = columns;
-  const segments: PathSegment[] = [];
-  let end: Coordinate = [NaN, NaN];
-  for (let index = 0, at = 0; index < pathIds.length; index++, at += 4) {
-    // A segment starts where the one before ends, which keeps one pair
-    const start: Coordinate =
-      end[0] === coords[at] && end[1] === coords[at + 1]
-        ? end
-        : [coords[at]!, coords[at + 1]!];
-    end = [coords[at + 2]!, coords[at + 3]!];
+  const { pathIds, coords, speeds, times, ends } = columns;
+  const length = coords.length / 4;
+  const endTimes = new Map<number, number>();
+  for (let i = 0; i < ends.length; i += 2) {
+    endTimes.set(ends[i]!, ends[i + 1]!);
+  }
+  const segmentAt = (index: number): PathSegment => {
+    // Whatever goes through the flights comes by here
+    if (index % 1024 === 0) signOfLife();
+    const at = index * 4;
     const segment: PathSegment = {
       path_id: pathIds[index]!,
-      coords: [start, end],
+      coords: [
+        [coords[at]!, coords[at + 1]!],
+        [coords[at + 2]!, coords[at + 3]!],
+      ],
       altitude_ft: NaN,
       groundspeed_knots: speeds[index]!,
     };
     const time = times[index]!;
     if (!Number.isNaN(time)) segment.time = time;
-    segments.push(segment);
+    const endTime = endTimes.get(index);
+    if (endTime !== undefined) segment.end_time = endTime;
+    return segment;
+  };
+
+  const before = heldCurves;
+  heldCurves = new Map();
+  const curves: FlightCurve[] = [];
+  /** Per segment: its curve, and the first segment on that */
+  const curveAt = new Int32Array(length);
+  const firsts: number[] = [];
+  for (let first = 0, end = 0; first < length; first = end) {
+    const pathId = pathIds[first]!;
+    do end++;
+    while (pathIds[end] === pathId);
+    // Only the first of two runs of a path is held, so neither takes the
+    // curve of the other
+    const again = heldCurves.has(pathId);
+    let curve = again ? undefined : before.get(pathId);
+    if (curve?.to.length !== end - first) {
+      const segments: PathSegment[] = [];
+      for (let index = first; index < end; index++) {
+        segments.push(segmentAt(index));
+      }
+      curve = curveOf(segments);
+    }
+    if (!again) heldCurves.set(pathId, curve);
+    curveAt.fill(curves.length, first, end);
+    curves.push(curve);
+    firsts.push(first);
   }
-  const { ends } = columns;
-  for (let i = 0; i < ends.length; i += 2) {
-    segments[ends[i]!]!.end_time = ends[i + 1]!;
-  }
-  return { segments, curves: flatCurves(segments, heldChains(segments)) };
+
+  return {
+    segments: {
+      length,
+      at: (index) => (index < length ? segmentAt(index) : undefined),
+    },
+    curves,
+    append: (line, index) => {
+      const curve = curveAt[index]!;
+      const { points, from, to } = curves[curve]!;
+      const own = index - firsts[curve]!;
+      for (let i = from[own]! + 1; i <= to[own]!; i++) {
+        const point: Coordinate = [points[2 * i]!, points[2 * i + 1]!];
+        line.push(toLngLatAfter(point, line[line.length - 1]));
+      }
+    },
+  };
 }
 
 /** What the heat lines of a heat are asked for with */
@@ -172,14 +231,14 @@ export interface HeatLinesAsk {
  * flights `ask` keeps, as bright as the heatmap draws the same heat
  */
 export function heatLinesSource(
-  { segments, curves }: Flights,
+  { segments, append }: Flights,
   { keep, exposure }: HeatLinesAsk,
 ): Blob {
   const kept = keep && new Set(keep);
   return linesSource(
     flatLines(
       heatLinesAlong(
-        curves,
+        append,
         segments,
         (pathId) => !kept || kept.has(pathId),
         (segment, next) => heatWeight(segment, next) * exposure,
@@ -226,14 +285,14 @@ export function flatRuns(runs: readonly LineRun[], g: number): FlatRuns {
  * its colour (see PathRunProperties), at 7 decimals like the heat lines
  */
 export function runsSource(
-  { segments, curves }: Flights,
+  { segments, append }: Flights,
   runs: FlatRuns,
 ): Blob {
   const { starts, ends, pathIds, colors, g } = runs;
   return collection(starts.length, (r) => {
     const start = starts[r]!;
-    const line: LngLatTuple[] = [toLngLat(segments[start]!.coords[0])];
-    for (let i = start; i < ends[r]!; i++) appendCurve(line, curves, i);
+    const line: LngLatTuple[] = [toLngLat(segments.at(start)!.coords[0])];
+    for (let i = start; i < ends[r]!; i++) append(line, i);
     return (
       '{"type":"Feature","properties":{"r":' +
       r +

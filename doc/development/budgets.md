@@ -27,7 +27,7 @@ gzipped sizes CI prints when a budget is close.
 | `BUDGET_EXTRAS`        | `extras.bundle.js`: packing share tokens, the export of the map and an airport popup's flights   |
 | `BUDGET_LOCAL`         | `local.bundle.js`: Your flights, its panel, the store in the browser and the build's page side   |
 | `BUDGET_WORKER`        | `yearWorker.bundle.js`, preloaded in the page head and started with the first year file          |
-| `BUDGET_YEAR_PRELOAD`  | `yearPreload.bundle.js`: the preload of the year the page opens on, run ahead of the app         |
+| `BUDGET_YEAR_PRELOAD`  | `yearPreload.bundle.js`: the request for the year the page opens on, run ahead of the app        |
 | `BUDGET_LOCAL_WORKER`  | `localWorker.bundle.js`: the worker that builds the visitor's flights with Pyodide               |
 | `BUDGET_MAPLIBRE`      | The vendored MapLibre GL JS modules and stylesheet, less the styles of controls the app lacks    |
 | `BUDGET_HTML_TO_IMAGE` | The vendored html-to-image module, loaded on the first export                                    |

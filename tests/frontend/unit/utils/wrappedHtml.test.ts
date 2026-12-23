@@ -31,7 +31,7 @@ describe("wrappedHtml", () => {
       total_flights: 42,
       num_airports: 10,
       total_distance_nm: 12345.67,
-      flight_time: "123h 45m",
+      flight_time: "123 h 45 min",
       airport_names: ["EDDF", "EDDH"],
       aircraft_list: [],
     };
@@ -61,13 +61,16 @@ describe("wrappedHtml", () => {
       expect(html).toContain(
         '<div class="stat-value">12,345.7<span class="stat-unit">nm</span></div>',
       );
-      expect(html).toContain('<div class="stat-label">Distance</div>');
+      // The metric value stands under the label, as the statistics have it
+      expect(html).toContain(
+        '<div class="stat-label">Distance</div><div class="stat-alt">22,864.2 km</div>',
+      );
       // 11000 m in feet, grouped, with the unit in its own element
       expect(html).toContain(
         '<div class="stat-value">36,089<span class="stat-unit">ft</span></div>',
       );
       expect(html).toContain(
-        '<div class="stat-label">Max altitude (MSL)</div>',
+        '<div class="stat-label">Max altitude</div><div class="stat-alt">11,000 m above sea level</div>',
       );
 
       // Should not include timing data
@@ -79,13 +82,15 @@ describe("wrappedHtml", () => {
       const html = generateStatsHtml(mockYearStats, mockFilteredStats, true);
 
       expect(html).toContain(
-        '123<span class="stat-unit">h</span> 45<span class="stat-unit">m</span>',
+        '123<span class="stat-unit">h</span> 45<span class="stat-unit">min</span>',
       );
       expect(html).toContain('<div class="stat-label">Flight time</div>');
       expect(html).toContain(
         '<div class="stat-value">450<span class="stat-unit">kt</span></div>',
       );
-      expect(html).toContain('<div class="stat-label">Max groundspeed</div>');
+      expect(html).toContain(
+        '<div class="stat-label">Max groundspeed</div><div class="stat-alt">833 km/h</div>',
+      );
     });
 
     it("leaves out the altitude card without statistics", () => {
@@ -273,14 +278,14 @@ describe("wrappedHtml", () => {
             model: "Cessna 172",
             type: "C172",
             flights: 20,
-            flight_time_str: "50h 30m",
+            flight_time_str: "50 h 30 min",
           },
           {
             registration: "D-EXYZ",
             model: "Piper PA-28",
             type: "PA28",
             flights: 10,
-            flight_time_str: "25h 15m",
+            flight_time_str: "25 h 15 min",
           },
         ],
       };
@@ -297,11 +302,11 @@ describe("wrappedHtml", () => {
       expect(html).toContain("D-EABC");
       expect(html).toContain("Cessna 172");
       expect(html).toContain("20 flights");
-      expect(html).toContain("50h 30m");
+      expect(html).toContain("50 h 30 min");
       expect(html).toContain("D-EXYZ");
       expect(html).toContain("Piper PA-28");
       expect(html).toContain("10 flights");
-      expect(html).toContain("25h 15m");
+      expect(html).toContain("25 h 15 min");
     });
 
     it("uses type when model is not available", () => {
@@ -338,21 +343,25 @@ describe("wrappedHtml", () => {
             registration: "D-EABC",
             type: "C172",
             flights: 20,
-            flight_time_str: "25h 34m",
+            flight_time_str: "25 h 34 min",
           },
           {
             registration: "D-EXYZ",
             type: "PA28",
             flights: 10,
-            flight_time_str: "8h 35m",
+            flight_time_str: "8 h 35 min",
           },
         ],
       };
 
       const html = generateAircraftFleetHtml(yearStats);
 
-      expect(html).toContain('<div class="fleet-aircraft-time">25h 34m</div>');
-      expect(html).toContain('<div class="fleet-aircraft-time">8h 35m</div>');
+      expect(html).toContain(
+        '<div class="fleet-aircraft-time">25 h 34 min</div>',
+      );
+      expect(html).toContain(
+        '<div class="fleet-aircraft-time">8 h 35 min</div>',
+      );
       // Not the total divided by the flights or any other derived value
       expect(html).not.toContain("100h 0m");
       expect(html).not.toContain("5h 0m");

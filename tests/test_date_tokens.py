@@ -12,8 +12,10 @@ from flown.date_tokens import (
     _INVISIBLE,
     MOST_PASSES,
     any_month_number,
+    field_may_be_date,
     find_date_tokens,
     find_holiday_tokens,
+    find_named_date_parts,
     find_partial_date_tokens,
     find_possible_date_tokens,
     find_recorder_names,
@@ -1894,6 +1896,13 @@ class TestPossibleDates:
             "16 augusti 2026",
             "16_kesäkuuta_2026",
             "16 августа 2026",
+            # A glider with letters, with a number that is no day, or without a year
+            "D-KBZA 2026",
+            "D-3199 2026",
+            "D-1012",
+            "OE-1012 2000 ft",
+            # January 1st, as the obfuscator writes it
+            "OE-0101-2026",
             # A name of the obfuscator's own (regression)
             "1_DEHYL_2026-01-01",
             "16_DEHYL_2026-01-01_DA40",
@@ -1914,6 +1923,69 @@ class TestPossibleDates:
     )
     def test_what_is_none(self, text):
         assert find_possible_date_tokens(text) == []
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("Day", "16"),
+            ("Monat", "Mai"),
+            ("flight_hour", "14"),
+            ("MINUTE", "30"),
+            ("ScheduledDepartureTime", " 1430 "),
+            ("takeOff", "14.30"),
+            ("Date", "16.08"),
+            ("flightDate", "46250"),
+        ],
+    )
+    def test_a_field_named_after_a_part_of_a_date(self, name, value):
+        assert field_may_be_date(name, value)
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            # As they are after the obfuscation, or by hand
+            ("Day", "1"),
+            ("Month", "January"),
+            ("Time", "0000"),
+            ("Date", "260101"),
+            ("Date", "2026"),
+            ("Year", "2026"),
+            # Another number, or no number a clock or a calendar has
+            ("Altitude", "1430"),
+            ("LandingAltitude", "1430"),
+            ("Landings", "3"),
+            ("Landing", "3"),
+            ("FlightTime", "95"),
+            ("Day", "45"),
+            ("Month", "Stuttgart"),
+            ("", "16"),
+        ],
+    )
+    def test_a_field_of_another_kind(self, name, value):
+        assert not field_may_be_date(name, value)
+
+    @pytest.mark.parametrize(
+        ("text", "found"),
+        [
+            ("?y=2026&m=08&d=16", ["y=2026&m=08&d=16"]),
+            ("on Day: 16, Month: August at", ["Day: 16, Month: August"]),
+            ("hour=14&minute=30", ["hour=14&minute=30"]),
+            ("Tag 16 Monat 8 Day 2 Stuttgart", ["Tag 16 Monat 8 Day 2"]),
+            ("?y=2026&m=01&d=01", []),
+            ("Day 2 of 7, month 3", []),
+            ("d 16 m 8", []),
+            ("id=16&m=8", []),
+        ],
+    )
+    def test_parts_named_next_to_each_other(self, text, found):
+        assert find_named_date_parts(text) == found
+
+    @pytest.mark.parametrize("unit", ["day=16&", "day ", "day aa", "m=08&d=16 ", "d="])
+    def test_a_long_run_of_named_parts_is_linear(self, unit):
+        ratio = growth(
+            find_named_date_parts, lambda size: unit * (size // len(unit)), 5_000
+        )
+        assert ratio < LINEAR_GROWTH
 
     @pytest.mark.parametrize("unit", ["16 kolovoza ", "16 setyembre 2026 rujna "])
     def test_a_long_run_of_them_is_linear(self, unit):
@@ -3104,6 +3176,12 @@ class TestGapsInCoveredFamilies:
             # A registration, the color of a style, a version
             "N2026 1012",
             "N1012 2026",
+            # A glider of a register that gives four digits (regression)
+            "D-1012 2026",
+            "D-1012-2026",
+            "HB-0815_2026",
+            "OE-1230/2026",
+            "ASK 21 D-3112 2026 Windenstart",
             "1899-0816AB",
             "firmware 2024.1012",
             "v. 33",
@@ -3145,6 +3223,22 @@ class TestGapsInCoveredFamilies:
         assert find_time_tokens(text) == times
         assert "2026 1012" not in find_date_tokens(text)
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            # A code or a word before the hyphen, no nationality mark
+            "EDAQ-1608 2026",
+            "Flug-1608 2026",
+            "ID-1608 2026",
+            "2-1608 2026",
+            "D 1608 2026",
+            # The mark says nothing of the digits after the year
+            "D-1012 2026 1608",
+        ],
+    )
+    def test_a_day_after_anything_but_a_nationality_mark_is_a_date(self, text):
+        assert len(find_date_tokens(text)) == 1
+
     def test_a_time_after_january_first_leaves_the_year(self):
         """The parser reads the year of a flight from it."""
         text = "01 Jan 2026 1012"
@@ -3157,6 +3251,276 @@ class TestGapsInCoveredFamilies:
     @pytest.mark.parametrize("unit", ["2026-0816 ", "1608 2026 ", "kl 14.30 ", "um "])
     def test_a_long_run_of_them_is_linear(self, unit):
         ratio = growth(strip_dates, lambda size: unit * (size // len(unit)), 1_000)
+        assert ratio < LINEAR_GROWTH
+
+
+class TestTimesAsPilotsWriteThem:
+    """The groups of flight plans and weather reports, and four digits after
+    a word of a flight, passed the check and were published (regression)."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "161430ZAUG26",
+            "161430ZAUG2026",
+            "161430zaug26",
+            "161430LAUG26",
+            "161430AUG",
+            "311430ZMAI26",
+            "281430Z AUG 26",
+            "281430Z_OCT_2026",
+        ],
+    )
+    def test_a_date_time_group(self, text):
+        assert text in find_date_tokens(text, skip_near_jan_first=True)
+        assert strip_dates(f"strip {text}") == "strip"
+
+    def test_a_date_time_group_of_january_first(self):
+        """It passes the check at midnight only, as it holds the time."""
+        assert find_date_tokens("010000ZJAN26", skip_near_jan_first=True) == []
+        text = "011430ZJAN26"
+        assert find_date_tokens(text, skip_near_jan_first=True) == [text]
+
+    @pytest.mark.parametrize(
+        "text", ["161430ZEBRA", "1614300AUG", "991430ZAUG26", "N161430ZAUG26"]
+    )
+    def test_no_date_time_group(self, text):
+        assert find_date_tokens(text) == []
+
+    def test_the_hours_of_a_forecast(self):
+        text = (
+            "TAF EDDS 281100Z 2812/2918 24008KT TEMPO 2814/2818 BKN020 "
+            "PROB30 2820/2824 4000 FM281400 VRB02KT"
+        )
+        assert find_time_tokens(text) == [
+            "281100Z",
+            "2812/2918",
+            "2814/2818",
+            "2820/2824",
+            "FM281400",
+        ]
+        assert without_spans(text, stray_date_spans(text)) == (
+            "TAF EDDS 24008KT TEMPO BKN020 PROB30 4000 VRB02KT"
+        )
+
+    @pytest.mark.parametrize(
+        ("text", "times"),
+        [
+            ("14h30m00s", ["14h30m00s"]),
+            ("14h 30m", ["14h 30m"]),
+            ("14Uhr30", ["14Uhr30"]),
+            ("14 Uhr 30", ["14 Uhr 30"]),
+            ("Takeoff 1430, landing 1545", ["1430", "1545"]),
+            ("take-off at 1430", ["1430"]),
+            ("T/O 1430", ["1430"]),
+            ("ETD 1430", ["1430"]),
+            ("ETA: 1545", ["1545"]),
+            ("EOBT1430", ["1430"]),
+            ("STD 1430-1500", ["1430-1500"]),
+            ("off block 1430", ["1430"]),
+            ("dep EDDS 1430 arr EDDP 1545", ["1430", "1545"]),
+            ("landed at EDDS 1430", ["1430"]),
+            ("Abflug 14.30", ["14.30"]),
+            ("Landung_1430", ["1430"]),
+            ("Startzeit 1430", ["1430"]),
+            # In the evening, which no year of a flight log is
+            ("Landing 1945", ["1945"]),
+            ("Landing 2045", ["2045"]),
+            # What follows is no height and no size
+            ("Landing 1545 X", ["1545"]),
+            ("Landing 1545-1600", ["1545-1600"]),
+            ("Landing 1545-EDDS", ["1545"]),
+            # No year follows the abbreviations of a flight plan
+            ("ETA 2026", ["2026"]),
+        ],
+    )
+    def test_the_times(self, text, times):
+        assert find_time_tokens(text) == times
+        left = strip_dates(f"strip {text}") or ""
+        assert not any(c.isdigit() for c in left)
+        assert find_time_tokens(left) == []
+
+    @pytest.mark.parametrize("after", ["GND 121.8", "AAL 123", "AAL123"])
+    def test_a_time_before_a_frequency_or_a_flight_number(self, after):
+        assert find_time_tokens(f"Landing 1430 {after}") == ["1430"]
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Landing 2026",
+            "Landing 1450 ft",
+            "landing 1450ft",
+            "Landing 1450-1500 ft",
+            "Landing 1200 metres",
+            # Without the unit, a height is known by what it is above
+            "Landing 1500 AMSL",
+            "Landing_1500_AMSL",
+            "Arrival 1500 MSL, departure 1200 AGL",
+            "Landing 1500 asl",
+            "Landing 1500 AAL",
+            "Landing 1500 GND",
+            "Departure 1218 kHz",
+            "Landing 1800 x 30 m",
+            "Landing 1800 \u00d7 30 m",
+            "Landing 1200-ft strip",
+            "Landing 1200-m strip",
+            "Landung 1450 Fuß",
+            "Landing 1450 €",
+            "Landing 1450'",
+            "Landing 7000",
+            "Vor Landung 0711 123456",
+            "Landing distance 1450",
+            "altimeter STD 1013",
+            "Departments 1430",
+            "3 Std 1430",
+            "elevation 1000/2000 ft",
+            "FM1430",
+            "14 Uhrzeit",
+        ],
+    )
+    def test_what_stays(self, text):
+        assert find_time_tokens(text) == []
+        assert strip_dates(text) == text
+
+    @pytest.mark.parametrize(
+        "unit",
+        [
+            "161430Z",
+            "161430ZAUG26 ",
+            "takeoff ",
+            "dep EDDS at ",
+            "dep    ",
+            "ETD 1430-",
+            "TAF EDDS ",
+            "1612/1718 ",
+            "14h30m00s ",
+            "14 Uhr 30 ",
+        ],
+    )
+    def test_a_long_run_of_them_is_linear(self, unit):
+        ratio = growth(strip_dates, lambda size: unit * (size // len(unit)), 1_000)
+        assert ratio < LINEAR_GROWTH
+
+
+class TestMonthsAndSeasonsOfTrips:
+    """A month or a season with a word between it and the year, or in one word
+    with it, passed the check without a word and was published (regression)."""
+
+    @pytest.mark.parametrize(
+        ("text", "part"),
+        [
+            ("EDDS Augusttour 2026", "Augusttour"),
+            ("EDDS Augusttour", "Augusttour"),
+            ("EDDS SEPTEMBERFLUG", "SEPTEMBERFLUG"),
+            ("EDDS_Märzausflug_2026", "Märzausflug"),
+            ("EDDS Juniflüge", "Juniflüge"),
+            ("EDDS Sommertour 2026", "Sommertour"),
+            ("EDDS Frühlingsflug Italien 2026", "Frühlingsflug"),
+            ("2026 Sommertour", "Sommertour"),
+            ("EDDS Summer tour 2026", "Summer"),
+            ("EDDS Herbst-Tour Italien 2026", "Herbst"),
+            ("EDDS Q3 trip 2026", "Q3"),
+            ("EDDS 3rd quarter 2026", "3rd quarter 2026"),
+            ("EDDS second half of 2026", "second half of 2026"),
+            ("EDDS 3. Quartal 2026", "3. Quartal 2026"),
+            ("EDDS 2026 Quartal 3", "2026 Quartal 3"),
+        ],
+    )
+    def test_the_check_reports_and_the_site_loses_them(self, text, part):
+        assert find_partial_date_tokens(text) == [part]
+        assert part not in (strip_dates(text) or "")
+        assert find_possible_date_tokens(text) == []
+        left = without_spans(text, stray_date_spans(text))
+        assert find_partial_date_tokens(left) == []
+
+    @pytest.mark.parametrize(
+        "text", ["Januarflug 2026", "Wintertour 2026", "first quarter 2026"]
+    )
+    def test_those_of_january_pass_the_check(self, text):
+        assert find_partial_date_tokens(text) == []
+        assert find_possible_date_tokens(text) == []
+        assert strip_dates(f"strip {text}") == "strip"
+
+    @pytest.mark.parametrize(
+        "holiday", ["Osterfliegen", "Pfingstcamp", "Adventsflug", "Christmasflight"]
+    )
+    def test_the_trips_of_a_holiday(self, holiday):
+        assert find_holiday_tokens(holiday) == [holiday]
+
+    @pytest.mark.parametrize(
+        ("text", "found"),
+        [
+            ("EDDS August tour 2026", ["August tour 2026"]),
+            ("EDDS August tour", ["August tour"]),
+            ("September trip to Italy 2026", ["September trip to Italy 2026"]),
+            ("Juli Rundflug 2026", ["Juli Rundflug 2026"]),
+            ("Oktober-Ausflug 2026", ["Oktober-Ausflug 2026"]),
+            ("Aug tour 2026", ["Aug tour 2026"]),
+            ("2026 trip in September", ["2026 trip in September"]),
+            ("Summer in Italy 2026", ["Summer in Italy 2026"]),
+            # The rewrite moves the date after it, and not the month
+            ("August tour 2026-01-01", ["August tour 2026"]),
+            # A name and a place are not told from a month and a season
+            ("April Smith 2026", ["April Smith 2026"]),
+            ("Winter Haven 2026", ["Winter Haven 2026"]),
+            # Nor a glider and a year from a country, a day and a year
+            ("D-1012 2026", ["1012 2026"]),
+            ("EDDS OE-1608-2026", ["1608-2026"]),
+            ("1_HB-0815_2026", ["0815_2026"]),
+            ("D-1608/2026", ["1608/2026"]),
+            ("D-1608.2026", ["1608.2026"]),
+            # The date the obfuscator writes, but the glider after it
+            ("HB-0101 2026", []),
+            ("HB-0101 2026 D-1012 2026", ["1012 2026"]),
+        ],
+    )
+    def test_what_may_be_a_date_is_only_reported(self, text, found):
+        assert find_possible_date_tokens(text) == found
+        assert find_partial_date_tokens(text) == []
+        assert (strip_dates(text) or "").startswith(text.removesuffix(" 2026-01-01"))
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Flugplatz Juli",
+            "April Smith",
+            "Augustin 2026",
+            "Augustusburg 2026",
+            "Marchfeld 2026",
+            "Marsflug 2026",
+            "Winterberg 2026",
+            "Osterholz 2026",
+            "Summer camp",
+            "Sommertour",
+            "Sommertour 2000 km",
+            "you may fly in 2026",
+            "August elevation 1950 ft",
+            "August with a lot of words 2026",
+        ],
+    )
+    def test_what_stays(self, text):
+        assert strip_dates(text) == text
+        assert find_partial_date_tokens(text) == []
+        assert find_possible_date_tokens(text) == []
+
+    def test_a_date_is_not_reported_twice(self):
+        text = "16 August 2026 tour 2026"
+        assert find_possible_date_tokens(text) == []
+
+    @pytest.mark.parametrize(
+        "unit",
+        [
+            "August ",
+            "2026 a ",
+            "August a 2026 ",
+            "Augusttour ",
+            "Sommer tour ",
+            "Aug  ",
+        ],
+    )
+    @pytest.mark.parametrize("scan", [strip_dates, find_possible_date_tokens])
+    def test_a_long_run_of_them_is_linear(self, scan, unit):
+        ratio = growth(scan, lambda size: unit * (size // len(unit)), 1_000)
         assert ratio < LINEAR_GROWTH
 
 

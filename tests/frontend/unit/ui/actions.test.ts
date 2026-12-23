@@ -281,6 +281,11 @@ describe("bindActions", () => {
       '<button data-action="toggleSearch" aria-expanded="false" id="late">',
       (late: HTMLElement) => late.setAttribute("aria-expanded", "true"),
     ],
+    [
+      "an airport's popup",
+      '<div id="late"></div>',
+      (late: HTMLElement) => (late.className = "maplibregl-popup"),
+    ],
   ])(
     "does not open Wrapped over %s opened while its code came",
     async (_, html, open) => {
@@ -297,6 +302,22 @@ describe("bindActions", () => {
       document.getElementById("late")!.remove();
     },
   );
+
+  it("opens Wrapped over the tooltip of a flight the mouse passed since", async () => {
+    const deliver = holdWrapped();
+
+    elements["showWrapped"]!.click();
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<div class="maplibregl-popup segment-tooltip" id="late"></div>',
+    );
+    deliver();
+
+    await vi.waitFor(() =>
+      expect(app.wrappedManager.showWrapped).toHaveBeenCalledOnce(),
+    );
+    document.getElementById("late")!.remove();
+  });
 
   it("opens Wrapped over what was open at the press", async () => {
     document.body.insertAdjacentHTML(
@@ -336,6 +357,7 @@ describe("bindActions", () => {
   it.each([
     ["the search", "toggleSearch", "aria-expanded"],
     ["Your flights", "toggleLocalFlights", "aria-expanded"],
+    ["the statistics", "toggleStats", "aria-expanded"],
     ["the cross-section", "toggleCrossSection", "active"],
   ])(
     "counts %s by its press, not by when its code came",
