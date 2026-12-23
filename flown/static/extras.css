@@ -95,3 +95,13 @@
     padding-left: 0;
   }
 }
+
+/* On a phone held sideways the popup scrolls as a whole (styles.css): a
+   list with a scroll of its own would leave the finger two of them, one in
+   the other */
+@media (max-height: 480px) {
+  .popup-flights {
+    max-height: none;
+    mask-image: none;
+  }
+}

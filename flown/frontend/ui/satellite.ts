@@ -16,7 +16,12 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { MapApp } from "../mapApp";
 import { MAP_LAYERS, MAP_SOURCES } from "../utils/constants";
-import { cssVar, onMapReady } from "../utils/mapHelpers";
+import {
+  cssVar,
+  hasLostContext,
+  onMapReady,
+  whenContextRestored,
+} from "../utils/mapHelpers";
 
 /** WMTS in EPSG:3857, which names the row before the column */
 const SATELLITE_TILE_URL =
@@ -62,9 +67,16 @@ const PAINT = [
 export function followSatellite(app: MapApp): void {
   const map = app.map;
   if (!map) return;
-  const apply = (): void => show(map, app.satelliteVisible);
+  const apply = (): void => {
+    // Without its context the map has no style, and would start an empty
+    // one for the layer, which then stands in for the one to be restored
+    // (see hasLostContext)
+    if (!hasLostContext(map)) show(map, app.satelliteVisible);
+  };
   onMapReady(app, "The imagery", () => {
     app.store.subscribe("satelliteVisible", apply);
+    // The switch may have moved during the loss
+    whenContextRestored(map, apply, app.signal);
     // A new base style drops the layer, which is none of the app's for
     // `withDataLayers` to carry; it goes back where it belongs in it. For
     // as long as the app lives, like its other map events.

@@ -18,13 +18,13 @@ import {
 import { LayerManager } from "../../../../flown/frontend/ui/layerManager";
 import { setBaseStyle } from "../../../../flown/frontend/mapLayers";
 import {
+  GROUND_LEVELS,
+  groundKey,
+  heightOnReliefFt,
   liftExaggeration,
   ribbonId,
 } from "../../../../flown/frontend/calculations/lift";
-import {
-  ribbonHeightFt,
-  ribbonHeights,
-} from "../../../../flown/frontend/calculations/ribbonPaint";
+import { ribbonHeights } from "../../../../flown/frontend/calculations/ribbonPaint";
 import { RIBBON_SOURCES } from "../../../../flown/frontend/ui/reliefState";
 import {
   GROUND_IDLE_MS,
@@ -483,6 +483,28 @@ describe("the relief", () => {
     ]);
   });
 
+  it("adds nothing to a map without its WebGL context, and what was switched on once it is back", async () => {
+    // MapLibre starts an empty style for a source or a layer added during
+    // the loss, and keeps it instead of the one it was to restore
+    followContextLoss(map() as unknown as MapLibreMap);
+    await follow();
+    map().addSource.mockClear();
+    map().addLayer.mockClear();
+
+    map().emit("webglcontextlost");
+    app.reliefShaded = true;
+    app.terrainActive = true;
+    map().emit("styledata");
+    expect(map().addSource).not.toHaveBeenCalled();
+    expect(map().addLayer).not.toHaveBeenCalled();
+    expect(map().getTerrain()).toBeNull();
+
+    map().emit("webglcontextrestored");
+    map().emit("style.load");
+    expect(map().getLayer(HILLSHADE_LAYER)).toBeDefined();
+    expect(map().getTerrain()).toMatchObject({ source: MAP_SOURCES.terrain });
+  });
+
   it("has the markers follow the ground at the end of a move, not at every frame of the replay's camera", async () => {
     app.terrainActive = true;
     await follow();
@@ -531,8 +553,10 @@ const featureBundle = vi.hoisted(() => ({
 vi.mock("../../../../flown/frontend/services/featureLoader", async () => {
   const { followTerrain } =
     await import("../../../../flown/frontend/ui/terrain");
-  const { ribbonBox, ribbonFeatures, ribbonLiftPx, viewLeaves } =
+  const { ribbonBox, ribbonFeatures, viewLeaves } =
     await import("../../../../flown/frontend/ui/pathRibbons");
+  const { ribbonsNear } =
+    await import("../../../../flown/frontend/ui/ribbonPick");
   const { followsLevel } =
     await import("../../../../flown/frontend/calculations/lift");
   const { heldGroundedFlights, releaseGroundedFlights } =
@@ -544,7 +568,7 @@ vi.mock("../../../../flown/frontend/services/featureLoader", async () => {
     followSelectionRibbons,
     ribbonFeatures,
     ribbonBox,
-    ribbonLiftPx,
+    ribbonsNear,
     viewLeaves,
     followsLevel,
     heldGroundedFlights,
@@ -1004,10 +1028,13 @@ describe("LayerManager on the relief", () => {
         (ribbon) => (ribbon.properties["o-1"] ?? 0) > 0,
       );
       expect(over.length).toBeGreaterThan(0);
-      for (const ribbon of over) {
-        expect(ribbonHeightFt(ribbon.properties, 8.5)).toBeGreaterThan(
-          ribbon.properties.h!,
+      for (const { properties } of over) {
+        const offsets = GROUND_LEVELS.map(
+          (step) => properties[groundKey(step)] ?? 0,
         );
+        expect(
+          heightOnReliefFt(properties.h!, offsets, properties.l!, 8.5),
+        ).toBeGreaterThan(properties.h!);
       }
     });
 

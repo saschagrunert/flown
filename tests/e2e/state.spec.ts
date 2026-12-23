@@ -21,6 +21,7 @@ import {
   waitForStatsContent,
   waitForYearFilter,
 } from "./helpers";
+import type { Metadata } from "../../flown/frontend/types";
 import {
   attributionControl,
   getCenter,
@@ -87,17 +88,14 @@ test.describe("State Persistence", () => {
         .poll(async () => (await readSavedState(page))["heatmapVisible"])
         .toBe(false);
 
-      const state = await readSavedState(page);
+      let state = await readSavedState(page);
 
       const expectedKeys = [
         "schemaVersion",
-        "center",
-        "zoom",
         "heatmapVisible",
         "altitudeVisible",
         "airspeedVisible",
         "airportsVisible",
-        "selectedYear",
         "selectedAircraft",
         "selectedPathIds",
         "statsPanelVisible",
@@ -107,6 +105,143 @@ test.describe("State Persistence", () => {
       for (const key of expectedKeys) {
         expect(state).toHaveProperty(key);
       }
+
+      // The year and the view are those of any first visit until changed
+      const own = ["selectedYear", "center", "zoom", "bearing", "pitch"];
+      for (const key of own) expect(state).not.toHaveProperty(key);
+      await setYearFilter(page, "all");
+      await waitForYearFilter(page, "all");
+      await setOrientation(page, { bearing: 30, pitch: 0 });
+      await expect
+        .poll(async () => (await readSavedState(page))["bearing"])
+        .toBe(30);
+      state = await readSavedState(page);
+      for (const key of own) expect(state).toHaveProperty(key);
+    });
+
+    /** Publish the site without the flights of its newest year, or with */
+    async function publishNewestYear(page: Page, on: boolean): Promise<void> {
+      await page.unroute("**/metadata.json*");
+      if (on) return;
+      await page.route("**/metadata.json*", async (route) => {
+        const response = await route.fetch();
+        const metadata = (await response.json()) as Metadata;
+        const newest = Math.max(...metadata.available_years);
+        metadata.available_years = metadata.available_years.filter(
+          (year) => year !== newest,
+        );
+        await route.fulfill({ response, json: metadata });
+      });
+    }
+
+    test("a visitor who chose no year gets a new one once the site has it", async ({
+      page,
+    }) => {
+      const newest = await page.evaluate(() => window.mapApp!.selectedYear);
+      const year = page.locator("#year-select");
+      await publishNewestYear(page, false);
+      await page.evaluate(() => {
+        window.mapApp!.stateManager.cancelSave();
+        localStorage.removeItem("flown-state");
+      });
+      await gotoApp(page);
+      await expect(year).not.toHaveValue(newest);
+      // What the page saves of its own accord
+      await page.evaluate(() => window.mapApp!.stateManager.flush());
+
+      await publishNewestYear(page, true);
+      await gotoApp(page);
+      await expect(year).toHaveValue(newest);
+    });
+
+    test("a selection keeps the year it was made in once the site has a new one", async ({
+      page,
+    }) => {
+      const newest = await page.evaluate(() => window.mapApp!.selectedYear);
+      const year = page.locator("#year-select");
+      await publishNewestYear(page, false);
+      await page.evaluate(() => {
+        window.mapApp!.stateManager.cancelSave();
+        localStorage.removeItem("flown-state");
+      });
+      await gotoApp(page);
+      const before = await year.inputValue();
+      expect(before).not.toBe(newest);
+      await togglePathSelection(page, await firstPathId(page), 1);
+      await page.evaluate(() => window.mapApp!.stateManager.flush());
+
+      await publishNewestYear(page, true);
+      await gotoApp(page);
+      await expect(year).toHaveValue(before);
+      expect(
+        await page.evaluate(() => window.mapApp!.selectedPathIds.size),
+      ).toBe(1);
+    });
+
+    test("a switch pressed before the years are known does not pick all of them", async ({
+      page,
+    }) => {
+      const newest = await page.evaluate(() => window.mapApp!.selectedYear);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route("**/metadata.json*", async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.goto("/");
+      await page.waitForFunction(() => !!window.mapApp?.uiToggles);
+      await page.evaluate(() => {
+        window.mapApp!.satelliteVisible = true;
+      });
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get("s"))
+        .toBe("1");
+      expect(new URL(page.url()).searchParams.has("y")).toBe(false);
+      expect(await readSavedState(page)).not.toHaveProperty("selectedYear");
+
+      release();
+      await waitForAppReady(page);
+      await gotoApp(page);
+      await expect(page.locator("#year-select")).toHaveValue(newest);
+      await expectToggle(layerButton(page, "satellite"), true);
+    });
+
+    test("a selection made on the start view opens there again", async ({
+      page,
+    }) => {
+      const view = async () => [
+        ...Object.values(await getCenter(page)),
+        await getZoom(page),
+      ];
+      const start = await view();
+      // The shortest flight, a speck there, which a link would open on
+      const id = await page.evaluate(() => {
+        const lengths = new Map<number, number>();
+        for (const { path_id, coords } of window.mapApp!.currentData!
+          .path_segments) {
+          const [[a, b], [c, d]] = coords;
+          lengths.set(
+            path_id,
+            (lengths.get(path_id) ?? 0) + Math.hypot(a - c, b - d),
+          );
+        }
+        return [...lengths].sort((x, y) => x[1] - y[1])[0]![0];
+      });
+      await togglePathSelection(page, id, 1);
+      await page.evaluate(() => window.mapApp!.stateManager.flush());
+      expect(await readSavedState(page)).not.toHaveProperty("center");
+
+      // The bare address, as a bookmark has it
+      await gotoApp(page);
+      expect(
+        await page.evaluate(() => [...window.mapApp!.selectedPathIds]),
+      ).toEqual([id]);
+      // The profile of the selection is what the view would wait for
+      // (PathSelection.frame), and the camera set out within a frame of it
+      await expect(page.locator("#flight-profile")).toBeVisible();
+      await page.waitForTimeout(500);
+      const next = await view();
+      next.forEach((value, i) => expect(value).toBeCloseTo(start[i]!, 3));
     });
 
     test("selected path IDs persist across reload", async ({ page }) => {
@@ -293,6 +428,117 @@ test.describe("State Persistence", () => {
       expect(hasPath).toBe(true);
     });
 
+    test.describe("a link to a flight without a view", () => {
+      /** The link to the shortest flight, as its page f/<id>.html has it */
+      async function linkToShortest(
+        page: Page,
+      ): Promise<{ id: number; link: string }> {
+        await gotoApp(page);
+        const { id, year } = await page.evaluate(() => {
+          const app = window.mapApp!;
+          const lengths = new Map<number, number>();
+          for (const { path_id, coords } of app.currentData!.path_segments) {
+            const [[a, b], [c, d]] = coords;
+            lengths.set(
+              path_id,
+              (lengths.get(path_id) ?? 0) + Math.hypot(a - c, b - d),
+            );
+          }
+          const [shortest] = [...lengths].sort((x, y) => x[1] - y[1])[0]!;
+          return { id: shortest, year: app.selectedYear };
+        });
+        return { id, link: `/?y=${year}&${selectionParams(id)}` };
+      }
+
+      /**
+       * Wait until the map is on the flight: how far it spans the map, of
+       * its width or height. It was a speck on the view of the whole site.
+       */
+      async function expectOnFlight(page: Page, id: number): Promise<void> {
+        const span = () =>
+          page.evaluate((flight) => {
+            const app = window.mapApp;
+            if (!app?.currentData) return 0;
+            const points = app.currentData.path_segments
+              .filter((s) => s.path_id === flight)
+              .map(({ coords: [[lat, lng]] }) => app.map!.project([lng, lat]));
+            const size = (axis: "x" | "y"): number =>
+              Math.max(...points.map((p) => p[axis])) -
+              Math.min(...points.map((p) => p[axis]));
+            const { width, height } = app
+              .map!.getContainer()
+              .getBoundingClientRect();
+            return Math.max(size("x") / width, size("y") / height);
+          }, id);
+        await expect.poll(span, { timeout: 15000 }).toBeGreaterThan(0.1);
+      }
+
+      test("opens on the flight (regression)", async ({ page }) => {
+        const { id, link } = await linkToShortest(page);
+        await gotoApp(page, link);
+        await expectOnFlight(page, id);
+        // And the address has the view from then on
+        await expect.poll(() => page.url()).toContain("&lat=");
+      });
+
+      test("opens on the flight after a reload while it loads", async ({
+        page,
+      }) => {
+        const { id, link } = await linkToShortest(page);
+        // The year never comes, as on a line about to drop
+        await page.route("**/data/*/data.json*", () => {});
+        await page.goto(link);
+        // The page has written its state into the address by now, a layer
+        // switched meanwhile included, and no view nobody chose
+        await page.waitForFunction(() => window.mapApp?.stateManager);
+        await page.evaluate(() => (window.mapApp!.airportsVisible = false));
+        await expect.poll(() => page.url()).toContain("&v=");
+        expect(page.url()).not.toContain("lat=");
+
+        await page.unroute("**/data/*/data.json*");
+        await page.reload();
+        await expectOnFlight(page, id);
+      });
+
+      test("opens on the flight once the browser is back online", async ({
+        page,
+      }) => {
+        const { id, link } = await linkToShortest(page);
+        await page.route("**/data/*/data.json*", (route) => route.abort());
+        await page.goto(link);
+        await expect(page.locator("#map-empty")).toBeVisible();
+
+        await page.unroute("**/data/*/data.json*");
+        await page.evaluate(() => window.dispatchEvent(new Event("online")));
+        await expectOnFlight(page, id);
+      });
+    });
+
+    test("a selection too large for the address survives a reload", async ({
+      page,
+    }) => {
+      const pathId = await firstPathId(page);
+      // Beside it as many ids as a large log has flights, which this site
+      // has not: they are dropped once the data is in
+      await page.evaluate((id) => {
+        const app = window.mapApp!;
+        const others = Array.from({ length: 999 }, (_, i) => 2 ** 40 - 1 - i);
+        app.stateManager.updateUrl({
+          schemaVersion: 4,
+          selectedYear: app.selectedYear,
+          selectedPathIds: [id, ...others],
+        });
+      }, pathId);
+      expect(new URL(page.url()).search.length).toBeLessThan(6000);
+
+      await page.reload();
+      await waitForAppReady(page);
+
+      expect(
+        await page.evaluate(() => [...window.mapApp!.selectedPathIds]),
+      ).toEqual([pathId]);
+    });
+
     test("a linked flight that no longer exists is dropped with the share mode flag", async ({
       page,
     }) => {
@@ -344,6 +590,34 @@ test.describe("State Persistence", () => {
       await gotoApp(page, "/");
 
       await expectToggle(layerButton(page, "heatmap"), false);
+    });
+
+    test("a shared link that cannot be read leaves the saved view alone until the visitor changes something", async ({
+      page,
+    }) => {
+      await toggleLayer(page, "heatmap");
+      await setOrientation(page, { bearing: 60, pitch: 0 });
+      await expect
+        .poll(async () => (await readSavedState(page))["bearing"])
+        .toBe(60);
+      const own = await readSavedState(page);
+
+      await gotoApp(page, "/?c=BAvbroken");
+      await expectToggle(layerButton(page, "heatmap"), true);
+      // The defaults are in the address now, and there for a reload
+      await expect
+        .poll(() => new URL(page.url()).searchParams.has("lat"))
+        .toBe(true);
+      expect(await readSavedState(page)).toEqual(own);
+      await page.reload();
+      await waitForAppReady(page);
+      await page.evaluate(() => window.mapApp!.stateManager.flush());
+      expect(await readSavedState(page)).toEqual(own);
+
+      await toggleLayer(page, "aviation");
+      await expect
+        .poll(async () => (await readSavedState(page))["aviationVisible"])
+        .toBe(true);
     });
 
     test("URL updates when state changes", async ({ page }) => {
@@ -595,7 +869,8 @@ test.describe("State Persistence", () => {
     // Once the fit is over, there is nothing left to reset
     await expectResetAvailable(page, mobile, false);
 
-    // Saved and linked, so a reload opens on the same view
+    // Saved, the year and the view as none, which a next visit opens on as
+    // a first one does, and linked, so a reload opens on the same view
     await expect
       .poll(async () => {
         const saved = await readSavedState(page);
@@ -605,7 +880,7 @@ test.describe("State Persistence", () => {
           saved["bearing"],
         ];
       })
-      .toEqual([newest, true, 0]);
+      .toEqual([undefined, true, undefined]);
     const params = new URL(page.url()).searchParams;
     expect(params.get("y")).toBe(newest);
     for (const key of ["a", "p", "v", "g", "d", "b", "t"]) {

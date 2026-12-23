@@ -2,13 +2,19 @@
 
 Shifts the timestamps of a file so that every flight starts at midnight
 (00:00:00 UTC) on January 1st of its actual (UTC) year: neither the date nor
-the time of day of a flight is kept. A flight moves by one offset of whole
-seconds, so everything computed from its timestamps stays exactly as it was:
-the intervals between its points, the gaps between its tracks, their order,
-its durations, speeds, landings and flight time, and its year. The
-timestamps are grouped into flights (see ``_timestamp_groups``); a file
-usually holds one and moves by one offset, while a file with flights on
-several dates puts each of them at midnight on January 1st of its own year.
+the time of day of a flight is kept. The flight starts with its first track,
+and the time of a view, a marker or a TimeSpan in none of its tracks moves to
+the end of the one before, or to its start (see ``_Flight``), but for a
+TimeSpan that a path without a time of its own takes its times from (see
+``_inherited_spans``). The midnight that a logger writes until its clock is
+set moves to the start as well (see ``_without_stale_starts``).
+A flight moves by one offset of whole seconds, so everything computed from its
+timestamps stays exactly as it was: the intervals between its points, the gaps
+between its tracks, their order, its durations, speeds, landings and flight
+time, and its year. The timestamps are grouped into flights (see
+``_timestamp_groups``); a file usually holds one and moves by one offset,
+while a file with flights on several dates puts each of them at midnight on
+January 1st of its own year.
 Covered are ``<when>`` (gx:Track and TimeStamp) and
 ``<TimeSpan><begin>/<end>``, with or without a namespace prefix. The check
 holds every flight to that start (see ``_timestamp_violations``).
@@ -19,10 +25,10 @@ becomes "Flight Jan 01 2026 12:00AM"), route names with dates ("EDDS to
 EDDP - 16 Aug 2026", "EDDS to EDDP - 2026-08-16") and the SkyDemon marker
 names (Log Start, Takeoff, Landing, Log Stop), which lose their time. A
 date in a name that the parser reads a year from ("16 Aug 2026",
-"2026-08-16") moves to January 1st as well; every other date, part of a
-date, time of day, weekday, holiday and Unix time in a name, a
-description or another element of free text (a Snippet, an address, the
-value of a Data, ``TEXT_ELEMENT_PATTERN``) is taken out
+"2026-08-16", or the first in another form, "16.08.2026") moves to January
+1st as well; every other date, part of a date, time of day, weekday, holiday
+and Unix time in a name, a description or another element of free text (a
+Snippet, an address, the value of a Data, ``TEXT_ELEMENT_PATTERN``) is taken out
 (``date_tokens.stray_date_spans``), as the check would report it, until
 nothing of it is left. The check reports the parts of dates in the text
 of every element, and those outside the free text have to go by hand, as
@@ -38,9 +44,10 @@ import html
 import os
 import re
 import sys
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from datetime import UTC, datetime, time, timedelta
-from pathlib import Path
+from enum import Enum, auto
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
 from .aircraft import parse_aircraft_from_filename
@@ -53,6 +60,7 @@ from .date_tokens import (
     MOST_PASSES,
     any_month_number,
     charterware_datetime,
+    dated_name,
     epoch_is_obfuscated,
     epoch_spans,
     find_date_tokens,
@@ -63,12 +71,19 @@ from .date_tokens import (
     find_time_tokens,
     find_times_after_jan_first,
     find_weekday_tokens,
+    merged_spans,
     month_number,
     stray_date_spans,
     without_spans,
 )
 from .date_words import MONTHS_LONG, MONTHS_SHORT
-from .helpers import normalize_timestamp_text, parse_iso_timestamp
+from .helpers import (
+    DATE_PATTERN,
+    leading_stamps_before_gap,
+    normalize_timestamp_text,
+    parse_iso_timestamp,
+    stale_midnight_stamps,
+)
 from .logger import logger
 from .validation import KmlListing, list_kml_files
 
@@ -220,6 +235,11 @@ FLIGHT_GAP = timedelta(hours=12)
 # even across New Year
 CONTINUOUS_GAP = timedelta(hours=2)
 
+# So long a gap right after the start of a track that is at midnight on January
+# 1st already may be the time of day of a flight whose clock was not set at
+# first, which an earlier version kept: the check warns of it
+STALE_START_GAP = timedelta(hours=2)
+
 # Coordinate lists: most of a track's text, and numbers only, with the
 # indent before each, which the catch-all scan skips as well. The indent
 # starts where the blank run does, or a long run that leads to no such tag
@@ -255,6 +275,25 @@ POINT_PATTERN = re.compile(r"<" + _PREFIX + r"Point\b")
 PATH_GEOMETRY_PATTERN = re.compile(
     r"<" + _PREFIX + r"(?:LineString|Track|MultiTrack)\b"
 )
+# A saved view, whose times say what the viewer shows and not when the flight
+# was: the parser ignores them (parser_common._view_time)
+VIEW_PATTERN = re.compile(
+    r"<(" + _PREFIX + r"(?:LookAt|Camera))\b.*?</\1\s*>", re.DOTALL
+)
+# The start and the end tags around the times of a Folder or a Document: of
+# those two, and of what may hold a time in them that is not their own
+_CONTAINER_TAG_PATTERN = re.compile(
+    r"<(?P<end>/?)"
+    + _PREFIX
+    + r"(?P<tag>Document|Folder|Placemark|NetworkLink|GroundOverlay|PhotoOverlay"
+    r"|ScreenOverlay|LookAt|Camera|TimeSpan|TimeStamp)\b[^<>]*(?<!/)>"
+)
+# The TimeSpan of a Folder or a Document is that of a flight in it when it is
+# shorter than this: one of the whole day, or of a trip, is not
+LONGEST_FLIGHT_SPAN = timedelta(hours=23)
+# What tells the containers of _give_to_paths from those of _scan_timestamps,
+# which are numbered from 0
+_CONTAINERS = -1
 
 
 def _timestamp_text(raw: str) -> str:
@@ -350,12 +389,13 @@ def _timestamp_groups(
     A track is one piece of a flight however long it runs, and so is each
     timestamp outside one. A track is what the parser makes a path of, and
     gives the year of its start: a gx:Track, the tracks of a gx:MultiTrack
-    together, and a Placemark for the timestamps of no track in it (the
-    TimeSpan of a LineString); a point marker's TimeStamp (a Placemark with
-    a Point and no path) is outside every track. Pieces in time order join
-    the flight before them when they overlap it, or when they follow it
-    within ``FLIGHT_GAP`` in the same UTC year: a track that starts on
-    January 1st must not move into the year of the flight that ended the
+    together, a Placemark for the timestamps of no track in it (the
+    TimeSpan of a LineString), and the TimeSpan of a Folder or a Document
+    that a LineString in it takes its times from; a point marker's TimeStamp
+    (a Placemark with a Point and no path) is outside every track. Pieces in
+    time order join the flight before them when they overlap it, or when they
+    follow it within ``FLIGHT_GAP`` in the same UTC year: a track that starts
+    on January 1st must not move into the year of the flight that ended the
     night before, since the parser keeps it in its own. Only a timestamp
     outside every track joins within ``CONTINUOUS_GAP`` across New Year too:
     no path takes its year from it. A flight is never split: one that runs
@@ -399,24 +439,156 @@ def _timestamp_groups(
     return [sorted(set(group)) for group in groups]
 
 
-def _timestamp_offsets(groups: list[list[datetime]]) -> dict[datetime, timedelta]:
-    """Map every timestamp to the shift that starts its flight at midnight.
+class _Role(Enum):
+    """What a timestamp says about the flight it belongs to, the best first."""
 
-    The start of a flight moves to 00:00:00 on January 1st of its year, and
-    the rest of the flight moves with it, so the flight keeps its intervals
-    and its year and gives neither its date nor its time of day away. The
-    shift is one of whole seconds (see ``_is_canonical_start``). A second
-    pass finds every flight at midnight on January 1st already: the flights
-    of one file may overlap in time then, and every one they form together
-    still starts at midnight.
+    # A <when> of a gx:Track: when the aircraft was where
+    TRACK = auto()
+    # The time of a Placemark with a path and no gx:Track times, which the
+    # parser gives that path (the TimeSpan of a LineString), or the TimeSpan
+    # of the Folder or the Document that such a path without a time of its
+    # own takes its times from (see _inherited_spans)
+    PATH = auto()
+    # A point marker's, or any other TimeSpan of a Document, a Folder or the
+    # Placemark around a gx:Track
+    LOOSE = auto()
+    # A saved view's
+    VIEW = auto()
+
+
+class _Stamp(NamedTuple):
+    """A full timestamp of a document, in UTC."""
+
+    # When it counts as: the midnight a track starts with before its clock is
+    # set counts as the first time after it (see _without_stale_starts)
+    time: datetime
+    role: _Role
+    # The container that holds it (see _scan_timestamps), None for none
+    source: tuple[int, int] | None
+    # The gx:Track that holds it: which of those of the gx:MultiTrack
+    # that ``source`` may be
+    track: int | None = None
+
+
+class _Flight(NamedTuple):
+    """How the timestamps of one group (see _timestamp_groups) move.
+
+    The flight starts with its first gx:Track, not with the first timestamp
+    of any kind: a view, a marker or a TimeSpan often holds the day of the
+    flight from 00:00:00 on, and a flight moved by that offset kept its
+    time of day. A flight without a gx:Track starts with the first time of
+    the best ``_Role`` it has.
     """
-    offsets: dict[datetime, timedelta] = {}
-    for group in groups:
-        start = group[0]
-        offset = start.replace(month=1, day=1, hour=0, minute=0, second=0) - start
-        for dt in group:
-            offsets[dt] = offset
-    return offsets
+
+    # The first time of its tracks, or of what stands in for them
+    start: datetime
+    # Where its tracks and paths, or what stands in for them, start and
+    # end, in order and joined where they overlap; the starts on the whole
+    # second
+    starts: list[datetime]
+    ends: list[datetime]
+    # Where it moves to: midnight on January 1st of the year of the group
+    target: datetime
+    # The paths that start before the first gx:Track, and the first time of
+    # them: they move to midnight on their own, or a LineString with a
+    # TimeSpan of the whole day would give the track's time of day away
+    early: frozenset[tuple[int, int] | None]
+    early_start: datetime | None
+
+    def held(self, stamp: _Stamp) -> datetime:
+        """The time of a timestamp, or the nearest before it that tells nothing.
+
+        One of a view, a marker or a TimeSpan can be before the flight,
+        after it or between two of its tracks: its distance from the start
+        would say when that was ("00:00:00" and "23:59:59" of the day, or
+        the midnight between an evening and a morning). It moves to the end
+        of the track before it, or to the start of the flight.
+        """
+        if stamp.role in (_Role.TRACK, _Role.PATH):
+            return stamp.time
+        index = bisect_right(self.starts, stamp.time) - 1
+        if index < 0:
+            return self.starts[0]
+        end = self.ends[index]
+        return stamp.time if stamp.time <= end else end.replace(microsecond=0)
+
+    def moved(self, stamp: _Stamp) -> datetime:
+        """Where a timestamp of the flight moves, by whole seconds."""
+        start = self.start
+        if self.early_start is not None and stamp.source in self.early:
+            start = self.early_start
+        return self.held(stamp) + (self.target - start.replace(microsecond=0))
+
+
+def _joined(
+    spans: list[tuple[datetime, datetime]],
+) -> tuple[list[datetime], list[datetime]]:
+    """The starts, on the whole second, and the ends of spans of time.
+
+    In order, and those that overlap as one. A time held to the end of a span
+    is on the whole second as well, which may be the one that a short span
+    starts in.
+    """
+    starts: list[datetime] = []
+    ends: list[datetime] = []
+    for first, last in sorted(spans):
+        start = first.replace(microsecond=0)
+        if ends and start <= ends[-1]:
+            ends[-1] = max(ends[-1], last)
+        else:
+            starts.append(start)
+            ends.append(last)
+    return starts, ends
+
+
+def _flights(
+    stamps: list[_Stamp], groups: list[list[datetime]]
+) -> dict[datetime, _Flight]:
+    """The flight of every timestamp of a document (see ``_Flight``).
+
+    The shift is one of whole seconds (see ``_is_canonical_start``). A second
+    pass finds every flight at midnight on January 1st already. The flights
+    of one file may overlap in time then, and count as one from there on. It
+    starts at midnight as well, but goes on for as long as its tracks and
+    paths: the times of a view or of point markers that were a group of their
+    own may be outside them, and are held to them by that pass (see
+    ``_shifted_timestamps``).
+    """
+    group_of = {dt: index for index, group in enumerate(groups) for dt in group}
+    # The first and the last time of each track and path, and of the rest, by
+    # group and role. Each gx:Track of a gx:MultiTrack on its own: the gap
+    # between two of them may hold the midnight of a view.
+    spans: dict[
+        tuple[int, _Role],
+        dict[tuple[tuple[int, int] | None, int | None], tuple[datetime, datetime]],
+    ] = {}
+    for dt, role, source, track in stamps:
+        sources = spans.setdefault((group_of[dt], role), {})
+        first, last = sources.get((source, track), (dt, dt))
+        sources[source, track] = (min(first, dt), max(last, dt))
+
+    flights: dict[datetime, _Flight] = {}
+    for index, group in enumerate(groups):
+        best = next(found for role in _Role if (found := spans.get((index, role))))
+        start = min(first for first, _ in best.values())
+        paths = spans.get((index, _Role.PATH), {})
+        early = {
+            source: first for (source, _), (first, _) in paths.items() if first < start
+        }
+        # Those of the paths twice where they are the best there is
+        starts, ends = _joined(
+            [*best.values(), *(span for span in paths.values() if span[0] >= start)]
+        )
+        flight = _Flight(
+            start,
+            starts,
+            ends,
+            datetime(group[0].year, 1, 1, tzinfo=UTC),
+            frozenset(early),
+            min(early.values(), default=None),
+        )
+        flights.update(dict.fromkeys(group, flight))
+    return flights
 
 
 def _date_only_on_jan_first(text: str) -> str | None:
@@ -430,6 +602,14 @@ def _date_only_on_jan_first(text: str) -> str | None:
     return None
 
 
+def _is_date_only(text: str) -> bool:
+    """Whether a timestamp without a time of day tells the year of a flight."""
+    return (
+        YEAR_ONLY_PATTERN.fullmatch(text) is not None
+        or _date_only_on_jan_first(text) is not None
+    )
+
+
 class _Timestamps(NamedTuple):
     """What one pass over the timestamp elements of a document found."""
 
@@ -437,6 +617,14 @@ class _Timestamps(NamedTuple):
     first_text: dict[datetime, str]
     # The flights the timestamps form (see _timestamp_groups)
     groups: list[list[datetime]]
+    # The full timestamps in the order of the document
+    stamps: list[_Stamp]
+    # A track starts at a midnight its clock was not set at, which moves with
+    # the rest of the flight
+    has_stale_start: bool
+    # The first time after a gap of hours at the start of a track on January
+    # 1st (see STALE_START_GAP)
+    after_long_gaps: list[datetime]
     # A full timestamp with a UTC offset other than Z: its local date may not
     # be the UTC date that the check expects, so it is rewritten even unshifted
     has_utc_offset: bool
@@ -473,12 +661,160 @@ class _Spans:
         return None
 
 
+def _without_stale_starts(
+    first_text: dict[datetime, str],
+    stamps: list[_Stamp],
+    tracks: dict[tuple[int, int], list[datetime]],
+) -> list[_Stamp] | None:
+    """The stamps, with those of a clock not set yet at the start of the flight.
+
+    None when no track has such stamps. ``tracks`` are the times of each
+    gx:Track, in its order. A midnight that ``helpers.stale_midnight_stamps``
+    tells is none of the flight, whose time of day would be the gap after it:
+    it counts as the first time after it, and goes from ``tracks`` and,
+    unless another timestamp has it, from ``first_text``.
+    """
+    stale: dict[tuple[int, int], tuple[datetime, datetime]] = {}
+    for source, times in tracks.items():
+        if count := stale_midnight_stamps([dt.timestamp() for dt in times]):
+            stale[source] = (times[0], times[count])
+            # One further on is out of order, as a clock error the parser drops
+            times[:] = [dt for dt in times if dt != times[0]]
+    if not stale:
+        return None
+    moved = [
+        stamp._replace(time=stale[stamp.source][1])
+        if stamp.source in stale and stamp.time == stale[stamp.source][0]
+        else stamp
+        for stamp in stamps
+    ]
+    counted = {stamp.time for stamp in moved}
+    for midnight, _ in stale.values():
+        if midnight not in counted:
+            first_text.pop(midnight, None)
+    return moved
+
+
+def _times_after_long_gaps(tracks: Iterable[list[datetime]]) -> list[datetime]:
+    """The time after the start of each track that may be a stale midnight.
+
+    Only of a track at midnight on January 1st, where the rewrite cannot tell
+    such a start from a gap in the recording (see ``STALE_START_GAP``).
+    """
+    gap = STALE_START_GAP.total_seconds()
+    found = []
+    for times in tracks:
+        if not _is_canonical_start(times[0]):
+            continue
+        if count := leading_stamps_before_gap([dt.timestamp() for dt in times], gap):
+            found.append(times[count])
+    return found
+
+
+class _Container:
+    """A Folder or a Document, and its own time (see ``_inherited_spans``)."""
+
+    def __init__(self, parent: _Container | None) -> None:
+        self.parent = parent
+        # The timestamps of its TimeStamp and of its TimeSpan, as positions in
+        # the document, None without one
+        self.stamp: list[int] | None = None
+        self.span: list[int] | None = None
+
+    def time(self) -> list[int]:
+        """The timestamps a path in it takes, as the parser has them."""
+        container: _Container | None = self
+        while container is not None:
+            if own := container.stamp or container.span:
+                return own
+            container = container.parent
+        return []
+
+
+def _inherited_spans(
+    content: str, understood: list[int], untimed: set[int]
+) -> set[tuple[int, int]]:
+    """The TimeSpans of the Folders and Documents that paths take their times from.
+
+    A feature without a time of its own has that of the nearest container
+    with one (``parser_common._inherited_time_range``): the only thing that
+    says how long the flight of a LineString took, then. ``understood`` are
+    the positions of the timestamps the parser can read, in order, and
+    ``untimed`` those of the Placemarks with a path and no time. Each span
+    is returned as the positions of its two timestamps.
+    """
+    # The open elements: their tag, where they start, and the container that
+    # they are or are in
+    open_elements: list[tuple[str, int, _Container | None]] = []
+    inside: set[_Container] = set()
+    for match in _CONTAINER_TAG_PATTERN.finditer(content):
+        tag, start = match["tag"], match.start()
+        if not match["end"]:
+            around = open_elements[-1][2] if open_elements else None
+            if tag in ("Document", "Folder"):
+                around = _Container(around)
+            elif start in untimed and around is not None:
+                inside.add(around)
+            open_elements.append((tag, start, around))
+            continue
+        while open_elements:
+            opened, begin, container = open_elements.pop()
+            if opened == tag:
+                break
+        else:
+            continue
+        if container is None or not open_elements:
+            continue
+        if open_elements[-1][0] not in ("Document", "Folder"):
+            continue
+        times = understood[
+            bisect_right(understood, begin) : bisect_left(understood, start)
+        ]
+        # The first of each counts
+        if tag == "TimeStamp" and container.stamp is None:
+            container.stamp = times
+        elif tag == "TimeSpan" and container.span is None:
+            container.span = times
+    found = set()
+    for container in inside:
+        times = container.time()
+        if len(times) == 2:
+            found.add((times[0], times[1]))
+    return found
+
+
+def _give_to_paths(
+    spans: set[tuple[int, int]], stamps: list[_Stamp], loose: dict[int, int]
+) -> dict[tuple[int, int], list[datetime]]:
+    """Make the loose stamps of ``_inherited_spans`` those of a path, in place.
+
+    Like the TimeSpan of a LineString itself they keep their distance, or
+    the flight would lose its duration. ``loose`` are the indexes of the
+    loose stamps by position. Returns the two times of each span by its
+    source: together they are one piece of a flight.
+    """
+    pieces = {}
+    for first, last in spans:
+        if first not in loose or last not in loose:
+            # One without a time of day: the path has no duration
+            continue
+        indexes = loose[first], loose[last]
+        times = [stamps[index].time for index in indexes]
+        if abs(times[1] - times[0]) < LONGEST_FLIGHT_SPAN:
+            source = (_CONTAINERS, indexes[0])
+            pieces[source] = times
+            for index, dt in zip(indexes, times, strict=True):
+                stamps[index] = _Stamp(dt, _Role.PATH, source)
+    return pieces
+
+
 def _scan_timestamps(content: str) -> _Timestamps:
     first_text: dict[datetime, str] = {}
     has_utc_offset = False
     has_loose_text = False
     dates_to_move: list[str] = []
     not_understood: list[str] = []
+    views = _Spans(VIEW_PATTERN.finditer(content))
     # The innermost of a gx:MultiTrack, a gx:Track and a Placemark that is no
     # point marker holds the timestamp's track (see _timestamp_groups)
     containers = [
@@ -490,30 +826,77 @@ def _scan_timestamps(content: str) -> _Timestamps:
             if not _is_point_marker(match.group(0))
         ),
     ]
+    placemarks = len(containers) - 1
+    gx_track = placemarks - 1
     tracks: dict[tuple[int, int], list[datetime]] = {}
+    stamps: list[_Stamp] = []
+    # The Placemarks around a gx:Track with a time
+    around_tracks: set[tuple[int, int]] = set()
+    # The positions of the timestamps that the parser reads, the index in
+    # ``stamps`` of the loose ones, and the Placemarks with a time
+    understood: list[int] = []
+    loose: dict[int, int] = {}
+    timed: set[int | None] = set()
     for match in TIMESTAMP_PATTERN.finditer(content):
         text = _timestamp_text(match.group(3))
         if text != match.group(3):
             has_loose_text = True
         dt = _parse_full_timestamp(text)
+        in_view = views.holding(match.start()) is not None
+        if not in_view and (dt is not None or _is_date_only(text)):
+            understood.append(match.start())
+            timed.add(containers[placemarks].holding(match.start()))
         if dt is not None:
             first_text.setdefault(dt, text)
-            if not has_utc_offset:
-                has_utc_offset = UTC_OFFSET_PATTERN.search(text) is not None
-            for kind, spans in enumerate(containers):
+            has_utc_offset = has_utc_offset or bool(UTC_OFFSET_PATTERN.search(text))
+            stamp = _Stamp(dt, _Role.VIEW if in_view else _Role.LOOSE, None)
+            for kind, spans in enumerate(() if in_view else containers):
                 index = spans.holding(match.start())
-                if index is not None:
-                    tracks.setdefault((kind, index), []).append(dt)
-                    break
+                if index is None:
+                    continue
+                source = (kind, index)
+                role = _Role.PATH if kind == placemarks else _Role.TRACK
+                track = containers[gx_track].holding(match.start())
+                stamp = _Stamp(dt, role, source, track)
+                if source not in tracks:
+                    tracks[source] = []
+                    around = containers[placemarks].holding(match.start())
+                    if role is _Role.TRACK and around is not None:
+                        around_tracks.add((placemarks, around))
+                tracks[source].append(dt)
+                break
+            if stamp.role is _Role.LOOSE:
+                loose[match.start()] = len(stamps)
+            stamps.append(stamp)
         elif (moved := _date_only_on_jan_first(text)) is not None:
             if moved != text:
                 dates_to_move.append(text)
         elif text and not YEAR_ONLY_PATTERN.fullmatch(text):
             not_understood.append(text)
+    gx_tracks = {
+        source: times for source, times in tracks.items() if source[0] != placemarks
+    }
+    untimed = {
+        start
+        for index, (start, end) in enumerate(containers[placemarks].spans)
+        if index not in timed and PATH_GEOMETRY_PATTERN.search(content, start, end)
+    }
+    if loose and untimed:
+        inherited = _inherited_spans(content, understood, untimed)
+        tracks.update(_give_to_paths(inherited, stamps, loose))
+    moved_stamps = _without_stale_starts(first_text, stamps, gx_tracks)
     groups = _timestamp_groups(first_text, tracks.values())
     return _Timestamps(
         first_text,
         groups,
+        [
+            _Stamp(stamp.time, _Role.LOOSE, None)
+            if stamp.source in around_tracks
+            else stamp
+            for stamp in moved_stamps or stamps
+        ],
+        moved_stamps is not None,
+        _times_after_long_gaps(gx_tracks.values()),
         has_utc_offset,
         dates_to_move,
         has_loose_text,
@@ -583,24 +966,114 @@ def _until_unchanged(step: Callable[[str], str], text: str) -> str:
     return text
 
 
+def _around_date(name: str, start: int, end: int) -> tuple[str, str]:
+    """What stands before and after a date of a name, for another in its place.
+
+    All that ``date_tokens.stray_date_spans`` finds over the date or right
+    next to it goes with it: the date may end within the time after it
+    ("2026_08_16_14" of "2026_08_16_14_30"), and what is left of that, or a
+    week before it, would read as one date with the new one and take its
+    year along.
+    """
+    for low, high in merged_spans(name, stray_date_spans(name)):
+        if low < end and start < high:
+            start, end = min(start, low), max(end, high)
+    return name[:start], name[end:]
+
+
+def _date_between(before: str, date: str, after: str) -> str:
+    # A digit or a dot next to it would make it no date
+    if before[-1:].isdigit() or before.endswith("."):
+        before += " "
+    if after[:1].isdigit() or (after.startswith(".") and after[1:2].isdigit()):
+        after = " " + after
+    return f"{before}{date}{after}"
+
+
+def _dated_name_on_jan_first(name: str) -> str:
+    """A name whose only year is in a date of ``date_tokens.dated_name``.
+
+    The date moves to January 1st: taken out, it would take the year of a
+    flight without any time along, for good. In digits, a form the parser
+    reads as it read the original, only when nothing else gives a year.
+    """
+    found = dated_name(name)
+    if found is None:
+        return name
+    start, end, year = found
+    if not find_date_tokens(name[start:end], skip_near_jan_first=True):
+        return name
+    before, after = _around_date(name, start, end)
+    return _date_between(before, f"01.01.{year}", after)
+
+
 def _scrubbed_once(kind: str, text: str) -> str:
     if kind == "name":
         text = NAME_YEAR_DATE_PATTERN.sub(_name_date_on_jan_first, text)
+        text = _dated_name_on_jan_first(text)
     scanned = _without_charterware_dates(text)
     return without_spans(text, stray_date_spans(scanned) + epoch_spans(scanned))
+
+
+def _date_giving_the_year(name: str) -> tuple[int, int, str] | None:
+    """The date of a name that the parser reads the year from, None without one.
+
+    Its start and its end, and January 1st of its year in a form that counts
+    for the parser as much as the one it read (see
+    ``parser_common.extract_placemark_metadata``): the forms of
+    ``helpers.DATE_PATTERN`` go before the other times of a flight, the
+    others after them. The word of those need not be a month ("10:45 DLH
+    1234"): the parser reads no year then, and none is made up.
+    """
+    if match := DATE_PATTERN.search(name):
+        date = match.group(1)
+        words = date.split()
+        if len(words) == 3 and any_month_number(words[1]) is None:
+            return None
+        year = date[:4] if date[:4].isdigit() else date[-4:]
+        return *match.span(1), f"{year}-01-01"
+    found = dated_name(name)
+    return None if found is None else (*found[:2], f"01.01.{found[2]}")
 
 
 def _scrubbed_text(kind: str, text: str) -> str:
     """A free-text element without what gives the day of a flight away.
 
     A date of a name that the parser reads the year from moves to January
-    1st (the route names of SkyDemon, "EDDS to EDDP - 16 Aug 2026"), and
-    the rest goes: ``date_tokens.stray_date_spans`` and the Unix times,
-    until nothing of them is left (see ``_until_unchanged``). The
-    Charterware date of a description, which the rewrite has moved already,
-    stays.
+    1st (the route names of SkyDemon, "EDDS to EDDP - 16 Aug 2026", and see
+    ``_dated_name_on_jan_first``), and the rest goes:
+    ``date_tokens.stray_date_spans`` and the Unix times, until nothing of
+    them is left (see ``_until_unchanged``). The Charterware date of a
+    description, which the rewrite has moved already, stays.
+
+    A name gives the parser the same year afterwards, or a flight without
+    any time would lose it for good. Where the moved date went with what
+    stood next to it ("KW33 2026-08-16"), or another one is the first to
+    give a year now, the text before and after it is scrubbed on its own.
     """
-    return _until_unchanged(lambda current: _scrubbed_once(kind, current), text)
+
+    def scrub(part: str) -> str:
+        return _until_unchanged(lambda current: _scrubbed_once(kind, current), part)
+
+    def gives(name: str, date: str) -> bool:
+        found = _date_giving_the_year(name)
+        return found is not None and found[2] == date
+
+    scrubbed = scrub(text)
+    found = _date_giving_the_year(text) if kind == "name" else None
+    if found is None or gives(scrubbed, found[2]):
+        return scrubbed
+    start, end, date = found
+    before, after = map(scrub, _around_date(text, start, end))
+    for name in (
+        _date_between(before, date, after).strip(),
+        # Next to what is left it may read as another date again
+        f"{scrubbed} {date}",
+    ):
+        if gives(name, date) and _scrubbed_once(kind, name) == name:
+            return name
+    # The year is worth more than the rest of such a name
+    return date
 
 
 def _is_number(kind: str, text: str) -> bool:
@@ -630,26 +1103,58 @@ def _scrub_text_element(match: re.Match[str]) -> str:
     return f"{match.group(1)}{body}{match.group(5)}"
 
 
-def obfuscate_kml_content(content: str) -> str | None:
-    """Obfuscate dates and timestamps in KML content.
+def _shifted_timestamps(content: str) -> str:
+    """The content with its flights moved to midnight on January 1st.
 
-    Returns the obfuscated content, or None if nothing had to change (the
-    content is already obfuscated or holds no date).
+    One pass: flights of several days are on one day after it, where a time
+    of a view or a marker may be outside the track it is next to now. The
+    next pass holds it to that track and finds nothing more to move, so
+    ``obfuscate_kml_content`` takes as many as it needs.
     """
     timestamps = _scan_timestamps(content)
-    offsets = _timestamp_offsets(timestamps.groups)
+    flights = _flights(timestamps.stamps, timestamps.groups)
+    # The scan has read the same timestamps in the same order
+    stamps = iter(timestamps.stamps)
 
     def shift_timestamp(match: re.Match[str]) -> str:
         ts_str = _timestamp_text(match.group(3))
         dt = _parse_full_timestamp(ts_str)
         if dt is not None:
-            shifted = _format_timestamp(dt + offsets[dt], _extract_frac(ts_str))
+            stamp = next(stamps)
+            flight = flights[stamp.time]
+            # One held at the start or the end of the flight stands on the
+            # whole second
+            frac = _extract_frac(ts_str) if flight.held(stamp) == dt else ""
+            shifted = _format_timestamp(flight.moved(stamp), frac)
         else:
             date_only = _date_only_on_jan_first(ts_str)
             if date_only is None:
                 return match.group(0)
             shifted = date_only
         return f"{match.group(1)}{shifted}{match.group(4)}"
+
+    # Rewriting every timestamp of an obfuscated file only reproduces it, and
+    # the CLI checks all inputs on every run
+    if (
+        timestamps.has_utc_offset
+        or timestamps.has_loose_text
+        or timestamps.has_stale_start
+        or timestamps.dates_to_move
+        or any(
+            flights[stamp.time].moved(stamp) != stamp.time
+            for stamp in timestamps.stamps
+        )
+    ):
+        return TIMESTAMP_PATTERN.sub(shift_timestamp, content)
+    return content
+
+
+def obfuscate_kml_content(content: str) -> str | None:
+    """Obfuscate dates and timestamps in KML content.
+
+    Returns the obfuscated content, or None if nothing had to change (the
+    content is already obfuscated or holds no date).
+    """
 
     def marker_on_jan_first(match: re.Match[str]) -> str:
         opening, _, label, year, closing = match.groups()
@@ -671,16 +1176,7 @@ def obfuscate_kml_content(content: str) -> str | None:
     def replace_creator(match: re.Match[str]) -> str:
         return f"{match.group(1)}{GENERIC_CREATOR}{match.group(4)}"
 
-    # Rewriting every timestamp of an obfuscated file only reproduces it, and
-    # the CLI checks all inputs on every run
-    new_content = content
-    if (
-        timestamps.has_utc_offset
-        or timestamps.has_loose_text
-        or timestamps.dates_to_move
-        or any(offsets.values())
-    ):
-        new_content = TIMESTAMP_PATTERN.sub(shift_timestamp, content)
+    new_content = _until_unchanged(_shifted_timestamps, content)
     new_content = NAME_DATE_PATTERN.sub(marker_on_jan_first, new_content)
     new_content = CHARTERWARE_DATE_PATTERN.sub(description_on_jan_first, new_content)
     new_content = TEXT_ELEMENT_PATTERN.sub(_scrub_text_element, new_content)
@@ -758,11 +1254,14 @@ def obfuscate_kml_file(filepath: Path) -> bool:
     # rather than half scrubbed: the check lists it to be fixed by hand
     left, _ = _check_content(new_content)
     if left:
+        # The check of the untouched file, which the CLI prints after this,
+        # lists what the rewrite takes out as well
         logger.error(
             "Not rewriting %s: the rewrite would leave %d thing(s) the check "
-            "refuses (listed below); fix them by hand, then run it again",
+            "refuses; fix them by hand, then run it again:%s",
             filepath,
             len(left),
+            "".join(f"\n    {violation}" for violation in left),
         )
         return False
 
@@ -1025,8 +1524,9 @@ def _list_kml_files(directory: Path) -> KmlListing:
 def _leftover_temp_files(directory: Path) -> list[Path]:
     """The temp files of rewrites that were killed before the rename.
 
-    They hold the complete un-obfuscated file, with a name the KML listing
-    ignores, so the check names them instead of certifying the directory.
+    They hold the rewritten flight, or a part of it, under a name the KML
+    listing ignores: a copy nobody means to keep or commit, so the check
+    names them instead of certifying the directory.
     """
     leftovers: list[Path] = []
     for root, dirs, files in os.walk(directory):
@@ -1093,11 +1593,19 @@ def _with_markup_dropped(content: str) -> str:
     return content + "\n" + CDATA_MARK_PATTERN.sub("", COMMENT_PATTERN.sub("", body))
 
 
+def _unescaped(text: str) -> str:
+    """``text`` without its character references, those of HTML in it too.
+
+    A parser reads "2024&#45;03&#45;14" as a date as well, and the balloon
+    of a viewer the "16&nbsp;Aug" of an HTML description, which stands in
+    CDATA or is escaped itself ("16&amp;nbsp;Aug").
+    """
+    return html.unescape(html.unescape(text)) if "&" in text else text
+
+
 def _with_unescaped(content: str) -> str:
-    if "&#" in content:
-        # A parser reads "2024&#45;03&#45;14" as a date as well
-        return content + "\n" + html.unescape(content)
-    return content
+    unescaped = _unescaped(content)
+    return content if unescaped == content else content + "\n" + unescaped
 
 
 def _epoch_text(content: str) -> str:
@@ -1164,23 +1672,29 @@ def _find_stray_times(content: str, stray_dates: list[str]) -> list[str]:
     return find_time_tokens(text)
 
 
-def _timestamp_violations(content: str) -> list[str]:
+def _timestamp_violations(timestamps: _Timestamps) -> list[str]:
     """Flights that do not start at midnight on January 1st, and dates.
 
-    The rule of the rewrite: the first timestamp of every flight (see
-    ``_timestamp_groups``) is 00:00:00 UTC on January 1st, give or take a
-    fraction of a second. Any other start carries the date or the time of
-    day of the flight.
+    The rule of the rewrite: every flight (see ``_Flight``) starts at
+    00:00:00 UTC on January 1st, give or take a fraction of a second. Any
+    other start carries the date or the time of day of the flight, and so
+    does the time of a view, a marker or a TimeSpan in none of its tracks,
+    measured from that start.
     """
-    timestamps = _scan_timestamps(content)
+    flights = _flights(timestamps.stamps, timestamps.groups)
     violations = [
-        (
-            "Flight does not start at 00:00:00 on Jan 1: "
-            f"{timestamps.first_text[group[0]]}"
-        )
-        for group in timestamps.groups
-        if not _is_canonical_start(group[0])
+        f"Flight does not start at 00:00:00 on Jan 1: {timestamps.first_text[start]}"
+        for flight in (flights[group[0]] for group in timestamps.groups)
+        for start in (flight.start, flight.early_start)
+        if start is not None and not _is_canonical_start(start)
     ]
+    violations.extend(
+        f"Time outside the tracks of its flight: {timestamps.first_text[stamp.time]}"
+        for stamp in timestamps.stamps
+        if flights[stamp.time].held(stamp) != stamp.time
+        # The start above says it already
+        and _is_canonical_start(flights[stamp.time].start)
+    )
 
     # Legs less than FLIGHT_GAP apart are one flight, which keeps its
     # intervals: one that runs for more days than the check lets pass has to
@@ -1206,6 +1720,70 @@ def _timestamp_violations(content: str) -> list[str]:
     return violations
 
 
+# The tags of HTML that stand inside a word or a number: a reader sees
+# "<b>16</b>.<b>08</b>.2026" as 16.08.2026. Any other tag starts a new cell or
+# line, and the numbers around it do not join.
+_INLINE_TAG_PATTERN = re.compile(
+    r"</?(?i:a|abbr|b|bdi|bdo|big|cite|code|del|em|font|i|ins|kbd|mark|nobr|q|s"
+    r"|samp|small|span|strike|strong|sub|sup|time|tt|u|var|wbr)(?=[\s/>])"
+    r"""[^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>"""
+)
+# What no date runs across
+_NO_JOINT = " \0 "
+_LETTERS = re.compile(r"[^\W\d_]+")
+_DIGITS = re.compile(r"\d+")
+
+
+def _day_tokens(text: str) -> list[str]:
+    """What gives the day or the time of a flight away in a text."""
+    return (
+        find_date_tokens(text, skip_near_jan_first=True)
+        + find_partial_date_tokens(text)
+        + find_weekday_tokens(text)
+        + find_holiday_tokens(text)
+        + find_time_tokens(text)
+        + find_times_after_jan_first(text)
+    )
+
+
+def _split_date_tokens(texts: list[str]) -> list[str]:
+    """The dates a reader sees across the HTML tags of unescaped texts.
+
+    Without the inline tags all that ``_day_tokens`` finds; with a space
+    for every tag, as the cells of a table and the lines of an address
+    stand apart ("<td>16</td><td>Aug</td><td>2026</td>"), only a full date
+    or one with a month name: the numbers of a table may read as any other
+    ("16 8 26"), or as a height and a pressure ("2000 1012"). None that
+    holds one the texts have without that, which the other scans report.
+    All texts at once: a trail of thousands of points may have a table each.
+    """
+    texts = [COMMENT_PATTERN.sub("", text) for text in texts]
+    texts = [text for text in texts if _TAG_PATTERN.search(text)]
+    if not texts:
+        return []
+    text = _NO_JOINT.join(texts)
+    joined = _TAG_PATTERN.sub(_NO_JOINT, _INLINE_TAG_PATTERN.sub("", text))
+    spaced = " ".join(_TAG_PATTERN.sub(" ", text).split())
+    found = _day_tokens(_without_charterware_dates(joined))
+    across = [
+        token
+        for token in find_date_tokens(spaced, skip_near_jan_first=True)
+        if _LETTERS.search(token) or len(_DIGITS.findall(token)) > 2
+    ]
+    across.extend(
+        token
+        for token in find_partial_date_tokens(spaced)
+        if any(any_month_number(word) for word in _LETTERS.findall(token))
+    )
+    # Those found twice, with another space around a tag
+    bare = {"".join(token.split()) for token in found}
+    found.extend(token for token in across if "".join(token.split()) not in bare)
+    if not found:
+        return []
+    known = _day_tokens(text)
+    return [token for token in found if not any(other in token for other in known)]
+
+
 def _partial_date_violations(scanned: str) -> list[str]:
     """The parts of dates in the text of a document, which its year completes.
 
@@ -1219,9 +1797,11 @@ def _partial_date_violations(scanned: str) -> list[str]:
     name or a description (``_is_number``), nor in the id after the "#" of
     a reference, which an attribute declares. What the rewrite scrubs (the
     free-text elements, ``TEXT_ELEMENT_PATTERN``) it fixes; anything else
-    has to go by hand.
+    has to go by hand, and so does what only a reader of the HTML in a free
+    text sees, with its character references and tags resolved.
     """
     violations: list[str] = []
+    with_tags: list[str] = []
     for match in _LEAF_ELEMENT_PATTERN.finditer(scanned):
         tag = match["tag"]
         kind = tag.rpartition(":")[2]
@@ -1238,13 +1818,22 @@ def _partial_date_violations(scanned: str) -> list[str]:
             label = "Name or description contains part of a date: "
         else:
             label = f"Element {tag} contains part of a date: "
+        free_text = _FREE_TEXT_TAG_PATTERN.fullmatch(tag) is not None
+        if free_text:
+            text = _unescaped(text)
         violations.extend(label + token for token in find_partial_date_tokens(text))
-        # What the rewrite takes out: an id of a style may look like one
-        if _FREE_TEXT_TAG_PATTERN.fullmatch(tag):
+        if free_text:
+            # What the rewrite takes out: an id of a style may look like one
             violations.extend(
                 f"Time of day gives the flight away, remove it: {token}"
                 for token in find_times_after_jan_first(text)
             )
+            if "<" in text:
+                with_tags.append(text)
+    violations.extend(
+        f"Date split by HTML tags, remove it: {token}"
+        for token in _split_date_tokens(with_tags)
+    )
     # The text between the elements of one, which no reader shows as its own
     # but the file holds as well
     for match in _TEXT_BETWEEN_ELEMENTS.finditer(
@@ -1272,7 +1861,8 @@ def check_kml(filepath: Path) -> tuple[list[str], list[str]]:
 
     A day, a word and a year in a language the patterns do not know
     (``find_possible_date_tokens``) is as often a count and a place ("Day 2
-    Stuttgart 2026"), and what looks like the name of a flight recorder's
+    Stuttgart 2026"), a month name of a further language next to one of the
+    two may be a word, and what looks like the name of a flight recorder's
     file (``find_recorder_names``) may be a name of someone's own: the
     rewrite leaves them, so refusing them would leave the file to be renamed
     by hand for nothing.
@@ -1347,7 +1937,15 @@ def _check_content(content: str) -> tuple[list[str], list[str]]:
         for match in CHECK_NAME_DATE_PATTERN.finditer(content)
     )
 
-    violations.extend(_timestamp_violations(content))
+    timestamps = _scan_timestamps(content)
+    violations.extend(_timestamp_violations(timestamps))
+    warnings.extend(
+        "Track starts at midnight, long before its next time. If the clock of "
+        "the logger was not set yet, that gap is the time of day of the "
+        "flight: remove the first <when> and its <gx:coord>, then rewrite the "
+        f"file: {timestamps.first_text[dt]}"
+        for dt in timestamps.after_long_gaps
+    )
 
     violations.extend(
         f"Description date not on Jan 1 at 12:00AM: {match.group(0)}"
@@ -1424,11 +2022,50 @@ def _relative_name(path: Path, directory: Path) -> str:
 
 
 class ObfuscationCheck(NamedTuple):
-    """The violations and the warnings of the files of a directory, by the
-    name below it; only files with any are included."""
+    """The violations and the warnings of the files of a directory and of the
+    directories in it, by the name below it; only those with any are
+    included."""
 
     violations: dict[str, list[str]]
     warnings: dict[str, list[str]]
+
+
+def _dates_across(path: PurePosixPath) -> list[str]:
+    """The dates that the last two or three names of a path make together.
+
+    Those of "flights/2026/08/16" and "flights/2026/08": the patterns find
+    no date after a slash.
+    """
+    return [
+        token
+        for text in ("/".join(path.parts[-count:]) for count in (3, 2))
+        for token in find_date_tokens(text, skip_near_jan_first=True)
+        + find_partial_date_tokens(text)
+        if "/" in token
+    ]
+
+
+def _dated_directories(names: Iterable[PurePosixPath]) -> dict[str, list[str]]:
+    """The violations of the directories that files stand in, by their path.
+
+    ``names`` are the paths of the files below the checked directory, as a
+    repository publishes them. Each directory is read by its own name
+    ("2026-08-16", "Sat 16 Aug") and with those above it ("2026/08/16"); a
+    year alone passes. The rewrite leaves them: a directory may hold more
+    than flights, so a person has to rename it.
+    """
+    violations: dict[str, list[str]] = {}
+    directories = {parent for name in names for parent in name.parents if parent.name}
+    for path in sorted(directories):
+        tokens = _day_tokens(path.name)
+        if not tokens:
+            above = _dates_across(path.parent)
+            tokens = [token for token in _dates_across(path) if token not in above]
+        if tokens:
+            violations[f"{path}/"] = [
+                f"Directory name contains a date, rename it by hand: {tokens[0]}"
+            ]
+    return violations
 
 
 def _check_listed_files(
@@ -1444,6 +2081,9 @@ def _check_listed_files(
                 "its permissions"
             )
         ]
+    names = (PurePosixPath(_relative_name(path, directory)) for path in kml_files)
+    for dated, issues in _dated_directories(names).items():
+        results.setdefault(dated, []).extend(issues)
     for kml_file in kml_files:
         violations, warnings = check_kml(kml_file)
         if violations:
@@ -1452,10 +2092,7 @@ def _check_listed_files(
             warned[_relative_name(kml_file, directory)] = warnings
     for leftover in _leftover_temp_files(directory):
         results[_relative_name(leftover, directory)] = [
-            (
-                "Leftover temporary file of an interrupted rewrite, holds the "
-                "original dates: remove it"
-            )
+            "Leftover temporary file of an interrupted rewrite: remove it"
         ]
     return ObfuscationCheck(results, warned)
 
@@ -1465,8 +2102,9 @@ def check_directory(directory: Path) -> ObfuscationCheck:
 
     The violations map file names (relative to ``directory``) to theirs;
     only files with violations are included. A temp file left by an
-    interrupted rewrite is a violation as well, and so is a directory that
-    cannot be listed. The warnings are those of ``check_kml``.
+    interrupted rewrite is a violation as well, and so are a directory that
+    cannot be listed and one whose name, below ``directory``, holds a date.
+    The warnings are those of ``check_kml``.
     """
     return _check_listed_files(*_list_kml_files(directory), directory)
 

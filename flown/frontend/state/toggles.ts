@@ -198,8 +198,11 @@ export type ToggleAction = Extract<Toggle, { action: string }>["action"];
 /** The store value of every toggle */
 export type ToggleFlags = Record<ToggleKey, boolean>;
 
-/** Every toggle's key, in table order */
-export const TOGGLE_KEYS: readonly ToggleKey[] = TOGGLES.map(
+/**
+ * Every toggle's key, in table order. Marked pure, so that a bundle that
+ * reads neither goes without the table (yearPreload.ts).
+ */
+export const TOGGLE_KEYS: readonly ToggleKey[] = /* @__PURE__ */ TOGGLES.map(
   (toggle) => toggle.key,
 );
 

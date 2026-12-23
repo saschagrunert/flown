@@ -394,15 +394,16 @@ describe("hotspot tour", () => {
     expect(last("easeTo")[0]).toMatchObject({ duration: TOUR_DWELL_MS });
   });
 
-  it("goes back to the tilt the replay of all flights was laying the map back to", () => {
-    // Started half way back from the tilt of that replay
-    map().jumpTo({ pitch: 25 });
+  it("goes back to the turn and tilt the replay of all flights was putting the map back to", () => {
+    // Started half way back from the tilt and the orbit of that replay
+    map().jumpTo({ pitch: 25, bearing: 12 });
     app.replayState.layingBack = 0;
+    app.replayState.turningBack = 0;
 
     tour.start();
     tour.stop();
 
-    expect(last("flyTo")[0]).toMatchObject({ pitch: 0 });
+    expect(last("flyTo")[0]).toMatchObject({ pitch: 0, bearing: 0 });
   });
 
   it("stops with its button or Escape, back where it started", async () => {

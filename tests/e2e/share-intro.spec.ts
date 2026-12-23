@@ -6,7 +6,7 @@
  */
 import { test, expect } from "./fixtures";
 import type { Page } from "./fixtures";
-import { gotoApp, waitForAppReady } from "./helpers";
+import { gotoApp, readSavedState, waitForAppReady } from "./helpers";
 import { unpackShareToken } from "../../flown/frontend/state/shareToken";
 import { SHARE_TOKEN_PARAM } from "../../flown/frontend/state/urlState";
 
@@ -202,6 +202,12 @@ test.describe("The intro of a link to shared flights", () => {
     expect(resolvedLink(link).get("i")).toBe("1");
     // The address bar never carries it
     expect(new URL(page.url()).searchParams.has("i")).toBe(false);
+    // The view the one who opens the link had saved here before
+    const own = { schemaVersion: 4, selectedYear: "all", selectedPathIds: [] };
+    await page.evaluate((state) => {
+      window.mapApp!.stateManager.cancelSave();
+      localStorage.setItem("flown-state", JSON.stringify(state));
+    }, own);
 
     await page.goto(link);
     // Taken off the link as the page opens
@@ -237,6 +243,11 @@ test.describe("The intro of a link to shared flights", () => {
       true,
     );
 
+    // The sender's flights are not what the visitor's next visit opens on,
+    // nor once the page is reloaded without the link's mark (below)
+    await page.evaluate(() => window.mapApp!.stateManager.flush());
+    expect(await readSavedState(page)).toEqual(own);
+
     // A reload plays nothing: the feature bundle is in (the profile of the
     // shared flights fetches it), and no intro started with it
     await page.reload();
@@ -247,6 +258,8 @@ test.describe("The intro of a link to shared flights", () => {
     expect(await introStarted(page)).toBe(false);
     expect(await introFrames(page)).toBe(0);
     expect(new URL(page.url()).searchParams.has("i")).toBe(false);
+    await page.evaluate(() => window.mapApp!.stateManager.flush());
+    expect(await readSavedState(page)).toEqual(own);
   });
 
   test("builds the heat up behind the flights by its clock, and hands it back to the heatmap at the end @desktop", async ({

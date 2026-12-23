@@ -345,6 +345,32 @@ describe("layers feature", () => {
         max: 160,
       });
     });
+
+    it("works the ranks out once read, and the range once per array", () => {
+      let reads = 0;
+      const speeds = [100, 110, 120, 130];
+      const segments = speeds.map((speed) =>
+        Object.defineProperty(segmentOf({ path_id: 1 }), "groundspeed_knots", {
+          get: () => (reads++, speed),
+        }),
+      );
+
+      const range = calculateAirspeedRange(segments);
+
+      expect(range).toMatchObject({ min: 100, max: 130 });
+      expect(reads).toBe(segments.length);
+      expect(range.ranks).toHaveLength(RANK_STEPS + 1);
+      expect(range.ranks).toBe(range.ranks);
+      expect(calculateAirspeedRange(segments)).toBe(range);
+      expect(reads).toBe(2 * segments.length);
+    });
+
+    it("takes a fallback that comes late for segments without a speed", () => {
+      const segments = [segmentOf({ path_id: 1 })];
+      expect(calculateAirspeedRange(segments)).toBe(DEFAULT_AIRSPEED_RANGE);
+      const late = { min: 40, max: 130 };
+      expect(calculateAirspeedRange(segments, late)).toBe(late);
+    });
   });
 
   describe("selectRanks", () => {

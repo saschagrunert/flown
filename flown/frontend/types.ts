@@ -261,6 +261,37 @@ export interface MapCenter {
 }
 
 /**
+ * The user's map view while Wrapped holds the map: app-shaped center, zoom
+ * in the map's own unit, and the globe and 3D switches, put back as the
+ * dialog closes: the intro turns the globe on while it plays (see
+ * ui/wrappedIntro.ts). Without the intro the overview keeps the projection
+ * the user chose.
+ */
+export interface UserMapView {
+  center: MapCenter;
+  zoom: number;
+  bearing: number;
+  pitch: number;
+  globeVisible: boolean;
+  threeDVisible: boolean;
+}
+
+/** Where the camera of a view is */
+export type CameraView = Pick<
+  UserMapView,
+  "center" | "zoom" | "bearing" | "pitch"
+>;
+
+/**
+ * The view the hotspot tour (ui/hotspotTour.ts) started from, which it goes
+ * back to and the state manager saves while it runs: Wrapped's and the
+ * heatmap switch
+ */
+export interface TourView extends UserMapView {
+  heatmapVisible: boolean;
+}
+
+/**
  * What the app holds in place of a map layer. The layers themselves are
  * created once with the map and never removed (see MAP_LAYERS); showing and
  * hiding one is a layout property. The handle remembers the wish, so it can
@@ -460,7 +491,10 @@ export interface LoadingState {
  * Options of fetchJson
  */
 export interface FetchJsonOptions {
-  /** Time after which the request is aborted, headers and body together */
+  /**
+   * Time after which the request is aborted, headers and body together. The
+   * body of a year file has a limit of its own, from one chunk to the next.
+   */
   timeoutMs?: number;
   /**
    * Called with the bytes of the body read so far. Never called where the

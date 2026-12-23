@@ -39,6 +39,10 @@
 }
 :root {
   color-scheme: dark;
+  /* No made-up bold: IBM Plex Mono ships at 500 alone, so a figure asks for
+     500 and stands out by its size and colour. A heavier one would come out
+     as the 500 smeared. */
+  font-synthesis-weight: none;
 
   /* Colors */
   /* Neutral roles. Nothing outside this list may be used for chrome. */
@@ -47,8 +51,8 @@
   --color-bg-raised: #202c3a;
   --color-bg-hover: #202c3a;
   --color-bg-active: #334256;
-  /* Match the backgrounds in baseStyle.ts and mapLayers.ts while the
-     base map loads. */
+  /* The background of the map (MAP_BACKGROUND in constants.ts), while
+     the base map loads. */
   --color-map-bg: #0b111a;
   --color-border: #334256;
   --color-divider: #263341;
@@ -64,7 +68,6 @@
   --color-accent-red: #f5576c;
   --color-accent-pink: #f093fb;
   --color-accent-cyan: #00f2fe;
-  --color-accent-gold: #ffd93d;
   --color-accent-orange: #ffa500;
   --color-home-blue: #007bff;
   /* The same blue a step darker, for text on it: --color-text reads at
@@ -96,7 +99,8 @@
   --color-accent-red-rgb: 245, 87, 108;
   --color-accent-orange-rgb: 255, 165, 0;
   --color-accent-gold-rgb: 255, 217, 61;
-  /* Deep navy face of the Wrapped cards; the only multi-stop surface fill */
+  /* What fills Wrapped's map panel until the map is in it, near the faces of
+     its cards; the only multi-stop surface fill */
   --gradient-wrapped-card: linear-gradient(
     135deg,
     #1a1a2e 0%,
@@ -167,8 +171,11 @@
      credit of its own (see followAttributionHeight). */
   --attribution-h: 20px;
   --btn-min-height: 36px;
-  /* Statistics rail: the map is inset by exactly this much beside it */
-  --stats-rail-w: 316px;
+  /* Statistics rail: the map is inset by exactly this much beside it. As
+     wide as the flight list's seven columns with a finger's checkboxes
+     (wrapped.css). The queries that ask how much map is left beside the
+     rail count with it. */
+  --stats-rail-w: 370px;
   /* Mobile chrome: the bottom bar and the rows inside the sheet */
   --mobile-bar-h: 56px;
   --sheet-row-h: 56px;
@@ -216,6 +223,9 @@
 /* ==========================================================================
    Base
    ========================================================================== */
+/* On every element rather than on the body, or the map's children take the
+   font MapLibre sets on the map. A family set on a parent does not reach its
+   children, then: set --font-mono on the element that holds the text. */
 * {
   font-family: var(--font-ui);
   -webkit-tap-highlight-color: transparent;
@@ -324,6 +334,15 @@ main {
 .icon {
   flex-shrink: 0;
   display: block;
+}
+/* The code of a press is on its way (showLoading in ui/actions.ts) */
+button[aria-busy="true"] .icon {
+  animation: busy 0.6s ease-in-out infinite alternate;
+}
+@keyframes busy {
+  to {
+    opacity: 0.2;
+  }
 }
 
 /* ==========================================================================
@@ -718,10 +737,11 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
    takes over. The rail pushes the left column past it, and the chip,
    centred on the window, ran over the column's top group up to 1280 px:
    it is centred on the map beside the rail, as the replay panel is, and
-   compacts with the columns (below 960 px it stands under the filters).
+   compacts with the columns (below 1054 px it stands under the filters).
    The phone's statistics sheet reaches it, and the chip moves aside into
    the sheet's header then (see the mobile layout); the sheets of a phone
-   held sideways stand over it, and it steps aside for them (phone.css).
+   held sideways stand over it, and it steps aside for them and for an
+   airport's popup there (phone.css).
    ========================================================================== */
 #selection-chip {
   position: fixed;
@@ -774,7 +794,6 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
   opacity: 0.5;
   cursor: not-allowed;
 }
-#selection-chip #selection-replay-btn,
 #selection-chip button[hidden],
 .segment-action[hidden],
 #selection-chip-mode {
@@ -880,8 +899,8 @@ body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
    narrow window over it, and a toast drawn over it cut both short: the
    legend steps aside while one shows. The widest toast
    (400px, in the middle of the map) meets the heat's legend below 940px,
-   and beside the rail below 1284px. */
-@media (max-width: 1283.98px), (max-height: 480px) {
+   and beside the rail below 1338px. */
+@media (max-width: 1337.98px), (max-height: 480px) {
   .stats-open:has(.toast-visible) .color-legend {
     visibility: hidden;
   }
@@ -1071,9 +1090,9 @@ body.stats-open #left-buttons {
      panel, with no telling which surface the buttons belonged to */
   left: calc(var(--stats-rail-w) + var(--space-lg) + var(--safe-left));
 }
-/* Beside the rail on a tablet the map is around 500 px wide, and the two
-   172 px columns cover two thirds of it; at 1024 px they still left a band
-   of 330 px clear between them. Between the mobile bar below 768 px and the
+/* Beside the rail on a tablet the map is around 450 px wide, and the two
+   172 px columns cover three quarters of it; at 1024 px they still left a
+   band of 280 px clear between them. Between the mobile bar below 768 px and the
    full desktop chrome there was nothing, so up to 1280 px the columns
    compact to their icons. Every control carries its name in `aria-label`
    and `title`, and the filter rows keep their value, which is the one piece
@@ -1136,34 +1155,42 @@ body.stats-open #left-buttons {
     flex: 1;
     align-self: stretch;
   }
-  /* The selection chip compacts with them, to the words a phone keeps: its
-     buttons are icons named by their labels, and share mode's mark says
-     "Sharing". Centred on the map, "Sharing 3 flights, 1 hidden by the
-     filter" with its Copy link and Exit ran over the filters up to about
-     1090 px. */
-  .stats-open .selection-chip-word,
-  .stats-open .selection-chip-tail,
-  .stats-open #selection-chip button .control-label {
+  /* So do the buttons of the selection chip, named by their labels. Its
+     " selected" goes beside the plain columns too: with it, the count was
+     cut short between the search box and the filters. */
+  .stats-open #selection-chip button .control-label,
+  .selection-chip-tail {
     display: none;
   }
-  .stats-open .is-sharing #selection-chip-mode {
+}
+/* In share mode the chip keeps to what a phone's does, wherever the columns
+   are: its mark says "Sharing", and its buttons are icons. Centred between
+   them, "Sharing 3 flights, 1 hidden by the filter" with Replay, Copy link
+   and Exit ran over the columns beside the rail up to about 1300 px, and
+   between the search box and the filters the count was cut to "Shari…". */
+@media (min-width: 768px) and (max-width: 1319.98px) and (min-height: 480.02px) {
+  .selection-chip-word,
+  .is-sharing button .control-label {
+    display: none;
+  }
+  .is-sharing #selection-chip-mode {
     display: flex;
     color: var(--color-accent-blue);
   }
-  .stats-open #selection-chip.is-sharing {
+  #selection-chip.is-sharing {
     border-color: var(--color-accent-blue);
   }
 }
-/* Below about 960 px the map beside the rail is narrower than the chip and
+/* Below about 1054 px the map beside the rail is narrower than the chip and
    the two columns, and the chip, centred on it, ran into the filters; so
-   did "3 flights, 1 hidden" with its icons below about 820 px beside the
+   did "3 flights, 1 hidden" with its icons below about 900 px beside the
    left column. It stands after the left column's icons (each 16 px in its
    row's padding and its group's border) and below the two rows of filters
    (each a control's height in its row's padding, in the group's padding
    and border), where the right column is icons alone. It stops short of
    them, as wide as their group: "123 flights, 45 not in 2024" ran over
-   them, and the count is cut short instead. */
-@media (min-width: 768px) and (max-width: 959.98px) and (min-height: 480.02px) {
+   them, and the count takes a second line instead. */
+@media (min-width: 768px) and (max-width: 1053.98px) and (min-height: 480.02px) {
   .stats-open #selection-chip {
     top: calc(
       var(--edge-gap) + var(--safe-top) + var(--btn-min-height) * 2 +
@@ -1181,13 +1208,26 @@ body.stats-open #left-buttons {
     );
     transform: none;
   }
+  .stats-open #selection-chip-count {
+    white-space: normal;
+  }
+}
+/* A finger's four buttons left share mode's count 30 px there on a tablet
+   held upright, and it read "3 f…"; centred on the map from 1054 px, they
+   ran over the filters up to about 1090 px. So the chip goes without its
+   Replay, which the left column has too. */
+@media (pointer: coarse) and (min-width: 768px) and (max-width: 1099.98px) and (min-height: 480.02px) {
+  .stats-open .is-sharing #selection-replay-btn {
+    display: none;
+  }
 }
 
 /* ==========================================================================
    Loading indicator (centered in the map)
    ========================================================================== */
 #loading,
-#serve-hint {
+#serve-hint,
+#stall-hint {
   position: fixed;
   top: 50%;
   left: 50%;
@@ -1247,18 +1287,44 @@ body.stats-open #left-buttons {
     visibility: hidden;
   }
 }
-/* No map was ever made (MapLibre gives its container the class), and the
-   start did not fail with a notice of its own (failStart): the scripts did
-   not run, as they do not from a file. Ten seconds late, so that it does
-   not show while the bundles and MapLibre (300 KB) load on a slow line. */
-#serve-hint {
+/* From the first paint on, until the data manager sets the display inline:
+   the bundles and MapLibre (300 KB) take seconds on a slow line, over which
+   nothing said that the page was loading. Late enough not to flash on a fast
+   one. Not without JavaScript, nor once the start has failed (failStart,
+   start.js) or cannot happen, from a file. */
+body:not([data-start-failure], .from-file, :has(.noscript-message))
+  #loading:not([style]) {
+  display: block;
+  animation: shown-late 0s 300ms both;
+}
+/* The page was opened as a file (start.js), whose scripts a browser does not
+   run unless told to: then there is a map, and MapLibre has given its
+   container the class. */
+#serve-hint,
+#stall-hint {
   white-space: normal;
   width: max-content;
   max-width: min(30em, calc(100vw - 2 * var(--space-base)));
 }
-body:not([data-start-failure]) #map:not(.maplibregl-map) ~ #serve-hint {
+.from-file:not([data-start-failure]) #map:not(.maplibregl-map) ~ #serve-hint {
   display: block;
-  animation: shown-late 0s 10s both;
+  animation: shown-late 0s 1s both;
+}
+/* Nothing has started for half a minute, and nothing said why: none of the
+   scripts came, start.js included, or they are still coming on a very slow
+   line. So the loading indicator stays, and this goes below it. */
+#stall-hint {
+  top: calc(50% + 3em);
+  transform: translateX(-50%);
+}
+#stall-hint a {
+  color: inherit;
+}
+body:not([data-start-failure], .from-file, :has(.noscript-message))
+  #map:not(.maplibregl-map)
+  ~ #stall-hint {
+  display: block;
+  animation: shown-late 0s 30s both;
 }
 @keyframes spin {
   to {
@@ -1344,6 +1410,9 @@ main > #map .maplibregl-ctrl-bottom-right {
 .airport-code:focus-visible > * {
   outline: var(--focus-ring);
   outline-offset: 1px;
+  /* Dark on both sides of the ring: over the heat, and round the chip of the
+     home airport, the ring alone was light blue on light blue */
+  box-shadow: 0 0 0 5px var(--color-map-bg);
 }
 .airport-code:focus-visible {
   outline: none;
@@ -1412,7 +1481,6 @@ main > #map .maplibregl-ctrl-bottom-right {
   --popup-tip-color: var(--color-border);
 }
 .segment-details .maplibregl-popup-content {
-  font-family: var(--font-mono);
   font-weight: 600;
   font-size: var(--text-sm);
 }
@@ -1637,7 +1705,8 @@ main > #map .maplibregl-ctrl-bottom-right {
 .popup-container {
   min-width: 180px;
   padding: var(--space-sm) var(--space-md);
-  background-color: var(--color-bg-secondary);
+  /* For its focus ring: the box around it paints the background */
+  border-radius: inherit;
   color: var(--color-text);
 }
 .popup-header {
@@ -1677,7 +1746,6 @@ main > #map .maplibregl-ctrl-bottom-right {
 }
 .popup-coords {
   font-size: var(--text-sm);
-  font-family: var(--font-mono);
   color: var(--color-text-secondary);
   padding: var(--space-xs) var(--space-sm);
 }
@@ -1747,7 +1815,7 @@ main > #map .maplibregl-ctrl-bottom-right {
 /* Beside the rail they are centred on the map, as the panels are, and
    stop short of the columns' icons (each 16 px in its row's padding and
    its group's border, see the selection chip): centred on the window,
-   they stood up to 130 px into the rail below 1030 px, and on the left
+   they stood up to 185 px into the rail below 1140 px, and on the left
    column above a replay's panel */
 @media (min-width: 768px) and (min-height: 480.02px) {
   .stats-open .toast-stack {
@@ -1944,18 +2012,21 @@ main > #map .maplibregl-ctrl-bottom-right {
     z-index: var(--z-controls);
     box-sizing: border-box;
   }
+  /* No popup is larger than the map above the bar, with the 16 px around
+     it that panPopupIntoView keeps (utils/mapHelpers.ts) and its tip: on a
+     small phone or a sideways one its text ran off the screen */
+  .popup-container {
+    box-sizing: border-box;
+    max-width: calc(100vw - 32px - var(--safe-left) - var(--safe-right));
+    max-height: calc(
+      100dvh - var(--mobile-bar-h) - 48px - var(--safe-top) - var(--safe-bottom)
+    );
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
   /* The two columns sit side by side across the top */
   .control-column {
     width: calc(50% - var(--edge-gap) - var(--space-xs));
-  }
-  #left-buttons {
-    left: calc(var(--edge-gap) + var(--safe-left));
-  }
-  #right-buttons {
-    right: calc(var(--edge-gap) + var(--safe-right));
-  }
-  .filter-dropdown select {
-    font-size: var(--text-md);
   }
   .control-btn,
   .control-row {
@@ -2075,12 +2146,12 @@ main > #map .maplibregl-ctrl-bottom-right {
   /* The sheet at its full height takes the top edge the selection chip
      sits on, and the chip covered its title. While the sheet is open the
      chip goes to the right end of its header, where no collapse control is
-     shown here, with its Clear and profile only (the count is hidden
-     below): the sheet says what is selected itself, in the notice above
-     the figures and the marked rows of the list, and the count ran into
-     the longest title. */
-  body:not(.stats-open) #selection-chip #selection-replay-btn:not([hidden]) {
-    display: flex;
+     shown here, without its Replay, which would leave the title no room,
+     and its count (hidden below): the sheet says what is selected itself,
+     in the notice above the figures and the marked rows of the list, and
+     the count ran into the longest title. */
+  .stats-open #selection-chip #selection-replay-btn {
+    display: none;
   }
   /* "Sharing 1 flight" with Replay, the link, Exit and the profile beside
      it ran out of a 360 px screen: share mode's mark and accent say it in
@@ -2147,11 +2218,14 @@ main > #map .maplibregl-ctrl-bottom-right {
   color: var(--color-accent-blue);
   text-decoration: none;
   font-size: var(--text-sm);
-  font-family: var(--font-mono);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
+}
+/* The coordinates themselves, which `*` keeps from inheriting the face */
+.popup-link span {
+  font-family: var(--font-mono);
 }
 .popup-link .icon {
   flex-shrink: 0;
@@ -2236,6 +2310,14 @@ main > #map .maplibregl-ctrl-bottom-right {
 .popup-metric-colored .popup-metric-value {
   color: var(--metric-color);
 }
+/* The figures of a segment in the monospace face, the words beside them
+   not. The tooltip's own weight is for its words. */
+.popup-coords,
+.popup-track,
+.popup-metric-colored :is(.popup-metric-value, .popup-metric-unit) {
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
 /* A finger gets the touch size the controls have (--btn-min-height): the
    toasts' buttons and the selection chip's, its profile toggle among them,
    were 28px high, a popup's close 24px square and its flight rows 23px
@@ -2310,21 +2392,7 @@ main > #map .maplibregl-ctrl-bottom-right {
 /* ==========================================================================
    Initial hidden state
 
-   Last in the file on purpose: `.initially-hidden` has to beat the display
-   of `.control-row` and `.btn-surface`, which it ties with on specificity.
-
-   The lazily fetched sheets (features.css and the others) are appended
-   after this file, so a `display` on a bare class there would outrank this
-   one.
-   #replay-pause-btn carries both classes; no rule in features.css may set
-   its display (`.replay-btn[hidden]` is fine, it outranks this on
-   specificity rather than on order).
-   ========================================================================== */
-.initially-hidden {
-  display: none;
-}
-
-/* The feature panels are in the page from the first paint, but the rules
+   The feature panels are in the page from the first paint, but the rules
    that lay them out are in features.css and wrapped.css, which do not
    arrive until one of them is opened. Hiding them has to be here, or they
    show unstyled until then. ReplayManager opens the replay panel by setting
@@ -2332,7 +2400,8 @@ main > #map .maplibregl-ctrl-bottom-right {
    features.css carries for the loaded case. The wrapped modal uses the
    hidden attribute instead, so it does not need a display rule here.
    Everything else replay and Wrapped draw is inside one of these two, so
-   this is the whole of what core has to know about them. */
+   this is the whole of what core has to know about them.
+   ========================================================================== */
 #replay-controls {
   display: none;
 }
@@ -2341,6 +2410,10 @@ main > #map .maplibregl-ctrl-bottom-right {
    Reduced motion
    ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
+  button[aria-busy="true"] .icon {
+    animation: none;
+    opacity: 0.4;
+  }
   .loading-spinner {
     animation: none;
     animation-delay: 0s;
@@ -2378,8 +2451,8 @@ main > #map .maplibregl-ctrl-bottom-right {
   :root {
     --color-border: #6a6a6a;
     --color-divider: #4a4a4a;
-    --color-text-muted: #b4b4b4;
-    --color-text-dim: #b4b4b4;
+    --color-text-muted: var(--color-text-secondary);
+    --color-text-dim: var(--color-text-secondary);
     --selection-highlight-color: #ffffff;
     --terrain-shadow: rgba(0, 0, 0, 0.8);
     --terrain-highlight: rgba(255, 255, 255, 0.2);
@@ -2425,6 +2498,12 @@ main > #map .maplibregl-ctrl-bottom-right {
   .ramp-chip {
     forced-color-adjust: none;
     border: 1px solid CanvasText;
+  }
+  /* Filled through a mask, the chevron took the colour of the page */
+  .filter-dropdown::after {
+    forced-color-adjust: none;
+    background: CanvasText;
+    opacity: 1;
   }
   /* A toggle that is on differs from one that is off by the accent's tint,
      edge and icon alone, which forced colours paint over or leave faint:
@@ -2505,9 +2584,11 @@ main > #map .maplibregl-ctrl-bottom-right {
   outline: var(--focus-ring);
   outline-offset: -3px;
 }
-#tools-menu summary:hover,
-#layers-disclosure:hover {
-  background: var(--color-bg-hover);
+@media (hover: hover) {
+  #tools-menu summary:hover,
+  #layers-disclosure:hover {
+    background: var(--color-bg-hover);
+  }
 }
 #layers-group-title {
   padding: 0;
@@ -2569,7 +2650,8 @@ main > #map .maplibregl-ctrl-bottom-right {
     .hotspot-tour-active
   ) {
     /* Clear of the toolbar, which reaches under the middle of the map: the
-       toasts and the profile of the selected flights stand above it */
+       toasts and the profile of the selected flights (features.css) stand
+       above it */
     --above-tools: calc(
       var(--attribution-h) + var(--space-md) * 3 + var(--btn-min-height) +
         var(--safe-bottom)
@@ -2655,6 +2737,33 @@ main > #map .maplibregl-ctrl-bottom-right {
         )
         var(--color-accent-blue);
     }
+    /* Forced colours drop the gradients the switches are, and the one that
+       is off was gone: an outline with a thumb of the text colour, and
+       filled with the thumb cut out of it when on */
+    @media (forced-colors: active) {
+      &
+        .control-group[aria-labelledby="layers-group-title"]
+        .control-row::after {
+        forced-color-adjust: none;
+        box-sizing: border-box;
+        border: 1px solid CanvasText;
+        background: radial-gradient(
+          circle at 6px,
+          CanvasText 4px,
+          transparent 5px
+        );
+      }
+      &
+        .control-group[aria-labelledby="layers-group-title"]
+        .control-row:has(.active)::after {
+        border-color: currentColor;
+        background: radial-gradient(
+          circle at 16px,
+          transparent 4px,
+          currentColor 5px
+        );
+      }
+    }
     & .control-group[aria-labelledby="map-group-title"] {
       flex-flow: row wrap;
       width: 204px;
@@ -2739,7 +2848,9 @@ main > #map .maplibregl-ctrl-bottom-right {
       font-size: var(--text-sm);
       color: var(--color-text-secondary);
     }
-    &
+    /* Not under the figures of a selection, which Replay in its chip plays:
+       filled, the button read as the replay of what it stood below */
+    &:not(:has(#selection-chip:not([hidden])))
       .flight-overview
       .control-row:has(#replay-all-btn:not([aria-disabled="true"])) {
       background: var(--color-accent-blue);
@@ -2752,18 +2863,8 @@ main > #map .maplibregl-ctrl-bottom-right {
         filter: brightness(1.15);
       }
     }
-    & .toast-stack,
-    & #flight-profile {
+    & .toast-stack {
       bottom: var(--above-tools);
-    }
-    /* 30 px or more from the flight overview in the corner below 1220 px */
-    & #flight-profile {
-      width: clamp(240px, calc(100vw - 660px), 560px);
-    }
-    &.profile-open .toast-stack {
-      bottom: calc(
-        var(--above-tools) + var(--flight-profile-h, 0px) + var(--space-sm)
-      );
     }
     & #quick-tools {
       right: calc(var(--edge-gap) + var(--safe-right) + 48px);
@@ -2790,8 +2891,21 @@ main > #map .maplibregl-ctrl-bottom-right {
       .control-label {
       display: none;
     }
+    & #tools-menu summary {
+      border-radius: var(--radius-control);
+    }
     & #tools-menu[open] {
       position: relative;
+    }
+    /* On the toolbar's line and as high as it is: a button of it and its
+       padding, inside the same border */
+    & #github-footer {
+      bottom: calc(var(--attribution-h) + var(--space-md) + var(--safe-bottom));
+      border-radius: var(--radius-panel);
+    }
+    & #github-footer a {
+      box-sizing: border-box;
+      min-height: calc(var(--btn-min-height) + 2 * var(--space-xs));
     }
     & #tools-menu .control-row {
       position: absolute;

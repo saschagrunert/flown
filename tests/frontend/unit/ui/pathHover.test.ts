@@ -8,8 +8,10 @@ import type { LngLat, Map as MapLibreMap, Point } from "maplibre-gl";
 import {
   PathHover,
   type HoverRun,
+  type NearRibbon,
   type RunsOnLayer,
 } from "../../../../flown/frontend/ui/pathHover";
+import { projectRelative } from "../../../../flown/frontend/ui/chaseCamera";
 import type { LayerManager } from "../../../../flown/frontend/ui/layerManager";
 import type {
   PathHit,
@@ -61,7 +63,7 @@ describe("PathHover", () => {
     table: { runs, g: 1 },
     segments,
     selected: false,
-    lift: null,
+    ribbon: null,
     only: null,
     ...fields,
   });
@@ -163,6 +165,138 @@ describe("PathHover", () => {
     expect(segmentHit()).toBe(copies[1]);
     map.renderedFeatures.reverse();
     expect(segmentHit()).toBe(copies[1]);
+  });
+
+  describe("over the ribbons of the 3D view", () => {
+    /** Ribbons as near as the `near` of their feature's properties says */
+    const ribbons = (): RunsOnLayer =>
+      onLayer({
+        ribbon: (feature) => feature.properties["near"] as NearRibbon,
+      });
+    const piece = (
+      r: number,
+      distance: number,
+      depth: number,
+      lng = 16.005,
+      g = 1,
+    ): unknown => ({
+      layer: { id: "ribbons" },
+      properties: { r, g, near: { distance, depth, at: [lng, 48] } },
+    });
+    const point = { x: 100, y: 100 } as Point;
+
+    it("names the one the pointer is on, the nearest to the camera of several", () => {
+      const { hover, map } = setup({ ribbons: ribbons() });
+      map.renderedFeatures = [
+        piece(0, 3, 500),
+        piece(1, 0, 900, 16.025),
+        // A run has a feature for every height: the second of the first run
+        // is nearer to the pointer than its first
+        piece(0, 0, 800, 16.015),
+      ];
+
+      expect(hover.hitTest(point)).toEqual({
+        pathId: 1,
+        segment: segments[1],
+      });
+      map.renderedFeatures.reverse();
+      expect(hover.hitTest(point)).toMatchObject({ segment: segments[1] });
+    });
+
+    /** A map of 1000 by 700 pixels, tilted by 60 degrees, on the relief */
+    function onRelief(): ReturnType<typeof setup> {
+      const view = setup({ ribbons: ribbons() });
+      const container = view.map.getContainer();
+      Object.defineProperty(container, "clientWidth", { value: 1000 });
+      Object.defineProperty(container, "clientHeight", { value: 700 });
+      view.map.jumpTo({ pitch: 60 });
+      view.map.getTerrain.mockReturnValue({ source: "terrain" });
+      return view;
+    }
+    /** How far to each side of `at` the map is asked, and above and below */
+    function askedAround(
+      { hover, map }: ReturnType<typeof setup>,
+      at: { x: number; y: number },
+    ): [number, number] {
+      hover.hitTest(at as Point);
+      const [[left, above], [right, below]] = map.queryRenderedFeatures.mock
+        .lastCall![0] as [[number, number], [number, number]];
+      expect([right - at.x, below - at.y]).toEqual([at.x - left, at.y - above]);
+      return [right - at.x, below - at.y];
+    }
+
+    it("asks for them further up and down over the relief, and takes only those within reach", () => {
+      const flat = setup({ ribbons: ribbons() });
+      // Neither a flight, nor one of a cut on its way out
+      const beyond = [piece(0, 6, 500), piece(0, 6, 500, 16.005, 0)];
+      flat.map.renderedFeatures = beyond;
+      expect(flat.hover.hitTest(point)).toBeNull();
+      expect(askedAround(flat, point)).toEqual([5, 5]);
+
+      const view = onRelief();
+      view.map.renderedFeatures = beyond;
+      expect(view.hover.hitTest(point)).toBeNull();
+      expect(askedAround(view, point)[1]).toBe(37);
+      view.map.renderedFeatures = [piece(0, 5, 500)];
+      expect(view.hover.hitTest(point)).toMatchObject({ pathId: 1 });
+    });
+
+    it("asks no further to the sides than the relief moves a ribbon there", () => {
+      const view = onRelief();
+      // Upright in the middle: a square box there brought back three times
+      // the pieces, and a hover over a busy field dropped frames
+      expect(askedAround(view, { x: 500, y: 350 })).toEqual([5, 37]);
+
+      // Where the map draws a place at two heights, all over the map
+      const focal = 350 / Math.tan((36.87 * Math.PI) / 360);
+      const drawn = (east: number, north: number, up: number): Point => {
+        const { x, y } = projectRelative(east, north, up, 0, 60, focal);
+        return { x: 500 + x, y: 350 + y } as Point;
+      };
+      for (const [east, north] of [
+        [0, 300],
+        [450, 0],
+        [-420, 0],
+        [600, 400],
+        [-350, -200],
+      ] as const) {
+        const at = drawn(east, north, 0);
+        const higher = drawn(east, north, 30);
+        const [sides, upright] = askedAround(view, at);
+        expect(Math.abs(higher.y - at.y)).toBeLessThan(upright - 5);
+        expect(Math.abs(higher.x - at.x)).toBeLessThanOrEqual(sides - 5);
+        expect(sides).toBeLessThan(20);
+      }
+
+      // The middle of the map is where its padding leaves it
+      view.map.getPadding.mockReturnValue({
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 400,
+      });
+      expect(askedAround(view, { x: 700, y: 350 })).toEqual([5, 37]);
+
+      // Seen from straight above, a ribbon moves away from the middle
+      view.map.jumpTo({ pitch: 0 });
+      expect(askedAround(view, { x: 900, y: 350 })).toEqual([37, 37]);
+      expect(askedAround(view, { x: 700, y: 350 })).toEqual([5, 37]);
+    });
+  });
+
+  it("leaves out a line further off than its reach over the relief, where the map is asked for more", () => {
+    const { hover, map } = setup({
+      lines: onLayer(),
+      ribbons: onLayer({ ribbon: () => null }),
+    });
+    map.getTerrain.mockReturnValue({ source: "terrain" });
+    map.renderedFeatures = [rendered("lines", { r: 0, g: 1 })];
+    const { x, y } = pointAt(map, 48, 16.015);
+
+    expect(hover.hitTest({ x, y: y + 10 } as Point)).toBeNull();
+    expect(hover.hitTest({ x, y: y + 4 } as Point)).toMatchObject({
+      pathId: 1,
+    });
   });
 
   describe("a flight about to be picked", () => {

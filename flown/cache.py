@@ -157,8 +157,8 @@ def _temp_prefix(name: str) -> str:
     name of 242 bytes or more would not, with the random part and the suffix
     after it. The extension is kept and the part before it shortened (by
     whole characters), so a leftover still matches the patterns that look
-    for one (``obfuscate.TEMP_FILE_PATTERN``, ``data/**/.*.tmp`` in
-    .gitignore).
+    for one (``obfuscate.TEMP_FILE_PATTERN``, ``.*.[kK][mM][lL].*.tmp``
+    in .gitignore).
     """
     room = _NAME_MAX - len("..") - _TEMP_RANDOM_LENGTH - len(_TEMP_SUFFIX)
     stem, extension = os.path.splitext(name)

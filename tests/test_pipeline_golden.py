@@ -6,6 +6,7 @@ halved, a flight dropped, ids renumbered) fails instead of passing as
 internally consistent.
 """
 
+import json
 import math
 import re
 from datetime import datetime, timedelta
@@ -272,25 +273,27 @@ def test_index_html_references_bundles(golden_output):
     assert (out / "styles.css").exists()
 
 
-def test_index_html_preloads_the_latest_year(golden_output):
-    """The year the page opens on, at the URL the loader requests it by."""
+def test_index_html_preloads_the_index_files(golden_output):
+    """At the URLs the loader requests them by. The year's file is preloaded
+    by yearPreload.ts, which knows the years from the configuration."""
     out, _ = golden_output
     page = lxml_html.fromstring((out / "index.html").read_text(encoding="utf-8"))
-    latest = max(_load_js(out / "data" / "metadata.json")["available_years"])
     preloads = [
         (link.get("as"), link.get("href"))
         for link in page.iter("link")
         if link.get("rel") == "preload"
     ]
-    assert preloads[:3] == [
+    assert preloads[:2] == [
         ("fetch", "data/metadata.json"),
         ("fetch", "data/airports.json"),
-        ("fetch", f"data/{latest}/data.json"),
     ]
-    assert (out / "data" / str(latest) / "data.json").exists()
+    text = (out / "map_config.js").read_text(encoding="ascii")
+    config = json.loads(text.removeprefix("window.MAP_CONFIG=").removesuffix(";"))
+    metadata = _load_js(out / "data" / "metadata.json")
+    assert config["years"] == metadata["available_years"]
     # Then CARTO's style, with the key of the build if any. Not its tile
     # index: the style names the tiles itself
-    assert [str(href).split("?")[0] for _, href in preloads[3:]] == [CARTO_STYLE_URL]
+    assert [str(href).split("?")[0] for _, href in preloads[2:]] == [CARTO_STYLE_URL]
 
 
 def test_top_level_data_files(golden_output):
@@ -496,11 +499,15 @@ DATED_FLIGHTS = {
 
 
 def _dated_flight(directory, file_name, name, offset):
-    """A flight that takes off and lands (so its ends become airports)."""
+    """A flight from EDDS to EDDP that takes off and lands (so its ends
+    become airports), a few hundred metres beside the others."""
     points = 40
-    whens = "".join(f"<when>2026-08-16T10:{i:02d}:00Z</when>" for i in range(points))
+    whens = "".join(
+        f"<when>2026-08-16T{10 + i // 20}:{i % 20 * 3:02d}:00Z</when>"
+        for i in range(points)
+    )
     coords = "".join(
-        f"<gx:coord>{8.0 + offset + i * 0.02:.3f} {48.5 + i * 0.01:.3f} "
+        f"<gx:coord>{9.22 + offset * 0.01 + i * 0.0772:.3f} {48.69 + i * 0.07:.3f} "
         f"{300 if i in (0, points - 1) else 1500}</gx:coord>"
         for i in range(points)
     )

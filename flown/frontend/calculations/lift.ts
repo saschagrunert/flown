@@ -228,9 +228,11 @@ export function reliefPixelM(level: number, lat: number): number {
  * takes no room on the screen. MapLibre scales every extrusion by the
  * metres of a pixel at the map's centre, wherever the extrusion stands, so
  * `lat` is the centre's latitude (for a camera move, the one it ends at),
- * not the point's. An
- * approximation that leaves the perspective out, close enough to put the
- * airplane on its ribbon and to rank what is under the pointer.
+ * not the point's. An approximation that leaves the perspective out: right
+ * at the middle of the map, and off by more than the pixels between two
+ * ribbons towards its edges. Close enough for the airplane a replay keeps
+ * near the middle, not to tell which ribbon is under the pointer, which
+ * ui/ribbonPick.ts works out.
  */
 export function liftOffsetPx(
   map: MapLibreMap,

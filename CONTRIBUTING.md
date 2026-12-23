@@ -6,14 +6,20 @@ setup, the checks that run in CI and the conventions used in this repository.
 ## Setup
 
 - Python 3.14 (`.python-version`) and Node.js 26 (`.nvmrc`). CI and the
-  container image use the exact release `.nvmrc` names, the only one the tests
-  run on, so `engines` in `package.json` asks for 26 or newer. It is exact
-  because the gzipped size budgets of `build.js` depend on the zlib Node.js
-  bundles; a new release is taken by hand, with the `node` image of the
-  `Dockerfile` (`scripts/check_pins.py` fails the lint job until both agree).
-  Python 3.14 is required, not merely recommended: the code uses its syntax. On
-  a distribution that ships an older Python, `uv python install 3.14` or pyenv
-  (`pyenv install 3.14`) provides it.
+  container image use the exact releases these files name, the only ones the
+  tests run on. `engines` in `package.json` asks for Node.js 26 or newer. The
+  releases are exact so that a new one cannot turn `main` red without a change:
+  a Python patch release has broken a test before, and the gzipped size budgets
+  of `build.js` depend on the zlib Node.js bundles. A new release, security
+  fixes of Python included, is taken by hand: write it into the file and into
+  the FROM lines of its image in the `Dockerfile`, with the digest of the new
+  tag (`scripts/check_pins.py` fails the lint job until both agree). The pinned
+  uv has to know a new Python release, or the setup below fails: move uv along
+  (see [Repository rules](#repository-rules)) where
+  `uv python list --only-downloads <release>` prints nothing. Python 3.14 is
+  required, not merely recommended: the code uses its syntax.
+  `uv python install` or `pyenv install` in the checkout installs the release
+  `.python-version` names.
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), the release CI
   runs (`version` of the setup-uv step in
   `.github/actions/setup-toolchain/action.yml`), for example with
@@ -55,13 +61,16 @@ out of `node_modules`, so commit with the virtual environment active and after
 `npm ci` to get the versions CI installs. The CI lint job runs the same file
 checks over every tracked file.
 
-npm 11 skips the install scripts of dependencies that `allowScripts` in
-`package.json` does not list. esbuild's is listed, so `npm ci` runs it. The only
-other one is fsevents, an optional dependency of vite that npm installs on macOS
-alone: its script compiles the native module anew (`node-gyp rebuild`), which
-needs a compiler, and the package ships that module prebuilt, so it is left
-unlisted and npm skips it with a warning there. A new dependency that needs its
-install script has to be added on purpose (`npm install-scripts approve <pkg>`).
+npm refuses to install a dependency whose install script `allowScripts` in
+`package.json` does not list, before any script ran: `strict-allow-scripts` in
+`.npmrc` asks for that, since npm 11 on its own only warns about such a script
+and runs it (npm 10 knows neither setting and runs them all). esbuild's is
+allowed, so `npm ci` runs it. The only other one is that of fsevents, an
+optional dependency of vite that npm installs on macOS alone: it compiles the
+native module anew (`node-gyp rebuild`), which needs a compiler, and the package
+ships that module prebuilt, so it is listed as `false` and npm skips it. A new
+dependency with an install script has to be listed on purpose, by its name, with
+`true` to run the script or `false` to skip it.
 
 ### First build
 
@@ -80,8 +89,10 @@ the names the files spell.
 ### Windows
 
 The Makefile, the hooks and the scripts are POSIX (`sh`, `make`, `id`). On
-Windows use WSL, where the setup above works as on Linux, or the container
-commands in [Docker usage](doc/usage.md#docker-usage).
+Windows use WSL, where the setup above works as on Linux. The container commands
+in [Docker usage](doc/usage.md#docker-usage) are written for a POSIX shell as
+well (`$(id -u)`, `~/.cache`), so they do not run as they are in PowerShell or
+cmd.
 
 ## Checks
 
@@ -90,7 +101,7 @@ your virtual environment and `node_modules`, the same way CI does, so no
 container is involved:
 
 ```bash
-make lint            # uv.lock and the version pins, ruff (check and format), mypy, zizmor, TypeScript 7 (npm run typecheck and typecheck:tests), eslint, knip, prettier, the file checks of the pre-commit hooks, the obfuscation of data/, INPUT_DIR and the visual fixtures, each commit since origin/main (LINT_BASE) with its message, typos
+make lint            # uv.lock and the version pins, ruff (check and format), mypy, zizmor, TypeScript 7 (npm run typecheck and typecheck:tests), eslint, knip, prettier, the file checks of the pre-commit hooks, the obfuscation of data/, INPUT_DIR and the visual fixtures, each commit since origin/main (LINT_BASE) with its message, typos; every one even when another fails, and one alone with make lint-mypy and the like (LINT_CHECKS in the Makefile)
 make format          # ruff format, prettier
 make test            # npm run build and the site in docs/, then vitest (shuffled) and pytest with coverage; pytest flags are in doc/development/testing.md
 npm run test:e2e     # Playwright: desktop, mobile and WebKit (see doc/development/testing.md)
@@ -165,10 +176,12 @@ here, not an oversight: adding the parentheses back is undone on the next
   come. `make lock` moves every package to its newest release at once. Neither
   takes a release younger than seven days (`exclude-newer` in `pyproject.toml`;
   Dependabot waits a day more); a release that is younger, a security fix say,
-  needs an entry in `exclude-newer-package` for its package. uv itself is pinned
-  in the setup-toolchain action and in the Dockerfile, and Dependabot moves
-  neither to another release: move both by hand. The security job audits that
-  release, so the weekly run reports an advisory for it.
+  needs an entry in `exclude-newer-package` for its package. Remove the entry
+  once that release is a week old: `scripts/check_pins.py` warns about it from
+  then on, and the weekly run fails until it is gone. uv itself is pinned in the
+  setup-toolchain action and in the Dockerfile, and Dependabot moves neither to
+  another release: move both by hand, the image with its digest. The security
+  job audits that release, so the weekly run reports an advisory for it.
 - The published page carries its fonts (Inter and IBM Plex Mono, from
   Fontsource), MapLibre GL JS and html-to-image itself: `scripts/vendor.js`
   takes them out of `node_modules` at build time, so `package-lock.json` is the

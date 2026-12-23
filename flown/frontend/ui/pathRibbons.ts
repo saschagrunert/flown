@@ -18,8 +18,6 @@ import type { MapApp } from "../mapApp";
 import type { PathRunProperties, PathSegment } from "../types";
 import type { SmoothedFlights } from "../calculations/smoothing";
 import { groundedFlights } from "../calculations/groundProfile";
-import { liftExaggeration, liftOffsetPx } from "../calculations/lift";
-import { ribbonHeightFt } from "../calculations/ribbonPaint";
 import { ribbonOf, ribbonProperties } from "../calculations/ribbons";
 import {
   CULL_FROM_ZOOM,
@@ -125,23 +123,4 @@ export function ribbonBox(
 /** Whether the view has reached past an edge of `box` (see ribbonBox) */
 export function viewLeaves(app: MapApp, map: MapLibreMap, box: Box): boolean {
   return leavesBox(viewBox(map, topM(app), 0), box);
-}
-
-/**
- * How many pixels up the screen the ribbon of the feature with
- * `properties` is drawn above its ground (see liftOffsetPx, which scales
- * by the centre), at the exaggeration the map is drawn for, which every
- * ribbon has (see ribbonHeights)
- */
-export function ribbonLiftPx(
-  app: MapApp,
-  map: MapLibreMap,
-  properties: Partial<PathRunProperties>,
-): number {
-  return liftOffsetPx(
-    map,
-    map.getCenter().lat,
-    ribbonHeightFt(properties, map.getZoom()),
-    liftExaggeration(app.reliefLevel),
-  );
 }

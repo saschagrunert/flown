@@ -167,6 +167,14 @@ describe("ReplayState", () => {
       });
     });
 
+    it("is turned and tilted as the replay of all flights is putting the map back", () => {
+      const { app } = flying();
+      app.replayState.turningBack = 0;
+      app.replayState.layingBack = 10;
+
+      expect(userView(app)).toMatchObject({ zoom: 3, bearing: 0, pitch: 10 });
+    });
+
     it("is the view the camera flies back to until it gets there", () => {
       // Wrapped or the tour opened on the way back from the tour or a chase
       // kept the camera half way there

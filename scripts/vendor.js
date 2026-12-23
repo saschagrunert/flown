@@ -265,7 +265,8 @@ export const VENDOR_PATCHES = {
       // copied there once more by MapLibre, which is what those sources
       // are given a URL to spare it. Not for a blob: URL, which only the
       // app's sources written by the year worker are given (the heat, the
-      // heat lines, the colour layers' lines of every flight): getData() of
+      // heat lines, the colour layers' lines of every flight, the lines of
+      // a long selection over the heat): getData() of
       // such a source (and getBounds(), which asks it) waits for its next
       // load and then fails, so the app must call neither on any of them.
       name: "GeoJSON of a blob: URL sent back to the main thread",

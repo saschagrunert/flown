@@ -643,6 +643,29 @@ describe("LayerManager drawing", () => {
       ]);
     });
 
+    it("draws every path alike in Wrapped, on the full range, and the shared one alone after it", () => {
+      addSecondPath();
+      mockApp.altitudeVisible = true;
+      mockApp.selectedPathIds = new Set([1]);
+      mockApp.isolateSelection = true;
+      drawMode(layerManager, "altitude");
+      expect(selectionFilter(ALTITUDE)).toEqual(["literal", false]);
+
+      mockApp.wrappedVisible = true;
+      layerManager.updateSelectionStyles();
+      expect(selectionFilter(ALTITUDE)).toBeNull();
+      expect(features(ALTITUDE_SELECTED)).toEqual([]);
+      expect(paint(ALTITUDE)["line-opacity"]).toBe(0.85);
+      expect(document.getElementById("legend-max")!.textContent).toBe(
+        "5,000 ft\n(1,524 m)",
+      );
+
+      mockApp.wrappedVisible = false;
+      layerManager.updateSelectionStyles();
+      expect(selectionFilter(ALTITUDE)).toEqual(["literal", false]);
+      expect(features(ALTITUDE_SELECTED)).toHaveLength(1);
+    });
+
     it("brings the other paths back when share mode ends", () => {
       addSecondPath();
       mockApp.selectedPathIds = new Set([...mockApp.selectedPathIds, 1]);

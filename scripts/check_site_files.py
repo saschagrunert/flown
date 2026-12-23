@@ -17,10 +17,10 @@ import importlib.resources
 import sys
 from pathlib import Path
 
-# The bundles build.js writes, the stylesheets and the vendored files the
-# page imports, by their paths in the package's static/ and in a generated
-# site alike: BUNDLE_FILES, CSS_FILES and VENDOR_FILES of
-# flown/site_assets.py, which tests/test_scripts.py holds this list
+# The bundles build.js writes, start.js, the stylesheets and the vendored
+# files the page imports, by their paths in the package's static/ and in a
+# generated site alike: BUNDLE_FILES, START_SCRIPT, CSS_FILES and
+# VENDOR_FILES of flown/site_assets.py, which tests/test_scripts.py holds this list
 # to. Written out rather than imported, since the builds of the image run
 # this with a Python that does not have the package.
 ASSETS = (
@@ -34,6 +34,8 @@ ASSETS = (
     "shared.bundle.js",
     "yearWorker.bundle.js",
     "localWorker.bundle.js",
+    "yearPreload.bundle.js",
+    "start.js",
     "styles.css",
     "features.css",
     "wrapped.css",

@@ -1,13 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   CONTROL_COLUMNS,
-  ISOLATE_HINT,
   mapChromePadding,
   NOT_SHARED_HINT,
   PathSelection,
   type PickList,
 } from "../../../../flown/frontend/ui/pathSelection";
-import { startViewPadding } from "../../../../flown/frontend/mapApp";
+import { startViewPadding } from "../../../../flown/frontend/ui/startView";
 import { resetSafeArea } from "../../../../flown/frontend/utils/safeArea";
 import {
   createMockApp,
@@ -362,8 +361,22 @@ describe("PathSelection", () => {
       expect(mockApp.isolateSelection).toBe(false);
       expect(rebuilds()).toBe(0);
       expect(document.querySelector(".toast-notification")?.textContent).toBe(
-        ISOLATE_HINT,
+        "Select flights to share: tick one under Flights in the statistics",
       );
+      // The heat view has no flight to pick on the map: the list opens
+      expect(mockApp.statsPanelVisible).toBe(true);
+      expect(mockApp.flightListVisible).toBe(true);
+    });
+
+    it("names the map as well where a colour layer draws flights to pick", () => {
+      mockApp.airspeedVisible = true;
+      pathSelection.toggleIsolateSelection();
+
+      const toasts = document.querySelectorAll(".toast-notification");
+      expect([...toasts].at(-1)?.textContent).toBe(
+        "Select flights to share: pick one on the map, or tick one under Flights in the statistics",
+      );
+      expect(mockApp.statsPanelVisible).toBe(false);
     });
 
     it("frames the isolated flights, and leaves the view alone on the way out", async () => {
@@ -1289,6 +1302,39 @@ describe("PathSelection", () => {
         pathSelection.selectFlight(1);
         expect(mockApp.statsPanelVisible).toBe(true);
         expect(mockApp.airportManager.closePopup).toHaveBeenCalledOnce();
+      });
+
+      it("frames the flights a link opened on together, and leaves the sheet it asked for open", async () => {
+        drawnAt = { x: -400, y: 300 };
+        mockApp.statsPanelVisible = true;
+        mockApp.mobileBar = {
+          isVisible: () => true,
+        } as unknown as typeof mockApp.mobileBar;
+        mockApp.selectedPathIds = new Set([1, 3]);
+
+        void pathSelection.frameLinked();
+        await settled();
+
+        const { cameraForBounds } = mockApp.map!;
+        expect(cameraForBounds).toHaveBeenCalledOnce();
+        expect(cameraForBounds.mock.calls[0]![0]).toEqual([
+          [8, 51],
+          [9, 54],
+        ]);
+        expect(mockApp.statsPanelVisible).toBe(true);
+      });
+
+      it("frames nothing for a link without flights, or once others are selected", async () => {
+        drawnAt = { x: -400, y: 300 };
+        void pathSelection.frameLinked();
+        expect(loadFeatures).not.toHaveBeenCalled();
+
+        mockApp.selectedPathIds = new Set([1]);
+        void pathSelection.frameLinked();
+        mockApp.selectedPathIds = new Set([1, 2]);
+        await settled();
+
+        expect(mockApp.map!.cameraForBounds).not.toHaveBeenCalled();
       });
 
       it("leaves it alone for a flight added, taken out, or clicked on the map", async () => {

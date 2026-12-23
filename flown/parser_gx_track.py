@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from .constants import MAX_KM_PER_SECOND, MAX_TIMESTAMP_DISTANCE_SECONDS
 from .geometry import haversine_distance
-from .helpers import parse_timestamp_epoch
+from .helpers import parse_timestamp_epoch, stale_midnight_stamps
 from .logger import logger
 from .parser_common import (
     NON_MSL_ALTITUDE_MODES,
@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from lxml import etree
 
     from .aircraft import AircraftInfo
+    from .parser_common import ContainerTimes
     from .types import FlightPath, FlightPathGroup, PathMetadata, PlacemarkMetadata
 
 
@@ -141,9 +142,12 @@ def _consistent_timestamps(timestamps: list[float | None]) -> list[bool]:
     """Which of a track's timestamps to keep (True) and which to drop.
 
     Loggers write the odd wrong <when>: a clock at its default date until
-    the GPS fix, a single stamp years ahead, a GPS week rollover. Two rules
+    the GPS fix, a single stamp years ahead, a GPS week rollover. Three rules
     keep one such stamp from spoiling the rest of the track:
 
+    - Midnight at the start of the track with a long gap after it is that of
+      a clock not set yet (``helpers.stale_midnight_stamps``). Kept as the
+      start, it made every time of the flight its time of day.
     - A stamp more than ``MAX_TIMESTAMP_DISTANCE_SECONDS`` from the median of
       the track is wrong. The median belongs to the majority of the stamps,
       however wrong the first ones are.
@@ -158,6 +162,14 @@ def _consistent_timestamps(timestamps: list[float | None]) -> list[bool]:
     """
     keep = [ts is not None for ts in timestamps]
     present = [ts for ts in timestamps if ts is not None]
+    if stale := stale_midnight_stamps(present):
+        timed = [index for index, kept in enumerate(keep) if kept]
+        for index in timed[:stale]:
+            keep[index] = False
+        timestamps = [
+            ts if kept else None for ts, kept in zip(timestamps, keep, strict=True)
+        ]
+        present = present[stale:]
     if not present:
         return keep
     # The usual track is in order and within the limit: nothing to drop
@@ -366,6 +378,7 @@ def process_gx_track(
 
     filename = Path(kml_file).name
     metadata_cache: dict[int, PlacemarkMetadata] = {}
+    container_times: ContainerTimes = {}
     first_path = len(path_groups)
 
     for flight in _flights(tracks):
@@ -375,7 +388,9 @@ def process_gx_track(
         else:
             key = id(placemark)
             if key not in metadata_cache:
-                metadata_cache[key] = extract_placemark_metadata(placemark, namespaces)
+                metadata_cache[key] = extract_placemark_metadata(
+                    placemark, namespaces, container_times
+                )
             placemark_meta = metadata_cache[key]
 
         path, whens = parse_gx_tracks(flight, kml_file, coordinates)

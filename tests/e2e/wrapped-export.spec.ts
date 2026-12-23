@@ -8,6 +8,7 @@ import {
   readSavedState,
   settleAnimations,
   toastMessage,
+  toggleStatsPanel,
   togglePathSelection,
   waitForAircraftFilter,
   waitForAppReady,
@@ -18,8 +19,11 @@ import {
   containerPoint,
   getCenter,
   getZoom,
+  heatmapOnMap,
+  mapMarkers,
   mapPopup,
   segmentDetails,
+  selectionHighlightOnMap,
   setView,
   waitForMapReady,
   wheelZoomIn,
@@ -145,6 +149,44 @@ test.describe("Wrapped and Export", () => {
       selectedId,
     ]);
     expect(await selection()).toEqual([selectedId]);
+  });
+
+  test("the overview shows every flight of the cards in share mode, the heat off too (regression)", async ({
+    page,
+  }) => {
+    const id = await page.evaluate(() => window.mapApp!.fullPathInfo![0]!.id);
+    await togglePathSelection(page, id, 1);
+    const chosen = () =>
+      page.evaluate(() => {
+        const app = window.mapApp!;
+        return [
+          [...app.selectedPathIds],
+          app.isolateSelection,
+          app.heatmapVisible,
+        ];
+      });
+    /** How many airports the map shows */
+    const airports = () => mapMarkers(page).filter({ visible: true }).count();
+    const all = await airports();
+    await page.evaluate(() => {
+      window.mapApp!.isolateSelection = true;
+      window.mapApp!.heatmapVisible = false;
+    });
+    await expect.poll(airports).toBeLessThan(all);
+    expect(await heatmapOnMap(page)).toBe(false);
+
+    // One line beside the figures of the whole year, or an empty map
+    await openWrapped(page);
+    await waitForWrappedMap(page);
+    expect(await heatmapOnMap(page)).toBe(true);
+    expect((await selectionHighlightOnMap(page)).shown).toBe(false);
+    await expect.poll(airports).toBe(all);
+    expect(await chosen()).toEqual([[id], true, false]);
+
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#wrapped-modal")).toBeHidden();
+    expect(await heatmapOnMap(page)).toBe(false);
+    expect(await chosen()).toEqual([[id], true, false]);
   });
 
   test("reopening starts at the top of the cards", async ({ page }) => {
@@ -420,6 +462,53 @@ test.describe("Wrapped and Export", () => {
     await expect(page.locator("#export-btn")).toHaveText("Export image");
     await expect(page.locator("#export-btn")).toBeEnabled();
     await expect(page.locator("#replay-btn")).toBeVisible();
+  });
+
+  test("exports the whole map beside the statistics (regression)", async ({
+    page,
+  }) => {
+    await toggleStatsPanel(page);
+    // A mark at either edge of the map, for the image to have at its own
+    await page.evaluate(() => {
+      const map = document.getElementById("map")!;
+      for (const side of ["left", "right"] as const) {
+        const mark = document.createElement("div");
+        mark.style.cssText =
+          "position:absolute;top:0;width:40px;height:100%;z-index:9;" +
+          `background:rgb(255,0,255);${side}:0`;
+        map.append(mark);
+      }
+    });
+    const inset = await page
+      .locator("#map")
+      .evaluate((map) => map.getBoundingClientRect().left);
+    expect(inset).toBeGreaterThan(0);
+
+    const downloaded = page.waitForEvent("download");
+    await page.locator("#export-btn").click();
+    const bytes = await readFile(await (await downloaded).path());
+    const edges = await page.evaluate(
+      async (source) => {
+        const image = new Image();
+        image.src = source;
+        await image.decode();
+        const { naturalWidth: width, naturalHeight: height } = image;
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(image, 0, 0);
+        return [10, width - 10].map((x) => [
+          ...ctx.getImageData(x, height / 2, 1, 1).data.slice(0, 3),
+        ]);
+      },
+      "data:image/jpeg;base64," + bytes.toString("base64"),
+    );
+    for (const [red, green, blue] of edges) {
+      expect(red).toBeGreaterThan(200);
+      expect(green).toBeLessThan(60);
+      expect(blue).toBeGreaterThan(200);
+    }
   });
 
   test("export imports html-to-image on demand, reports when it is unavailable and tries again", async ({

@@ -20,6 +20,7 @@
     "flown/frontend/phone.ts!",
     "flown/frontend/extras.ts!",
     "flown/frontend/local.ts!",
+    "flown/frontend/yearPreload.ts!",
     "flown/frontend/services/yearWorker.ts!",
     "flown/frontend/services/localWorker.ts!",
     "scripts/*.js",

@@ -117,9 +117,13 @@ test.describe("Hotspot tour", HEAVY, () => {
     await page.evaluate(() => window.mapApp!.stateManager.flush());
     const saved = await readSavedState(page);
     expect(saved["threeDVisible"]).toBe(false);
-    expect(saved["pitch"]).toBe(0);
+    // The start view, which the saved state leaves out
+    expect(saved).not.toHaveProperty("pitch");
+    expect(saved).not.toHaveProperty("zoom");
+    const link = new URL(page.url()).searchParams;
+    expect(link.has("t")).toBe(false);
     // In the unit of links, as getZoom reads it
-    expect(saved["zoom"] as number).toBeCloseTo(zoom, 1);
+    expect(Number(link.get("z"))).toBeCloseTo(zoom, 1);
 
     await page.locator("#hotspot-tour-stop-btn").click();
 

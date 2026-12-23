@@ -10,6 +10,7 @@ from flown.helpers import (
     numeric_filename_key,
     parse_iso_timestamp,
     parse_timestamp_epoch,
+    stale_midnight_stamps,
 )
 
 
@@ -133,6 +134,49 @@ class TestCalculateDurationSeconds:
             calculate_duration_seconds("2025-03-15T00:00:00Z", "2025-03-16T00:00:00Z")
             == 86400
         )
+
+
+class TestStaleMidnightStamps:
+    MIDNIGHT = 1786838400.0  # 2026-08-16
+
+    def _track(self, count, gap, interval=5):
+        """``count`` stamps at midnight, and ten from ``gap`` seconds later."""
+        midnight = self.MIDNIGHT
+        rest = [midnight + gap + i * interval for i in range(10)]
+        return [midnight] * count + rest
+
+    @pytest.mark.parametrize("count", [1, 3])
+    def test_a_long_gap_after_midnight(self, count):
+        assert stale_midnight_stamps(self._track(count, 3600)) == count
+
+    @pytest.mark.parametrize(
+        "stamps",
+        [
+            [],
+            [MIDNIGHT],
+            [MIDNIGHT] * 3,
+            # No usual interval to tell the gap by
+            [MIDNIGHT, MIDNIGHT + 3600],
+        ],
+    )
+    def test_too_few_stamps_to_tell(self, stamps):
+        assert stale_midnight_stamps(stamps) == 0
+
+    def test_no_gap(self):
+        assert stale_midnight_stamps(self._track(1, 600)) == 0
+        # A gap no longer than the others of a sparse trail
+        assert stale_midnight_stamps(self._track(1, 900, interval=900)) == 0
+
+    def test_no_midnight(self):
+        stamps = self._track(1, 3600)
+        assert stale_midnight_stamps([stamps[0] + 1, *stamps[1:]]) == 0
+
+    def test_january_first_is_where_the_obfuscator_starts_a_flight(self):
+        shift = 138 * 86400.0
+        stamps = [ts + shift for ts in self._track(1, 3600)]
+        first = datetime.fromtimestamp(stamps[0], UTC)
+        assert (first.month, first.day) == (1, 1)
+        assert stale_midnight_stamps(stamps) == 0
 
 
 class TestNumericFilenameKey:

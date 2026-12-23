@@ -140,11 +140,11 @@ async function enterRelief(
 }
 
 /**
- * Find a point of the map where a ribbon of one flight alone is drawn, put
- * the pointer there, and expect the tooltip of that flight: the hit test
- * looks for the ribbon through `unproject`, which meets the relief. Tried
- * again until it holds: the elevation tiles still landing move the ribbons
- * on the screen between the search and the pointer.
+ * Find points all over the map where a ribbon of one flight alone is drawn,
+ * and expect the hit test to name that flight at each, and the tooltip of
+ * it with the pointer on one. Tried again until it holds: the elevation
+ * tiles still landing move the ribbons on the screen between the search
+ * and the pointer.
  */
 async function expectRibbonUnderPointer(page: Page): Promise<void> {
   await expect(() => ribbonUnderPointer(page)).toPass({
@@ -152,45 +152,96 @@ async function expectRibbonUnderPointer(page: Page): Promise<void> {
   });
 }
 
-async function ribbonUnderPointer(page: Page): Promise<void> {
-  const ribbon = await page.evaluate(() => {
+/**
+ * Where a ribbon of one flight alone is drawn, at most `most` places at
+ * least 40 pixels apart, from the middle of the map out. Told by the pixels
+ * that change as the ribbons go out of sight: MapLibre's own query leaves
+ * the relief out, and names ribbons on a slope where none is drawn.
+ */
+function drawnRibbons(
+  page: Page,
+  most: number,
+): Promise<{ x: number; y: number; pathId: number }[]> {
+  return page.evaluate(async (most) => {
     const map = window.mapApp!.map!;
     const layers = ["paths-altitude-3d", "paths-altitude-selected-3d"];
-    const { clientWidth: width, clientHeight: height } = map.getContainer();
-    // From the middle out: towards the horizon the ribbons are thin, and
-    // the hit test measures their lift by the middle of the map
-    const rows = [];
-    for (let y = 20; y < height - 20; y += 6) rows.push(y);
-    rows.sort((a, b) => Math.abs(a - height / 2) - Math.abs(b - height / 2));
-    for (const y of rows) {
-      for (let x = width / 4; x < (width * 3) / 4; x += 6) {
-        if (map.queryRenderedFeatures([x, y], { layers }).length === 0) {
-          continue;
-        }
-        const around = map.queryRenderedFeatures(
-          [
-            [x - 10, y - 10],
-            [x + 10, y + 10],
-          ],
-          { layers },
-        );
-        const pathIds = new Set(
-          around.map((feature) => feature.properties["pathId"] as number),
-        );
-        if (pathIds.size === 1) return { x, y, pathId: [...pathIds][0]! };
-      }
+    const opacity = "fill-extrusion-opacity";
+    const canvas = map.getCanvas();
+    const gl = canvas.getContext("webgl2") as WebGL2RenderingContext;
+    const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+    const pixels = (): Promise<Uint8Array> =>
+      new Promise((resolve) => {
+        map.once("render", () => {
+          const read = new Uint8Array(w * h * 4);
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, read);
+          resolve(read);
+        });
+        map.triggerRepaint();
+      });
+    const shown = await pixels();
+    const before = layers.map((id) => map.getPaintProperty(id, opacity));
+    for (const id of layers) {
+      map.setPaintProperty(id, `${opacity}-transition`, { duration: 0 });
+      map.setPaintProperty(id, opacity, 0);
     }
-    return null;
-  });
-  expect(ribbon).not.toBeNull();
-  const box = (await mapSurface(page).boundingBox())!;
-  await page.mouse.move(box.x + ribbon!.x, box.y + ribbon!.y);
-  await expect(segmentDetails(page).first()).toBeVisible();
-  const hit = await page.evaluate(
-    ({ x, y }) => window.mapApp!.layerManager.hitTest({ x, y } as never),
-    ribbon!,
+    const hidden = await pixels();
+    layers.forEach((id, i) => map.setPaintProperty(id, opacity, before[i]));
+    await pixels();
+
+    const { clientWidth: width, clientHeight: height } = canvas;
+    const isDrawn = (x: number, y: number): boolean => {
+      const column = Math.floor(((x + 0.5) * w) / width);
+      const row = h - 1 - Math.floor(((y + 0.5) * h) / height);
+      const at = (row * w + column) * 4;
+      return [0, 1, 2].some(
+        (i) => Math.abs(shown[at + i]! - hidden[at + i]!) > 24,
+      );
+    };
+    const places: { x: number; y: number }[] = [];
+    for (let y = 40; y < height - 40; y += 4) {
+      for (let x = 40; x < width - 40; x += 4) places.push({ x, y });
+    }
+    const fromMiddle = (p: { x: number; y: number }): number =>
+      Math.hypot(p.x - width / 2, p.y - height / 2);
+    places.sort((a, b) => fromMiddle(a) - fromMiddle(b));
+    const found: { x: number; y: number; pathId: number }[] = [];
+    for (const { x, y } of places) {
+      if (found.length === most) break;
+      if (found.some((p) => Math.hypot(p.x - x, p.y - y) < 40)) continue;
+      // On the ribbon, not on its edge
+      if (![x - 1, x, x + 1].every((column) => isDrawn(column, y))) continue;
+      const pathIds = new Set(
+        map
+          .queryRenderedFeatures(
+            [
+              [x - 40, y - 40],
+              [x + 40, y + 40],
+            ],
+            { layers },
+          )
+          .map((feature) => feature.properties["pathId"] as number),
+      );
+      if (pathIds.size === 1) found.push({ x, y, pathId: [...pathIds][0]! });
+    }
+    return found;
+  }, most);
+}
+
+async function ribbonUnderPointer(page: Page): Promise<void> {
+  const ribbons = await drawnRibbons(page, 8);
+  expect(ribbons).not.toEqual([]);
+  const hits = await page.evaluate(
+    (points) =>
+      points.map(({ x, y }) => {
+        const hit = window.mapApp!.layerManager.hitTest({ x, y } as never);
+        return hit && typeof hit === "object" ? hit.pathId : hit;
+      }),
+    ribbons,
   );
-  expect(hit).toMatchObject({ pathId: ribbon!.pathId });
+  expect(hits).toEqual(ribbons.map(({ pathId }) => pathId));
+  const box = (await mapSurface(page).boundingBox())!;
+  await page.mouse.move(box.x + ribbons[0]!.x, box.y + ribbons[0]!.y);
+  await expect(segmentDetails(page).first()).toBeVisible();
 }
 
 test.describe("Map orientation on the relief", HEAVY, () => {

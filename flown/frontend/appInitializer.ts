@@ -23,11 +23,13 @@ import {
 } from "./utils/toast";
 import { NO_CODE_LABEL } from "./ui/airportLabels";
 import { NO_DATA_MESSAGE, NO_TIMING_MESSAGE } from "./ui/actions";
+import { fitSpeedScale } from "./ui/filterManager";
+import { featurePart } from "./ui/lazyBundles";
 import type { MapApp } from "./mapApp";
 import type { Airport, AirportMarker, Metadata } from "./types";
 
-/** Said when the first load goes without the list of years */
-const NO_YEARS_MESSAGE = "The list of years is unavailable, showing all years";
+/** Said, with a Retry, when metadata.json could not be loaded */
+export const YEARS_FAILED_MESSAGE = "The list of years is unavailable";
 
 /** Said, with a Retry, when airports.json could not be loaded */
 export const AIRPORTS_FAILED_MESSAGE = "Could not load the airports";
@@ -58,8 +60,7 @@ export function resolveYearSelection(
     // one the template marks as selected
     const shown = app.restoredYearFromState
       ? app.selectedYear
-      : (select.querySelector("option[selected]")?.getAttribute("value") ??
-        "all");
+      : shippedYear(select);
     if (select.value !== shown) picked = select.value;
     fillYears(select, availableYears);
   }
@@ -90,6 +91,13 @@ export function resolveYearSelection(
   app.selectedYear = year;
 }
 
+/** The year the template marks as selected, the newest; "all" for none */
+function shippedYear(select: HTMLSelectElement): string {
+  return (
+    select.querySelector("option[selected]")?.getAttribute("value") ?? "all"
+  );
+}
+
 /** The newest of `years`, "all" for none: the year a first visit opens on */
 function latestYear(years: number[]): string {
   return years.length > 0 ? Math.max(...years).toString() : "all";
@@ -111,34 +119,41 @@ const speedLayerHeld = new WeakSet<MapApp>();
 /**
  * Take in metadata.json: the years of the dropdown, the model names and
  * whether there are speeds, which the speed layer and the replay need.
- * Null is a first load without it, which loads all years. `late` is the
- * metadata a load of all years brought after that (see loadInitialData):
- * the dropdown gets its years and keeps the one it shows, which is the one
- * loading, and the toast that said they were missing goes.
+ * Null is a first load without it, which shows the year the dropdown names.
+ * Metadata that comes after that (see loadInitialData) gives the dropdown
+ * its years and leaves it on the one it shows, which is on the map or
+ * loading.
  */
-function applyMetadata(
-  app: MapApp,
-  metadata: Metadata | null,
-  late = false,
-): void {
+function applyMetadata(app: MapApp, metadata: Metadata | null): void {
   const select = domCache.get("year-select", HTMLSelectElement);
   if (!metadata) {
-    // Without the index there is no year to offer, so the map loads all of
-    // them, which the dropdown says: it named the year the page ships with
-    if (app.selectedYear !== "all") showToast(NO_YEARS_MESSAGE, "error");
-    if (select) select.value = "all";
-    app.selectedYear = "all";
-  } else if (late) {
-    // Reset view goes to the year a first visit opens on, which it is now
-    // able to tell: it stayed at all years for the rest of the session
+    // The page itself names a year: the one the link or the last visit had,
+    // one picked since, or the newest, which it ships with and has loaded
+    // ahead. Not over the flights a visitor dropped (dataSource), whose
+    // years are not the site's: all of them, as on a site without a year.
+    const shipped = select ? shippedYear(select) : "all";
+    app.defaultYear = app.config.dataSource ? "all" : shipped;
+    let year = select?.value || "all";
+    if (!app.restoredYearFromState && year === shipped) {
+      year = app.defaultYear;
+      // Nobody asked for all years then
+      app.yearStandsIn = year === "all";
+    }
+    if (select) select.value = year;
+    app.selectedYear = year;
+  } else if (app.defaultYear) {
+    // The page went without it before
     app.defaultYear = latestYear(metadata.available_years);
     if (select) {
       const shown = select.value;
       fillYears(select, metadata.available_years);
       select.value = shown;
-      if (select.selectedIndex < 0) select.value = app.selectedYear;
+      // A year the site does not have, which failed to load as well
+      if (select.selectedIndex < 0) {
+        select.value = app.currentData ? app.selectedYear : app.defaultYear;
+      }
     }
-    dismissToast(NO_YEARS_MESSAGE);
+    app.syncResetButton();
   } else {
     resolveYearSelection(app, metadata.available_years);
   }
@@ -171,6 +186,8 @@ function applyMetadata(
       min: metadata.min_groundspeed_knots,
       max: metadata.max_groundspeed_knots,
     };
+    // Over the flights already on the map, when it came after them
+    if (app.currentData) fitSpeedScale(app, app.currentData);
     if (speedLayerHeld.delete(app) && !app.altitudeVisible) {
       app.airspeedVisible = true;
     }
@@ -197,32 +214,37 @@ function applyMetadata(
  */
 export async function loadInitialData(app: MapApp): Promise<void> {
   colorSegmentPopups(app.signal);
-  // Said over flights whenever they come, should airports.json fail
-  const airportsAgain = followMissingAirports(app);
+  const airports = followIndexFile(
+    app,
+    AIRPORTS_FAILED_MESSAGE,
+    (quiet) => app.dataManager.loadAirports(quiet),
+    (list) => showAirportMarkers(app, list),
+  );
+  // Populates the year dropdown and validates the selected year
+  const years = followIndexFile(
+    app,
+    YEARS_FAILED_MESSAGE,
+    (quiet) => app.dataManager.loadMetadata(quiet),
+    (metadata) => applyMetadata(app, metadata),
+  );
   // From the start, so the legends wait for the first dataset
-  const failure = followLoadFailure(app, airportsAgain);
+  const failure = followLoadFailure(app, { airports, years });
 
   // Both are preloaded by the template; asked for together so that neither
-  // waits for the other when they are not
-  const [airports, metadata] = await Promise.all([
-    app.dataManager.loadAirports(),
-    app.dataManager.loadMetadata(),
-  ]);
-
-  // Populate year filter dropdown and validate the selected year
-  applyMetadata(app, metadata);
-  // A load of all years asks for the metadata again (DataLoader), and what
-  // it brings is taken in: the page went without years, speeds and model
-  // names for the rest of the session
-  if (!metadata) {
-    app.dataManager.onMetadata = (late) => applyMetadata(app, late, true);
+  // waits for the other when they are not. Nor do the flights wait for the
+  // airports, which usually come first: one stalled request kept flights
+  // that had long loaded off the map. What nobody waits for is quiet: the
+  // loading indicator would stand over the flights until it came.
+  void airports.load(true);
+  if (!(await years.load())) {
+    if (app.signal.aborted) return;
+    applyMetadata(app, null);
+    // Asked for again meanwhile: the page went without years, speeds and
+    // model names for the rest of the session. So does a load of all years
+    // (DataLoader), and what either brings is taken in.
+    app.dataManager.onMetadata = years.take;
+    void years.load(true);
   }
-
-  // Add airport markers. None shows until the dataset says which airports
-  // its flights used: a first load that failed left the dots of every year
-  // on the map, unlabelled.
-  if (airports) showAirportMarkers(app, airports);
-  else airportsAgain.failed();
 
   // Load the selected year's data; currentData is the single source of
   // path_info and path_segments for all managers. The layers, the
@@ -249,70 +271,99 @@ export async function loadInitialData(app: MapApp): Promise<void> {
   }
 }
 
-/** Put the markers of `airports` on the map, hidden until a dataset says */
+/**
+ * Put the markers of `airports` on the map. None shows until the dataset
+ * says which airports its flights used: a first load that failed left the
+ * dots of every year on the map, unlabelled. Over flights that are there
+ * already they get the size of the zoom, the home base and the labels. The
+ * rest reads the airports from state/siteData.ts: the search and the tour as
+ * they need them, and what is drawn from them already (the statistics,
+ * Wrapped, the profile) again once they are taken in (followIndexFile).
+ */
 function showAirportMarkers(app: MapApp, airports: Airport[]): void {
   createAirportMarkers(app, airports);
   app.airportManager.showAirports();
+  if (!app.currentData) return;
+  app.airportManager.updateAirportPopups();
+  app.airportManager.updateAirportMarkerSizes();
+}
+
+/** One of the two index files, see followIndexFile */
+interface IndexFile<T> {
+  /**
+   * Load it; resolves to whether it is there. The loading indicator shows
+   * it unless it is `quiet`, for a load nobody waits for.
+   */
+  load: (quiet?: boolean) => Promise<boolean>;
+  /** Take it in, if it is not yet: whoever else loaded it hands it over */
+  take: (file: T) => void;
+  /** Load it once more while it is missing (see load), null otherwise */
+  again: (quiet?: boolean) => Promise<boolean> | null;
 }
 
 /**
- * Follow airports.json after it failed: say so over flights, the first
- * load's or those of a year picked later, which went without airports and
- * without a word or a Retry for the session; once per failure, not at
- * every load. `again` loads it once more while it is missing (null
- * otherwise) and puts the airports on the map: their markers at the size
- * of the zoom, the home base and the labels. The rest (the search, the
- * tour, the profile, Wrapped) reads them from state/siteData.ts as it
- * needs them. It resolves to whether they came, one load at a time: a
- * double click on the toast's Retry, which stays clickable while it fades,
- * ran two and left a second set of markers on the map.
+ * Follow airports.json or metadata.json, which the flights show without: a
+ * failure is said over flights, the first load's or those of a year picked
+ * later, with a Retry, and once per failure rather than at every load. One
+ * load at a time: a double click on the toast's Retry, which stays
+ * clickable while it fades, ran two.
+ * @param message - What the toast says while it is missing
+ * @param request - Asks for the file; null when it could not be loaded.
+ *   Asked twice at a time, it is one request (DataLoader)
+ * @param apply - Takes the file in, whenever it comes
  */
-function followMissingAirports(app: MapApp): {
-  failed: () => void;
-  again: () => Promise<boolean> | null;
-} {
-  let missing = false;
+function followIndexFile<T>(
+  app: MapApp,
+  message: string,
+  request: (quiet: boolean) => Promise<T | null>,
+  apply: (file: T) => void,
+): IndexFile<T> {
+  let here = false;
   let said = false;
   let loading: Promise<boolean> | null = null;
-  const again = (): Promise<boolean> =>
-    (loading ??= app.dataManager
-      .loadAirports()
-      .then((airports) => {
-        if (!airports || app.signal.aborted) {
-          // A new failure, which flights on the map say again
-          said = false;
-          return false;
-        }
-        missing = false;
-        dismissToast(AIRPORTS_FAILED_MESSAGE);
-        showAirportMarkers(app, airports);
-        app.airportManager.updateAirportPopups();
-        app.airportManager.updateAirportMarkerSizes();
-        // The rail named the airports and counted their countries without,
-        // and an open Wrapped its destinations
-        app.statsManager?.refresh();
-        app.wrappedManager?.refresh();
-        return true;
+  /** Whether the load under way is a quiet one */
+  let quietly = false;
+  const take = (file: T): void => {
+    if (here) return;
+    here = true;
+    if (said) dismissToast(message);
+    apply(file);
+    // The rail named the airports and the aircraft and counted the
+    // countries without it, and an open Wrapped its destinations; the
+    // profile took the ground around the fields for low flying
+    app.statsManager?.refresh();
+    app.wrappedManager?.refresh();
+    featurePart(app, "flightProfile")?.refresh();
+  };
+  const load = (quiet = false): Promise<boolean> => {
+    if (!loading) quietly = quiet;
+    else if (quietly && !quiet) {
+      // A Retry waits for the quiet load under way, which goes on the
+      // indicator: the map would be empty without a word until it ended
+      quietly = false;
+      void request(false);
+    }
+    return (loading ??= request(quiet)
+      .then((file) => {
+        // A new failure, which flights on the map say again
+        if (!file) said = false;
+        else if (!app.signal.aborted) take(file);
+        return here;
       })
-      .finally(() => (loading = null)));
+      .finally(() => {
+        loading = null;
+        say();
+      }));
+  };
   const say = (): void => {
-    if (!missing || said || loading || !app.currentData || app.signal.aborted) {
+    if (here || said || loading || !app.currentData || app.signal.aborted) {
       return;
     }
     said = true;
-    showToast(AIRPORTS_FAILED_MESSAGE, "error", {
-      label: "Retry",
-      run: () => void again().then(say),
-    });
+    showToast(message, "error", { label: "Retry", run: () => void load() });
   };
   app.store.subscribe("currentData", say, { signal: app.signal });
-  return {
-    failed: () => {
-      missing = true;
-      say();
-    },
-    again: () => (missing ? again() : null),
-  };
+  return { load, take, again: (quiet) => (here ? null : load(quiet)) };
 }
 
 /**
@@ -342,7 +393,7 @@ export const NEED_DATA_CONTROL_IDS = [
  */
 function followLoadFailure(
   app: MapApp,
-  airports: { again: () => Promise<boolean> | null },
+  index: { airports: IndexFile<Airport[]>; years: IndexFile<Metadata> },
 ): { settle: () => void } {
   const panel = domCache.get("map-empty");
   const retryButton = domCache.get("map-empty-retry");
@@ -429,11 +480,11 @@ function followLoadFailure(
     retrying = true;
     sync();
     try {
-      // The airports as well, when they failed with the flights: the
-      // markers are there before the dataset that says which of them show.
-      // Failed again under flights that came, they say so as on the first
-      // load.
-      const loading = airports.again();
+      // The index files as well, when they failed with the flights, which
+      // wait for the list of years alone, as on the first load. Failed
+      // again under flights that came, they say so as they did then.
+      void index.airports.again(true);
+      const loading = index.years.again();
       if (loading) await loading;
       await app.filterManager.loadShownYear();
     } finally {
@@ -444,6 +495,17 @@ function followLoadFailure(
   retryButton?.addEventListener("click", () => void (press ?? retry)(), {
     signal: app.signal,
   });
+  // Back online, the flights are asked for without a press, as the base map
+  // is, unless something loads already or it takes a reload
+  window.addEventListener(
+    "online",
+    () => {
+      if (settled && !app.currentData && !press && !app.filterManager.loading) {
+        void retry();
+      }
+    },
+    { signal: app.signal },
+  );
   app.filterManager.onLoadChange = sync;
   app.store.subscribe("currentData", sync);
   sync();

@@ -15,9 +15,10 @@ import math
 import multiprocessing
 import os
 import pickle
+import signal
 from concurrent.futures import Executor, Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from .airport_lookup import (
     use_airport_database,
@@ -29,6 +30,7 @@ from .parser import parse_size
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
+    from types import TracebackType
 
 __all__ = [
     "WorkerPool",
@@ -139,7 +141,14 @@ def init_worker(
 
     Any failure here would terminate the worker and break the whole pool,
     so nothing may escape: without a database the worker loads it itself.
+
+    A worker leaves Ctrl-C to the parent, though the terminal sends it to
+    both: a worker it interrupted while it held the lock of the result queue
+    left the others waiting for that lock, and the run never ended.
     """
+    # Not where a test calls this in its own process
+    if multiprocessing.parent_process() is not None:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
     set_log_level(log_level)
     received = 0
     if airport_database is not None:
@@ -229,6 +238,20 @@ class WorkerPool(Executor):
             )
         except _CANNOT_START as e:
             self.fall_back(e)
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> Literal[False]:
+        """Shut the pool down, without its pending tasks after an error.
+
+        ``Executor`` waits for every task submitted: Ctrl-C early in a build
+        parsed all the remaining files before it ended the run.
+        """
+        self.shutdown(wait=True, cancel_futures=exc_type is not None)
+        return False
 
     def fall_back(self, error: BaseException) -> None:
         """Give the pool up for this process, with a warning the first time."""
@@ -370,12 +393,13 @@ def parse_worker_count(kml_files: Sequence[str]) -> int:
     memory call for them.
 
     A worker only pays off for ``MIN_PARSE_BYTES_PER_WORKER`` of KML. Parsing
-    takes about 15 times the size of the KML in memory, and every worker may
-    be parsing one of the largest files at the same time. The size is the
-    one ``parse_size`` gives, that of the document inside a KMZ rather than
-    of the archive, which is ten to twenty times smaller. The pool gets as
-    many workers as the largest files fit into the available memory, at
-    least one; an unknown amount of memory does not limit it.
+    takes ``PARSE_BYTES_PER_FILE_BYTE`` times the size of the KML in memory,
+    and every worker may be parsing one of the largest files at the same
+    time. The size is the one ``parse_size`` gives, that of the document
+    inside a KMZ rather than of the archive, which is ten to twenty times
+    smaller. The pool gets as many workers as the largest files fit into the
+    available memory, at least one; an unknown amount of memory does not
+    limit it.
     """
     sizes = [parse_size(path) for path in kml_files]
     by_work = math.ceil(sum(sizes) / MIN_PARSE_BYTES_PER_WORKER)

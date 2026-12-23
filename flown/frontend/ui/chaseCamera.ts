@@ -32,6 +32,7 @@ import {
   type GroundedHeight,
 } from "../calculations/airplaneLift";
 import { liftMetres } from "../calculations/lift";
+import { VisibleMap } from "./visibleMap";
 
 /**
  * How far the chase tilts the map, in degrees: well into the horizon, and
@@ -263,30 +264,20 @@ export class ChaseCamera {
   private at = 0;
   /** Whether the springs start from the map at the next frame */
   private seeding = true;
-  /** Pixels between the top of the map and the replay panel */
-  private visibleHeight = 0;
-  /** Whether visibleHeight is to be measured again at the next frame */
-  private measured = false;
-  /** Watches the replay panel, whose height moves the airplane */
-  private readonly panelWatch: ResizeObserver | null = null;
-
   /**
-   * The map or the replay panel changed size (a phone turned, a window
-   * resized): the height between them is measured again at the next
-   * frame, which `onChange` asks for, as a paused replay has none coming
+   * The map above the replay panel. `onChange` asks for the frame that
+   * measures it again, as a paused replay has none coming.
    */
-  private readonly onResize = (): void => {
-    this.measured = false;
-    this.onChange?.();
-  };
+  private readonly visible: VisibleMap;
 
   /**
    * `saved` is the camera to give back in the end, when it is not the
-   * map's: one a chase before is still easing back to
+   * map's: one a chase before, or the replay of all flights, is still
+   * easing back to
    */
   constructor(
     private readonly map: MapLibreMap,
-    private readonly onChange?: () => void,
+    onChange?: () => void,
     saved?: SavedCamera,
   ) {
     const center = map.getCenter();
@@ -297,12 +288,7 @@ export class ChaseCamera {
       pitch: map.getPitch(),
     };
     map.setCenterClampedToGround(false);
-    map.on("resize", this.onResize);
-    const panel = document.getElementById("replay-controls");
-    if (panel && typeof ResizeObserver !== "undefined") {
-      this.panelWatch = new ResizeObserver(this.onResize);
-      this.panelWatch.observe(panel);
-    }
+    this.visible = new VisibleMap(map, onChange);
   }
 
   /**
@@ -315,7 +301,7 @@ export class ChaseCamera {
     this.zoomGoal = clamp(this.map.getZoom(), CHASE_ZOOM_RANGE);
     this.pitchGoal = clamp(this.map.getPitch(), CHASE_PITCH_RANGE);
     this.seeding = true;
-    this.measured = false;
+    this.visible.forget();
   }
 
   /**
@@ -377,18 +363,6 @@ export class ChaseCamera {
       this.track = null;
       this.at = 0;
     }
-    if (!this.measured) {
-      // Measured once, and again after a resize, not on every frame: it
-      // lays the page out
-      this.measured = true;
-      const top = map.getContainer().getBoundingClientRect().top;
-      const panel = document
-        .getElementById("replay-controls")
-        ?.getBoundingClientRect().top;
-      const { height } = mapSize(map);
-      this.visibleHeight =
-        panel && panel > top ? Math.min(panel - top, height) : height;
-    }
     const dt = this.at
       ? Math.min(Math.max((now - this.at) / 1000, 1e-3), MAX_FRAME_S)
       : 1 / 60;
@@ -419,7 +393,7 @@ export class ChaseCamera {
     const { height } = mapSize(map);
     const ahead =
       chaseLead(
-        CHASE_SCREEN_Y * this.visibleHeight - height / 2,
+        CHASE_SCREEN_Y * this.visible.height() - height / 2,
         this.pitch.value,
         distance,
       ) / world;
@@ -556,8 +530,7 @@ export class ChaseCamera {
    */
   release(): void {
     const map = this.map;
-    map.off("resize", this.onResize);
-    this.panelWatch?.disconnect();
+    this.visible.stop();
     const elevation = map.getCenterElevation();
     map.setCenterClampedToGround(true);
     // A map without its WebGL context is not moved: the listeners of the

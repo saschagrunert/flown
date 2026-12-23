@@ -7,7 +7,15 @@
  * at once must not fetch twice. Both files have to arrive: a panel drawn
  * without its stylesheet is worse than the toast a failed load produces.
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  vi,
+  type Mock,
+} from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -535,19 +543,60 @@ describe("a bundle of another build", () => {
     expect(reload).toBeDefined();
   });
 
-  it("keeps a failed import an ordinary failure", async () => {
-    // Exports the new bundle asks of the old shared.bundle.js and that it
-    // lacks fail the import itself
-    importFeatures.mockRejectedValue(
-      new SyntaxError("does not provide an export named 'x'"),
+  /** The app's entry as the host serves it by now, or no answer */
+  const serves = (answer: string | Error): Mock<typeof fetch> => {
+    const request = vi.fn<typeof fetch>(() =>
+      answer instanceof Error
+        ? Promise.reject(answer)
+        : Promise.resolve(new Response(answer)),
+    );
+    vi.stubGlobal("fetch", request);
+    return request;
+  };
+
+  it("offers the reload when the new bundle cannot run on the old page (regression)", async () => {
+    // What it takes from the old shared.bundle.js is something else there,
+    // so it throws before it can say its build. The page said to check the
+    // connection, and every further press failed the same way.
+    importFeatures.mockRejectedValue(new TypeError("a.map is not a function"));
+    const request = serves(
+      '/* flown build fedcba987654 */\nimport"./shared.bundle.js";',
     );
 
     await expect(loadFeatures()).resolves.toBeNull();
 
-    expect(wasSiteUpdated()).toBe(false);
-    expect(logError).toHaveBeenCalled();
-    expect(notices()).toHaveLength(0);
+    expect(wasSiteUpdated()).toBe(true);
+    expect(notices()).toHaveLength(1);
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      "./mapApp.bundle.js",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    // Known from then on, without importing it again
+    await expect(loadFeatures()).resolves.toBeNull();
+    expect(importFeatures).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ["has the page's build", "/* flown build 0123456789ab */\nimport"],
+    ["does not answer", new TypeError("Failed to fetch")],
+    ["answers with a page of its own", "<!doctype html><title>Sign in</title>"],
+  ])(
+    "keeps a failed import an ordinary failure when the host %s",
+    async (_, answer) => {
+      importFeatures.mockRejectedValue(new TypeError("Failed to fetch"));
+      serves(answer);
+
+      await expect(loadFeatures()).resolves.toBeNull();
+
+      expect(wasSiteUpdated()).toBe(false);
+      expect(logError).toHaveBeenCalled();
+      expect(notices()).toHaveLength(0);
+      // Asked for again at the next press
+      await expect(loadFeatures()).resolves.toBeNull();
+      expect(importFeatures).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it.each(["features.ts", "wrapped.ts", "search.ts", "phone.ts", "extras.ts"])(
     "is told by the build %s exports",

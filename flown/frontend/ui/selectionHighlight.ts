@@ -13,6 +13,7 @@
 import type { GeoJSONSource } from "maplibre-gl";
 import type { MapApp } from "../mapApp";
 import type { PathSegment } from "../types";
+import type { LineRun } from "../services/flightLines";
 import { segmentsForPathIds } from "../calculations/statistics";
 import { shownSelection } from "../calculations/datasetIndex";
 import { appendCurve, flatCurves } from "../calculations/curves";
@@ -55,6 +56,29 @@ export function selectionLines(
 }
 
 /**
+ * Flights from which the year worker writes the lines (see
+ * services/flightLines.ts). A few are drawn here, in the frame of the
+ * click; those of the home base held the page up for a tenth of a second
+ * to a quarter, most of it their curves.
+ */
+const SELECTION_BY_WORKER = 10;
+
+/** The flights of `selected` as runs of `segments`, one for each */
+function selectionRuns(
+  segments: readonly PathSegment[],
+  selected: ReadonlySet<number>,
+): LineRun[] {
+  const runs: LineRun[] = [];
+  segments.forEach(({ path_id: pathId }, index) => {
+    if (!selected.has(pathId)) return;
+    const run = runs.at(-1);
+    if (run?.pathId === pathId) run.end = index + 1;
+    else runs.push({ start: index, end: index + 1, pathId, color: "" });
+  });
+  return runs;
+}
+
+/**
  * How strong the lines of a selection are: at full strength for a few
  * flights, which have to be found, and at half of it for many. A click on
  * the home base selects every flight of it, and 27 opaque lines out of one
@@ -81,42 +105,65 @@ export function selectionOpacity(count: number): number {
  * the click that selected them, for nobody to see. Of the selected
  * flights the year and aircraft filters show (shownSelection): share mode
  * keeps the ones they hide, which no line is drawn on. While the 3D view
- * draws the
- * selection as ribbons (selectionRibbons), the lines are of no flight.
- * After a lost WebGL context the source is back with the data of the
- * moment of the loss, and gets them again.
+ * draws the selection as ribbons (selectionRibbons), the lines are of no
+ * flight. Those of many flights come from the year worker, and the lines of
+ * before stay until its answer, as those of the heat do: taken away
+ * meanwhile, all of them would blink at every flight ticked in a long
+ * selection. After a lost WebGL context the source is back with the data of
+ * the moment of the loss, and gets them again.
  */
 export function followSelectionHighlight(app: MapApp): void {
-  let lines = selectionLines([]);
-  // The lines are of another dataset or selection than the store's
-  let stale = true;
+  let lines: Blob | GeoJSON.FeatureCollection = selectionLines([]);
+  /** How many flights they are of */
+  let count = 0;
+  /** Counts the changes of what they are to be of */
+  let change = 0;
+  /** The change they were last worked out or asked for */
+  let asked = -1;
   const write = (): void => {
     const map = app.map;
-    void map
-      ?.getSource<GeoJSONSource>(MAP_SOURCES.selectionHighlight)
-      ?.setData(lines);
-    if (map?.getLayer(MAP_LAYERS.selectionHighlight)) {
-      map.setPaintProperty(
-        MAP_LAYERS.selectionHighlight,
-        "line-opacity",
-        selectionOpacity(lines.features.length),
-      );
-    }
+    const source = map?.getSource<GeoJSONSource>(
+      MAP_SOURCES.selectionHighlight,
+    );
+    if (!source) return;
+    void app.dataManager.writeSource(source, lines);
+    map!.setPaintProperty(
+      MAP_LAYERS.selectionHighlight,
+      "line-opacity",
+      selectionOpacity(count),
+    );
   };
   const update = (): void => {
     const selected = app.selectionRibbons
       ? new Set<number>()
       : shownSelection(app);
     // Taken away as the selection is cleared, whether they show or not
-    if (!stale || (selected.size > 0 && !highlightsSelection(app))) return;
-    stale = false;
+    if (asked === change || (selected.size > 0 && !highlightsSelection(app))) {
+      return;
+    }
+    const mine = (asked = change);
     // Nothing selected, and nothing drawn to take away
-    if (selected.size === 0 && lines.features.length === 0) return;
-    const data = app.currentData;
-    lines = selectionLines(
-      data ? segmentsForPathIds(data.path_segments, selected) : [],
-    );
-    write();
+    if (!selected.size && !count) return;
+    const segments = app.currentData?.path_segments ?? [];
+    const draw = (content: typeof lines): void => {
+      // Late, the selection has changed since
+      if (mine !== change) return;
+      lines = content;
+      count = selected.size;
+      write();
+    };
+    const drawHere = (): void =>
+      draw(selectionLines(segmentsForPathIds(segments, selected)));
+    if (selected.size < SELECTION_BY_WORKER) drawHere();
+    else {
+      app.dataManager.askWorker(
+        (decoder) =>
+          decoder.runsSource(segments, selectionRuns(segments, selected), 0),
+        draw,
+        drawHere,
+        "the selection",
+      );
+    }
   };
   const keys = [
     "currentData",
@@ -126,11 +173,17 @@ export function followSelectionHighlight(app: MapApp): void {
     "selectionRibbons",
   ] as const;
   app.store.subscribeKeys(keys, () => {
-    stale = true;
+    change++;
     update();
   });
   app.store.subscribeKeys(
-    ["altitudeVisible", "airspeedVisible", "replayActive"],
+    [
+      "altitudeVisible",
+      "airspeedVisible",
+      "replayActive",
+      "wrappedVisible",
+      "tourView",
+    ],
     update,
   );
   update();

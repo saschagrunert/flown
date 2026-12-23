@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from .airport_lookup import standardize_airport_names, standardize_route
 from .constants import ALT_MAX_M, ALT_MIN_M, LAT_MAX, LAT_MIN, LON_MAX, LON_MIN
-from .date_tokens import CHARTERWARE_DATE_PATTERN, charterware_datetime
+from .date_tokens import CHARTERWARE_DATE_PATTERN, charterware_datetime, dated_name
 from .helpers import DATE_PATTERN, parse_iso_timestamp, parse_timestamp_epoch
 from .logger import logger
 
@@ -17,6 +17,12 @@ if TYPE_CHECKING:
 
     from .aircraft import AircraftInfo
     from .types import PathMetadata, PlacemarkMetadata, TrackPoint
+
+# The begin and end of a KML time, and the <TimeSpan> they come from, if any
+type TimeRange = tuple[str | None, str | None, etree._Element | None]
+# The time of each Folder and Document seen in a parse, by the element itself:
+# an id could be reused, as lxml makes its elements anew once they are freed
+type ContainerTimes = dict[etree._Element, TimeRange]
 
 # Pre-compiled regex patterns for performance
 YEAR_PATTERN = re.compile(r"\b((?:19|20)\d{2})\b")
@@ -137,10 +143,15 @@ def validate_and_normalize_coordinate(
 
     Returns None if the latitude/longitude are invalid, including 0,0: a GPS
     receiver without a fix reports it, and a flight to "Null Island" in the
-    Gulf of Guinea would stretch the map across half the globe. An altitude
-    that is non-finite or outside the plausible range is treated as missing
-    (None); valid negative altitudes (down to ALT_MIN_M) are kept.
+    Gulf of Guinea would stretch the map across half the globe. A longitude
+    up to a full turn past the date line is moved back by that turn: KML ends
+    at 180, but some tools write 0 to 360 or count on past 180, and the rest
+    of such a flight was missing without a word. An altitude that is
+    non-finite or outside the plausible range is treated as missing (None);
+    valid negative altitudes (down to ALT_MIN_M) are kept.
     """
+    if LON_MAX < abs(lon) <= 360.0:
+        lon -= math.copysign(360.0, lon)
     if not (
         math.isfinite(lat)
         and math.isfinite(lon)
@@ -260,9 +271,7 @@ def _view_time(element: etree._Element) -> bool:
     )
 
 
-def _time_span(
-    element: etree._Element, prefix: str
-) -> tuple[str | None, str | None, etree._Element | None]:
+def _time_span(element: etree._Element, prefix: str) -> TimeRange:
     """The ``<TimeSpan>`` begin and end below ``element`` (see ``prefix``).
 
     A span with only an ``<end>`` (or one whose ``<begin>`` cannot be read)
@@ -301,7 +310,7 @@ def _time_span(
 
 def _extract_time_range(
     placemark: etree._Element, namespaces: dict[str, str]
-) -> tuple[str | None, str | None, etree._Element | None]:
+) -> TimeRange:
     """The first and last timestamp of a placemark.
 
     ``<when>`` elements (gx:Track and TimeStamp) win; a placemark without
@@ -331,30 +340,45 @@ def _extract_time_range(
     return _element_text(elems[first]), end, None
 
 
+def _container_time(container: etree._Element) -> TimeRange:
+    # A container can use a different KML namespace than its placemarks.
+    when = _usable_time(_element_text(container.find("{*}TimeStamp/{*}when")))
+    if when is not None:
+        return when, None, None
+    return _time_span(container, "")
+
+
 def _inherited_time_range(
-    placemark: etree._Element,
-) -> tuple[str | None, str | None, etree._Element | None]:
+    placemark: etree._Element, container_times: ContainerTimes
+) -> TimeRange:
     """The time of the nearest Folder or Document around a placemark.
 
     In KML a feature without a time of its own takes the one of its
     container. Only a container's own ``<TimeStamp>`` or ``<TimeSpan>``
-    counts, never one of another placemark inside it.
+    counts, never one of another placemark inside it. Each container is
+    searched once, for ``container_times``: the search for a time that is
+    not there goes past every placemark in it, and one search per placemark
+    took 8 s for a file of 20,000 waypoints.
     """
     for ancestor in placemark.iterancestors():
-        # A container can use a different KML namespace than the placemark.
-        when = _usable_time(_element_text(ancestor.find("{*}TimeStamp/{*}when")))
-        if when is not None:
-            return when, None, None
-        begin, end, span = _time_span(ancestor, "")
-        if begin is not None:
-            return begin, end, span
+        time_range = container_times.get(ancestor)
+        if time_range is None:
+            time_range = container_times[ancestor] = _container_time(ancestor)
+        if time_range[0] is not None:
+            return time_range
     return None, None, None
 
 
 def extract_placemark_metadata(
-    placemark: etree._Element, namespaces: dict[str, str]
+    placemark: etree._Element,
+    namespaces: dict[str, str],
+    container_times: ContainerTimes | None = None,
 ) -> PlacemarkMetadata:
-    """Extract metadata from a KML Placemark element."""
+    """Extract metadata from a KML Placemark element.
+
+    ``container_times`` is a dictionary the caller keeps for all placemarks
+    of one parse (see ``_inherited_time_range``).
+    """
     # A nested Document can change the namespace of its placemarks.
     if placemark.tag.startswith("{"):
         namespace = placemark.tag[1:].partition("}")[0]
@@ -384,7 +408,9 @@ def extract_placemark_metadata(
 
     # Last, the time of the Folder or Document the placemark is in
     if timestamp is None:
-        timestamp, end_timestamp, span = _inherited_time_range(placemark)
+        timestamp, end_timestamp, span = _inherited_time_range(
+            placemark, {} if container_times is None else container_times
+        )
 
     metadata: PlacemarkMetadata = {
         "airport_name": airport_names.name,
@@ -394,6 +420,10 @@ def extract_placemark_metadata(
         "end_timestamp": end_timestamp,
         "year": extract_year_from_timestamp(timestamp),
     }
+    # A date in another form ("16.08.2026") may be some other number, so it
+    # must not take the place of a time (see parser._date_paths_by_name)
+    if metadata["year"] is None and kml_name and (dated := dated_name(kml_name)):
+        metadata["name_year"] = dated[2]
     if span is not None and end_timestamp is not None:
         metadata["time_span"] = span
     return metadata
@@ -445,6 +475,8 @@ def build_path_metadata_dict(
         "filename": Path(kml_file).name,
         "year": placemark_meta["year"],
     }
+    if "name_year" in placemark_meta:
+        meta["name_year"] = placemark_meta["name_year"]
 
     if aircraft_info is not None:
         meta["aircraft_registration"] = aircraft_info.registration

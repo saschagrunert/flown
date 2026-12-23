@@ -57,8 +57,11 @@ keeps its own flights in (`FLOWN_INPUT_DIR`, see
 [Hosting](hosting.md#your-own-site-on-github-pages)). It refuses a push to a
 branch whose name holds a date, a time of day, a weekday or a holiday when the
 commits pushed to that branch add or change a flight (`flights-2026-08-16`); a
-branch of code pushed along with them passes. To a remote never fetched from it
-only warns: it cannot tell new flights from those the remote already has.
+branch of code pushed along with them passes. The same goes for a tag, and for
+the message of an annotated one, which git publishes as it does those of the
+commits. When the remote already has the flights it only warns, of a branch or
+tag at a commit that adds or changes one. To a remote never fetched from it only
+warns as well: it cannot tell new flights from those the remote already has.
 
 ## Your input files
 
@@ -150,59 +153,80 @@ must not carry real dates. `--obfuscate-inputs`, or
 offset of whole seconds so that it starts at 00:00:00 UTC on January 1st of its
 year: the intervals between its points, the gaps between its tracks and so its
 durations, speeds, landings and flight time stay exactly as they were, while
-neither its date nor its time of day is left. A flight across midnight stays in
-one piece and in the year it started in. A file holding flights on several dates
+neither its date nor its time of day is left. The flight starts with its first
+gx:Track (without one, with the first path that has a time of its own); a time
+of a saved view, a point marker or a `<TimeSpan>` around the track that is in
+none of the tracks of the flight moves to the end of the one before it, or to
+the start of the flight, since the `00:00:00` of the day of the flight, or the
+midnight between an evening and a morning, would say how long after or before
+midnight it was. A time during a track keeps its place, so take out by hand one
+that a reader can tell, such as the midnight that a track crosses. Flights of
+several days land on one day, so this holds for a view or markers of a day
+without a track as well: a pair of markers two hours apart next to a flight of
+40 minutes ends up within it. A `<TimeSpan>` of a Folder or a Document keeps its
+length when a LineString inside has no time of its own, since it is all that
+says how long that flight took, unless it covers a whole day or more. The same
+goes for the `00:00:00` a logger writes at the start of a track until its clock
+is set, which the long gap after it tells (see
+[Troubleshooting](usage.md#a-flight-is-missing)); the site leaves it out. In a
+file on January 1st already such a gap may be one of the recording, so the check
+only warns of one of more than two hours. A flight across midnight stays in one
+piece and in the year it started in. A file holding flights on several dates
 moves each of them to midnight on January 1st of its own year. A date in a name
 that the parser reads a year from (`EDDS to EDDP - 16 Aug 2026`,
-`EDDS 2026-08-16`) moves to January 1st of its year, and every other date, part
-of a date, time of day, weekday, holiday and Unix time the check would report in
-a name, a description or another element of free text (a `<Snippet>`, an
-`<address>`, the `<value>` of a Data, a `<SimpleData>`) goes (`EDDS-EDDP 16 Aug`
-becomes `EDDS-EDDP`), as often as it takes until none is left (`Sat Sat 16 Aug`
-loses both), up to 16 times: a file whose text still changes then (one built to
-show a date again whenever one goes, `Aug2Aug2Aug2...`) stays as it was, for the
-check to list; a Charterware description keeps its date, moved to January 1st
-with `12:00AM` as its time. Descriptions follow the same rule as names, so where
-a number could be a date it goes with the dates: `Fuel 26.08 gal` loses `26.08`
-and `LOWI 08-26` loses `08-26`. Only what stands right next to a removed date
-changes, so the rest of a description (its links, line breaks and HTML) stays as
-written. Charterware file names move to January 1st, other file names lose their
-dates, times, weekdays and holidays the same way (`1_DEHYL_DA40_16Aug.kml`
-becomes `1_DEHYL_DA40.kml` and `EDDS Sat 14:30 16 Aug 2026.kml` becomes
-`EDDS.kml`, unless that name is taken or nothing or a date is left), and every
-creator field is replaced. Read-only files and symlinks are reported instead of
-rewritten. Obfuscated KML files still contain:
+`EDDS 2026-08-16`, or without one of these forms the first date that writes its
+year out, `EDDS 16.08.2026`, which becomes `EDDS 01.01.2026`) moves to January
+1st of its year, and every other date, part of a date, time of day, weekday,
+holiday and Unix time the check would report in a name, a description or another
+element of free text (a `<Snippet>`, an `<address>`, the `<value>` of a Data, a
+`<SimpleData>`) goes (`EDDS-EDDP 16 Aug` becomes `EDDS-EDDP`), as often as it
+takes until none is left (`Sat Sat 16 Aug` loses both), up to 16 times: a file
+whose text still changes then (one built to show a date again whenever one goes,
+`Aug2Aug2Aug2...`) stays as it was, for the check to list; a Charterware
+description keeps its date, moved to January 1st with `12:00AM` as its time.
+Descriptions follow the same rule as names, so where a number could be a date it
+goes with the dates: `Fuel 26.08 gal` loses `26.08` and `LOWI 08-26` loses
+`08-26`. Only what stands right next to a removed date changes, so the rest of a
+description (its links, line breaks and HTML) stays as written. Charterware file
+names move to January 1st, other file names lose their dates, times, weekdays
+and holidays the same way (`1_DEHYL_DA40_16Aug.kml` becomes `1_DEHYL_DA40.kml`
+and `EDDS Sat 14:30 16 Aug 2026.kml` becomes `EDDS.kml`, unless that name is
+taken or nothing or a date is left), and every creator field is replaced.
+Read-only files and symlinks are reported instead of rewritten. Obfuscated KML
+files still contain:
 
 - The year of each flight
 - The durations between points, counted from midnight
 - Full precision coordinates and altitudes
 - The order of the flights (from the file numbering)
 
-`python -m flown.obfuscate <dir> --check` verifies a directory: the first
-timestamp of every flight must be 00:00:00 on January 1st (a fraction of a
-second may follow), and no other date may appear anywhere in a file or its name
-(numeric, also with the year first and spaces such as `2026 08 16`, with en
-dashes or with any other mark between its parts such as `16,08,2026`,
-`16|08|2026` or `2026:08:16`, in Chinese, Japanese or Korean such as
-`2026年8月16日` or `2026년 8월 16일`, with a month name in English, German,
-French, Spanish, Portuguese, Italian, Dutch, Czech, Slovak, Polish, Slovenian,
-Hungarian, Swedish, Danish, Norwegian, Finnish or Russian such as `16 Aug 2026`,
-`16. Mai 2026`, `16 août 2026`, `16. srpna 2026`, `2026. augusztus 16.`,
-`16 augusti 2026` or `16 августа 2026`, with the year first such as
-`2026 August`, `2026 Jul/Aug`, `2026 Aug 16-18` or `2026. augusztus`, stuck to
-the year as in `Aug2026`, with the ending of an ordinal such as
-`16ter August 2026`, `16-го августа 2026` or `16-go sierpnia 2026`, and their
-abbreviations such as `16 ago 2026`, `16 kwi 2026` or `16 авг 2026` (those that
-are words of English or German as well, `16 out 2026` or `16 set 2026`, only
-with a day and a year of four digits, so `3 out of 5` stays), with a space after
-the dots as DIN 5008 writes them (`16. 8. 26`), or with the month in Roman
-numerals such as `16.VII.2026` or `2026. VII. 16.`), except the two days after
-January 1st that a flight past midnight runs into. The text of an element and
-the name of the file hold no part of a date either, which the year of the flight
-completes (`16 Aug`, `16.08.`, `16. 8.`, `16 lug`, `augusztus 16.`, `agosto 16`,
-`Okt 3`, `16/08`, `16-8`, `16 8 26`, `8月16日`, `2026年8月`, `16.VII.`, `KW33`,
-`KW-33`, `KW33/26`, `KW 33-34`, `CW33`, `33. KW`, `Woche 33`, `semaine 33`,
-`33. týden`, `33. hét`, `260816`, `log_260816`, `03/2026`, `08-2026`, `2026.08`,
+`python -m flown.obfuscate <dir> --check` verifies a directory: every flight
+must start at 00:00:00 on January 1st (a fraction of a second may follow), with
+no time of a view, a marker or a `<TimeSpan>` outside its tracks, and no other
+date may appear anywhere in a file or its name (numeric, also with the year
+first and spaces such as `2026 08 16`, next to the month and day in one such as
+`2026-0816` or `1608-2026`, with en dashes or with any other mark between its
+parts such as `16,08,2026`, `16|08|2026` or `2026:08:16`, in Chinese, Japanese
+or Korean such as `2026年8月16日` or `2026년 8월 16일`, with a month name in
+English, German, French, Spanish, Portuguese, Italian, Dutch, Czech, Slovak,
+Polish, Slovenian, Hungarian, Swedish, Danish, Norwegian, Finnish or Russian
+such as `16 Aug 2026`, `16. Mai 2026`, `16 août 2026`, `16. srpna 2026`,
+`2026. augusztus 16.`, `16 augusti 2026` or `16 августа 2026`, with the year
+first such as `2026 August`, `2026 Jul/Aug`, `2026 Aug 16-18` or
+`2026. augusztus`, stuck to the year as in `Aug2026`, with the ending of an
+ordinal such as `16ter August 2026`, `16-го августа 2026` or
+`16-go sierpnia 2026`, and their abbreviations such as `16 ago 2026`,
+`16 kwi 2026` or `16 авг 2026` (those that are words of English or German as
+well, `16 out 2026` or `16 set 2026`, only with a day and a year of four digits,
+so `3 out of 5` stays), with a space after the dots as DIN 5008 writes them
+(`16. 8. 26`), or with the month in Roman numerals such as `16.VII.2026` or
+`2026. VII. 16.`), except the two days after January 1st that a flight past
+midnight runs into. The text of an element and the name of the file hold no part
+of a date either, which the year of the flight completes (`16 Aug`, `16.08.`,
+`16. 8.`, `16 lug`, `augusztus 16.`, `agosto 16`, `Okt 3`, `16/08`, `16-8`,
+`16 8 26`, `8月16日`, `2026年8月`, `16.VII.`, `KW33`, `KW-33`, `KW33/26`,
+`KW 33-34`, `CW33`, `33. KW`, `Woche 33`, `semaine 33`, `33. týden`, `33. hét`,
+`vecka 33`, `33. uge`, `260816`, `log_260816`, `03/2026`, `08-2026`, `2026.08`,
 `2026.228`, `2026228`, `VII/2026`, `Summer 2026`, `Summer '26`, `Sommer26`,
 `Spätsommer 2026`, `été 2026`, `2026 Sommer`, `sommar 2026`, `2026 nyarán`,
 `лето 2026`, `Q3 2026`, `Q3/26`, `3Q26`, `H2/26`, four digits after an aircraft
@@ -226,9 +250,13 @@ names the day as well; the places named after one keep it (`Christmas Island`,
 year in a language the check does not know (`16 setyembre 2026`,
 `16-kolovoza-2026`) is printed as a possible date for a person to look at,
 without failing the check or a hook, as it is as often a count and a place
-(`Day 2 Stuttgart 2026`); the rewrite leaves it, so one that is a date has to go
-by hand, and the build names the airport names it publishes that hold one. The
-words of a log that stand there as often (`1 flight 2026`,
+(`Day 2 Stuttgart 2026`). So is a month name of Croatian, Serbian, Romanian,
+Turkish, Greek, Ukrainian, Lithuanian, Latvian or Estonian with only a day or
+only a year next to it (`16. kolovoza`, `Ağustos 2026`, `серпень 2026`); in any
+language beyond those, a day and a month or a month and a year pass without a
+word. The rewrite leaves a possible date as it is, so one that is a date has to
+go by hand, and the build names the airport names it publishes that hold one.
+The words of a log that stand there as often (`1 flight 2026`,
 `2 Platzrunden 2026`), an airport code (`3 EDNY 2025`) and a height (`1950 ft`)
 are not even printed. A name like those a glider's flight recorder gives its
 files (`68GV0FS1`, August 16th 2026) is printed as well. The name of a file
@@ -236,36 +264,46 @@ carries no time of day either (`1513h`, `1513H`, `15h13`, `15H13`, `9h30`,
 `14h30m`, `14h`, `14 h`, `0930Z`, `0930z`, `0930UTC`, `15:13`, `3pm`, `930am`,
 `0930a`, `10 AM`, `1430 GMT`, `1430 Zulu`, `14:30 EST`, `1430 local`,
 `0930 hours`, `14.30Z`, `0930Z-1045Z`, `14.30-15.45 Uhr`, `14.30 bis 15.45 Uhr`,
-`14:30 +02:00`, `1430+0200`), except for the sequence number in the time slot of
-an obfuscated Charterware name, and neither do its names and descriptions, nor a
-Unix time of a past day in the text of an element (see
+`kl. 1430`, `um 14.30`, `14:30 +02:00`, `1430+0200`), except for the sequence
+number in the time slot of an obfuscated Charterware name, and neither do its
+names and descriptions, nor a Unix time of a past day in the text of an element
+(see
 [Troubleshooting](usage.md#make-check-obfuscation-or-the-commit-hook-fails)). An
 `AM` in capitals after a number is a time, even where it is German written in
 capitals (`2 AM RHEIN`), which cannot be told from one; `3 am` stays. A comment,
 a processing instruction or a CDATA section inside a text hides nothing from the
-check (`16<!-- -->.08.2026`, `16.<![CDATA[08]]>.2026`), and neither does a
-directory it cannot list: the check fails on it. The timestamps of one track (a
-gx:Track, the tracks of a gx:MultiTrack, or a Placemark without either that is
-no point marker) count as one flight and are never split, and so do tracks no
-more than 12 hours apart in one year; the TimeStamp of a point marker joins the
-flight before it within two hours, across New Year too. A track that starts
-after New Year keeps its year, as the site does, even right after a flight that
-ended the night before, unless it overlaps that flight in time or its Placemark
-has a TimeSpan that begins before New Year: then it moves into the year that
-flight or that TimeSpan starts in. A recording that runs longer than those days
-fails the check rather than being cut in two, and so do legs of a trip on
-several days less than 12 hours apart in one file: the check says to split the
-file into one per day of flying. When a date cannot be removed (in an element
-the tool does not rewrite, say, or a file name that is taken without it), the
-rewrite lists it and stops rather than leaving a file half scrubbed.
+check (`16<!-- -->.08.2026`, `16.<![CDATA[08]]>.2026`), nor does the HTML of a
+description (`16&nbsp;Aug`, `<b>16</b>.<b>08</b>.2026`, or a full date or one
+with a month name in the cells of a table), which the rewrite leaves to be fixed
+by hand, and neither does a directory it cannot list: the check fails on it. The
+name of a directory below `<dir>` holds no date either, on its own or with those
+above it (`2026-08-16/`, `2026/08/16/`; a year alone passes), since a repository
+publishes the path of a file. The rewrite lists such a directory rather than
+renaming it. The name of `<dir>` itself is not checked, and `--obfuscate-inputs`
+checks no directory; the hooks read the path below the root of the repository.
+The timestamps of one track (a gx:Track, the tracks of a gx:MultiTrack, or a
+Placemark without either that is no point marker) count as one flight and are
+never split, and so do tracks no more than 12 hours apart in one year; the
+TimeStamp of a point marker joins the flight before it within two hours, across
+New Year too. A track that starts after New Year keeps its year, as the site
+does, even right after a flight that ended the night before, unless it overlaps
+that flight in time or its Placemark has a TimeSpan that begins before New Year:
+then it moves into the year that flight or that TimeSpan starts in. A recording
+that runs longer than those days fails the check rather than being cut in two,
+and so do legs of a trip on several days less than 12 hours apart in one file:
+the check says to split the file into one per day of flying. When a date cannot
+be removed (in an element the tool does not rewrite, say, or a file name that is
+taken without it), the rewrite lists it and stops rather than leaving a file
+half scrubbed.
 
 The pre-commit hook runs the check on every KML file a commit stages, wherever
 it is, and the pre-push hook (`make hooks`) on every one the commits being
 pushed add or change. The pre-push hook also refuses a commit message that names
 a date, a time of day, a weekday or a holiday when its commit adds or changes a
-KML file (`Add flight 16 Aug 2026`, `Add flight EDDS-EDDF 1430Z`): the history
-of the repository is as public as the files. Midnight passes (`00:00:00 UTC`,
-`12:00AM`), the time every obfuscated flight starts at.
+KML file (`Add flight 16 Aug 2026`, `Add flight EDDS-EDDF 1430Z`), and the
+message of a tag at such commits: the history of the repository is as public as
+the files. Midnight passes (`00:00:00 UTC`, `12:00AM`), the time every
+obfuscated flight starts at.
 
 ## What reaches the site
 
@@ -343,40 +381,42 @@ Removed from the site:
   `16.8`, `16 08 2026`, `16082026`, `16AUG26`, `16-AUG-26`, `260816`,
   `log_260816`, `260816-1430`, `03/2026`, `2026/8/16`, `KW33 2026`, `KW33`,
   `CW33`, `Week 33`, `Wk 33`, `33. KW`, `Woche 33`, `semana 33`, `KW-33`,
-  `KW33/26`, `KW 33-34`, `33. týden`, `hét 33`, `2026W33`, `2026/W33`,
-  `2026.228`, `2026228`, `08-2026`, `2026_08`, `2026.08`, `Aug '26`,
-  `08/16/'26`, `August the 16th`, `Jul/Aug 2026`, `16-18 Aug 2026`,
-  `16.-18.08.2026`, `16./17.08.2026`, `16. - 18. 8. 2026`, `16. u. 17. 8.`,
-  `16,08,2026`, `16|08|2026`, `2026:08:16`, `16-8`, `25_7`, `16 8 26`,
-  `2026年8月16日`, `8月16日`, `2026년 8월 16일`, `DA20-2608`, `DA20-16-08`,
-  `Summer 2026`, `Summer '26`, `summer2026`, `Sommer 2026`, `Spätsommer 2026`,
-  `été 2026`, `verano 2026`, `zomer 2026`, `lato 2026`, `sommar 2026`,
-  `kesällä 2026`, `latem 2026`, `v létě 2026`, `poleti 2026`, `лето 2026`,
-  `2026 Summer`, `2026. nyár`, `2026 nyarán`, `Q3 2026`, `Q3-26`, `3Q26`,
-  `H2 2026`, `H2/26`, `1H 2026`, `2026-08-16T14Z`, `14:30`, `1430Z`, `0930z`,
-  `1430 UTC`, `1430L`, `1513h`, `1513H`, `1430hrs`, `14h30`, `14H30`, `9h30`,
-  `14h30m`, `14h`, `15.13h`, `14.30 Uhr`, `3pm`, `930am`, `0930a`, `10 AM`,
-  `0930Z-1045Z`, `2026-08-16_1430`, `2026-08-16-14-30`, `2026-08-16 14-30`,
-  `2026-08-16 14-30h`, `2026-08-16 14-30 h`, `2026-08-16T14-30-00Z`,
-  `14.30-15.45 Uhr`, `14.30 to 15.45Z`, `202608161430`; a range with a unit or a
-  runway after the date stays, `2026-08-16 14-30 min`, `2026-08-16 18-75 m`,
-  `2026-08-16 07-25 RWY`, while hours and minutes of the clock with a bare `h`,
-  `m` or `s` are a time), with the zone, the fraction of a second or the offset
-  that follows a time (`1430 GMT`, `1430 Zulu`, `09:30 EDT`, `14:30 AEST`,
-  `1430 local`, `0930 hours`, `14:30:00.5Z`, `14:30 +02:00`, `1430+0200`; the
-  common zones, not every one there is), also with German month names written
-  day first (`16. Mai 2026`, `16. März`, `16MAI26`, `Mai 2026`, `2026 Mai`,
-  `16ter August`) and those of the other languages the check knows
-  (`16 août 2026`, `16 de agosto`, `16. srpna 2026`, `16 sierpnia`, `16 ago`,
-  `16 sie`, `16 augusti`, `16. elokuuta`, `16 августа 2026 г.`, `16-го августа`,
-  `16-go sierpnia`, `2026. augusztus`, `2026 augusztusában`, `elokuussa 2026`,
-  `в августе 2026`, `w sierpniu 2026`, `v srpnu 2026`, `2026 augusztusi`,
-  `Aug2026`, `2026 Jul/Aug`, and with the word for the year, `2026 r. sierpień`,
-  `2026 года август`, `16 sierpnia 2026 r.`, `v srpnu roku 2026`), also with the
-  month first (`augusztus 16.`, `augusztus 16-án`, `agosto 16, 2026`; without
-  the year only a month name of five letters or more and the German ones that
-  are no name, `Okt 3` and `März 3`, so `Mars 2`, `Juli 5` and `Mai 16` stay),
-  and with a space after the dots (`16. 8. 26`, `16. 8.`); a month name alone
+  `KW33/26`, `KW 33-34`, `33. týden`, `hét 33`, `vecka 33`, `v. 33 2026`,
+  `uge 33`, `viikko 33`, `2026W33`, `2026/W33`, `2026.228`, `2026228`,
+  `08-2026`, `2026_08`, `2026.08`, `2026-0816`, `1608 2026`, `Aug '26`,
+  `16 Aug. '26`, `08/16/'26`, `August the 16th`, `Jul/Aug 2026`,
+  `16-18 Aug 2026`, `16.-18.08.2026`, `16./17.08.2026`, `16. - 18. 8. 2026`,
+  `16. u. 17. 8.`, `16,08,2026`, `16|08|2026`, `2026:08:16`, `16-8`, `25_7`,
+  `16 8 26`, `2026年8月16日`, `8月16日`, `2026년 8월 16일`, `DA20-2608`,
+  `DA20-16-08`, `Summer 2026`, `Summer '26`, `summer2026`, `Sommer 2026`,
+  `Spätsommer 2026`, `été 2026`, `verano 2026`, `zomer 2026`, `lato 2026`,
+  `sommar 2026`, `kesällä 2026`, `latem 2026`, `v létě 2026`, `poleti 2026`,
+  `лето 2026`, `2026 Summer`, `2026. nyár`, `2026 nyarán`, `Q3 2026`, `Q3-26`,
+  `3Q26`, `H2 2026`, `H2/26`, `1H 2026`, `2026-08-16T14Z`, `14:30`, `1430Z`,
+  `0930z`, `1430 UTC`, `1430L`, `1513h`, `1513H`, `1430hrs`, `14h30`, `14H30`,
+  `9h30`, `14h30m`, `14h`, `15.13h`, `14.30 Uhr`, `3pm`, `930am`, `0930a`,
+  `10 AM`, `0930Z-1045Z`, `2026-08-16_1430`, `2026-08-16-14-30`,
+  `2026-08-16 14-30`, `2026-08-16 14-30h`, `2026-08-16 14-30 h`,
+  `2026-08-16T14-30-00Z`, `14.30-15.45 Uhr`, `14.30 to 15.45Z`, `202608161430`;
+  a range with a unit or a runway after the date stays, `2026-08-16 14-30 min`,
+  `2026-08-16 18-75 m`, `2026-08-16 07-25 RWY`, while hours and minutes of the
+  clock with a bare `h`, `m` or `s` are a time), with the zone, the fraction of
+  a second or the offset that follows a time (`1430 GMT`, `1430 Zulu`,
+  `09:30 EDT`, `14:30 AEST`, `1430 local`, `0930 hours`, `14:30:00.5Z`,
+  `14:30 +02:00`, `1430+0200`; the common zones, not every one there is), also
+  with German month names written day first (`16. Mai 2026`, `16. März`,
+  `16MAI26`, `Mai 2026`, `2026 Mai`, `16ter August`) and those of the other
+  languages the check knows (`16 août 2026`, `16 de agosto`, `16. srpna 2026`,
+  `16 sierpnia`, `16 ago`, `16 sie`, `16 augusti`, `16. elokuuta`,
+  `16 августа 2026 г.`, `16-го августа`, `16-go sierpnia`, `2026. augusztus`,
+  `2026 augusztusában`, `elokuussa 2026`, `в августе 2026`, `w sierpniu 2026`,
+  `v srpnu 2026`, `2026 augusztusi`, `Aug2026`, `2026 Jul/Aug`, and with the
+  word for the year, `2026 r. sierpień`, `2026 года август`,
+  `16 sierpnia 2026 r.`, `v srpnu roku 2026`), also with the month first
+  (`augusztus 16.`, `augusztus 16-án`, `agosto 16, 2026`; without the year only
+  a month name of five letters or more and the German ones that are no name,
+  `Okt 3` and `März 3`, so `Mars 2`, `Juli 5` and `Mai 16` stay), and with a
+  space after the dots (`16. 8. 26`, `16. 8.`); a month name alone
   (`Flugplatz Juli`) stays, and so do runway designators in a name that speaks
   of a runway (`RWY 08/26`, `07L/25R`) and a version after a word or an app that
   says so (`firmware 12.10`, `ForeFlight 2026.03`), and a season, a quarter or a
@@ -400,8 +440,13 @@ Removed from the site:
   (`1h30`). A time written with a dot and nothing else (`Aunt farm 14.30`)
   stays, since it cannot be told from a decimal (`Fuel 14.30`); with a zone, the
   local time, the hours or `Uhr` it goes (`14.30Z`, `14.30 UTC`, `14.30L`,
-  `14.30 hrs`, `15.13h`, `14.30 Uhr`). Four digits before `hours` go even where
-  they count the hours of an engine (`Engine 1500 hours`)
+  `14.30 hrs`, `15.13h`, `14.30 Uhr`), and after a word of the clock in Swedish,
+  Danish, Norwegian, Finnish or German (`kl. 14.30`, `kl 1430`, `klo 14.30`,
+  `um 14.30`, `um 1430`, so the year in `um 1930` too), but not where it is an
+  amount (`um 14.30 Euro`, `um 1430 ft`). Two years that go up (`2010-2012`) are
+  a range of years, although `2008-2026` could be August 20th. Four digits
+  before `hours` go even where they count the hours of an engine
+  (`Engine 1500 hours`)
 - Weekdays in placemark and file names: named in full in English, German or the
   other languages the check knows wherever they stand (`Saturday`, `Sundays`,
   `Samstag`, `sonntags`, `Sonntagsflug`, `Samstagnachmittag`, `samedi`,

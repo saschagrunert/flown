@@ -20,8 +20,10 @@ import { domCache } from "../utils/domCache";
 import { DEGREES_TO_RADIANS } from "../utils/geometry";
 import {
   endGesture,
+  hasLostContext,
   isReplayCameraMove,
   onMapReady,
+  whenContextRestored,
 } from "../utils/mapHelpers";
 import { storedFlag, storeFlag } from "../utils/storedFlag";
 import { dismissToast, showToast, TOAST_DURATION_MS } from "../utils/toast";
@@ -115,6 +117,8 @@ export class MapOrientation {
    * 3D comes on or the map goes
    */
   private tipToast = new AbortController();
+  /** Takes the tip's toast away now, if it is there (letTipGo) */
+  private closeTip: (() => void) | null = null;
 
   private readonly onTurn = (): void => this.syncCompass();
 
@@ -193,6 +197,8 @@ export class MapOrientation {
     onMapReady(app, "The projection", (styled) => {
       this.styled = styled;
       this.applyProjection();
+      // The style comes back with the projection of the moment of the loss
+      whenContextRestored(styled, () => this.applyProjection(), app.signal);
     });
   }
 
@@ -291,8 +297,17 @@ export class MapOrientation {
   }
 
   /**
+   * A sheet of the phone's bar has opened, which the tip would lie over:
+   * its 3D button took the taps meant for the rows (see letTipGo)
+   */
+  dropTip(): void {
+    this.closeTip?.();
+  }
+
+  /**
    * Take the tip's toast away after THREE_D_TIP_MS, or as soon as the map
-   * is moved by hand: the user went on with the map. The status region
+   * is moved by hand or a sheet or the statistics open over it: the user
+   * went on. The status region
    * has read it out all the same (showToast). Never from under the focus:
    * while it is on the toast's buttons, a keyboard or a screen reader is
    * at them, and the time starts again once the focus has left.
@@ -307,14 +322,23 @@ export class MapOrientation {
       phase.abort();
       dismissToast(THREE_D_HINT_MESSAGE);
     };
+    this.closeTip = close;
+    this.app.store.subscribe("statsPanelVisible", (open) => open && close(), {
+      signal,
+    });
     const wait = (): void => {
       clearTimeout(timer);
       timer = setTimeout(close, THREE_D_TIP_MS);
     };
     wait();
-    signal.addEventListener("abort", () => clearTimeout(timer), {
-      once: true,
-    });
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        this.closeTip = null;
+      },
+      { once: true },
+    );
     toast.addEventListener("focusin", () => clearTimeout(timer), { signal });
     toast.addEventListener(
       "focusout",
@@ -371,10 +395,17 @@ export class MapOrientation {
     this.tipMoments.abort();
   }
 
-  /** Turn the map north up and lay it flat, the way every view starts */
+  /**
+   * Turn the map north up and lay it flat, the way every view starts. The
+   * user asked for it, so the replay of every flight, which leaves the
+   * compass usable, has no turn and no tilt of its own to take back as it
+   * closes. The ease says nothing of that: it carries no DOM event, unlike
+   * a turn by hand.
+   */
   resetNorth(): void {
-    const map = this.app.map;
+    const { map, replayState: state } = this.app;
     if (!map) return;
+    state.bearingBefore = state.pitchBefore = null;
     endGesture(map);
     // Shortened to nothing under reduced motion by the map itself
     map.easeTo({ bearing: 0, pitch: 0 });
@@ -470,7 +501,8 @@ export class MapOrientation {
 
   private applyProjection(): void {
     const map = this.styled;
-    if (!map) return;
+    // The restore of a lost context calls this again
+    if (!map || hasLostContext(map)) return;
     const type = this.app.globeVisible ? "globe" : "mercator";
     // A style names no projection until one is set, and means Mercator
     if ((map.getProjection()?.type ?? "mercator") === type) return;

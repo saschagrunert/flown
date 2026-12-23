@@ -1888,6 +1888,26 @@ describe("MapApp controls and map", () => {
       expect(mockLayerManagerInstance.closeSegmentPopup).toHaveBeenCalledOnce();
     });
 
+    it("has a click beside every flight say how flights are picked, unless it closed a popup", async () => {
+      await initializeApp(app);
+      m.hintAtPicking.mockClear();
+      mockAirportManagerInstance.isPopupOpen.mockReturnValueOnce(true);
+      mockMap(app).emit("click", click);
+      expect(m.hintAtPicking).not.toHaveBeenCalled();
+
+      mockMap(app).emit("click", click);
+      expect(m.hintAtPicking).toHaveBeenCalledExactlyOnceWith(
+        app,
+        click.point,
+        expect.any(Function),
+      );
+
+      // Nor one on a flight
+      mockLayerManagerInstance.hitTest.mockReturnValueOnce({ pathId: 1 });
+      mockMap(app).emit("click", click);
+      expect(m.hintAtPicking).toHaveBeenCalledOnce();
+    });
+
     it("leaves a click on an airport's code to its marker, as on the dot", async () => {
       await initializeApp(app);
       app.selectedPathIds = new Set([...app.selectedPathIds, 1]);

@@ -2,6 +2,7 @@
  * UI Toggles - Handles UI toggle functions (heatmap, altitude, airspeed, airports, aviation, satellite, export, share)
  */
 import type { MapApp } from "../mapApp";
+import { AVIATION_BAND } from "../mapLayers";
 import { setControlLabel } from "../utils/buttonState";
 import { canShareLink } from "../utils/device";
 import { domCache } from "../utils/domCache";
@@ -14,6 +15,7 @@ import {
   encodeStateToUrl,
   SHARE_INTRO_PARAM,
   SHARE_TOKEN_PARAM,
+  withCommas,
 } from "../state/urlState";
 import {
   EXPORT_BUSY_MESSAGE,
@@ -60,7 +62,7 @@ function shareable(href: string): string {
   const url = new URL(href);
   url.searchParams.delete("debug");
   url.hash = "";
-  return url.href;
+  return withCommas(url.href);
 }
 
 export class UIToggles {
@@ -130,7 +132,21 @@ export class UIToggles {
   }
 
   toggleAviation(): void {
-    if (this.app.map) this.app.aviationVisible = !this.app.aviationVisible;
+    const app = this.app;
+    if (!app.map) return;
+    app.aviationVisible = !app.aviationVisible;
+    // At the start view the switch changed nothing on the map, and nothing
+    // said why. The phone's row says it itself, and a toast would cover it.
+    const hint = app.aviationVisible && this.aviationHint();
+    if (hint && !app.mobileBar?.sheetOpen()) showToast(hint);
+  }
+
+  /** Why the aviation charts do not draw at the map's zoom; null if they do */
+  aviationHint(): string | null {
+    const app = this.app;
+    if (!app.map || app.aviationInView) return null;
+    const way = app.map.getZoom() < AVIATION_BAND[0] ? "in" : "out";
+    return `The charts show once zoomed ${way}`;
   }
 
   toggleSatellite(): void {
@@ -230,7 +246,8 @@ export class UIToggles {
       // takes one only in the moment of the press, which a fetch would
       // outlast in Safari; the share sheet takes the long link.
       const page = `${location.origin}${location.pathname}`;
-      const long = shareable(shared ? `${page}?${query}` : location.href);
+      // Not the address, which has no room for a large selection
+      const long = shareable(`${page}?${query}`);
       const linkOf = (token: string | null | undefined): string =>
         token ? `${page}?${SHARE_TOKEN_PARAM}=${token}` : long;
       const extras = loadedExtras();

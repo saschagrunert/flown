@@ -71,6 +71,8 @@ const SHOWN_KEYS: readonly (keyof StoreState)[] = [
   "replayActive",
   "terrainActive",
   "reliefLevel",
+  "wrappedVisible",
+  "tourView",
 ];
 
 /**

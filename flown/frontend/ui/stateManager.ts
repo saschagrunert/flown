@@ -11,13 +11,17 @@ import {
 } from "../state/toggles";
 import type { MapCenter, SavedState } from "../types";
 import { followedUnreadLink } from "../state/shareToken";
+import { siteData } from "../state/siteData";
 import {
   isPathId,
   isSupportedSchemaVersion,
   STATE_SCHEMA_VERSION,
   encodeStateToUrl,
+  entryState,
   isSectionLine,
+  MAX_QUERY_LENGTH,
   parseUrlParams,
+  type EntryState,
 } from "../state/urlState";
 import { toMapBearing, toMapCenter, toMapPitch } from "../utils/geometry";
 import { mapZoomToState } from "../utils/mapHelpers";
@@ -133,9 +137,33 @@ export class StateManager {
    * takeShareIntro) and still shares them: the sender's flights in share
    * mode, which the visitor's next visit without a link opened on as if
    * they were theirs. Nothing is saved for that visit until share mode
-   * ends; the link in the address bar follows the state as ever.
+   * ends; the link in the address bar follows the state as ever. Kept in
+   * the history's entry (updateUrl): the intro's mark is off the link by
+   * the time the page is reloaded, or a phone brings back a tab it dropped,
+   * and the sender's flights would be saved as the visitor's then.
    */
-  visiting = false;
+  visiting = entryState().visiting === true;
+  /**
+   * Whether the page opened on the defaults in place of a shared link that
+   * could not be read, and the visitor has changed nothing since: the view
+   * they saved must not go for defaults they never asked for. Kept in the
+   * history's entry as well, as a reload finds those in the address bar.
+   */
+  unread = followedUnreadLink() || entryState().unread === true;
+  /**
+   * Whether the state of the page came from its address (loadState). A
+   * link may leave its view out, and then opens on its flights
+   * (followLinkedFlights); the state of the last visit leaves it out where
+   * the visitor was on the start view (forNextVisit), and opens there.
+   */
+  linked = false;
+  /**
+   * Whether the flights of such a link are still to be brought into view,
+   * once they have loaded. The start view the map is on meanwhile is
+   * nobody's: neither the address nor Copy link names it, or a reload would
+   * take it for the view of the link.
+   */
+  unframed = false;
 
   constructor(app: MapApp) {
     this.app = app;
@@ -153,6 +181,10 @@ export class StateManager {
     for (const key of PERSISTED_KEYS) {
       app.store.subscribe(key, () => {
         this.changed.add(key);
+        // The first load sets keys of its own accord
+        if (!app.isInitializing) this.unread = false;
+        // A year picked since is a choice, and so are all years after it
+        if (app.selectedYear !== "all") app.yearStandsIn = false;
         this.scheduleSave();
       });
     }
@@ -214,8 +246,10 @@ export class StateManager {
       this.app.replayManager?.userMapView() ?? {
         center: this.app.map.getCenter(),
         zoom: this.app.map.getZoom(),
-        bearing: this.app.map.getBearing(),
-        // Not the tilt the replay of every flight gave the map for a while
+        // Not the turn nor the tilt the replay of every flight gave the map
+        // for a while
+        bearing:
+          this.app.replayState.bearingBefore ?? this.app.map.getBearing(),
         pitch: this.app.replayState.pitchBefore ?? this.app.map.getPitch(),
       };
     // Panning across the antimeridian takes the longitude past 180. The
@@ -244,9 +278,20 @@ export class StateManager {
           ? this.panelVisible(toggle.key)
           : (kept[toggle.key] ?? this.app[toggle.key]);
     }
+    if (this.unframed) {
+      delete state.center;
+      delete state.zoom;
+    }
+    // Before the list of years is in, "all" only holds the newest one's
+    // place in the store: the dropdown names that one, which a state
+    // without a year opens on
+    if (!this.app.defaultYear && !this.app.restoredYearFromState) {
+      delete state.selectedYear;
+    }
     try {
-      if (!(this.visiting &&= this.app.isolateSelection)) {
-        localStorage.setItem(storageKey(), JSON.stringify(state));
+      if (!(this.visiting &&= this.app.isolateSelection) && !this.unread) {
+        const next = this.forNextVisit(state, this.app.isStartView(view));
+        localStorage.setItem(storageKey(), JSON.stringify(next));
       }
     } catch (_e) {
       // Silently fail if localStorage is not available
@@ -259,6 +304,36 @@ export class StateManager {
     // address is the page's alone, whatever it started with.
     this.updateUrl(localMode ? {} : state);
     return state;
+  }
+
+  /**
+   * What of `state` the next visit opens on. The year and the view a first
+   * visit has are left out, so the next one has its own: saved as the page
+   * opened, they held a visitor who had pressed nothing on last year once
+   * the site had flights of a new one. A selection and an aircraft are of
+   * the year they were picked in, and keep it. The link always names both,
+   * as it is to show what it was copied from.
+   */
+  private forNextVisit(state: SavedState, startView: boolean): SavedState {
+    const { defaultYear, yearStandsIn } = this.app;
+    const next = { ...state };
+    if (
+      (yearStandsIn ||
+        // Without the list, all years are no site's newest
+        ((siteData.metadata || defaultYear !== "all") &&
+          state.selectedYear === defaultYear)) &&
+      state.selectedAircraft === "all" &&
+      !state.selectedPathIds?.length
+    ) {
+      delete next.selectedYear;
+    }
+    if (startView) {
+      delete next.center;
+      delete next.zoom;
+      delete next.bearing;
+      delete next.pitch;
+    }
+    return next;
   }
 
   loadMapState(): SavedState | null {
@@ -284,12 +359,26 @@ export class StateManager {
    * @param state - Current state object
    */
   updateUrl(state: SavedState): void {
-    const urlParams = encodeStateToUrl(state);
+    let urlParams = encodeStateToUrl(state);
+    const long = urlParams.length > MAX_QUERY_LENGTH;
+    if (long) {
+      urlParams = encodeStateToUrl({
+        ...state,
+        selectedPathIds: [],
+        isolateSelection: false,
+      });
+    }
     const newUrl = urlParams ? "?" + urlParams : window.location.pathname;
+    // Of this visit, for the reload of it (see EntryState)
+    const { visiting, unread } = this;
+    const entry: EntryState | null =
+      visiting || unread || long
+        ? { visiting, unread, state: long ? state : undefined }
+        : null;
 
     // Use replaceState to avoid adding to browser history on every change
     try {
-      history.replaceState(null, "", newUrl);
+      history.replaceState(entry, "", newUrl);
     } catch (_e) {
       // Silently fail if history API is not available
     }
@@ -309,8 +398,10 @@ export class StateManager {
         ...urlState,
         // parseUrlParams only returns path ids that carried a current sv
         schemaVersion: STATE_SCHEMA_VERSION,
+        ...entryState().state,
       });
       if (Object.keys(validated).length > 0) {
+        this.linked = true;
         return validated;
       }
     }

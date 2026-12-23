@@ -32,6 +32,12 @@ SPEED_WINDOW_SECONDS = 120  # 2 minute rolling average window for speed calculat
 # (a clock at its default date, a GPS week rollover of almost 20 years). The
 # parser drops such a stamp, and the obfuscator moves it on its own.
 MAX_TIMESTAMP_DISTANCE_SECONDS = 7 * 24 * 3600
+# A logger that knows the date before the time writes 00:00:00 until its clock
+# is set. Such a start of a track is told by the gap after it: longer than
+# this, and than this many of the usual intervals of the track. What follows
+# would carry the time of day of the flight, counted from that midnight.
+STALE_MIDNIGHT_GAP_SECONDS = 10 * 60
+STALE_MIDNIGHT_GAP_INTERVALS = 20
 
 # === Altitude Gain ===
 # A climb counts toward the altitude gain of a path only once the altitude has
@@ -58,6 +64,11 @@ AIRPORT_GRID_SIZE_DEGREES = (
 # === Path Sampling ===
 PATH_SAMPLE_MAX_SIZE = 50  # Maximum sample size for path analysis
 PATH_SAMPLE_MIN_SIZE = 5  # Minimum sample size for path analysis
+
+# How far from the coordinates of its airport a flight may start or end: the
+# ends of the flights in data/ lie within 1.3 km of them. Further out, the
+# recording was cut short or the name is wrong
+AIRPORT_MAX_FLOWN_KM = 10.0
 
 # === Mid-Flight Detection ===
 # Heights are above the field elevation when the airport database knows it

@@ -8,6 +8,7 @@ import {
   loadInitialData,
   NEED_DATA_CONTROL_IDS,
   resolveYearSelection,
+  YEARS_FAILED_MESSAGE,
 } from "../../../../flown/frontend/appInitializer";
 import {
   FilterManager,
@@ -26,6 +27,7 @@ import {
   syncControlsWithStore,
   type MockApp,
 } from "../../testHelpers";
+import { featurePart } from "../../../../flown/frontend/ui/lazyBundles";
 import { Marker as MockMarker } from "../../../mocks/maplibre-gl";
 import {
   NEED_DATA,
@@ -95,14 +97,18 @@ describe("the controls that need flights", () => {
 
 describe("appInitializer", () => {
   let app: MockApp;
+  /** Ends the app of a test, which would go on listening to the window */
+  let lifetime: AbortController;
 
   beforeEach(() => {
     vi.clearAllMocks();
     setupDOM();
-    app = createMockApp({ isInitializing: true });
+    lifetime = new AbortController();
+    app = createMockApp({ isInitializing: true, signal: lifetime.signal });
   });
 
   afterEach(() => {
+    lifetime.abort();
     document.body.innerHTML = "";
     document.body.className = "";
   });
@@ -537,6 +543,8 @@ describe("appInitializer", () => {
     );
 
     beforeEach(() => {
+      // Not known before the first load, as in the app
+      app.defaultYear = "";
       app.dataManager.loadAirports.mockResolvedValue(airports);
       app.dataManager.loadMetadata.mockResolvedValue(metadata);
       app.dataManager.loadData.mockResolvedValue(data);
@@ -600,7 +608,9 @@ describe("appInitializer", () => {
       await loadInitialData(asMapApp(app));
 
       // The loading indicator's region went quiet after a load (regression)
-      expect(toastMock.announceStatus).toHaveBeenCalledWith("Showing 2025");
+      expect(toastMock.announceStatus).toHaveBeenCalledWith(
+        "Showing 2025: 1 flight",
+      );
     });
 
     it("settles the speed range before the dataset draws the layers", async () => {
@@ -754,20 +764,220 @@ describe("appInitializer", () => {
       expect(document.body.classList.contains("no-data")).toBe(false);
     });
 
-    it("shows the year the page ships with as all years without a list of years", async () => {
-      // The template names the latest year from the first paint
-      yearSelect().add(new Option("2025", "2025", true, true));
+    /** The Retry of the toast that says an index file is missing */
+    const retryOfToast = (failed: string): (() => unknown) => {
+      const calls = toastMock.showToast.mock.calls as [
+        string,
+        string,
+        { run: () => unknown },
+      ][];
+      const call = calls.filter(([message]) => message === failed).pop();
+      if (!call) throw new Error("No toast said: " + failed);
+      expect(call[1]).toBe("error");
+      return call[2].run;
+    };
+
+    describe("without the list of years", () => {
+      beforeEach(() => {
+        // The template names the latest year from the first paint
+        yearSelect().add(new Option("2025", "2025", true, true));
+        app.dataManager.loadMetadata.mockResolvedValue(null);
+      });
+
+      it("shows the year the page ships with, which has loaded (regression)", async () => {
+        // It went to all years, which cannot load without the list, and the
+        // map stayed empty over a year that had long loaded
+        await loadInitialData(asMapApp(app));
+
+        expect(app.dataManager.loadData).toHaveBeenCalledExactlyOnceWith(
+          ...loadedFirst("2025"),
+        );
+        expect(app.currentData).toBe(data);
+        expect(yearSelect().value).toBe("2025");
+        expect(app.selectedYear).toBe("2025");
+        // Where Reset view goes, and what is no choice of the visitor's
+        expect(app.defaultYear).toBe("2025");
+        expect(app.yearStandsIn).toBe(false);
+      });
+
+      it("shows the year of a link or the last visit", async () => {
+        yearSelect().add(new Option("2024", "2024", true, true));
+        app.selectedYear = "2024";
+        app.restoredYearFromState = true;
+
+        await loadInitialData(asMapApp(app));
+
+        expect(app.dataManager.loadData).toHaveBeenCalledExactlyOnceWith(
+          ...loadedFirst("2024"),
+        );
+        expect(app.selectedYear).toBe("2024");
+        expect(app.defaultYear).toBe("2025");
+      });
+
+      it("shows all years of the flights a visitor dropped", async () => {
+        // The year the page ships with is one of the site's
+        app.config.dataSource = {};
+
+        await loadInitialData(asMapApp(app));
+
+        expect(app.dataManager.loadData).toHaveBeenCalledExactlyOnceWith(
+          ...loadedFirst("all"),
+        );
+        expect(yearSelect().value).toBe("all");
+        expect(app.yearStandsIn).toBe(true);
+      });
+
+      it("asks for the list again, and takes it in over the flights", async () => {
+        // A single failure left the page without years, speeds and model
+        // names for the rest of the session
+        let answer!: (late: Metadata) => void;
+        app.dataManager.loadMetadata
+          .mockResolvedValueOnce(null)
+          .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+        app.dataManager.loadData.mockResolvedValue(
+          createDataset(
+            [{ id: 1, year: 2025, aircraft_registration: "D-ABCD" }],
+            Array.from({ length: 101 }, (_, i) =>
+              createSegment({ path_id: 1, groundspeed_knots: 40 + i }),
+            ),
+          ),
+        );
+        app.airspeedVisible = true;
+
+        await loadInitialData(asMapApp(app));
+
+        expect(app.currentData).not.toBeNull();
+        expect(app.airspeedVisible).toBe(false);
+        app.statsManager.refresh.mockClear();
+        app.wrappedManager.refresh.mockClear();
+        answer(metadata);
+        await vi.waitFor(() => expect(app.hasTimingData).toBe(true));
+
+        expect([...yearSelect().options].map(({ value }) => value)).toEqual([
+          "all",
+          "2024",
+          "2025",
+        ]);
+        expect(yearSelect().value).toBe("2025");
+        expect(app.aircraftModels).toBe(metadata.aircraft_models);
+        // The scale of the flights on the map, and the layer that was held
+        expect(app.airspeedRange).toMatchObject({ min: 45, max: 135 });
+        expect(app.airspeedVisible).toBe(true);
+        expect(app.statsManager.refresh).toHaveBeenCalled();
+        expect(app.wrappedManager.refresh).toHaveBeenCalled();
+        // Nobody had to be told
+        expect(toastMock.showToast).not.toHaveBeenCalled();
+      });
+
+      it("says so over the flights when it fails again, with a Retry", async () => {
+        await loadInitialData(asMapApp(app));
+        await vi.waitFor(() =>
+          expect(retryOfToast(YEARS_FAILED_MESSAGE)).toBeTypeOf("function"),
+        );
+        expect(app.dataManager.loadMetadata).toHaveBeenCalledTimes(2);
+        app.dataManager.loadMetadata.mockResolvedValue(metadata);
+
+        retryOfToast(YEARS_FAILED_MESSAGE)();
+
+        await vi.waitFor(() => expect(yearSelect().options).toHaveLength(3));
+        expect(toastMock.dismissToast).toHaveBeenCalledWith(
+          YEARS_FAILED_MESSAGE,
+        );
+      });
+
+      it("asks for the list on the Retry of a year that failed as well", async () => {
+        // A year of an old link, which the site may not have
+        yearSelect().add(new Option("2019", "2019", true, true));
+        app.selectedYear = "2019";
+        app.restoredYearFromState = true;
+        app.dataManager.loadData.mockResolvedValue(null);
+        await loadInitialData(asMapApp(app));
+        await vi.waitFor(() =>
+          expect(app.dataManager.loadMetadata).toHaveBeenCalledTimes(2),
+        );
+        app.dataManager.loadMetadata.mockResolvedValue(metadata);
+        app.dataManager.loadData.mockResolvedValue(data);
+
+        document.getElementById("map-empty-retry")!.click();
+
+        await vi.waitFor(() => expect(app.currentData).toBe(data));
+        expect(app.dataManager.loadData).toHaveBeenLastCalledWith(
+          ...loadedFirst("2025"),
+        );
+        expect(app.selectedYear).toBe("2025");
+      });
+    });
+
+    it("keeps what it does not wait for off the loading indicator", async () => {
+      // It stood over flights that were drawn, and said they were loading
+      app.dataManager.loadMetadata.mockResolvedValueOnce(null);
+      await loadInitialData(asMapApp(app));
+
+      expect(app.dataManager.loadAirports.mock.calls).toEqual([[true]]);
+      // The first try holds the flights back, the second comes after them
+      expect(app.dataManager.loadMetadata.mock.calls).toEqual([
+        [false],
+        [true],
+      ]);
+    });
+
+    it("puts the list of years a Retry waits for on the indicator", async () => {
+      let answer!: (late: Metadata) => void;
+      app.dataManager.loadMetadata
+        .mockResolvedValueOnce(null)
+        .mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      app.dataManager.loadAirports.mockResolvedValue(null);
+      app.dataManager.loadData.mockResolvedValueOnce(null);
+      await loadInitialData(asMapApp(app));
+      expect(app.dataManager.loadMetadata).toHaveBeenLastCalledWith(true);
+
+      // The second try is still under way: the panel goes, and nothing on
+      // the map would say that it loads
+      document.getElementById("map-empty-retry")!.click();
+      expect(app.dataManager.loadMetadata).toHaveBeenLastCalledWith(false);
+      expect(app.dataManager.loadMetadata).toHaveBeenCalledTimes(3);
+      // The flights wait for no airports then either
+      expect(app.dataManager.loadAirports.mock.calls).toEqual([[true], [true]]);
+
+      answer(metadata);
+      await vi.waitFor(() => expect(app.currentData).toBe(data));
+      expect(yearSelect().options).toHaveLength(3);
+    });
+
+    it("does not keep the flights waiting for the airports (regression)", async () => {
+      // One stalled request for a small file kept flights that had long
+      // loaded off the map
+      let answer!: (list: Airport[]) => void;
+      app.dataManager.loadAirports.mockReturnValueOnce(
+        new Promise((resolve) => (answer = resolve)),
+      );
+
+      await loadInitialData(asMapApp(app));
+
+      expect(app.currentData).toBe(data);
+      // It is still on its way, so nothing says that it failed
+      expect(toastMock.showToast).not.toHaveBeenCalled();
+      app.airportManager.updateAirportPopups.mockClear();
+      app.statsManager.refresh.mockClear();
+      const refresh = vi.fn();
+      featurePart(asMapApp(app), "flightProfile", () => ({ refresh }));
+      answer(airports);
+      await vi.waitFor(() =>
+        expect(Object.keys(app.airportMarkers)).toHaveLength(2),
+      );
+      expect(app.airportManager.updateAirportPopups).toHaveBeenCalled();
+      expect(app.statsManager.refresh).toHaveBeenCalled();
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+
+    it("keeps all years the last visit had as its choice without the metadata", async () => {
+      app.restoredYearFromState = true;
       app.dataManager.loadMetadata.mockResolvedValue(null);
 
       await loadInitialData(asMapApp(app));
 
-      // The map loads all of them, and the dropdown said 2025
-      expect(app.dataManager.loadData).toHaveBeenCalledWith(
-        ...loadedFirst("all"),
-      );
-      expect(yearSelect().value).toBe("all");
-      // A first visit asked for no year, so nothing is taken back
-      expect(toastMock.showToast).not.toHaveBeenCalled();
+      expect(app.selectedYear).toBe("all");
+      expect(app.yearStandsIn).toBe(false);
     });
 
     it("handles null metadata and data", async () => {
@@ -867,27 +1077,12 @@ describe("appInitializer", () => {
     });
 
     describe("when the airports fail to load", () => {
-      /** The Retry of the toast that says so */
-      const retryOfToast = (): (() => unknown) => {
-        const calls = toastMock.showToast.mock.calls as [
-          string,
-          string,
-          { run: () => unknown },
-        ][];
-        const call = calls
-          .filter(([message]) => message === AIRPORTS_FAILED_MESSAGE)
-          .pop();
-        if (!call) throw new Error("No toast said the airports failed");
-        expect(call[1]).toBe("error");
-        return call[2].run;
-      };
-
       it("says so with a Retry that puts them on the map", async () => {
         // They were missing without a word, and never asked for again
         app.dataManager.loadAirports.mockResolvedValueOnce(null);
         await loadInitialData(asMapApp(app));
         expect(Object.keys(app.airportMarkers)).toHaveLength(0);
-        const retry = retryOfToast();
+        const retry = retryOfToast(AIRPORTS_FAILED_MESSAGE);
         app.airportManager.updateAirportPopups.mockClear();
         app.airportManager.updateAirportMarkerSizes.mockClear();
 
@@ -914,7 +1109,7 @@ describe("appInitializer", () => {
         // a second set of markers on the map
         app.dataManager.loadAirports.mockResolvedValueOnce(null);
         await loadInitialData(asMapApp(app));
-        const retry = retryOfToast();
+        const retry = retryOfToast(AIRPORTS_FAILED_MESSAGE);
         let resolve!: (list: Airport[]) => void;
         app.dataManager.loadAirports.mockReturnValueOnce(
           new Promise<Airport[]>((r) => (resolve = r)),
@@ -948,7 +1143,7 @@ describe("appInitializer", () => {
         await filterManager.filterByYear();
 
         expect(app.currentData).toBe(data);
-        expect(retryOfToast()).toBeTypeOf("function");
+        expect(retryOfToast(AIRPORTS_FAILED_MESSAGE)).toBeTypeOf("function");
         // Once per failure, not at every load
         toastMock.showToast.mockClear();
         app.dataManager.loadData.mockResolvedValue(
@@ -966,12 +1161,14 @@ describe("appInitializer", () => {
       it("says so again when the Retry fails as well", async () => {
         app.dataManager.loadAirports.mockResolvedValue(null);
         await loadInitialData(asMapApp(app));
-        const retry = retryOfToast();
+        const retry = retryOfToast(AIRPORTS_FAILED_MESSAGE);
         toastMock.showToast.mockClear();
 
         retry();
 
-        await vi.waitFor(() => expect(retryOfToast()).toBeTypeOf("function"));
+        await vi.waitFor(() =>
+          expect(retryOfToast(AIRPORTS_FAILED_MESSAGE)).toBeTypeOf("function"),
+        );
         expect(app.dataManager.loadAirports).toHaveBeenCalledTimes(2);
         expect(Object.keys(app.airportMarkers)).toHaveLength(0);
       });
@@ -1231,6 +1428,46 @@ describe("appInitializer", () => {
         expect(app.currentData).toBe(data);
       });
 
+      it("loads them as the browser comes back online", async () => {
+        // The base map came back by itself, and the note stayed on the map
+        await loadInitialData(asMapApp(app));
+        app.dataManager.loadData.mockResolvedValue(data);
+
+        window.dispatchEvent(new Event("online"));
+
+        await vi.waitFor(() => expect(app.currentData).toBe(data));
+        expect(app.dataManager.loadData).toHaveBeenCalledTimes(2);
+        // Flights that are there are left alone
+        window.dispatchEvent(new Event("online"));
+        await Promise.resolve();
+        expect(app.dataManager.loadData).toHaveBeenCalledTimes(2);
+      });
+
+      it("asks for nothing back online that a reload has to bring", async () => {
+        document.getElementById("map-empty-retry")!.innerHTML = "<span></span>";
+        app.dataManager.loadData.mockImplementation(() => {
+          app.dataManager.failureNote!("Out of date", toastMock.RELOAD_ACTION);
+          return Promise.resolve(null);
+        });
+        await loadInitialData(asMapApp(app));
+
+        window.dispatchEvent(new Event("online"));
+        await Promise.resolve();
+
+        expect(app.dataManager.loadData).toHaveBeenCalledTimes(1);
+      });
+
+      it("leaves a year that loads already alone back online", async () => {
+        await loadInitialData(asMapApp(app));
+        app.dataManager.loadData.mockReturnValue(new Promise(() => {}));
+        void filterManager.filterByYear("2024");
+
+        window.dispatchEvent(new Event("online"));
+        await Promise.resolve();
+
+        expect(app.dataManager.loadData).toHaveBeenCalledTimes(2);
+      });
+
       it("leaves airports that are there alone on a Retry", async () => {
         await loadInitialData(asMapApp(app));
 
@@ -1258,9 +1495,8 @@ describe("appInitializer", () => {
     it("takes in the list of years that a load of all years brings after all", async () => {
       // metadata.json failed once; the load of all years asks for it again
       // (DataLoader.loadAllYears), and the page went on without years,
-      // speeds and model names, with the toast saying they were missing
-      app.selectedYear = "2025";
-      yearSelect().add(new Option("2025", "2025", true, true));
+      // speeds and model names. All years of a site without a year, or a
+      // visitor's own flights
       app.dataManager.loadMetadata.mockResolvedValue(null);
       const atPublish: unknown[] = [];
       app.store.subscribe("currentData", () =>
@@ -1286,9 +1522,8 @@ describe("appInitializer", () => {
       expect(app.aircraftModels).toBe(metadata.aircraft_models);
       const btn = document.getElementById("airspeed-btn") as HTMLButtonElement;
       expect(btn.getAttribute("aria-disabled")).toBe("false");
-      expect(toastMock.dismissToast).toHaveBeenCalledWith(
-        "The list of years is unavailable, showing all years",
-      );
+      // Nobody asked for all years, so they are not saved as a choice
+      expect(app.yearStandsIn).toBe(true);
       // Reset view goes to the newest year, as on a first visit with the
       // list; it stayed at all years
       expect(app.defaultYear).toBe("2025");

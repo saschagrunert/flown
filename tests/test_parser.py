@@ -7,8 +7,10 @@ from pathlib import Path
 
 import pytest
 
+from flown import parser_common
 from flown.exceptions import KMLParseError
 from flown.helpers import parse_timestamp_epoch
+from flown.obfuscate import obfuscate_kml_content
 from flown.parser import _parse_kml_tree, parse_size
 from flown.parser_cache import get_cache_key
 from flown.types import TrackPoint
@@ -949,6 +951,33 @@ class TestTimeSpanPlacemark:
 
         assert len(paths) == (1 if joined else 2)
 
+    def test_a_track_that_paused_at_the_holding_point_is_one_flight(self, tmp_path):
+        """The logger stopped as the aircraft stood, and went on as it moved."""
+
+        def placemark(whens, coords):
+            return (
+                "<Placemark><name>D-EAGJ</name><gx:Track>"
+                + "".join(f"<when>2025-06-15T{when}</when>" for when in whens)
+                + "".join(f"<gx:coord>{coord}</gx:coord>" for coord in coords)
+                + "</gx:Track></Placemark>"
+            )
+
+        taxi = placemark(
+            ["10:00:00Z", "10:02:00Z", "10:02:05Z", "10:02:10Z"],
+            ["8.0 48.5 300", "8.01 48.5 300", "8.01 48.5 300", "8.01 48.5 300"],
+        )
+        flight = placemark(
+            ["10:03:40Z", "10:04:00Z", "10:10:00Z", "10:20:00Z"],
+            ["8.0101 48.5 300", "8.02 48.5 300", "8.2 48.55 1500", "8.4 48.6 300"],
+        )
+        kml = f"{KML_HEADER}<Document>{taxi}{flight}</Document></kml>"
+
+        _, paths, metadata = parse_kml_coordinates(_write(tmp_path, "h.kml", kml))
+
+        assert [len(path) for path in paths] == [8]
+        assert metadata[0]["timestamp"] == "2025-06-15T10:00:00Z"
+        assert metadata[0]["end_timestamp"] == "2025-06-15T10:20:00Z"
+
     def test_a_return_flight_under_one_timespan_stays_apart(self, tmp_path):
         """Out and back in a document of one TimeSpan: two routes, two flights."""
         span = (
@@ -1122,6 +1151,35 @@ class TestGeometryTypes:
         assert "altitudeMode clampToSeaFloor ignored" in capsys.readouterr().err
 
 
+class TestPastTheDateLine:
+    """Longitudes outside KML's -180 to 180, which some tools write."""
+
+    def test_a_track_across_the_date_line_keeps_all_its_fixes(self, tmp_path):
+        coords = [(179.5 + i / 32, 300 + i) for i in range(32)]
+        fixes = "".join(
+            f"<when>2025-06-15T10:{i:02d}:00Z</when>"
+            f"<gx:coord>{lon} -17.5 {alt}</gx:coord>"
+            for i, (lon, alt) in enumerate(coords)
+        )
+        kml = (
+            f"{KML_HEADER}<Document><Placemark><name>A</name><gx:Track>{fixes}"
+            "</gx:Track></Placemark></Document></kml>"
+        )
+        _, paths, metadata = parse_kml_coordinates(_write(tmp_path, "d.kml", kml))
+
+        assert [len(path) for path in paths] == [32]
+        assert paths[0][16].lon == 180.0
+        assert [paths[0][0].lon, paths[0][-1].lon] == [179.5, -179.53125]
+        assert metadata[0]["end_timestamp"] == "2025-06-15T10:31:00Z"
+
+    def test_a_line_in_degrees_from_0_to_360(self, tmp_path):
+        kml = LINESTRING_KML.replace(
+            "8.5,50.0,300 9.0,51.0,400", "350.0,50.0,300 350.5,50.5,400"
+        )
+        _, paths, _ = parse_kml_coordinates(_write(tmp_path, "turn.kml", kml))
+        assert [point.lon for point in paths[0]] == [-10.0, -9.5]
+
+
 class TestInheritedTime:
     def test_a_time_span_with_only_an_end_keeps_its_year(self, tmp_path):
         """The Folder's time took the place of the placemark's own end."""
@@ -1147,6 +1205,39 @@ class TestInheritedTime:
         _, paths, metadata = parse_kml_coordinates(_write(tmp_path, "f.kml", kml))
         assert len(paths) == 1
         assert metadata[0]["year"] == 2024
+
+    def test_each_container_is_searched_once(self, tmp_path, monkeypatch):
+        """Once per placemark took seconds for a file of many waypoints."""
+        searched = []
+        original = parser_common._container_time
+
+        def counted(container):
+            searched.append(container)
+            return original(container)
+
+        monkeypatch.setattr(parser_common, "_container_time", counted)
+        points = "".join(
+            f"<Placemark><Point><coordinates>8.{i},50.0,300</coordinates></Point>"
+            "</Placemark>"
+            for i in range(20)
+        )
+        tracks = "".join(
+            f"<Placemark><name>{i}</name><gx:Track><gx:coord>8.{i} 50.0 300"
+            "</gx:coord></gx:Track></Placemark>"
+            for i in range(20)
+        )
+        line = _line_string("8.0,50.0,300 8.1,50.1,400")
+        kml = (
+            f"{KML_HEADER}<Document>"
+            "<TimeStamp><when>2025-06-15T10:00:00Z</when></TimeStamp>"
+            f"<Folder>{points}{tracks}<Placemark>{line}</Placemark></Folder>"
+            "</Document></kml>"
+        )
+        _, _, metadata = parse_kml_coordinates(_write(tmp_path, "many.kml", kml))
+
+        assert metadata[0]["timestamp"] == "2025-06-15T10:00:00Z"
+        # The Folder and the Document, for the tracks and for the rest
+        assert len(searched) == 4
 
 
 class TestLinesDatedByPoints:
@@ -1189,6 +1280,52 @@ class TestLinesDatedByPoints:
         kml = self._kml([("Log Start: 04 Feb 2025 10:35 Z", "", "8.0,48.5,300")])
         _, _, metadata = parse_kml_coordinates(_write(tmp_path, "sd.kml", kml))
         assert metadata[0]["year"] == 2025
+
+    @pytest.mark.parametrize(
+        "date",
+        [
+            "16 August 2026",
+            "16.08.2026",
+            "Aug 16, 2026",
+            "16 Sept 2026",
+            "16-Aug-2026",
+            "2026/08/16",
+        ],
+    )
+    def test_the_name_dates_a_line_that_nothing_else_does(self, tmp_path, date):
+        """Left out of the site before, for want of a year."""
+        kml = self._kml([]).replace("Route", f"EDDS - EDDP - {date}")
+        _, _, metadata = parse_kml_coordinates(_write(tmp_path, "n.kml", kml))
+        assert metadata[0]["year"] == 2026
+        assert metadata[0]["timestamp"] is None
+        assert "name_year" not in metadata[0]
+
+    @pytest.mark.parametrize("name", ["Plan 16.08.26", "Plan 20260816", "Plan 2026"])
+    def test_a_number_that_may_be_no_year_dates_nothing(self, tmp_path, name):
+        kml = self._kml([]).replace("Route", name)
+        _, _, metadata = parse_kml_coordinates(_write(tmp_path, "n.kml", kml))
+        assert metadata[0]["year"] is None
+
+    def test_timed_points_come_before_such_a_name(self, tmp_path):
+        time = "<TimeStamp><when>2025-06-15T10:00:00Z</when></TimeStamp>"
+        kml = self._kml([("1", time, "8.0,48.5,300")])
+        kml = kml.replace("Route", "Plan of 16.08.2026")
+        _, _, metadata = parse_kml_coordinates(_write(tmp_path, "n.kml", kml))
+        assert metadata[0]["year"] == 2025
+        assert "name_year" not in metadata[0]
+
+    def test_the_name_dates_a_track_without_times(self, tmp_path):
+        track = "".join(
+            f"<gx:coord>8.{i} 48.{i} {500 + i}</gx:coord>" for i in range(3)
+        )
+        kml = (
+            '<kml xmlns="http://www.opengis.net/kml/2.2" '
+            'xmlns:gx="http://www.google.com/kml/ext/2.2"><Placemark>'
+            f"<name>EDDS 16.08.2026</name><gx:Track>{track}</gx:Track>"
+            "</Placemark></kml>"
+        )
+        _, _, metadata = parse_kml_coordinates(_write(tmp_path, "t.kml", kml))
+        assert [meta["year"] for meta in metadata] == [2026]
 
     def test_points_of_two_years_date_nothing(self, tmp_path):
         kml = self._kml(
@@ -1406,6 +1543,44 @@ class TestDamagedDocuments:
         assert len(paths[0]) == 2
         assert "damaged" not in caplog.text
 
+    @pytest.mark.parametrize(
+        "declaration",
+        [
+            '<?xml version="1.0" encoding="utf-16"?>',
+            "<?xml version='1.0' encoding = 'UTF-16LE' standalone='yes'?>",
+            '\n<?xml version="1.0" encoding="utf-16"?>',
+        ],
+    )
+    def test_utf_8_that_says_it_is_utf_16_is_no_damage(
+        self, tmp_path, caplog, declaration
+    ):
+        """A document built as a string, which is UTF-16, and saved as UTF-8."""
+        kml = GX_TRACK_KML.replace('<?xml version="1.0" encoding="UTF-8"?>', "")
+        kml = declaration + kml.replace("<name>Track", "<name>Zürich")
+        with caplog.at_level(logging.WARNING, logger="flown"):
+            _, paths, metadata = parse_kml_coordinates(
+                _write(tmp_path, "label.kml", kml)
+            )
+        assert len(paths[0]) == 2
+        assert metadata[0]["airport_name"] == "Zürich"
+        assert "damaged" not in caplog.text
+
+        # The obfuscator reads every file as UTF-8 and leaves the label
+        obfuscated = obfuscate_kml_content(kml)
+        assert obfuscated is not None
+        assert "2025-03-15" not in obfuscated
+        _, paths, metadata = parse_kml_coordinates(
+            _write(tmp_path, "label.kml", obfuscated)
+        )
+        assert len(paths[0]) == 2
+        assert metadata[0]["timestamp"] == "2025-01-01T00:00:00Z"
+
+    def test_utf_16_is_read_as_it_is(self, tmp_path):
+        kml = GX_TRACK_KML.replace("UTF-8", "utf-16")
+        path = tmp_path / "wide.kml"
+        path.write_text(kml, encoding="utf-16")
+        assert len(parse_kml_coordinates(str(path))[1][0]) == 2
+
     def test_a_mended_file_that_is_cut_off_is_recovered(self, tmp_path, caplog):
         kml = "\n" + _track(100)
         cut = kml[: kml.index("<gx:coord>8.0060")]
@@ -1526,6 +1701,15 @@ def _kmz(path, members):
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, data in members.items():
             archive.writestr(name, data)
+    return str(path)
+
+
+def _kmz_of_a_newer_version(path):
+    """A KMZ whose directory asks for zip version 12.8 to extract its member."""
+    _kmz(path, {"doc.kml": KMZ_TRACK})
+    data = bytearray(path.read_bytes())
+    data[data.index(b"PK\x01\x02") + 6] = 128
+    path.write_bytes(bytes(data))
     return str(path)
 
 
@@ -1673,6 +1857,10 @@ class TestKmz:
         with pytest.raises(KMLParseError, match="uses a compression"):
             _parse_kml_tree(str(kmz))
 
+    def test_a_newer_zip_version_is_refused(self, tmp_path):
+        with pytest.raises(KMLParseError, match="uses a compression"):
+            _parse_kml_tree(_kmz_of_a_newer_version(tmp_path / "newer.kmz"))
+
     def test_a_damaged_member_is_refused(self, tmp_path):
         kmz = Path(_kmz(tmp_path / "damaged.kmz", {"doc.kml": KMZ_TRACK}))
         with zipfile.ZipFile(kmz) as archive:
@@ -1681,6 +1869,30 @@ class TestKmz:
         # Past the local header: a deflate block of the reserved type
         start = info.header_offset + 30 + len(info.filename) + len(info.extra)
         data[start : start + 3] = b"\xff\xff\xff"
+        kmz.write_bytes(bytes(data))
+
+        with pytest.raises(KMLParseError, match="Not a valid KMZ archive"):
+            _parse_kml_tree(str(kmz))
+
+    @pytest.mark.parametrize(
+        ("method", "offset"),
+        # Past the properties that come before the LZMA data, and the magic
+        # number of a Zstandard frame
+        [(zipfile.ZIP_LZMA, 9), (zipfile.ZIP_ZSTANDARD, 0)],
+        ids=["lzma", "zstandard"],
+    )
+    def test_a_damaged_member_of_another_compression_is_refused(
+        self, tmp_path, method, offset
+    ):
+        """Their errors are none of zipfile's: they passed for a bug here."""
+        kmz = tmp_path / "damaged.kmz"
+        with zipfile.ZipFile(kmz, "w", method) as archive:
+            archive.writestr("doc.kml", KMZ_TRACK)
+            info = archive.infolist()[0]
+        assert len(_parse_kml_tree(str(kmz))[0])
+        data = bytearray(kmz.read_bytes())
+        start = info.header_offset + 30 + len(info.filename) + len(info.extra)
+        data[start + offset] ^= 0xFF
         kmz.write_bytes(bytes(data))
 
         with pytest.raises(KMLParseError, match="Not a valid KMZ archive"):
@@ -1754,3 +1966,8 @@ class TestParseSize:
         else:
             _kmz(path, members)
         assert parse_size(str(path)) == path.stat().st_size
+
+    def test_a_newer_zip_version_counts_with_its_size(self, tmp_path):
+        """It ended the run with a traceback that named no file."""
+        path = tmp_path / "newer.kmz"
+        assert parse_size(_kmz_of_a_newer_version(path)) == path.stat().st_size

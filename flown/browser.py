@@ -200,6 +200,24 @@ DEGRADED: dict[str, tuple[str, str]] = {
         ),
     ),
 }
+# The warnings whose own words speak of a site that is published, which a
+# visitor would read as their files leaving the browser, by the line each is
+# logged with: what the page says instead, with the same arguments
+REWORDED: dict[str, str] = {
+    "Ignoring the registration %s in %s: it starts with no ICAO "
+    "nationality mark (D-EHYL, OE-AKI, N12345), and the site would publish it": (
+        "%s in %s starts with no ICAO nationality mark (D-EHYL, OE-AKI, "
+        "N12345), so the flight has no registration"
+    ),
+    "Ignoring the aircraft type %r in %s: it names a day, a week or an "
+    "hour, which the site would publish": (
+        "%r in %s names a day, a week or an hour, so the flight has no aircraft type"
+    ),
+    "Ignoring the aircraft type %r in %s: it is no type designator "
+    "(DA40, C172), and the site would publish it": (
+        "%r in %s is no aircraft type (DA40, C172), so the flight has none"
+    ),
+}
 # Warnings of the command line's that say nothing in the page: of the names
 # a site would publish, which nothing of a build in the browser is; the
 # downloads that failed, with their URLs, of a database the page then says
@@ -210,6 +228,16 @@ UNSAID = frozenset(
         (
             "Cannot check the published airport names for free text: the "
             "airport database is empty"
+        ),
+        (
+            "Publishing %d airport name(s) not from the airport database, as "
+            "the route names give them: %s. Rename a placemark whose route "
+            "names no airport (see doc/privacy.md)"
+        ),
+        (
+            "Publishing %d airport name(s) that may hold a date in a language "
+            "the date checks do not know: %s. Rename a placemark whose name "
+            "holds one (see doc/privacy.md)"
         ),
         "✗ Failed to download the %s: %s",
         "✗ Refusing the %s from %s: redirected off %s",
@@ -227,11 +255,11 @@ class _Relay(logging.Handler):
 
     A line of ``PHASES`` is reported as its step; a warning is kept, without
     the directory the files were written into, for the page to show once the
-    build is done (``warnings``), in the page's words where ``DEGRADED`` has
-    them, and what the build went without in ``degraded``. Up to
-    ``MAX_WARNINGS`` of them, and those of ``DEGRADED`` whenever they come
-    (the ground's is logged late, after the warnings of every file); the
-    others are counted, and the count said last. Errors are not: a build
+    build is done (``warnings``), in the page's words where ``DEGRADED`` or
+    ``REWORDED`` has them, and what the build went without in ``degraded``.
+    Up to ``MAX_WARNINGS`` of them, and those of ``DEGRADED`` whenever they
+    come (the ground's is logged late, after the warnings of every file);
+    the others are counted, and the count said last. Errors are not: a build
     that fails raises, and a file it skips is named with its reason (see
     ``build``).
     """
@@ -258,7 +286,11 @@ class _Relay(logging.Handler):
                 missing, said = DEGRADED.get(template, (None, None))
                 if missing:
                     self.degraded.add(missing)
-                message = said or record.getMessage().replace(self._prefix, "").strip()
+                if template in REWORDED:
+                    message = REWORDED[template] % (record.args or ())
+                else:
+                    message = said or record.getMessage()
+                message = message.replace(self._prefix, "").strip()
                 if message in self.warnings:
                     return
                 if said or len(self.warnings) < MAX_WARNINGS:

@@ -68,9 +68,15 @@ export class ReplayState {
    * The tilt of a map the replay of every flight tilted to show the
    * heights, which it lays the map back to as it closes and which the link
    * and the saved state keep meanwhile; null where it tilted none, or the
-   * user has taken the tilt over
+   * user has taken the tilt over, by hand or with the compass
    */
   pitchBefore: number | null = null;
+  /**
+   * The heading its orbit first turned the map from, for the same use; null
+   * where it turned none, or the user has turned the map since, by hand or
+   * with the compass (MapOrientation.resetNorth)
+   */
+  bearingBefore: number | null = null;
   /**
    * The tilt the replay of every flight lays the map back to as it closes,
    * or the 3D switch as it turns off (MapOrientation.layBack), until the map
@@ -78,6 +84,11 @@ export class ReplayState {
    * restingPitch)
    */
   layingBack: number | null = null;
+  /**
+   * The heading the replay of every flight turns the map back to from its
+   * orbit as it closes, for as long and for the same use (see userView)
+   */
+  turningBack: number | null = null;
   /**
    * The user's own view the camera flies back to, while it does: the one
    * the hotspot tour started from, or the one from before a chase, which
@@ -221,7 +232,8 @@ export interface ViewCamera {
  * The view of the map of `app` as the user left it, for what keeps it while
  * it shows another (Wrapped, the hotspot tour): the one the camera is
  * flying back to, while it does (returnToView), and not a camera half way
- * there; otherwise the map's, at the tilt it rests at (restingPitch).
+ * there; otherwise the map's, at the tilt it rests at (restingPitch) and
+ * the heading the replay of every flight is turning it back to.
  */
 export function userView(
   app: Pick<MapApp, "map" | "replayState">,
@@ -233,7 +245,7 @@ export function userView(
   return {
     center: { lat: center.lat, lng: center.lng },
     zoom: map.getZoom(),
-    bearing: map.getBearing(),
+    bearing: app.replayState.turningBack ?? map.getBearing(),
     pitch: restingPitch(app),
   };
 }

@@ -84,8 +84,14 @@ export function createReplayMockApp(): MockApp {
   // jsdom lays nothing out, so the map is given a size: the follow logic
   // measures the airplane against it
   const container = app.map!.getContainer();
-  Object.defineProperty(container, "clientWidth", { value: 800 });
-  Object.defineProperty(container, "clientHeight", { value: 600 });
+  Object.defineProperty(container, "clientWidth", {
+    value: 800,
+    configurable: true,
+  });
+  Object.defineProperty(container, "clientHeight", {
+    value: 600,
+    configurable: true,
+  });
   // The layer manager's and the data manager's part of showing a layer
   app.layerManager.syncModes.mockImplementation(() => {
     for (const mode of ["altitude", "airspeed"] as const) {
@@ -242,6 +248,16 @@ export function unmountReplayDom(): void {
     .querySelectorAll(".mobile-bar, .mobile-sheet, .sheet-scrim")
     .forEach((element) => element.remove());
   document.body.classList.remove("replay-active", "replay-tools");
+}
+
+/**
+ * The top of the replay panel, `top` pixels down a map 600 px high, from
+ * when it shows: a hidden element answers with zeros, as in a browser
+ */
+export function panelAt(top: number): void {
+  const panel = document.getElementById("replay-controls")!;
+  panel.getBoundingClientRect = () =>
+    ({ top: panel.style.display === "block" ? top : 0 }) as DOMRect;
 }
 
 export function createReplayManager(app: MockApp): ReplayManager {

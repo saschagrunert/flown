@@ -2800,6 +2800,7 @@ describe("ReplayRenderer", () => {
       expect(map.easeTo).toHaveBeenLastCalledWith({
         center: [8.51, 50.01],
         zoom: 11,
+        offset: [0, 0],
         duration: AUTO_ZOOM_DURATION_MS,
         animate: true,
       });

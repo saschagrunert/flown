@@ -134,14 +134,31 @@ class TestValidateAndNormalizeCoordinate:
         [
             (100.0, 8.5),
             (-100.0, 8.5),
-            (50.0, 200.0),
-            (50.0, -200.0),
+            (50.0, 360.5),
+            (50.0, -360.5),
+            # 0,0 written as a full turn is no fix either
+            (0.0, 360.0),
             (float("nan"), 8.5),
             (50.0, float("inf")),
         ],
     )
     def test_invalid_lat_lon_returns_none(self, lat, lon):
         assert validate_and_normalize_coordinate(lat, lon, 300, "test.kml") is None
+
+    @pytest.mark.parametrize(
+        ("lon", "expected"),
+        [
+            (180.0, 180.0),
+            (180.25, -179.75),
+            (351.5, -8.5),
+            (360.0, 0.0),
+            (-180.0, -180.0),
+            (-180.25, 179.75),
+        ],
+    )
+    def test_a_longitude_past_the_date_line_is_wrapped(self, lon, expected):
+        result = validate_and_normalize_coordinate(50.0, lon, 300, "test.kml")
+        assert result == (50.0, expected, 300)
 
 
 class TestParseCoordinatePoint:

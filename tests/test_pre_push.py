@@ -590,6 +590,78 @@ class TestRefNames:
         assert run_check(repo, lines) == 0
 
 
+def tag_of(repo: Path, name: str, message: str, target: str = "HEAD") -> str:
+    """The hook's input for pushing a new annotated tag."""
+    git(repo, "tag", "-a", "-m", message, name, target)
+    sha = git(repo, "rev-parse", name)
+    return f"refs/tags/{name} {sha} refs/tags/{name} {pre_push.ZERO_SHA}"
+
+
+class TestTags:
+    """The message of an annotated tag is published as a commit's is."""
+
+    def test_refuses_a_dated_message_with_flights(self, repo, capsys):
+        sha = commit(repo, {"data/2.kml": CLEAN_KML})
+        lines = [*push_of(sha), tag_of(repo, "trip1", "Flights 16 Aug 2026")]
+        assert run_check(repo, lines) == 1
+        err = capsys.readouterr().err
+        assert "tag trip1 message: 16 Aug 2026" in err
+        assert "Push refused" in err
+
+    def test_refuses_a_dated_message_of_a_tag_of_a_tag(self, repo, capsys):
+        commit(repo, {"data/2.kml": CLEAN_KML})
+        git(repo, "tag", "-a", "-m", "Sunday trip", "inner")
+        assert run_check(repo, [tag_of(repo, "outer", "Trip", "inner")]) == 1
+        assert "tag inner message: Sunday" in capsys.readouterr().err
+
+    def test_refuses_the_dated_name_of_a_tag_pushed_under_another(self, repo, capsys):
+        commit(repo, {"data/2.kml": CLEAN_KML})
+        line = tag_of(repo, "flights-2026-08-16", "Trip")
+        line = line.replace(" refs/tags/flights-2026-08-16 ", " refs/tags/trip ")
+        assert run_check(repo, [line]) == 1
+        assert "tag flights-2026-08-16 message: 2026-08-16" in capsys.readouterr().err
+
+    def test_passes_an_undated_message(self, repo):
+        """Neither when the tag was made nor its signature is a text of its own."""
+        commit(repo, {"data/2.kml": CLEAN_KML})
+        signature = "-----BEGIN PGP SIGNATURE-----\n\n16Aug2026\n-----END-----"
+        line = tag_of(repo, "trip1", f"Moved to 00:00:00 UTC\n\n{signature}")
+        assert run_check(repo, [line]) == 0
+
+    def test_passes_a_dated_message_without_flights(self, repo, capsys):
+        commit(repo, {"README.md": "x"})
+        assert run_check(repo, [tag_of(repo, "v1", "Release 16 Aug 2026")]) == 0
+        assert capsys.readouterr().err == ""
+
+    def test_warns_at_a_published_commit_with_a_flight(self, repo, capsys):
+        """The flights went first, and the date follows them."""
+        head = git(repo, "rev-parse", "HEAD")
+        lines = [
+            tag_of(repo, "trip1", "Flights 16 Aug 2026"),
+            f"refs/heads/x {head} refs/heads/flights-2026-08-17 {pre_push.ZERO_SHA}",
+        ]
+        assert run_check(repo, lines) == 0
+        err = capsys.readouterr().err
+        assert "tag trip1 message: 16 Aug 2026" in err
+        assert "ref refs/heads/flights-2026-08-17: 2026-08-17" in err
+        assert "warning" in err
+
+    def test_passes_at_a_published_commit_of_code(self, repo, capsys):
+        """The flights before it are those of every branch and release."""
+        head = commit(repo, {"README.md": "x"})
+        git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        lines = [
+            tag_of(repo, "v1", "Release 16 Aug 2026"),
+            f"refs/heads/x {head} refs/heads/fix-2026-10-06 {pre_push.ZERO_SHA}",
+        ]
+        assert run_check(repo, lines) == 0
+        assert capsys.readouterr().err == ""
+
+    def test_a_deleted_tag_dates_nothing(self, repo):
+        line = f"(delete) {pre_push.ZERO_SHA} refs/tags/trip1 {'a' * 40}"
+        assert pre_push.tag_messages(repo, line) == []
+
+
 class TestFlightEnds:
     def test_of_a_track_and_of_lines(self):
         content = (
@@ -742,6 +814,15 @@ class TestCheckFiles:
         assert "flights/2025/2.KML: " in err
         assert "3.kml" not in err
         assert "Commit refused" in err
+
+    def test_refuses_a_directory_named_after_the_day(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "data" / "2026-08-16").mkdir(parents=True)
+        (tmp_path / "data" / "2026-08-16" / "2.kml").write_text(CLEAN_KML)
+        assert pre_push.check_files(["data/2026-08-16/2.kml"]) == 1
+        assert "data/2026-08-16/: Directory name" in capsys.readouterr().err
 
     def test_warns_of_a_possible_date_and_passes(self, tmp_path, monkeypatch, capsys):
         """A day, a word and a year the patterns do not know refuses nothing."""

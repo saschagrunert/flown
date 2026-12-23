@@ -15,7 +15,8 @@ const numberFormats = new Map<number, Intl.NumberFormat>();
  * A measurement with grouped digits, so five- and six-figure values stay
  * readable ("264,400" rather than "264400"). Every surface that prints a
  * number goes through this, so the panel, the legends, the tooltips and the
- * replay readout all group the same way.
+ * replay readout all group the same way. What rounds to zero has no sign: a
+ * field at sea level read "-0 ft".
  *
  * @param value - The number to render
  * @param decimals - Fixed number of decimals (default: none)
@@ -30,7 +31,8 @@ export function formatNumber(value: number, decimals = 0): string {
     });
     numberFormats.set(decimals, format);
   }
-  return format.format(value);
+  const text = format.format(value);
+  return value > 0 || /[1-9]/.test(text) ? text : text.replace("-", "");
 }
 
 /**

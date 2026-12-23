@@ -10,6 +10,7 @@ import {
   returnToView,
   type ReplayAirplane,
   type ReplayState,
+  userView,
 } from "./replayState";
 import { AUTO_ZOOM_MIN, MAX_FRAME_S } from "../utils/constants";
 import {
@@ -26,7 +27,11 @@ import {
   heightAtZoomFt,
   type GroundedHeight,
 } from "../calculations/airplaneLift";
-import { liftExaggeration, ribbonWidthZoom } from "../calculations/lift";
+import {
+  liftExaggeration,
+  reliefLevel,
+  ribbonWidthZoom,
+} from "../calculations/lift";
 import { prefersReducedMotion } from "../utils/motion";
 import {
   DEGREES_TO_RADIANS,
@@ -35,6 +40,7 @@ import {
   turnOf,
 } from "../utils/geometry";
 import { ChaseCamera, dampStep, type SavedCamera } from "./chaseCamera";
+import { VisibleMap } from "./visibleMap";
 
 /** Minimum interval between map pans triggered by slider drags */
 export const SEEK_PAN_THROTTLE_MS = 250;
@@ -51,6 +57,9 @@ export const RECENTER_PAN_DURATION_MS = 500;
  * speeds up and slows down smoothly, and never overshoots.
  */
 const FOLLOW_TIME_S = 0.6;
+
+/** About the time the follow takes to bring the airplane out of the panel (s) */
+const UNCOVER_TIME_S = 0.1;
 
 /** How long after its last frame a follow counts as over (ms), see follow */
 const FOLLOW_STALE_MS = 1000;
@@ -118,12 +127,12 @@ export function liftRoomPx(pitch: number, fov: number, height: number): number {
   return down > 0 ? focal * Math.tan(down * DEGREES_TO_RADIANS) : 0;
 }
 
-/** Fraction of the viewport used as the "near edge" margin for auto-panning */
+/** Fraction of the visible map used as the "near edge" margin for auto-panning */
 const EDGE_MARGIN_FRACTION = 0.1;
 
 /**
  * The camera lets go of the airplane once it is this many pixels from the
- * middle of the map, and moves slower than this many pixels per second
+ * middle of the visible map, and moves slower than this many pixels per second
  */
 const SETTLED_PX = 1;
 
@@ -203,12 +212,16 @@ export function iconHeading(
 /** Where the airplane is on the screen, see airplaneOnScreen */
 interface AirplaneOnScreen {
   mapSize: { x: number; y: number };
+  /** How much of the map's height shows above the replay panel */
+  visible: number;
   /** Where the ground under the airplane is */
   ground: { x: number; y: number };
   /** Where the airplane is drawn */
   point: { x: number; y: number };
   behind: boolean;
+  /** Near an edge of the visible map, or under the panel */
   nearEdge: boolean;
+  /** Off the map itself: under the panel it is still on it */
   outside: boolean;
 }
 
@@ -338,7 +351,8 @@ class UserMapMovement {
     map.on("moveend", this.onMoveEnd);
   }
 
-  isActive(): boolean {
+  /** `turns` false leaves out a turn or a tilt no gesture is behind */
+  isActive(turns = true): boolean {
     // Should an end ever go missing, a map at rest is proof enough
     if (!this.map.isMoving()) this.moving = this.turning = false;
     // The wheel has neither a press nor, before the frame that follows its
@@ -346,7 +360,7 @@ class UserMapMovement {
     return (
       this.pressed ||
       this.moving ||
-      this.turning ||
+      (turns && this.turning) ||
       this.map.scrollZoom.isActive()
     );
   }
@@ -427,6 +441,9 @@ export class ReplayCamera {
   /** Whether the rest waits for the map to have its WebGL context back */
   private restAwaited = false;
 
+  /** The map above the replay panel, while a replay is open */
+  private visible: VisibleMap | null = null;
+
   /** Whether the camera is moving the map for a frame of `follow` */
   private framing = false;
 
@@ -444,10 +461,12 @@ export class ReplayCamera {
 
   /**
    * Whether the user's hand is on the map: a camera move of the replay's
-   * own would end their drag or pinch (see keepAirplaneInView)
+   * own would end their drag or pinch (see keepAirplaneInView). A turn that
+   * no gesture is behind counts as the compass's, unless the caller knows it
+   * for its own and says so with `turns` false.
    */
-  userMoving(): boolean {
-    return !!this.userMovement?.isActive();
+  userMoving(turns = true): boolean {
+    return !!this.userMovement?.isActive(turns);
   }
 
   /**
@@ -505,13 +524,35 @@ export class ReplayCamera {
   }
 
   /**
-   * Start following the user's hand on the map. Called as a replay opens
-   * and not on the first frame that pans: a press that began before that
-   * frame would never be seen.
+   * Start following the user's hand on the map, and what shows of it above
+   * the panel. Called as a replay opens and not on the first frame that
+   * pans: a press that began before that frame would never be seen.
    */
   watchUser(): void {
     const map = this.app.map;
-    if (map) this.userMovement ??= new UserMapMovement(map);
+    if (!map) return;
+    this.userMovement ??= new UserMapMovement(map);
+    this.visible ??= new VisibleMap(map);
+  }
+
+  /** The height of the map that shows above the replay panel (px) */
+  visibleHeight(map: MapLibreMap): number {
+    return this.visible?.height() ?? mapSize(map).height;
+  }
+
+  /**
+   * How far below the middle of the map a place goes to be in the middle of
+   * what shows above the panel: above it, so negative. MapLibre's own
+   * padding would do as much, but stays, and shift the user's moves too. On
+   * a steeply tilted map no further up than half way to the horizon, near
+   * which a pixel is kilometres and past which there is no ground.
+   */
+  aimBelow(map: MapLibreMap): number {
+    const { height } = mapSize(map);
+    const horizon =
+      focalLengthPx(height, map.getVerticalFieldOfView() * DEGREES_TO_RADIANS) *
+      Math.tan((90 - map.getPitch()) * DEGREES_TO_RADIANS);
+    return Math.max((this.visibleHeight(map) - height) / 2, -horizon / 2);
   }
 
   /** Stop listening to the map and to the user's hand on it; the replay is closing */
@@ -520,6 +561,8 @@ export class ReplayCamera {
     this.rest();
     this.userMovement?.stop();
     this.userMovement = null;
+    this.visible?.stop();
+    this.visible = null;
     this.turningWith?.off("move", this.onMapMove);
     this.turningWith = null;
     this.heading = null;
@@ -690,7 +733,9 @@ export class ReplayCamera {
         () => this.chaseAgain(this.heading?.state.playing ?? true),
         restoring && performance.now() < restoring.until
           ? restoring.camera
-          : undefined,
+          : // Not the map's own camera: the replay of all flights may still
+            // be turning it back from its orbit
+            userView(this.app)!,
       );
     } else if (this.chaseHeld) this.chase.resume();
     this.chaseHeld = false;
@@ -747,7 +792,13 @@ export class ReplayCamera {
           : saved;
       const animate = !prefersReducedMotion();
       endGesture(map);
-      map.easeTo({ ...camera, duration: CHASE_RESTORE_MS, animate });
+      map.easeTo({
+        ...camera,
+        // Over the airplane, above the panel
+        ...(restore === "view" && { offset: [0, this.aimBelow(map)] }),
+        duration: CHASE_RESTORE_MS,
+        animate,
+      });
       this.restoring = {
         camera,
         until: performance.now() + CHASE_RESTORE_MS,
@@ -775,9 +826,10 @@ export class ReplayCamera {
   }
 
   /**
-   * Follow the airplane once it approaches the viewport edge, until it is
-   * back in the middle (see trackAirplane). During slider drags the map
-   * jumps to it, throttled; auto zoom-out only happens while playing.
+   * Follow the airplane once it approaches the edge of the map above the
+   * panel, until it is back in the middle of it (see trackAirplane). During
+   * slider drags the map jumps to it, throttled; auto zoom-out only happens
+   * while playing.
    */
   keepAirplaneInView(
     state: ReplayState,
@@ -824,16 +876,7 @@ export class ReplayCamera {
       return;
     }
 
-    this.trackAirplane(
-      map,
-      state,
-      view.point,
-      view.ground,
-      currentPos,
-      view.mapSize,
-      view.behind ? null : view.outside,
-      now,
-    );
+    this.trackAirplane(map, state, view, currentPos, now);
     if (!view.nearEdge) return;
 
     const newRecenter = countRecenter(state, now);
@@ -853,9 +896,33 @@ export class ReplayCamera {
   }
 
   /**
+   * How far below the middle of the map the ground under the airplane at
+   * `lat` goes for an ease that ends at `zoom` to bring the airplane itself
+   * to the middle of the map above the panel: as far below that as it is
+   * drawn above its ground, exaggerated as the level of that zoom is once
+   * the ease has ended
+   */
+  easeOffset(
+    map: MapLibreMap,
+    state: ReplayState,
+    lat: number,
+    zoom: number,
+  ): [x: number, y: number] {
+    const lift = airplaneLiftPx(
+      map,
+      lat,
+      heightAtZoomFt(state.airplaneHeight(), zoom),
+      liftExaggeration(reliefLevel(zoom)),
+      zoom,
+    );
+    return [0, lift + this.aimBelow(map)];
+  }
+
+  /**
    * Where the airplane is on the screen: drawn in the 3D view up at its
    * height, where the camera has to keep it and not at the ground under
-   * it; whether it is near the edge of the map, or off it
+   * it; whether it is near the edge of the map above the panel, or off the
+   * map
    */
   private airplaneOnScreen(
     map: MapLibreMap,
@@ -874,7 +941,8 @@ export class ReplayCamera {
     ]);
     const point = { x: ground.x, y: ground.y - this.liftPx(map, state) };
     const marginX = size.x * EDGE_MARGIN_FRACTION;
-    const marginY = size.y * EDGE_MARGIN_FRACTION;
+    const visible = this.visibleHeight(map);
+    const marginY = visible * EDGE_MARGIN_FRACTION;
 
     // Behind the globe the airplane projects into the disc, never off the
     // map, while the marker is hidden: a long flight would fly over the rim
@@ -888,26 +956,35 @@ export class ReplayCamera {
       point.x < marginX ||
       point.x > size.x - marginX ||
       point.y < marginY ||
-      point.y > size.y - marginY;
+      point.y > visible - marginY;
     const outside =
       behind ||
       point.x < 0 ||
       point.x > size.x ||
       point.y < 0 ||
       point.y > size.y;
-    return { mapSize: size, ground, point, behind, nearEdge, outside };
+    return {
+      mapSize: size,
+      visible,
+      ground,
+      point,
+      behind,
+      nearEdge,
+      outside,
+    };
   }
 
   /**
-   * Bring the airplane to the middle of the map in one jump, or as near as
-   * the tilt lets it (see liftRoomPx): first the ground under it to the
-   * middle, then the camera over the ground by as much as brings that
-   * ground its lift below the middle, which is the way from the ground
-   * drawn there to the ground under the airplane. Measured the other way,
-   * from the ground drawn at the lifted point, it came out wrong on a
-   * tilted map, whose far side has more ground to a pixel than its near
-   * one, and above its horizon no ground answers at all: a map zoomed in
-   * on an airplane high up ran off hundreds of kilometres a second.
+   * Bring the airplane to the middle of the map above the panel in one jump,
+   * or as near as the tilt lets it (see liftRoomPx): first the ground under
+   * it to the middle of the map, then the camera over the ground by as much
+   * as brings that ground its lift below where the airplane goes, which is
+   * the way from the ground drawn there to the ground under the airplane.
+   * Measured the other way, from the ground drawn at the lifted point, it
+   * came out wrong on a tilted map, whose far side has more ground to a
+   * pixel than its near one, and above its horizon no ground answers at
+   * all: a map zoomed in on an airplane high up ran off hundreds of
+   * kilometres a second.
    */
   private jumpToAirplane(
     map: MapLibreMap,
@@ -923,9 +1000,10 @@ export class ReplayCamera {
         mapSize(map).height,
       ),
     );
-    if (!(lift > 0)) return;
+    const down = lift + this.aimBelow(map);
+    if (!down) return;
     const ground = map.project(toLngLat(position));
-    const below = map.unproject([ground.x, ground.y + lift]);
+    const below = map.unproject([ground.x, ground.y + down]);
     const middle = map.getCenter();
     this.jump(map, {
       center: [
@@ -978,13 +1056,15 @@ export class ReplayCamera {
     const zoom = map.getZoom();
     if (zoom <= AUTO_ZOOM_MIN) return;
     const steps = view.outside ? zoomOutSteps(view.point, view.mapSize) : 1;
+    const target = Math.max(AUTO_ZOOM_MIN, zoom - steps);
     // Onto the airplane, not around the centre: no pan runs while the map
     // zooms (see keepAirplaneInView), and the old centre had lost the
     // airplane by then
     map.easeTo({
       // The short way, in the world the map looks at (see airplaneOnScreen)
       center: [unwrapLng(currentPos[1], map.getCenter().lng), currentPos[0]],
-      zoom: Math.max(AUTO_ZOOM_MIN, zoom - steps),
+      zoom: target,
+      offset: this.easeOffset(map, state, currentPos[0], target),
       duration: AUTO_ZOOM_DURATION_MS,
       animate: !prefersReducedMotion(),
     });
@@ -994,41 +1074,39 @@ export class ReplayCamera {
   }
 
   /**
-   * Move the camera one frame after the airplane, which is at `point` on
-   * the screen, by a jump rather than an animation: an animation asked for
+   * Move the camera one frame after the airplane, which is where `view` says
+   * on the screen, by a jump rather than an animation: an animation asked for
    * on every frame starts from rest on every frame, and stuttered between
    * steps of a few metres and of a hundred at 100x. The camera follows as a
    * damped spring (see followStep) and keeps the airplane off the edge of
-   * the map, whatever the speed; it lets go once the airplane is back in
-   * the middle and at rest there. Without motion, with the airplane behind
-   * a globe (`outside` null), or off the map (`outside`) further than a
-   * spring could follow or before it followed, it jumps to the airplane
-   * instead (see jumpToAirplane). `point` is where the airplane is drawn,
-   * `ground` where the ground under it `position` is.
+   * the map and of the panel, whatever the speed; it lets go once the
+   * airplane is back in the middle of the map above the panel and at rest
+   * there. Without motion, with the airplane behind a globe, or off the map
+   * further than a spring could follow or before it followed, it jumps to
+   * the airplane instead (see jumpToAirplane).
    */
   private trackAirplane(
     map: MapLibreMap,
     state: ReplayState,
-    point: { x: number; y: number },
-    ground: { x: number; y: number },
+    view: AirplaneOnScreen,
     position: [lat: number, lon: number],
-    mapSize: { x: number; y: number },
-    outside: boolean | null,
     now: number,
   ): void {
+    const { point, ground, mapSize, visible } = view;
     const zoom = map.getZoom();
     // Pixels mean other metres at another zoom
     const before = this.following?.zoom === zoom ? this.following : null;
-    // The middle of the map, on the screen
-    const middle = map.project(map.getCenter());
+    // The middle of the map above the panel, on the screen
+    const center = map.project(map.getCenter());
+    const middle = { x: center.x, y: center.y + this.aimBelow(map) };
     const offset = { x: point.x - middle.x, y: point.y - middle.y };
     // A frame that took long may have taken it off the edge; one that is
     // further off than the map is wide is lost to a spring
     const lost =
       Math.abs(offset.x) > mapSize.x || Math.abs(offset.y) > mapSize.y;
     if (
-      outside === null ||
-      (outside && (lost || !before)) ||
+      view.behind ||
+      (view.outside && (lost || !before)) ||
       prefersReducedMotion()
     ) {
       this.following = null;
@@ -1060,12 +1138,19 @@ export class ReplayCamera {
     // fast replay drags the camera along at its own speed. Half the margin
     // the follow starts at, so the spring has the room to pick up speed.
     const marginX = (mapSize.x * EDGE_MARGIN_FRACTION) / 2;
-    const marginY = (mapSize.y * EDGE_MARGIN_FRACTION) / 2;
+    const marginY = (visible * EDGE_MARGIN_FRACTION) / 2;
+    // Off the panel too, but one the follow finds under it (the user dragged
+    // it there) comes out in a short ease, not in one frame
+    const above = visible - marginY;
+    const under = before
+      ? (before.left.y - above) * Math.exp(-dt / UNCOVER_TIME_S)
+      : point.y - above;
+    const lowest = Math.min(above + Math.max(under, 0), mapSize.y - marginY);
     const keep = (move: number, at: number, low: number, high: number) =>
       Math.min(Math.max(move, at - high), at - low);
     const move = {
       x: keep(step.move.x, point.x, marginX, mapSize.x - marginX),
-      y: keep(step.move.y, point.y, marginY, mapSize.y - marginY),
+      y: keep(step.move.y, point.y, marginY, lowest),
     };
     const left = { x: point.x - move.x, y: point.y - move.y };
     const settled =

@@ -289,6 +289,52 @@ describe("FlightList", () => {
     expect(rows()).toHaveLength(3);
   });
 
+  it("takes an Escape in the empty search from the phone's sheet", () => {
+    const input = panel().querySelector("input")!;
+    const taken = (key = "Escape"): boolean =>
+      !input.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+    // Beside the map there is no sheet to close
+    expect(taken()).toBe(false);
+
+    mockApp.mobileBar = {
+      isVisible: () => true,
+    } as unknown as MockApp["mobileBar"];
+    expect(taken()).toBe(true);
+    expect(taken("Tab")).toBe(false);
+  });
+
+  it.each([true, false])(
+    "empties the search with an Escape (on a phone: %s)",
+    (phone) => {
+      mockApp.mobileBar = {
+        isVisible: () => phone,
+      } as unknown as MockApp["mobileBar"];
+      const input = panel().querySelector("input")!;
+      const escape = (isComposing: boolean): KeyboardEvent => {
+        const event = new KeyboardEvent("keydown", {
+          key: "Escape",
+          cancelable: true,
+          isComposing,
+        });
+        input.dispatchEvent(event);
+        return event;
+      };
+      search("zz");
+      expect(count()).toBe("0 of 3 flights");
+
+      // That one belongs to the input method
+      expect(escape(true).defaultPrevented).toBe(false);
+      expect(input.value).toBe("zz");
+
+      expect(escape(false).defaultPrevented).toBe(phone);
+      expect(input.value).toBe("");
+      expect(rows()).toHaveLength(3);
+      expect(count()).toBe("3 flights");
+    },
+  );
+
   it("keeps the search and the sort through a filter change", () => {
     header("time").querySelector("button")!.click();
     search("edd");

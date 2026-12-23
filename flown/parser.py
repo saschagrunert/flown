@@ -5,6 +5,7 @@ import os
 import re
 import zipfile
 import zlib
+from compression.zstd import ZstdError
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from .landings import FlightLandings
+    from .parser_common import ContainerTimes
     from .types import FlightPath, FlightPathGroup, PathMetadata, PlacemarkMetadata
 
 __all__ = [
@@ -44,6 +46,26 @@ __all__ = [
     "parse_and_cache",
     "parse_size",
 ]
+
+# What reading a damaged KMZ archive raises. ValueError: a member name that is
+# no UTF-8 (UnicodeDecodeError) or an offset before the start of the file. The
+# errors of the compressions are none of zipfile's (bzip2 has an OSError).
+# zipfile takes lzma as optional, and so does this: a Python built without it,
+# as one for the browser may be, cannot read such a member anyway.
+_DAMAGED_ARCHIVE_ERRORS: tuple[type[Exception], ...] = (
+    zipfile.BadZipFile,
+    zipfile.LargeZipFile,
+    EOFError,
+    ValueError,
+    zlib.error,
+    ZstdError,
+)
+try:
+    from lzma import LZMAError
+except ImportError:  # pragma: no cover - every Python the tests run on has it
+    pass
+else:
+    _DAMAGED_ARCHIVE_ERRORS += (LZMAError,)
 
 # What a parse returns: the flat coordinate list, the flight paths and the
 # metadata of each path
@@ -128,7 +150,16 @@ def parse_size(kml_file: str) -> int:
     try:
         with zipfile.ZipFile(kml_file) as archive:
             document = _kmz_document(_kmz_members(archive))
-    except zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, ValueError:
+    # NotImplementedError: a member that asks for a newer zip version than
+    # zipfile knows, which one damaged byte of the directory is enough for
+    except (
+        zipfile.BadZipFile,
+        zipfile.LargeZipFile,
+        OSError,
+        EOFError,
+        ValueError,
+        NotImplementedError,
+    ):
         return size
     if document is None:
         return size
@@ -183,15 +214,7 @@ def _read_kmz(kmz_file: str) -> bytes:
                 )
             with archive.open(document) as member:
                 data = member.read(MAX_KML_FILE_SIZE + 1)
-    # ValueError: a member name that is no UTF-8 (UnicodeDecodeError) or an
-    # offset before the start of the file, which a damaged archive holds
-    except (
-        zipfile.BadZipFile,
-        zipfile.LargeZipFile,
-        EOFError,
-        zlib.error,
-        ValueError,
-    ) as e:
+    except _DAMAGED_ARCHIVE_ERRORS as e:
         raise KMLParseError(f"Not a valid KMZ archive: {e}", file_path=kmz_file) from e
     # A compression method zipfile does not know (such as Deflate64). Before
     # RuntimeError, which it is a kind of.
@@ -238,6 +261,13 @@ _GX_DECLARATION = b'xmlns:gx="http://www.google.com/kml/ext/2.2"'
 _KML_START = re.compile(rb"<((?:[\w.-]+:)?kml)(?=[\s/>])")
 # The byte order mark some Windows editors put before a UTF-8 document
 _UTF8_BOM = b"\xef\xbb\xbf"
+# The encoding of an XML declaration that names UTF-16, in single bytes. The
+# white space before it from its first byte only, or a long run of it would
+# take a time that grows with its square.
+_UTF16_LABEL = re.compile(
+    rb"(<\?xml[^>]*?)(?<!\s)\s+encoding\s*=\s*([\"'])utf-?16(?:le|be)?\2",
+    re.IGNORECASE,
+)
 # The namespaces of KML: Google Earth's legacy ones (earth.google.com/kml/2.0
 # to 2.2) and those of the OGC (opengis.net/kml/2.2 and 2.3)
 _KML_NAMESPACE_PATTERN = re.compile(
@@ -272,13 +302,17 @@ def _repaired(data: bytes) -> bytes | None:
 
     White space before the XML declaration, which allows nothing before
     it (also after a UTF-8 byte order mark, which goes with it: UTF-8 is
-    what a document without one is read as), and gx: elements without the
-    declaration of their namespace.
+    what a document without one is read as), a declaration that names
+    UTF-16 in a document of single bytes, which cannot be that (a writer
+    that built it as a string and saved that as UTF-8, which it is read
+    as), and gx: elements without the declaration of their namespace.
     """
     repaired = data
     text = data.removeprefix(_UTF8_BOM)
     if text[:1].isspace() and text.lstrip().startswith(b"<?xml"):
         repaired = text.lstrip()
+    if label := _UTF16_LABEL.match(repaired):
+        repaired = label[1] + repaired[label.end() :]
     if b"<gx:" in repaired and b"xmlns:gx" not in repaired:
         repaired = _KML_START.sub(rb"<\1 " + _GX_DECLARATION, repaired, count=1)
     return repaired if repaired != data else None
@@ -484,6 +518,7 @@ def _build_coord_metadata_map(
     """
     coord_to_metadata: dict[int, PlacemarkMetadata] = {}
     track_fallback_lines: set[int] = set()
+    container_times: ContainerTimes = {}
     for placemark in placemarks:
         placemark_coords = list(placemark.iter("{*}coordinates"))
         if not placemark_coords:
@@ -495,7 +530,7 @@ def _build_coord_metadata_map(
                 if parent is not None and local_name(parent.tag) == "LineString":
                     track_fallback_lines.add(id(coord_elem))
 
-        metadata = extract_placemark_metadata(placemark, namespaces)
+        metadata = extract_placemark_metadata(placemark, namespaces, container_times)
         for coord_elem in placemark_coords:
             coord_to_metadata[id(coord_elem)] = metadata
 
@@ -593,6 +628,18 @@ def _date_lines_by_points(
         if metadata.get("year") is None:
             metadata["year"] = year
             logger.debug("Dated a line without times by its Points: %d", year)
+
+
+def _date_paths_by_name(path_metadata: list[PathMetadata]) -> None:
+    """Give the paths still without a year the one of a date in their name.
+
+    Last of all, as the forms it reads ("16.08.2026", see
+    ``date_tokens.dated_name``) are those of other numbers as well.
+    """
+    for metadata in path_metadata:
+        year = metadata.pop("name_year", None)
+        if year is not None and metadata.get("year") is None:
+            metadata["year"] = year
 
 
 def _drop_untimed_lines(
@@ -761,6 +808,7 @@ def _parse_kml(kml_file: str) -> ParseResult:
     coordinates.extend(track_coordinates)
     path_groups.extend(track_paths)
     path_metadata.extend(track_metadata)
+    _date_paths_by_name(path_metadata)
 
     if damage is not None:
         if not path_groups:

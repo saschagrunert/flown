@@ -41,6 +41,12 @@
   color: var(--color-text);
   font-size: var(--text-md);
 }
+/* The panel scrolls as a whole where it is short. Shrinking its parts
+   instead took all the room from the list of files, the one part that can
+   go down to nothing, as it scrolls itself. */
+.local-flights > * {
+  flex-shrink: 0;
+}
 .local-flights[hidden] {
   display: none;
 }
@@ -203,6 +209,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0 var(--space-sm);
+  /* As high as what it holds, in a list longer than its box too: a row that
+     shrank put its Remove under the next one's, which a tap then hit */
+  flex-shrink: 0;
   min-height: 28px;
   font-size: var(--text-sm);
 }
@@ -265,10 +274,41 @@
 .local-flights-actions [hidden] {
   display: none;
 }
+/* A ring round the icon of the Your flights button, and of the phone's More
+   tab, while a build runs: out of the flow, so the icons stay on their line
+   in a column of icons alone. The text in it names the state. */
+.local-flights-busy {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin-left: -4px;
+  box-sizing: border-box;
+  border: 2px solid rgba(var(--color-accent-blue-rgb), 0.3);
+  border-top-color: var(--color-accent-blue);
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+  animation: spin 1s linear infinite;
+}
+/* Round the tab's larger icon, which stands above its label */
+.mobile-tab .local-flights-busy {
+  width: 32px;
+  height: 32px;
+  margin: 0 0 calc(var(--text-sm) + var(--space-xs));
+}
+@media (prefers-reduced-motion: reduce) {
+  .local-flights-busy {
+    animation: none;
+  }
+}
 .local-flights-note {
   margin: 0;
   color: var(--color-text-dim);
   font-size: var(--text-xs);
+}
+@media (prefers-contrast: more) {
+  .local-flights {
+    border-width: 2px;
+  }
 }
 
 /* Over the whole map while files are dragged across the page */

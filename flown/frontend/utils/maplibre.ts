@@ -9,11 +9,4 @@
  * Types still come from "maplibre-gl" itself; the unit tests mock that
  * module, which this one passes on as it is.
  */
-export {
-  AttributionControl,
-  LngLat,
-  Map,
-  Marker,
-  Point,
-  Popup,
-} from "maplibre-gl";
+export { AttributionControl, LngLat, Map, Marker, Popup } from "maplibre-gl";

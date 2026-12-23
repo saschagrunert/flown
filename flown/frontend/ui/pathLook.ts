@@ -20,7 +20,7 @@ import type { PathSegment } from "../types";
 import { domCache } from "../utils/domCache";
 import { generateSegmentPopupHtml } from "../utils/htmlGenerators";
 import { segmentsForPathIds } from "../calculations/statistics";
-import { shownSelection } from "../calculations/datasetIndex";
+import { emphasis, shownSelection } from "../calculations/datasetIndex";
 import { calculateSegmentProperties, rangeMiddle } from "../features/layers";
 import {
   CONFIGS,
@@ -67,7 +67,7 @@ export function resolveColorRange(
   config: LayerConfig,
 ): Range {
   // Of what is drawn: share mode keeps the flights the filter hides
-  const selected = shownSelection(app);
+  const selected = shownSelection(app, emphasis(app).selected);
   const data = app.currentData;
   const full = rangeOf(app, config.mode);
   if (selected.size === 0 || !data) return full;
@@ -105,10 +105,7 @@ export function applyLook(
 ): void {
   const state = states[config.mode];
   // A selection is never changed in place (see PathSelection.select)
-  const shown: ShownSelection = {
-    selected: app.selectedPathIds,
-    isolate: app.isolateSelection,
-  };
+  const shown: ShownSelection = emphasis(app);
   state.shown = shown;
   const map = readyMap(app);
   if (!map) return;

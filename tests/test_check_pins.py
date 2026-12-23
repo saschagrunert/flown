@@ -1,10 +1,10 @@
 """Tests for scripts/check_pins.py.
 
 The script is a CI gate: it is the thing that notices when the build pin,
-the uv releases, the Playwright and gitleaks images, the package version and
-the toolchain versions drift apart. A gate that
-silently stops checking fails open, and every check below therefore starts
-from a consistent fixture repository and breaks exactly one thing.
+the uv releases, what that uv can install, the Playwright and gitleaks
+images, the package version and the toolchain versions drift apart. A gate
+that silently stops checking fails open, and every check below therefore
+starts from a consistent fixture repository and breaks exactly one thing.
 """
 
 import email.message
@@ -41,7 +41,8 @@ UV = "0.13.0"
 PLAYWRIGHT = "1.63.0"
 DIGEST = "sha256:" + "ab" * 32
 IMAGE = f"mcr.microsoft.com/playwright:v{PLAYWRIGHT}-noble@{DIGEST}"
-PYTHON = "3.14"
+PYTHON = "3.14.11"
+PYTHON_MINOR = "3.14"
 NODE = "26.12.0"
 NODE_MAJOR = "26"
 # The steps of the setup-toolchain action around its setup-uv step
@@ -81,9 +82,28 @@ PRE_COMMIT = (
 )
 # The tool sections of pyproject.toml that name the Python version
 TOOLCHAIN = (
-    f'[tool.mypy]\npython_version = "{PYTHON}"\n'
-    f'[tool.ruff]\ntarget-version = "py{PYTHON.replace(".", "")}"\n'
+    f'[tool.mypy]\npython_version = "{PYTHON_MINOR}"\n'
+    f'[tool.ruff]\ntarget-version = "py{PYTHON_MINOR.replace(".", "")}"\n'
 )
+
+
+def fake_uv(tmp_path, monkeypatch, release, *pythons, status=0):
+    """Put a uv of `release` on PATH that can install `pythons`."""
+    script = tmp_path / "fake-uv"
+    lines = "".join(
+        f"  {python}) echo 'cpython-{python}-linux-x86_64-gnu  <download>';;\n"
+        for python in pythons
+    )
+    script.write_text(
+        "#!/bin/sh\n"
+        f'if [ "$1" = --version ]; then echo "uv {release} (x86_64)"; exit; fi\n'
+        # The release asked about is the last argument
+        'for asked; do :; done\ncase "$asked" in\n'
+        f"{lines}esac\nexit {status}\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    monkeypatch.setattr(check_pins.shutil, "which", lambda name: str(script))
 
 
 @pytest.fixture
@@ -91,7 +111,7 @@ def repo(tmp_path, monkeypatch):
     """A minimal repository in which every check passes."""
     (tmp_path / "pyproject.toml").write_text(
         "[project]\n"
-        f'requires-python = ">={PYTHON}"\n'
+        f'requires-python = ">={PYTHON_MINOR}"\n'
         'dependencies = ["lxml>=6.0.2"]\n'
         "[project.optional-dependencies]\n"
         'test = ["pytest>=9.0.2"]\n'
@@ -156,6 +176,7 @@ def repo(tmp_path, monkeypatch):
     )
 
     monkeypatch.setattr(check_pins, "ROOT", tmp_path)
+    fake_uv(tmp_path, monkeypatch, UV, PYTHON)
     check_pins.read_package_lock.cache_clear()
     yield tmp_path
     check_pins.read_package_lock.cache_clear()
@@ -256,6 +277,58 @@ class TestUvRelease:
         assert check_pins.main() == 1
 
         assert "installs no uv release by version" in capsys.readouterr().err
+
+
+class TestUvPython:
+    """The pinned uv has to know the Python of .python-version, or the setup
+    of CONTRIBUTING.md fails while CI, which gets its Python elsewhere, passes."""
+
+    def test_a_uv_older_than_the_python_fails(self, repo, monkeypatch, capsys):
+        fake_uv(repo, monkeypatch, UV, "3.14.9", "3.14.10")
+
+        assert check_pins.main() == 1
+
+        err = capsys.readouterr().err
+        assert f"uv {UV} does not know Python {PYTHON} of .python-version" in err
+        assert "to a release whose `uv python list" in err
+        # CI and the image do agree
+        assert "Set the same uv release" not in err
+
+    def test_another_uv_is_not_asked_and_that_is_said(self, repo, monkeypatch, capsys):
+        """What a contributor's own uv knows says nothing of the pinned one"""
+        fake_uv(repo, monkeypatch, "0.14.0")
+
+        assert check_pins.main() == 0
+
+        assert "was not checked: the uv on PATH is not" in capsys.readouterr().out
+
+    def test_no_uv_is_not_asked(self, repo, monkeypatch, capsys):
+        monkeypatch.setattr(check_pins.shutil, "which", lambda name: None)
+
+        assert check_pins.main() == 0
+
+        assert "was not checked" in capsys.readouterr().out
+
+    def test_a_checked_uv_leaves_nothing_unsaid(self, repo, capsys):
+        assert check_pins.main() == 0
+
+        assert "was not checked" not in capsys.readouterr().out
+
+    def test_a_uv_that_fails_is_a_problem_not_a_crash(self, repo, monkeypatch, capsys):
+        fake_uv(repo, monkeypatch, UV, PYTHON, status=2)
+
+        assert check_pins.main() == 1
+
+        assert "does not say which Pythons it can install" in capsys.readouterr().err
+
+    def test_a_missing_python_version_is_reported_once(self, repo, capsys):
+        (repo / ".python-version").unlink()
+
+        assert check_pins.main() == 1
+
+        err = capsys.readouterr().err
+        assert err.count(".python-version cannot be read") == 1
+        assert "does not know Python" not in err
 
 
 class TestUvRequirement:
@@ -480,19 +553,44 @@ class TestPackageVersion:
 
 class TestToolchainVersions:
     def test_a_python_version_file_ahead_of_the_image_fails(self, repo, capsys):
-        (repo / ".python-version").write_text("3.15\n", encoding="utf-8")
+        (repo / ".python-version").write_text("3.15.3\n", encoding="utf-8")
 
         assert check_pins.main() == 1
 
         err = capsys.readouterr().err
         assert (
-            "the Dockerfile builds on python:3.14, the version file asks for 3.15"
+            "the Dockerfile builds on python:3.14.11, the version file asks for 3.15.3"
             in err
         )
         assert 'requires-python is ">=3.14"' in err
         assert 'python_version is "3.14"' in err
         assert 'target-version is "py314"' in err
         assert "Move .python-version, .nvmrc" in err
+
+    def test_a_new_python_patch_release_moves_the_image_alone(self, repo, capsys):
+        (repo / ".python-version").write_text("3.14.12\n", encoding="utf-8")
+
+        assert check_pins.main() == 1
+
+        err = capsys.readouterr().err
+        assert (
+            "the Dockerfile builds on python:3.14.11, the version file asks for 3.14.12"
+            in err
+        )
+        assert "requires-python" not in err.split("Move ")[0]
+
+    @pytest.mark.parametrize("version", ["3", "3.14", "3.14-dev"])
+    def test_a_python_version_that_is_no_exact_release_fails(
+        self, repo, capsys, version
+    ):
+        """CI would take whichever patch release is the newest that day."""
+        (repo / ".python-version").write_text(f"{version}\n", encoding="utf-8")
+
+        assert check_pins.main() == 1
+
+        assert f".python-version names Python {version}, not an exact release" in (
+            capsys.readouterr().err
+        )
 
     def test_one_stage_on_another_python_fails(self, repo, capsys):
         dockerfile = repo / "Dockerfile"
@@ -682,13 +780,14 @@ class TestExcludeNewer:
     def test_an_entry_younger_than_the_cutoff_passes(self):
         settings = uv_settings("7 days", certifi="2026-10-21T00:00:00Z")
 
-        assert check_pins.exclude_newer_mismatches(settings, NOW) == []
+        assert check_pins.exclude_newer_mismatches(settings, NOW) == ([], [])
 
-    def test_an_entry_the_cutoff_has_passed_fails(self):
+    def test_an_entry_the_cutoff_has_passed_is_named(self):
         settings = uv_settings("7 days", setuptools="2026-10-20T00:00:00Z")
 
-        problems = check_pins.exclude_newer_mismatches(settings, NOW)
+        unreadable, problems = check_pins.exclude_newer_mismatches(settings, NOW)
 
+        assert unreadable == []
         assert len(problems) == 1
         assert "holds setuptools at 2026-10-20T00:00:00Z" in problems[0]
         assert "now 2026-10-20 12:00 UTC" in problems[0]
@@ -699,8 +798,9 @@ class TestExcludeNewer:
     def test_every_spelling_of_the_span_is_read(self, window):
         settings = uv_settings(window, a="2026-10-20T11:00:00Z", b="2026-10-20T13:00Z")
 
-        problems = check_pins.exclude_newer_mismatches(settings, NOW)
+        unreadable, problems = check_pins.exclude_newer_mismatches(settings, NOW)
 
+        assert unreadable == []
         assert [problem.split(" at ")[0] for problem in problems] == [
             "pyproject.toml: exclude-newer-package holds a"
         ]
@@ -708,8 +808,9 @@ class TestExcludeNewer:
     def test_a_cutoff_given_as_a_date_is_read(self):
         settings = uv_settings("2026-10-22", old="2026-10-21", new="2026-10-23")
 
-        problems = check_pins.exclude_newer_mismatches(settings, NOW)
+        unreadable, problems = check_pins.exclude_newer_mismatches(settings, NOW)
 
+        assert unreadable == []
         assert len(problems) == 1
         assert "holds old" in problems[0]
 
@@ -721,51 +822,82 @@ class TestExcludeNewer:
             new=date(2026, 10, 23),
         )
 
-        problems = check_pins.exclude_newer_mismatches(settings, NOW)
+        unreadable, problems = check_pins.exclude_newer_mismatches(settings, NOW)
 
+        assert unreadable == []
         assert len(problems) == 1
         assert "holds old at 2026-10-21T00:00:00+00:00" in problems[0]
 
     def test_an_entry_without_a_date_is_left_alone(self):
         settings = uv_settings("7 days", pip=False)
 
-        assert check_pins.exclude_newer_mismatches(settings, NOW) == []
+        assert check_pins.exclude_newer_mismatches(settings, NOW) == ([], [])
 
     def test_no_global_cutoff_checks_nothing(self):
         settings = {"tool": {"uv": {"exclude-newer-package": {"a": "2020-01-01"}}}}
 
-        assert check_pins.exclude_newer_mismatches(settings, NOW) == []
+        assert check_pins.exclude_newer_mismatches(settings, NOW) == ([], [])
 
     def test_an_unreadable_cutoff_fails(self):
         settings = uv_settings("a while", a="2026-10-21")
 
-        assert check_pins.exclude_newer_mismatches(settings, NOW) == [
-            'pyproject.toml: [tool.uv] exclude-newer "a while" cannot be read'
-        ]
+        assert check_pins.exclude_newer_mismatches(settings, NOW) == (
+            ['pyproject.toml: [tool.uv] exclude-newer "a while" cannot be read'],
+            [],
+        )
 
     def test_an_unreadable_entry_fails(self):
         settings = uv_settings("7 days", a="next week")
 
-        assert check_pins.exclude_newer_mismatches(settings, NOW) == [
-            'pyproject.toml: exclude-newer-package "a = next week" cannot be read'
-        ]
-
-    def test_main_fails_on_a_passed_entry(self, repo, capsys):
-        path = repo / "pyproject.toml"
-        path.write_text(
-            path.read_text(encoding="utf-8")
-            + '[tool.uv]\nexclude-newer = "7 days"\n'
-            + 'exclude-newer-package = { certifi = "2020-01-01T00:00:00Z" }\n',
-            encoding="utf-8",
+        assert check_pins.exclude_newer_mismatches(settings, NOW) == (
+            ['pyproject.toml: exclude-newer-package "a = next week" cannot be read'],
+            [],
         )
 
-        assert check_pins.main() == 1
+    @pytest.fixture
+    def with_entry(self, repo):
+        """Give the repository an entry for certifi with a date"""
+
+        def write(value):
+            path = repo / "pyproject.toml"
+            path.write_text(
+                path.read_text(encoding="utf-8")
+                + '[tool.uv]\nexclude-newer = "7 days"\n'
+                + f'exclude-newer-package = {{ certifi = "{value}" }}\n',
+                encoding="utf-8",
+            )
+
+        return write
+
+    def test_main_only_warns_about_a_passed_entry(self, with_entry, capsys):
+        """The calendar alone must not stop a merge or a deployment."""
+        with_entry("2020-01-01T00:00:00Z")
+
+        assert check_pins.main() == 0
+
+        err = capsys.readouterr().err
+        assert "warning: pyproject.toml: exclude-newer-package holds certifi" in err
+        assert "error:" not in err
+        assert "Remove the exclude-newer-package entries" in err
+
+    def test_strict_dates_fails_on_a_passed_entry(self, with_entry, capsys):
+        with_entry("2020-01-01T00:00:00Z")
+
+        assert check_pins.main(["--strict-dates"]) == 1
 
         err = capsys.readouterr().err
         assert "holds certifi at 2020-01-01T00:00:00Z" in err
+        assert "warning:" not in err
         assert "Remove the exclude-newer-package entries" in err
         # The removal changes nothing else: `make lock` moved every package
         assert "then run `uv lock`, which keeps every pin" in err
+
+    def test_main_fails_on_an_unreadable_entry(self, with_entry, capsys):
+        with_entry("next week")
+
+        assert check_pins.main() == 1
+
+        assert "error: pyproject.toml: exclude-newer" in capsys.readouterr().err
 
 
 NEW_DIGEST = "sha256:" + "cd" * 32

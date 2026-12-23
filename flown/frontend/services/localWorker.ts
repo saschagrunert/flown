@@ -522,11 +522,12 @@ export class Runtime {
 
   /**
    * Let go of the cache's connection when another tab deletes the cache
-   * (localStore.ts, deleteCache, for its Remove all), which waits on it:
-   * IDBFS never closes it, and that tab's Remove all would wait and fail.
-   * Closed alone it would be opened again by the next sync, which would
-   * write the cache back with the parses of the files removed: so nothing
-   * syncs again, the next build refuses, and the page lets the worker go.
+   * (localStore.ts, deleteCache, as files are removed there), which waits
+   * on it: IDBFS never closes it, and a Remove all there would wait and
+   * fail. Closed alone it would be opened again by the next sync, which
+   * would write the cache back with the parses of the files removed: so
+   * nothing syncs again, the next build refuses, and the page lets the
+   * worker go.
    * A sync on its way keeps it until it is done: IDBFS writes what it read
    * with the connection it read it with, which throws once closed, and that
    * sync, and the build waiting on it, would never end.
@@ -897,7 +898,7 @@ export async function fetchSources(
 ): Promise<ArrayBuffer> {
   // With the build as a query, as the page fetches its lazy bundles: the
   // archive of an earlier deploy may still be in the browser's cache. The
-  // page's build covers the Python as well (localFlights.ts, siteBuild).
+  // page's build covers the Python as well (localDataset.ts, siteBuild).
   const name = version
     ? `${SOURCES_FILE}?v=${encodeURIComponent(version)}`
     : versioned(SOURCES_FILE);

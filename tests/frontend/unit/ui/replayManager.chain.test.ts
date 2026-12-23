@@ -23,6 +23,7 @@ import {
   liveRegionText,
   mockAnimationFrame,
   mountReplayDom,
+  panelAt,
   replaySources,
   unmountReplayDom,
   type MockApp,
@@ -345,8 +346,14 @@ describe("ReplayManager with several flights", () => {
     across([375, 47, 377, 49], 360);
     expect(map.easeTo).not.toHaveBeenCalled();
 
-    // Off the map: over to it at the map's zoom, the follow held meanwhile
+    // Under the panel, which counts as off the map
+    panelAt(200);
+    map.emit("resize");
     vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(false);
+    across([15, 47, 17, 49]);
+    expect(map.easeTo).toHaveBeenCalledOnce();
+
+    // Off the map: over to it at the map's zoom, the follow held meanwhile
     across([15, 48, 15.5, 48.5]);
     expect(map.easeTo).toHaveBeenCalledOnce();
     expect(map.easeTo.mock.calls[0]![0]).toMatchObject({ zoom: 9 });

@@ -10,7 +10,11 @@ import {
   setAirportExpanded,
 } from "../features/airports";
 import type { AirportCounts } from "../features/airports";
-import { datasetIndex, shownSelection } from "../calculations/datasetIndex";
+import {
+  datasetIndex,
+  emphasis,
+  shownSelection,
+} from "../calculations/datasetIndex";
 import type { Airport, KMLDataset } from "../types";
 import {
   AIRPORT_HIDE_MARKERS_BELOW_ZOOM,
@@ -24,6 +28,7 @@ import {
 import {
   cameraDistanceRatio,
   closeWhenBehindGlobe,
+  hasLostContext,
   isReplayCameraMove,
   panPopupIntoView,
   onMapReady,
@@ -122,6 +127,7 @@ const VISIBILITY_KEYS = [
   ...POPUP_KEYS,
   "selectedPathIds",
   "isolateSelection",
+  "wrappedVisible",
 ] as const;
 
 export class AirportManager {
@@ -220,6 +226,7 @@ export class AirportManager {
         map,
         () => {
           if (this.destroyed) return;
+          this.updateFarAirports();
           this.codes?.forgetRoom();
           this.updateLabels();
         },
@@ -489,12 +496,13 @@ export class AirportManager {
     const year = this.app.selectedYear;
     const aircraft = this.app.selectedAircraft;
     const index = datasetIndex(data);
+    const { selected, isolate } = emphasis(this.app);
     return calculateVisibleAirports(
       year === "all" && aircraft === "all"
         ? null
         : index.filter(year, aircraft).paths,
-      shownSelection(this.app),
-      this.app.isolateSelection,
+      shownSelection(this.app, selected),
+      isolate,
       index.pathInfoById,
     );
   }
@@ -505,7 +513,9 @@ export class AirportManager {
    */
   private updateFarAirports(): void {
     const map = this.app.map;
-    if (!map) return;
+    // A map without its WebGL context has no projection to ask for; asked
+    // again once it is restored
+    if (!map || hasLostContext(map)) return;
     const far = new Set<string>();
     if (
       map.getPitch() > AIRPORT_ALL_NEAR_PITCH &&

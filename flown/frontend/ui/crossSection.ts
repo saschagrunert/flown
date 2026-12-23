@@ -48,6 +48,7 @@ import {
 import { keptFlights } from "./keptFlights";
 import { applyToggleButtonState } from "../utils/buttonState";
 import { isTouchDevice } from "../utils/device";
+import { followHeight } from "../utils/followHeight";
 import { frameCoalescer } from "../utils/frameCoalescer";
 import {
   DEGREES_TO_RADIANS,
@@ -56,7 +57,12 @@ import {
   wrapDegrees,
   type Coordinate,
 } from "../utils/geometry";
-import { FIELDS, isPageEscape, toLngLat } from "../utils/mapHelpers";
+import {
+  FIELDS,
+  isPageEscape,
+  toLngLat,
+  whenContextRestored,
+} from "../utils/mapHelpers";
 import { isSectionLine } from "../state/urlState";
 import { COLUMNS, createChart, ROWS } from "./crossSectionChart";
 import {
@@ -690,12 +696,15 @@ function createTool(app: MapApp): CrossSectionTool {
     // sheet) takes its Escape on the document and prevents it
     window.addEventListener("keydown", onKeyDown, { signal });
     // A new base style drops the corridor, which is none of the app's for
-    // `withDataLayers` to carry
-    const styled = target.on("styledata", () => {
+    // `withDataLayers` to carry; and a tool opened while the WebGL context
+    // was lost has yet to add it
+    const restore = (): void => {
       if (target.getSource(CROSS_SECTION_SOURCE)) return;
       addLayers(target);
       if (phase === "shown") drawCorridor(line![0], line![1]);
-    });
+    };
+    const styled = target.on("styledata", restore);
+    whenContextRestored(target, restore, signal);
     signal.addEventListener("abort", () => styled.unsubscribe(), {
       once: true,
     });
@@ -826,23 +835,10 @@ function createTool(app: MapApp): CrossSectionTool {
   const resized =
     typeof ResizeObserver === "undefined"
       ? null
-      : new ResizeObserver(() => {
-          const height = root.offsetHeight;
-          // A frame later: the height lifts the legend and stops the left
-          // column (--legend-lift), whose resize in this round of the
-          // observers WebKit reports as an error (see followPanelHeight)
-          if (height > 0) {
-            requestAnimationFrame(() =>
-              document.documentElement.style.setProperty(
-                CROSS_SECTION_HEIGHT_VAR,
-                `${height}px`,
-              ),
-            );
-          }
-          paint(section);
-        });
+      : new ResizeObserver(() => paint(section));
   resized?.observe(root);
   resized?.observe(plot);
+  followHeight(root, CROSS_SECTION_HEIGHT_VAR, app.signal);
 
   const store = app.store;
   store.subscribeKeys(

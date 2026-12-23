@@ -286,7 +286,7 @@ export class FilterManager {
       if (keepSelection) fitSelection(this.app, data);
       else this.keepShownSelection();
     });
-    announceDataset(requestedYear);
+    announceShown(this.app);
     return true;
   }
 
@@ -309,6 +309,7 @@ export class FilterManager {
       this.app.selectedAircraft = aircraft;
       this.keepShownSelection();
     });
+    announceShown(this.app);
   }
 
   /**
@@ -392,35 +393,48 @@ function deselect(app: MapApp, drop: (pathId: number) => boolean): number {
 
 /**
  * Make a dataset the one the page shows. The speed scale is stretched over
- * the speeds of its flights (see calculateAirspeedRange), the way the
- * altitude scale follows the altitudes of the dataset it draws. Runs in the
- * batch that publishes the rest.
+ * the speeds of its flights, the way the altitude scale follows the
+ * altitudes of the dataset it draws. Runs in the batch that publishes the
+ * rest.
  * @param app - The MapApp instance to operate on
  * @param data - The dataset to show
  */
 export function publishDataset(app: MapApp, data: KMLDataset): void {
-  if (app.hasTimingData) {
-    const range = calculateAirspeedRange(
-      data.path_segments,
-      app.metadataAirspeedRange,
-    );
-    // A dataset whose flights all went one speed has no scale to stretch,
-    // and takes the one of the metadata: the range of the year before
-    // belongs to other flights
-    app.airspeedRange =
-      range.max > range.min ? range : app.metadataAirspeedRange;
-  }
+  if (app.hasTimingData) fitSpeedScale(app, data);
   app.currentData = data;
 }
 
 /**
- * Say which year the map shows once its flights are there. The loading
- * indicator's region said what was loading and then went quiet, so the end
- * of a load, a retry's included, was never heard. After the batch that
- * published it: this replaces what its listeners said about the dataset,
- * such as a selection it cleared.
- * @param year - The year that was published, or "all"
+ * Stretch the speed scale over the speeds of a dataset (see
+ * calculateAirspeedRange). One whose flights all went one speed has no
+ * scale to stretch, and takes the one of the metadata: the range of the
+ * year before belongs to other flights.
  */
-function announceDataset(year: string): void {
-  announceStatus("Showing " + (year === "all" ? "all years" : year));
+export function fitSpeedScale(app: MapApp, data: KMLDataset): void {
+  const range = calculateAirspeedRange(
+    data.path_segments,
+    app.metadataAirspeedRange,
+  );
+  app.airspeedRange = range.max > range.min ? range : app.metadataAirspeedRange;
+}
+
+/**
+ * Say what the filters show, and how many flights that is, which the card
+ * on the map says without a word: once a year's flights are there, and
+ * after a pick of the aircraft. The loading indicator's region said what
+ * was loading and then went quiet, so the end of a load, a retry's
+ * included, was never heard. After the batch that published it: this
+ * follows what its listeners said, such as a selection it cleared.
+ */
+function announceShown(app: MapApp): void {
+  const { currentData, selectedYear: year, selectedAircraft: aircraft } = app;
+  if (!currentData) return;
+  const { paths } = datasetIndex(currentData).filter(year, aircraft);
+  announceStatus(
+    "Showing " +
+      (year === "all" ? "all years" : year) +
+      (aircraft === "all" ? "" : ", " + aircraft) +
+      ": " +
+      pluralFlights(paths.length),
+  );
 }

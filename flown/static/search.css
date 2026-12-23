@@ -11,7 +11,8 @@
    so no two of them may style the same elements. */
 
 /* At the top of the map, as wide as a phone allows; beside the Search
-   button where the columns are shown (.is-anchored) */
+   button where the columns are shown (.is-anchored), and over it where it
+   is drawn as a field (.is-over) */
 .location-search {
   position: fixed;
   top: calc(var(--edge-gap) + var(--safe-top));
@@ -41,9 +42,9 @@
 .location-search[hidden] {
   display: none;
 }
-/* Beside the search box the panel stands where the selection chip is at the
-   top of a wide window: the chip steps aside while it is open */
-body:has(.location-search.is-anchored:not([hidden])) #selection-chip {
+/* Beside the button the panel can stand where the selection chip is: the
+   chip steps aside while it is open */
+body:has(.location-search.is-anchored:not([hidden], .is-over)) #selection-chip {
   visibility: hidden;
 }
 /* The button's place, which the script measures as the panel opens, as
@@ -60,6 +61,8 @@ body:has(.location-search.is-anchored:not([hidden])) #selection-chip {
   top: var(--search-y);
   left: var(--search-left);
   transform: none;
+  /* Opaque, or the label of the box it lies over showed through */
+  background-color: var(--color-bg-secondary);
   max-width: calc(
     100vw - var(--search-left) - var(--edge-gap) - var(--safe-right)
   );
@@ -78,6 +81,10 @@ body:has(.location-search.is-anchored:not([hidden])) #selection-chip {
   padding: 0 var(--space-xs) 0 var(--space-md);
   color: var(--color-text-muted);
   border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+}
+/* As high as the box it lies over; the script makes it as wide */
+.is-over .location-search-field {
+  min-height: 50px;
 }
 .location-search-field:focus-within {
   outline: var(--focus-ring);
@@ -242,5 +249,10 @@ body:has(.location-search.is-anchored:not([hidden])) #selection-chip {
   }
   .location-search-pin {
     forced-color-adjust: none;
+  }
+}
+@media (prefers-contrast: more) {
+  .location-search {
+    border-width: 2px;
   }
 }

@@ -599,7 +599,7 @@ describe("StatsManager", () => {
       expect(metricRow(statsPanel, "Average groundspeed")).toBe(
         "120kt (222km/h)",
       );
-      expect(metricRow(statsPanel, "Cruise speed (> 1000 ft AGL)")).toBe(
+      expect(metricRow(statsPanel, "Cruise speed (> 1,000 ft AGL)")).toBe(
         "125kt (232km/h)",
       );
       expect(metricRow(statsPanel, "Max groundspeed")).toBe("150kt (278km/h)");
@@ -614,6 +614,15 @@ describe("StatsManager", () => {
       );
     });
 
+    it("says the distance of a single flight once", () => {
+      statsManager.updateStatsPanel({ ...mockStats, num_paths: 1 }, true);
+
+      const text = statsPanel.textContent;
+      expect(text).not.toContain("Average distance per trip");
+      expect(text).not.toContain("Longest flight");
+      expect(metricRow(statsPanel, "Max groundspeed")).toBe("150kt (278km/h)");
+    });
+
     it("says above field for a cruise measured without terrain (regression)", () => {
       // The height above a flight's own lowest altitude used to be called
       // AGL; it is only that where the export carries the terrain
@@ -623,7 +632,7 @@ describe("StatsManager", () => {
       );
 
       expect(
-        metricRow(statsPanel, "Cruise speed (> 1000 ft above field)"),
+        metricRow(statsPanel, "Cruise speed (> 1,000 ft above field)"),
       ).toBe("125kt (232km/h)");
       expect(
         metricRow(statsPanel, "Most common cruise altitude (above field)"),
@@ -849,10 +858,10 @@ describe("StatsManager", () => {
         (group) => group.querySelector(".stats-group-name")!.textContent,
       );
       expect(groups).toEqual(["Germany", "Other"]);
-      // Only one country is known, so the summary counts one
+      // One of them is in no known country, so the summary names no countries
       expect(
         statsPanel.querySelector(".stats-airports-summary")!.textContent,
-      ).toBe("2 airports in 1 country");
+      ).toBe("2 airports");
     });
 
     it("keeps the airport list visible across re-renders", () => {

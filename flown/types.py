@@ -54,6 +54,9 @@ class PlacemarkMetadata(TypedDict):
     timestamp: str | None
     end_timestamp: str | None
     year: int | None
+    # The year of a date in the name that only counts when the file has no
+    # other for the path (see parser._date_paths_by_name). Only while parsing.
+    name_year: NotRequired[int]
     # The shared XML element, only while parsing. It never enters the cache.
     time_span: NotRequired[etree._Element]
 
@@ -69,6 +72,8 @@ class PathMetadata(TypedDict):
     start_point: list[float]
     airport_name: str
     year: NotRequired[int | None]
+    # As in PlacemarkMetadata, never cached
+    name_year: NotRequired[int]
     aircraft_registration: NotRequired[str | None]
     aircraft_type: NotRequired[str | None]
     start_airport: NotRequired[str | None]
@@ -76,7 +81,8 @@ class PathMetadata(TypedDict):
     timestamp: NotRequired[str | None]
     end_timestamp: NotRequired[str | None]
     # The part of the time from timestamp to end_timestamp that is this
-    # path's, when several paths share one TimeSpan (1 when absent)
+    # path's, when several paths share one TimeSpan or --trim-ends took a
+    # part of it out (1 when absent)
     span_share: NotRequired[float]
     filename: NotRequired[str | None]
     # The input file as the run was given it, folders and all, which the

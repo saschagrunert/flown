@@ -186,10 +186,16 @@ then carries no more than the paths the heat keeps and its exposure, one for the
 colour lines the runs (`flatRuns`). On a desktop, for all years of `data/`, that
 took off the main thread about 60 ms of curves, 95 to 105 ms of heat lines and
 50 to 75 ms for MapLibre's copy of the colour lines handed over as objects, at
-each write. The selection's few lines are still drawn on the page, along the
-curves of their flights alone (`flightCurves`), so a click does not wait for the
-worker. A heat is drawn once (`Heat.drawn`), so a selection and isolation reuse
-it, and a source is not sent what it holds (`heatWritten`).
+each write. The lines of a few selected flights are still drawn on the page,
+along the curves of their flights alone (`flightCurves`), so a click does not
+wait for the worker. The lines over the heat of ten or more, as a click on the
+home base selects, come from the worker as well (`SELECTION_BY_WORKER` in
+`ui/selectionHighlight.ts`): smoothed in the click, 100 flights held the page up
+for a quarter of a second. In a colour layer the selection stays with the page
+whatever its size, as its main lines leave the selected flights out at once and
+they would be missing until the answer. A heat is drawn once (`Heat.drawn`), so
+a selection and isolation reuse it, and a source is not sent what it holds
+(`heatWritten`).
 
 The legend takes the new exposure as the worker answers, with the heat it stands
 for; until then both stay as they were, and so does the heatmap an isolated
@@ -486,11 +492,12 @@ against 4.5).
 
 A pixel gets the Gaussian of its distance across the stretch, integrated along
 it (with `erf`) from the join with the stretch before to the join with the one
-after, the bisectors of the bends, so the stretches of a flight add up to the
-blur of the whole line without gaps or beads, and one shorter than its blur is a
-soft point; the heat is the seconds over the pixels of the stretch, so a lone
-track flown at 100 kt is 1 at any zoom and depth, as the heatmap's intensity
-keeps a lone track alike by zoom.
+after, the bisectors of the bends (straight across where the track turns back on
+itself, as the bisector runs along it there and would not end the glow), so the
+stretches of a flight add up to the blur of the whole line without gaps or
+beads, and one shorter than its blur is a soft point; the heat is the seconds
+over the pixels of the stretch, so a lone track flown at 100 kt is 1 at any zoom
+and depth, as the heatmap's intensity keeps a lone track alike by zoom.
 
 Each channel is `1 - exp(-heat * k)` of full, blended as a screen
 (`ONE, ONE_MINUS_SRC_COLOR`), which adds up the same over every glow on a pixel
@@ -776,7 +783,12 @@ the saved state keep the tilt from before (`ReplayState.pitchBefore`), and until
 the map is laid back, what opens then and keeps the user's view (Wrapped, the
 hotspot tour, the replay of all flights again) takes the tilt it goes back to
 rather than the one half way there (`restingPitch`, `ReplayState.layingBack`,
-forgotten as that move ends).
+forgotten as that move ends). The turn of the orbit goes back the same way, to
+the heading it set off from (`ReplayState.bearingBefore`), unless the user
+turned the map since, and what opens on the way there takes that heading too
+(`userView`, `ReplayState.turningBack`). The compass takes both over as well
+(`MapOrientation.resetNorth`): it stays in use during the replay, and the map
+stays north up and flat as the replay closes.
 
 The camera is fitted to the flights on the tilted map, not to their bounds: a
 fit of the bounds with the tilt (`fitBounds` with `pitch`) fits the corners of
@@ -877,12 +889,13 @@ is the maths:
   at in a tilted view, where a flight stands up the screen from its ground.
   `sightLine` samples the line from the ground up to the highest flight (15,000
   ft above the ground at most), a point at a height standing on the ground
-  `liftOffsetPx` further down the screen, the approximation `PathHover` takes a
-  ribbon down by, at most every radius on the screen and 48 times at most. A
-  segment is measured against the place of its own height, interpolated between
-  the samples. Looking straight down, or with the flights flat from `z` 18 in,
-  it is one place. The relief is not asked whether it hides a flight from the
-  pointer.
+  `liftOffsetPx` further down the screen, an approximation without the
+  perspective that is off towards the edges of a tilted map (a ribbon under the
+  pointer is told without it, `ui/ribbonPick.ts`), at most every radius on the
+  screen and 48 times at most. A segment is measured against the place of its
+  own height, interpolated between the samples. Looking straight down, or with
+  the flights flat from `z` 18 in, it is one place. The relief is not asked
+  whether it hides a flight from the pointer.
 - A sample is on the ground only where `project` takes the place `unproject`
   gave back to within half a radius of the sample: MapLibre answers the sky of a
   tilted map with ground behind the camera, and the space beside the globe with

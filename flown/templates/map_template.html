@@ -75,11 +75,13 @@
     <!-- What the app asks for as soon as it runs: the chunk its bundle
          imports, MapLibre, the two workers (the year files' and the map's,
          each started once the modules before it have run, a round trip
-         late on a slow network), the two index files, and the latest year,
-         which is what the page shows first. Requesting them here overlaps
-         their download with the bundle instead of starting it once that
-         has run; the loader's fetch for the same URL is then served from
-         the preload (crossorigin is what makes the two requests match). -->
+         late on a slow network), and the two index files. Requesting them
+         here overlaps their download with the bundle instead of starting it
+         once that has run; the loader's fetch for the same URL is then
+         served from the preload (crossorigin is what makes the two requests
+         match). The file of the year the page opens on is preloaded by
+         yearPreload.bundle.js below, which reads the year off the link or
+         the last visit. -->
     <link rel="modulepreload" href="./shared.bundle.js" />
     <link rel="modulepreload" href="./vendor/maplibre-gl.mjs" />
     <link rel="modulepreload" href="./yearWorker.bundle.js" />
@@ -96,7 +98,6 @@
       crossorigin
       href="$data_dir_name/airports.json"
     />
-    $year_preload
     <!-- CARTO's style and the index of its tiles, a round trip each that
          would otherwise wait for the map and then for the style; with the
          key on when the site has one, as the page asks for them. After the
@@ -285,7 +286,7 @@
         </div>
         <details id="tools-menu">
           <summary title="More tools">
-            <span data-icon="ruler"></span
+            <span data-icon="tools"></span
             ><span class="control-label">Tools</span>
           </summary>
           <!-- Draws a line on the map and shows the heights flown along it
@@ -757,8 +758,9 @@
           aria-label="Sharing"
         ></span>
         <span id="selection-chip-count"></span>
-        <!-- Replay where a phone's pick of flights lands, which has no
-           Replay but in the More sheet (styles.css shows it on a phone) -->
+        <!-- Replay where a pick of flights lands: a phone has no other but
+             in the More sheet, and the toolbar's has no word beside it.
+             Shown by ui/appChrome.ts while there is something to replay. -->
         <button
           type="button"
           id="selection-replay-btn"
@@ -836,7 +838,8 @@
 
       <div id="map" role="region" aria-label="Flight map" tabindex="-1"></div>
 
-      <!-- Loading indicator (shown/hidden by the data manager, text is updatable) -->
+      <!-- Loading indicator, shown by the stylesheet from the start and then
+           by the data manager, which writes its text -->
       <div id="loading">
         <div role="status" aria-live="polite">
           <span class="loading-spinner" aria-hidden="true"></span>
@@ -854,15 +857,21 @@
         ></div>
       </div>
 
-      <!-- Shown by the stylesheet when no map was ever made, a few seconds
-           in: a browser runs no module script of a page opened as a file,
-           and the page was an empty map whose controls did nothing. Bound
-           to this computer alone, as the command the build prints: the
-           server listens on every network otherwise. -->
+      <!-- Shown for a page opened as a file (start.js), of which a browser
+           runs no module script: it was an empty map whose controls did
+           nothing. Bound to this computer alone, as the command the build
+           prints: the server listens on every network otherwise. -->
       <p id="serve-hint">
-        The map did not start. Opened as a file? Serve its folder over HTTP, for
+        The map does not start from a file. Serve its folder over HTTP, for
         example with
         <code>python3 -m http.server --bind 127.0.0.1 -d &lt;folder&gt;</code>.
+      </p>
+
+      <!-- Shown by the stylesheet alone, below the loading indicator, when
+           no map is there after half a minute: start.js, which says why, may
+           be among what did not arrive. The empty link is to this page. -->
+      <p id="stall-hint">
+        The map has not started yet. <a href="">Reload the page</a>
       </p>
     </main>
 
@@ -914,12 +923,13 @@
           ></button>
           <button
             id="replay-pause-btn"
-            class="btn-surface replay-btn initially-hidden"
+            class="btn-surface replay-btn"
             data-action="pauseReplay"
             data-icon="pause"
             data-icon-size="20"
             title="Pause replay"
             aria-label="Pause replay"
+            hidden
           ></button>
           <button
             id="replay-stop-btn"
@@ -994,13 +1004,14 @@
       </div>
     </div>
 
-    <!-- Wrapped Card Modal, named by the title and the year of its first card -->
+    <!-- Wrapped Card Modal, named by the title of its first card, and the year
+         and the aircraft it is of -->
     <div
       id="wrapped-modal"
       hidden
       role="dialog"
       aria-modal="true"
-      aria-labelledby="wrapped-title wrapped-year"
+      aria-labelledby="wrapped-title wrapped-year wrapped-aircraft"
     >
       <div id="wrapped-container">
         <div id="wrapped-header">
@@ -1044,6 +1055,7 @@
             >
               <h1 id="wrapped-title">Your Year in Flight</h1>
               <p class="year" id="wrapped-year">2025</p>
+              <p id="wrapped-aircraft" hidden></p>
               <div class="stat-grid" id="wrapped-stats"></div>
               <!-- Side by side with the map: the column scrolls, and this
                    says so (wrapped.css, WrappedManager) -->
@@ -1098,6 +1110,7 @@
             <div id="wrapped-intro-title" aria-hidden="true">
               <span id="wrapped-intro-heading"></span>
               <span id="wrapped-intro-year"></span>
+              <span id="wrapped-intro-aircraft" hidden></span>
             </div>
             <!-- Map will be moved here when wrapped is shown -->
           </div>
@@ -1129,14 +1142,18 @@
       </a>
     </footer>
 
-    <!-- Deferred scripts and modules execute in document order: config,
-         then the application bundle, which imports MapLibre from vendor/,
+    <!-- Deferred scripts and modules execute in document order: config, the
+         preload of the year's file, then the application bundle, which imports MapLibre from vendor/,
          the year worker's bundle with the first year file and html-to-image
          on the first export. All code is served
          from the site itself (vendor/ is copied out of node_modules by
          scripts/vendor.js); only the map tiles come from elsewhere. -->
     <!-- Configuration with template variables -->
     <script src="./map_config.js" defer></script>
+    <!-- Preloads the file of the year the page opens on -->
+    <script src="./yearPreload.bundle.js" defer></script>
+    <!-- What the page says when the application does not start -->
+    <script src="./start.js" defer></script>
 
     <!-- Main application -->
     <script type="module" src="./mapApp.bundle.js"></script>

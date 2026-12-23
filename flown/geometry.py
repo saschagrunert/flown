@@ -42,6 +42,7 @@ __all__ = [
     "SPEED_MIN_SECONDS",
     "TERRAIN_MAX_LATITUDE",
     "CoordinateExtent",
+    "flight_span",
     "haversine_distance",
     "heading_difference",
     "longitude_difference",
@@ -249,7 +250,7 @@ def _takeoff(
     return None
 
 
-def _flight_span(path: Sequence[TrackPoint]) -> tuple[int | None, int | None]:
+def flight_span(path: Sequence[TrackPoint]) -> tuple[int | None, int | None]:
     """Where the takeoff roll of a path begins and the landing roll ends.
 
     As indices of ``path`` (``_takeoff``, and the same for the landing on
@@ -292,7 +293,7 @@ def trim_span(
 ) -> slice:
     """``path`` without its ground at either end and what is near it, as a slice.
 
-    Where the times tell where the flight began and ended (``_flight_span``,
+    Where the times tell where the flight began and ended (``flight_span``,
     of the path with the glitches of its altitudes ``smoothed`` over, or as
     it is), everything before its takeoff roll and after its landing roll goes,
     whatever it is: the taxiing, the spot the aircraft was parked on, a
@@ -308,7 +309,7 @@ def trim_span(
     """
     if metres <= 0 or len(path) < 2:
         return slice(0, len(path))
-    takeoff, landing = _flight_span(path if smoothed is None else smoothed)
+    takeoff, landing = flight_span(path if smoothed is None else smoothed)
     first_index = 0 if takeoff is None else takeoff
     last_index = len(path) - 1 if landing is None else landing
     offset = 0
