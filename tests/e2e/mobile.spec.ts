@@ -194,8 +194,6 @@ test.describe("Mobile bar", () => {
   test("a sheet stands in its place at once, without a slide", async ({
     page,
   }) => {
-    // An iPhone was reported not to show the sheets that slid in out of
-    // `visibility: hidden` and whose rows scroll
     for (const id of ["layers", "more"] as const) {
       const [display, top, gap] = await page.evaluate((id) => {
         const sheet = document.getElementById("mobile-sheet")!;
@@ -216,6 +214,34 @@ test.describe("Mobile bar", () => {
       await expect(page.locator("#mobile-sheet")).toBeHidden();
     }
   });
+
+  test(
+    "the sheets open beside an extension that takes elements alone (regression)",
+    { tag: OWN_LOAD },
+    async ({ page }) => {
+      // One in Safari on an iPhone wrapped `append` and read the name of
+      // every node it was given: the plain strings of the rows with a hint
+      // threw, and Layers and More stayed shut
+      await page.addInitScript(() => {
+        const { prototype } = Element;
+        for (const name of ["append", "prepend", "replaceChildren"] as const) {
+          const native = prototype[name];
+          prototype[name] = function (this: Element, ...nodes) {
+            for (const node of nodes) (node as Element).nodeName.toLowerCase();
+            native.apply(this, nodes);
+          };
+        }
+      });
+      await gotoApp(page);
+      for (const id of ["layers", "filter", "more"] as const) {
+        await openMobileSheet(page, id);
+        await expect(
+          page.locator("#mobile-sheet .sheet-row").last(),
+        ).toBeVisible();
+        await closeMobileSheet(page);
+      }
+    },
+  );
 
   test("swapping between sheet tabs highlights the new tab", async ({
     page,
