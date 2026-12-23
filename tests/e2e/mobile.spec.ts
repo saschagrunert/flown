@@ -44,6 +44,7 @@ import {
   attributionControl,
   busiestAirport,
   expectAviationTiles,
+  getCenter,
   getOrientation,
   heatmapOnMap,
   mapPopupCloseButton,
@@ -228,6 +229,50 @@ test.describe("Mobile bar", () => {
         );
       expect(lowest).toBeGreaterThan(0);
       expect(lowest).toBeLessThan(y);
+    },
+  );
+
+  test(
+    "the start view is the same with stylesheets that come last",
+    { tag: OWN_LOAD },
+    async ({ page, browserName }) => {
+      test.skip(
+        browserName !== "webkit",
+        "Chromium runs no module script before the stylesheets are in",
+      );
+      let deliver = (): void => {};
+      const held = new Promise<void>((resolve) => (deliver = resolve));
+      await page.route("**/styles.css", async (route) => {
+        await held;
+        await route.continue();
+      });
+      // The phone's own, which the app asks for, later still: until it is in
+      // as well WebKit applied neither
+      await page.route("**/phone.css*", async (route) => {
+        await held;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await route.continue();
+      });
+      await page.goto("/", { waitUntil: "commit" });
+      // The app is at its start, where it fitted the view without the heights
+      // of the bar and the summary, which the stylesheet has, before it
+      // waited for that. Asked by the clock: no frame is drawn until then.
+      await page.waitForFunction(() => "mapApp" in window, undefined, {
+        polling: 50,
+      });
+      deliver();
+      await waitForAppReady(page);
+      const start = await getCenter(page);
+
+      // Where Reset view goes is fitted with the stylesheets in
+      await page.evaluate(async () => {
+        const app = window.mapApp!;
+        app.map!.jumpTo({ center: [10, 50], zoom: 7 });
+        await app.resetView();
+      });
+      await expect
+        .poll(async () => (await getCenter(page)).lat)
+        .toBeCloseTo(start.lat, 3);
     },
   );
 

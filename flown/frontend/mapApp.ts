@@ -1417,6 +1417,30 @@ function opensSharedLink(): boolean {
 }
 
 /**
+ * Resolves once the stylesheets the page has are in. Chromium holds a module
+ * script back until they are; Safari runs it without them, and a phone's
+ * first view was fitted there without the heights of the bar and the summary
+ * (startViewPadding), which cover its lower edge. The end of the page's load
+ * stands in for one that failed before anybody listened, and has no sheet
+ * either.
+ */
+function stylesLoaded(): Promise<unknown> {
+  const links = [
+    ...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
+  ].filter((link) => !link.sheet && document.readyState !== "complete");
+  return Promise.all(
+    links.map(
+      (link) =>
+        new Promise((resolve) => {
+          link.addEventListener("load", resolve);
+          link.addEventListener("error", resolve);
+          window.addEventListener("load", resolve);
+        }),
+    ),
+  );
+}
+
+/**
  * Start the app on the site's flights, or on the ones a visitor dropped
  * and asked to see (ui/localFlights.ts): their bundle then reads the
  * configuration of that dataset from the browser before the app starts,
@@ -1432,6 +1456,9 @@ export async function startApp(config: MapConfig): Promise<MapApp> {
   // token is read here, its packing for Copy link is in the extras bundle
   resolveShareToken();
   if (followedUnreadLink()) showToast(UNREAD_LINK_MESSAGE, "error");
+  // Before the bundles, which bring stylesheets of their own: Safari applies
+  // none at first while another one is on its way
+  await stylesLoaded();
   // The phone bundle has the phone's bar (MapApp.followMobileBar): a phone
   // asks for it while the rest of the start runs
   if (isPhoneLayout()) void loadPhone();
