@@ -328,6 +328,57 @@ test.describe("Mobile bar", () => {
     await expect.poll(touchAction).toBe("none");
   });
 
+  test("a pinch on the bar does not zoom the page, unless it is zoomed", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "Pinches the page over CDP");
+    const cdp = await page.context().newCDPSession(page);
+    // Two fingers going apart about the middle of an element
+    const spread = async (target: string): Promise<void> => {
+      const box = (await page.locator(target).boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      for (const apart of [10, 20, 40, 60, 80, 0]) {
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: apart === 10 ? "touchStart" : apart ? "touchMove" : "touchEnd",
+          touchPoints: apart
+            ? [
+                { x: x - apart, y, id: 0 },
+                { x: x + apart, y, id: 1 },
+              ]
+            : [],
+        });
+      }
+    };
+    const scale = (): Promise<number> =>
+      page.evaluate(() => window.visualViewport!.scale);
+
+    await spread("#mobile-bar");
+    await spread("#phone-brand");
+    expect(await scale()).toBe(1);
+    // The bar is there in a low window too, as of a phone held sideways
+    const upright = page.viewportSize()!;
+    await page.setViewportSize({ width: 844, height: 390 });
+    await spread("#mobile-bar");
+    expect(await scale()).toBe(1);
+    await page.setViewportSize(upright);
+
+    // A sheet is there to be read, and the bar takes the page back. That it
+    // zooms shows that the fingers above would have as well.
+    await openMobileSheet(page, "layers");
+    await spread("#mobile-sheet");
+    await expect.poll(scale).toBeGreaterThan(1.2);
+    await expect(page.locator("body")).toHaveClass(/page-zoomed/);
+    await expect
+      .poll(() =>
+        page
+          .locator("#mobile-bar")
+          .evaluate((bar) => getComputedStyle(bar).touchAction),
+      )
+      .toBe("auto");
+  });
+
   test("a line is drawn after the page was pinched larger and back", async ({
     page,
     browserName,

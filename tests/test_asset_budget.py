@@ -84,13 +84,15 @@ from flown.site_assets import CSS_FILES, STATIC_DIR, _copy_and_minify_css
 # 49 KB for styles.css (48,554 B before, 49,196 B after) and to 22.5 KB for
 # features.css (21,993 B before, 22,374 B after): the message shown without
 # JavaScript, the page zoomed in on a phone, the timeline in forced colours.
+# phone.css raised from 9.25 KB for the bar, which does not zoom the page
+# (9,438 B before, 9,527 B after).
 STYLESHEET_BUDGET_BYTES = {
     "styles.css": 49 * 1024,
     "features.css": int(22.5 * 1024),
     "wrapped.css": 36 * 1024,
     "search.css": int(5.75 * 1024),
     "local.css": int(6.5 * 1024),
-    "phone.css": int(9.25 * 1024),
+    "phone.css": int(9.5 * 1024),
     "extras.css": int(1.5 * 1024),
 }
 

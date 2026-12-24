@@ -435,6 +435,26 @@ export async function hideChrome(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Have the browser paint the whole page anew, for a snapshot that allows no
+ * differing pixel. It paints again only what changed, and what lies between two
+ * pixels, as the edge of an icon or of a rounded corner, comes out a shade
+ * different by which parts those were while the page started, which varies
+ * from run to run.
+ */
+export async function repaint(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const root = document.documentElement;
+    for (const visibility of ["hidden", ""]) {
+      root.style.visibility = visibility;
+      // Painted by the end of the second frame
+      for (let frame = 0; frame < 2; frame++) {
+        await new Promise((done) => requestAnimationFrame(done));
+      }
+    }
+  });
+}
+
 /** An image the map put in place of its canvas, as it was when it appeared */
 export interface MapStill {
   /** Pixels of the image itself */

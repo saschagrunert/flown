@@ -65,4 +65,6 @@ flown/static/*.map
 # Third-party files copied out of node_modules by scripts/vendor.js
 flown/static/vendor/
 flown/static/flags/
-.claude/
+# Claude Code's own files, but for the settings of the project
+**/.claude/*
+!/.claude/settings.json

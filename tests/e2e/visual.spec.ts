@@ -48,6 +48,7 @@ import {
   homeField,
   jumpToView,
   mapIsIdle,
+  repaint,
   waitForMapIdleEvent,
 } from "./map";
 
@@ -59,13 +60,14 @@ import {
 const PINNED_YEAR = 2025;
 
 /**
- * The pinned image renders the same page identically run after run, and the
- * fixture site never changes on its own, so any differing pixel is a change
- * to the look. `maxDiffPixels: 0` is Playwright's default, spelled out so
- * that the next tolerance somebody needs is an exception made here, in plain
- * sight. `threshold: 0` is not: by default a pixel only counts as different
- * once its colour moves by a fifth of the range, which let a grey hairline
- * vanish on white, or text fade from #666 to #999, with every snapshot green.
+ * The pinned image renders the same page identically run after run once it
+ * is painted anew (repaint), and the fixture site never changes on its own,
+ * so any differing pixel is a change to the look. `maxDiffPixels: 0` is
+ * Playwright's default, spelled out so that the next tolerance somebody
+ * needs is an exception made here, in plain sight. `threshold: 0` is not: by
+ * default a pixel only counts as different once its colour moves by a fifth
+ * of the range, which let a grey hairline vanish on white, or text fade from
+ * #666 to #999, with every snapshot green.
  */
 const EXACT = {
   animations: "disabled",
@@ -90,6 +92,7 @@ test.describe("visual", () => {
     // by 720 pixels of solid magenta: it passed for any stylesheet at all.
     await expect(page.locator("#left-buttons")).toBeVisible();
     await expect(page.locator("#right-buttons")).toBeVisible();
+    await repaint(page);
 
     await expect(page).toHaveScreenshot("chrome-at-rest.png", EXACT);
   });
@@ -99,6 +102,7 @@ test.describe("visual", () => {
     const rail = page.locator("#stats-rail");
     await expect(rail).toBeVisible();
     await settleAnimations(page);
+    await repaint(page);
 
     await expect(rail).toHaveScreenshot("stats-rail.png", EXACT);
   });
@@ -108,6 +112,7 @@ test.describe("visual", () => {
     // Without this the snapshot races the reveal
     await waitForWrappedMap(page);
     await settleAnimations(dialog);
+    await repaint(page);
 
     await expect(dialog).toHaveScreenshot("wrapped-dialog.png", EXACT);
   });
@@ -115,6 +120,7 @@ test.describe("visual", () => {
   test("the bottom bar of a phone at rest @touch", async ({ page }) => {
     await expect(page.locator("#mobile-bar")).toBeVisible();
     await expect(page.locator("#left-buttons")).toBeHidden();
+    await repaint(page);
 
     await expect(page).toHaveScreenshot("phone-bar-at-rest.png", EXACT);
   });
@@ -123,6 +129,7 @@ test.describe("visual", () => {
     await openMobileSheet(page, "layers");
     const sheet = page.locator("#mobile-sheet");
     await settleAnimations(page);
+    await repaint(page);
 
     await expect(sheet).toHaveScreenshot("phone-layers-sheet.png", EXACT);
   });
@@ -146,6 +153,7 @@ test.describe("visual, on the map @desktop", () => {
     await waitForMapIdleEvent(page);
     await hideChrome(page);
     await settleAnimations(page);
+    await repaint(page);
 
     await expect(page).toHaveScreenshot("map-2d.png", EXACT);
   });
@@ -175,6 +183,7 @@ test.describe("visual, on the map @desktop", () => {
     await waitForMapIdleEvent(page);
     await hideChrome(page);
     await settleAnimations(page);
+    await repaint(page);
 
     await expect(page).toHaveScreenshot("heat-cloud-3d.png", EXACT);
   });
