@@ -58,6 +58,95 @@ describe("placeCodes", () => {
     expect(ANGLES.indexOf(180)).toBeLessThan(ANGLES.indexOf(90));
   });
 
+  describe("a code that may not go far", () => {
+    // Too tight for all of the codes on the stems up to 26 pixels
+    const crowd = (reach?: number): CodeItem[] =>
+      Array.from({ length: 25 }, (_, i) => ({
+        ...item(`C${i}`, 400 + (i % 5) * 28, 400 + Math.floor(i / 5) * 28),
+        ...(i >= 5 && reach !== undefined ? { reach } : {}),
+      }));
+
+    it("looks on its own stems only, and is left out rather than further off", () => {
+      const levels = [...placeCodes(crowd(1), room, new Map(), true).values()];
+
+      expect(levels.slice(5)).toContain(null);
+      expect(
+        Math.max(...levels.slice(5).map((place) => place?.level ?? 0)),
+      ).toBe(1);
+      expect(
+        Math.max(
+          ...[...placeCodes(crowd(), room, new Map(), true).values()].map(
+            (place) => place?.level ?? 0,
+          ),
+        ),
+      ).toBe(3);
+    });
+
+    it("goes beside its dot on a tilted map, where a pin would go up first", () => {
+      const upright = { ...room, upright: true };
+      const place = (reach?: number) =>
+        placeCodes(
+          [
+            {
+              ...item("A", 500, 500),
+              ...(reach === undefined ? {} : { reach }),
+            },
+          ],
+          // The airplane right above the dot, which a stem may run under
+          { ...upright, targets: [{ l: 480, t: 462, r: 520, b: 492 }] },
+          new Map(),
+          true,
+        ).get("A")!;
+
+      expect(place()).toMatchObject({ angle: -90, level: 3 });
+      expect(place(0).level).toBe(0);
+      expect(place(0).angle).not.toBe(-90);
+    });
+
+    it("gets no second chance at the cost of one that may go anywhere", () => {
+      const dots = [
+        [405, 435],
+        [455, 405],
+        [405, 405],
+        [420, 450],
+        [425, 460],
+        [440, 480],
+        [435, 420],
+        [415, 460],
+      ] as const;
+      const codes = dots.map(([x, y], i) => ({
+        ...item(`C${i}`, x, y),
+        ...(i >= 5 ? { reach: 0 } : {}),
+      }));
+      const busy = codes.slice(0, 5).map(({ name }) => name);
+      const tight = { ...room, stems: [5, 14, 26] };
+      // In order all of the busy ones have a place, and some others none
+      const inOrder = placeCodes(codes, tight, new Map(), false, true);
+      for (const name of busy) expect(inOrder.get(name)).not.toBeNull();
+      expect([...inOrder.values()]).toContain(null);
+
+      const settled = placeCodes(codes, tight, new Map(), true);
+
+      for (const name of busy) expect(settled.get(name)).not.toBeNull();
+    });
+
+    it("keeps the place it has while the map moves, and gives it up at rest", () => {
+      const far = placeCodes(crowd(), room, new Map(), true);
+      const long = [...far].filter(([, place]) => place && place.level > 1);
+      expect(long.length).toBeGreaterThan(0);
+
+      const moved = placeCodes(crowd(0), room, far, false);
+      for (const [name, place] of long) expect(moved.get(name)).toEqual(place);
+
+      const settled = placeCodes(crowd(0), room, moved, true);
+      expect(
+        Math.max(
+          ...[...settled.values()].slice(5).map((place) => place?.level ?? 0),
+        ),
+      ).toBe(0);
+    });
+  });
+
   it("places the first code first: a later one goes round it", () => {
     // B's dot sits right where A's code would go above it, so A goes
     // elsewhere; first, B is above its own dot
@@ -304,13 +393,13 @@ describe("placeCodes", () => {
     );
     const once = placeCodes(
       items,
-      { ...room, stems: [5, 14] },
+      { ...room, stems: [5, 14, 26] },
       new Map(),
       false,
     );
     const twice = placeCodes(
       items,
-      { ...room, stems: [5, 14] },
+      { ...room, stems: [5, 14, 26] },
       new Map(),
       true,
     );

@@ -665,6 +665,32 @@ describe("airport labels", () => {
       expect(dotButton(second).hasAttribute("inert")).toBe(false);
     });
 
+    it("shows a code before the focus goes to it, which it takes only then", () => {
+      markers = [
+        marker("EDDF Frankfurt", 300, 300),
+        marker("EDFE Egelsbach", 314, 300),
+      ];
+      const placer = codes();
+      // No codes are drawn below zoom 4: the dots are the buttons
+      map.jumpTo({ zoom: 3 });
+      placer.update();
+      const second = markers[1]!;
+      document.body.append(second.element);
+      dotButton(second).focus();
+      const chip = second.element.querySelector<HTMLElement>(".airport-code")!;
+      const hidden: boolean[] = [];
+      vi.spyOn(chip, "focus").mockImplementation(() => {
+        hidden.push(arm(second).classList.contains("is-hidden"));
+      });
+
+      map.jumpTo({ zoom: 6 });
+      placer.update();
+
+      expect(chip.getAttribute("role")).toBe("button");
+      expect(hidden).toEqual([false]);
+      second.element.remove();
+    });
+
     it("leaves the marker that has the focus where the keyboard can reach it", () => {
       const panel = document.createElement("div");
       panel.id = "replay-controls";
@@ -701,62 +727,149 @@ describe("airport labels", () => {
       expect(arm(markers[0]!).classList.contains("is-hidden")).toBe(false);
     });
 
-    describe("the number of codes zoomed out", () => {
-      /** Twenty airports far enough apart for every code to have room */
-      const spread = (): CodeMarker[] =>
-        Array.from({ length: 20 }, (_, i) =>
+    describe("the long stems zoomed out", () => {
+      /** Airports in rows of `across`, `apart` pixels from one another */
+      const field = (count: number, across: number, apart: number) =>
+        Array.from({ length: count }, (_, i) =>
           marker(
-            `EA${String(i).padStart(2, "0")} Field`,
-            60 + (i % 5) * 170,
-            60 + Math.floor(i / 5) * 160,
+            `E${String(i).padStart(3, "0")} Field`,
+            300 + (i % across) * apart,
+            200 + Math.floor(i / across) * apart,
           ),
         );
-      const shownCodes = (): number =>
-        markers.filter((at) => !arm(at).classList.contains("is-hidden")).length;
+      /** The stems of the codes shown, in pixels, by the airports' ranks */
+      const stems = (): Map<number, number> =>
+        new Map(
+          markers.flatMap((at, rank) =>
+            arm(at).classList.contains("is-hidden")
+              ? []
+              : [
+                  [
+                    rank,
+                    parseFloat(arm(at).style.getPropertyValue("--code-stem")),
+                  ] as const,
+                ],
+          ),
+        );
+      const longest = (from: number): number =>
+        Math.max(
+          ...[...stems()].filter(([i]) => i >= from).map(([, px]) => px),
+        );
       const width = window.innerWidth;
-
-      afterEach(() => {
+      const setWidth = (value: number): void => {
         Object.defineProperty(window, "innerWidth", {
-          value: width,
+          value,
           configurable: true,
           writable: true,
         });
-      });
+      };
 
-      it("shows the busiest fourteen at zoom 6, twice as many a level closer", () => {
-        markers = spread();
+      afterEach(() => setWidth(width));
+
+      it("shows every code with room right by its dot, however many", () => {
+        markers = field(40, 8, 60);
 
         codes().update();
-        expect(shownCodes()).toBe(14);
-        // The first ranked, the busiest
-        expect(arm(markers[13]!).classList.contains("is-hidden")).toBe(false);
-        expect(arm(markers[14]!).classList.contains("is-hidden")).toBe(true);
+
+        expect(stems().size).toBe(40);
+      });
+
+      /** The ranks of the codes on a stem longer than `px` */
+      const further = (px: number): number[] =>
+        [...stems()].filter(([, stem]) => stem > px).map(([rank]) => rank);
+
+      it("keeps them to the busiest fourteen at zoom 6, twice as many a level closer", () => {
+        // Far enough apart for a button each, too close for the codes. The
+        // map of the test has no scale: they stay as close at any zoom.
+        markers = field(64, 8, 34);
+
+        codes().update();
+        expect(Math.max(...further(26))).toBe(13);
+        // The others go no further, and as far as that
+        expect(longest(14)).toBe(26);
+
+        // No fewer further out
+        map.jumpTo({ zoom: 4 });
+        codes().update();
+        expect(Math.max(...further(26))).toBe(13);
 
         map.jumpTo({ zoom: 7 });
         codes().update();
-        expect(shownCodes()).toBe(20);
+        expect(Math.max(...further(26))).toBeLessThan(28);
+        expect(Math.max(...further(26))).toBeGreaterThanOrEqual(24);
+
+        // 52 of them, then all
+        map.jumpTo({ zoom: 7.9 });
+        codes().update();
+        expect(Math.max(...further(26))).toBeLessThan(52);
+        map.jumpTo({ zoom: 8 });
+        codes().update();
+        expect(Math.max(...further(26))).toBeGreaterThan(56);
       });
 
-      it("shows eight on a phone", () => {
-        Object.defineProperty(window, "innerWidth", {
-          value: 390,
-          configurable: true,
-          writable: true,
-        });
-        markers = spread();
+      it("keeps them to the busiest eight on a phone", () => {
+        setWidth(390);
+        markers = field(64, 10, 36);
 
         codes().update();
 
-        expect(shownCodes()).toBe(8);
+        // A phone's stems are a fifth shorter
+        // The eighth goes far, and the ninth would if it might
+        expect(Math.max(...further(21))).toBe(7);
+        expect(longest(8)).toBeCloseTo(20.8);
       });
 
-      it("shows them all in an overview", () => {
-        markers = spread();
+      it("leaves them to a code that is its airport's button", () => {
+        // Closer than two buttons
+        markers = field(40, 8, 20);
+
+        codes().update();
+
+        const far = further(26).filter((rank) => rank >= 14);
+        expect(far.length).toBeGreaterThan(0);
+        for (const rank of far) {
+          expect(dotButton(markers[rank]!).hasAttribute("inert")).toBe(true);
+        }
+      });
+
+      it("leaves them to one that comes into view in a move", () => {
+        // Two airports closer than their buttons, below the map and then on
+        // it, among others too close for a code near them
+        markers = field(48, 8, 26);
+        const placer = codes();
+        for (const at of markers) at.lat -= 1;
+        placer.update();
+        for (const at of markers) at.lat += 1;
+        markers[20]!.lng = markers[19]!.lng + 0.01;
+        map.emit("move");
+        for (let frame = 0; frame < 30; frame++) {
+          vi.advanceTimersToNextFrame();
+          map.emit("move");
+        }
+
+        expect(stems().get(20)).toBeGreaterThan(26);
+      });
+
+      it("shows the same codes in every frame of a move", () => {
+        markers = field(48, 8, 30);
+        const placer = codes();
+        placer.update();
+        const shown = [...stems().keys()];
+
+        for (let frame = 0; frame < 30; frame++) {
+          map.emit("move");
+          vi.advanceTimersToNextFrame();
+          expect([...stems().keys()]).toEqual(shown);
+        }
+      });
+
+      it("gives them to every code in an overview", () => {
+        markers = field(48, 8, 30);
         overview = true;
 
         codes().update();
 
-        expect(shownCodes()).toBe(20);
+        expect(longest(14)).toBeGreaterThan(26);
       });
     });
 
