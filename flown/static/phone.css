@@ -33,6 +33,13 @@
 }
 
 @media (max-width: 767.98px), (max-height: 480px) {
+  /* Two fingers on the bar or a button over the map, or two taps, do not
+     zoom the page, which is for what there is to read, in the sheets. With
+     the page zoomed they may again, to get it back (followPageZoom in
+     ui/appChrome.ts). */
+  body:not(.page-zoomed) :is(.mobile-bar, .phone-shortcuts button) {
+    touch-action: pan-x pan-y;
+  }
   /* The tabs of the bottom bar */
   .mobile-tab {
     flex: 1 1 0;

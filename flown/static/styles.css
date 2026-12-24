@@ -2954,6 +2954,9 @@ main > #map .maplibregl-ctrl-bottom-right {
     & #stats-btn .control-label {
       color: var(--color-accent-blue);
       font-size: var(--text-sm);
+      /* Even, as the button's height: on half a pixel the text was drawn a
+         pixel higher or lower from one paint to the next */
+      line-height: 16px;
     }
     & .overview-data:not([hidden]) {
       display: grid;

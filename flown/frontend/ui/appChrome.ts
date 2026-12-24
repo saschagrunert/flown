@@ -19,7 +19,7 @@ import type { MapApp } from "../mapApp";
 import { followFlightOverview } from "./flightOverview";
 import { TOGGLES } from "../state/toggles";
 import { syncLegend, syncToggleButton } from "../utils/buttonState";
-import { matchesMedia } from "../utils/device";
+import { isAppleTouch, matchesMedia } from "../utils/device";
 import { domCache } from "../utils/domCache";
 import { followHeight } from "../utils/followHeight";
 import { KEYED_FIELDS, slideMapBesideRail } from "../utils/mapHelpers";
@@ -308,6 +308,25 @@ export function followKeyboard(signal: AbortSignal): void {
     { signal },
   );
   viewport?.addEventListener("resize", settle, { signal });
+}
+
+/**
+ * Keep an iPhone from zooming the page into a field that takes the focus,
+ * the search first of all, which left the page zoomed once the keyboard had
+ * gone. It does so where the text is smaller than 16 px, and the 16 px of
+ * the fields come out smaller in a page Safari shows below 100 %. A limit of
+ * the page's scale rules it out. Safari lets a pinch past the limit, as
+ * browsers on Android do not, whose pages stay without one. So does the app
+ * on the home screen, which has no such setting and might hold a pinch to it.
+ */
+export function holdPageScale(): void {
+  if (!isAppleTouch() || matchesMedia("(display-mode: standalone)")) return;
+  const viewport = document.querySelector<HTMLMetaElement>(
+    'meta[name="viewport"]',
+  );
+  if (viewport && !viewport.content.includes("maximum-scale")) {
+    viewport.content += ", maximum-scale=1";
+  }
 }
 
 /**

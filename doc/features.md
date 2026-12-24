@@ -861,6 +861,9 @@ turned.
   open sheet, the statistics, the search, Your flights, the cross-section or
   Wrapped before it leaves the site, the one opened last first. Safari has no
   such thing, and Back leaves there
+- Two fingers zoom the page to read a sheet, but not from the bar or the buttons
+  over the map, unless it is zoomed already and they bring it back. In Safari on
+  an iPhone the page does not zoom into a field that takes the focus
 - Added to the home screen, the site opens as an app of its own (the manifest's
   `standalone` display), and on an iPhone the map fills the whole screen, under
   the status bar and around the Dynamic Island or the notch; the controls, the

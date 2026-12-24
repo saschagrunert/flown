@@ -130,6 +130,7 @@ import {
   followKeyboard,
   followPageZoom,
   followReplayAvailability,
+  holdPageScale,
   setupButtonSync,
   setupStatsRail,
 } from "./ui/appChrome";
@@ -871,6 +872,7 @@ export class MapApp {
     followStatsPanel(this);
     prepareOnIntent(this);
     followSearchKey(this);
+    holdPageScale();
     followKeyboard(this.signal);
     followReplayAvailability(this);
     this.followFlightProfile();

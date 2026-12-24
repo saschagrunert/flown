@@ -1,9 +1,13 @@
 /**
- * The map's gestures while a phone's page is pinched larger
- * (followPageZoom in ui/appChrome.ts)
+ * The zoom of a phone's page: the map's gestures while it is pinched larger
+ * and the limit an iPhone gets (followPageZoom and holdPageScale in
+ * ui/appChrome.ts)
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { followPageZoom } from "../../../../flown/frontend/ui/appChrome";
+import {
+  followPageZoom,
+  holdPageScale,
+} from "../../../../flown/frontend/ui/appChrome";
 import { Map as MockMap } from "../../../mocks/maplibre-gl";
 import type { Map as MapLibreMap } from "maplibre-gl";
 
@@ -82,5 +86,44 @@ describe("followPageZoom", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     zoomPage(3);
     expect(gestures()).toEqual([true, true, true]);
+  });
+});
+
+describe("holdPageScale", () => {
+  const PAGE = "width=device-width, initial-scale=1.0, viewport-fit=cover";
+  const IPHONE =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15";
+  const ANDROID = "Mozilla/5.0 (Linux; Android 16; Pixel 7) AppleWebKit/537.36";
+  let meta: HTMLMetaElement;
+
+  beforeEach(() => {
+    meta = document.createElement("meta");
+    meta.name = "viewport";
+    meta.content = PAGE;
+    document.head.append(meta);
+  });
+
+  afterEach(() => meta.remove());
+
+  it("limits the page's scale on an iPhone, once", () => {
+    vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5 });
+    holdPageScale();
+    holdPageScale();
+    expect(meta.content).toBe(`${PAGE}, maximum-scale=1`);
+  });
+
+  it("sets no limit in the app on the home screen", () => {
+    vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5 });
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(display-mode: standalone)",
+    }));
+    holdPageScale();
+    expect(meta.content).toBe(PAGE);
+  });
+
+  it("leaves it to the pinch of other phones, which a limit would hold", () => {
+    vi.stubGlobal("navigator", { userAgent: ANDROID, maxTouchPoints: 5 });
+    holdPageScale();
+    expect(meta.content).toBe(PAGE);
   });
 });

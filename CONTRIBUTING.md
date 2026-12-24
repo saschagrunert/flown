@@ -192,7 +192,8 @@ here, not an oversight: adding the parentheses back is undone on the next
   Your flights does ([SECURITY.md](SECURITY.md)). The e2e fixture fails any test
   whose page reaches a third-party origin.
 - AI assistant files (`AGENTS.md`, `.claude/`) are ignored by git and the
-  container build context; keep them local.
+  container build context; keep them local. Only `.claude/settings.json`, with
+  the settings of the project, is tracked.
 
 ## Commits and pull requests
 
@@ -246,11 +247,12 @@ script leaves the hash of the fixture in `visual-site/fixture.sha1`, and
 `map_config.js` carries the hash of the generator.
 
 Nothing in that site changes on its own and the pinned image renders it the same
-on every run, so every snapshot is compared exactly (`maxDiffPixels: 0` and
-`threshold: 0`, so no pixel may change, not even in colour). An earlier
-tolerance of 1% for the rail and the dialog let a missing control row and three
-stale snapshots pass. `PINNED_YEAR` in the spec picks the earlier of the
-fixture's two years through the URL.
+on every run once the page is painted anew (`repaint` in `tests/e2e/map.ts`,
+which every snapshot needs), so every snapshot is compared exactly
+(`maxDiffPixels: 0` and `threshold: 0`, so no pixel may change, not even in
+colour). An earlier tolerance of 1% for the rail and the dialog let a missing
+control row and three stale snapshots pass. `PINNED_YEAR` in the spec picks the
+earlier of the fixture's two years through the URL.
 
 When a change is meant to alter the look, or the fixture changes, add
 `--update-snapshots=all` to the command above and commit the new screenshots.
