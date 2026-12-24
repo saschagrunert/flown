@@ -210,6 +210,33 @@ test.describe("Keyboard", () => {
     await expect(page.locator("#map .maplibregl-canvas")).toBeFocused();
   });
 
+  test("focus on an airport's code goes to its dot as the map zooms in", async ({
+    page,
+  }) => {
+    // Every year, for the most airports; zoomed out they crowd, and the
+    // code of some is their button
+    await gotoApp(page, "/?y=all");
+    await waitForPathData(page);
+    await page.evaluate(() => window.mapApp!.map!.jumpTo({ zoom: 4.4 }));
+    const code = page.locator(".airport-code[role=button]").first();
+    const name = await code.getAttribute("aria-label");
+    await code.focus();
+    await expect(code).toBeFocused();
+    const airport = await page.evaluate(
+      () =>
+        Object.entries(window.mapApp!.airportMarkers).find(([, marker]) =>
+          marker?.getElement().contains(document.activeElement),
+        )![0],
+    );
+
+    await centerOnAirport(page, airport, 11);
+
+    // Its dot has room for a button again, which takes the focus along
+    const focused = page.locator(".airport-marker-root :focus");
+    await expect(focused).not.toHaveClass(/airport-code/);
+    await expect(focused).toHaveAttribute("aria-label", name!);
+  });
+
   test("the airport markers leave the tab order while Wrapped is open", async ({
     page,
   }) => {

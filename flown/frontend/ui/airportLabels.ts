@@ -9,8 +9,10 @@
  * airports' targets overlap. The codes are placed on the screen around their
  * dots (calculations/codePlacement.ts): above, or wherever round the dot
  * there is room, out on a longer stem where it is crowded, and left out
- * only where nothing is free. Their custom properties turn an arm round the
- * dot, so a code that has to move glides there rather than jumping.
+ * only where nothing is free or, on a map zoomed out, where nothing near is
+ * and the airport is not among the busiest (NEAR_STEM). Their custom
+ * properties turn an arm round the dot, so a code that has to move glides
+ * there rather than jumping.
  *
  * The codes were a symbol layer of the map for a while (ee073d13): DOM
  * codes until then were kept apart from one another, but the place names
@@ -102,6 +104,22 @@ const DOT_SIZE_STEPS = [8, 5, 9, 7, 10, 9, 14, 11, 15, 13, 16] as const;
  */
 const STEMS_PX = [5, 14, 26, 42, 64, 88, 116] as const;
 const PHONE_STEM_SCALE = 0.8;
+
+/**
+ * The longest of the stems (an index of `STEMS_PX`) every code may take on
+ * a map zoomed out. Further out only the busiest go: in the crowd round a
+ * home base the long leader lines of all of them crossed one another and
+ * hid the flights, while a code right by its dot is in nobody's way.
+ */
+const NEAR_STEM = 2;
+/**
+ * How many of the busiest airports may take a longer stem at zoom 6 and
+ * below, twice as many a level closer, and all of them from
+ * `ALL_STEMS_ZOOM` on
+ */
+const FAR_CODES = 14;
+const PHONE_FAR_CODES = 8;
+const ALL_STEMS_ZOOM = 8;
 
 /**
  * Room the map keeps around the text of a code's stand-in, in pixels: the
@@ -618,6 +636,17 @@ export class AirportCodes {
       room.push({ marker, x, y });
     }
 
+    // How many of the busiest may take any of the stems (NEAR_STEM), as may
+    // the airports whose chip is their button, or will be once it is drawn
+    const far =
+      overview || zoom >= ALL_STEMS_ZOOM
+        ? Infinity
+        : Math.round(
+            (phone ? PHONE_FAR_CODES : FAR_CODES) * 2 ** Math.max(0, zoom - 6),
+          );
+    const buttons = new Set(drawn.length > far ? this.crowded(drawn) : []);
+    // In a move target() need not run again, and they stay the buttons
+    if (!settle) for (const name of this.chipTargets) buttons.add(name);
     const items: CodeItem[] = [];
     for (const { marker, x, y } of shown ? drawn : []) {
       const chip = this.sizeOf(marker.element, key, size);
@@ -629,6 +658,9 @@ export class AirportCodes {
         h: chip.h,
         narrow: chip.w - NARROW_SAVING_PX,
         scale: tilt ? pinScale(tilt(y), size, minLabelPx()) : 1,
+        ...(items.length >= far && !buttons.has(marker.name)
+          ? { reach: NEAR_STEM }
+          : {}),
       });
     }
 
@@ -661,39 +693,26 @@ export class AirportCodes {
     // where the code is now (an open popup keeps clear of it)
     const before = this.places;
     this.places = places;
-    // Keep chips that double as an airport's only separate hit target.
-    // Reuse the target pass, including its cached results during a move.
-    // When replay follows the plane the map may never settle. Restore
-    // targets as soon as airports return to view.
-    if (
+    // The targets are given out at rest; and in a move, which may never
+    // settle while a replay follows the airplane, as soon as airports come
+    // back into view, or a code that is its airport's target goes, which
+    // left the airport without one for as long as the map kept moving
+    let retarget =
       settle ||
       under.size !== this.obscured.size ||
-      drawn.some(({ marker }) => this.obscured.has(marker))
-    ) {
-      this.target(ranked, drawn, under);
-    }
+      drawn.some(({ marker }) => this.obscured.has(marker));
     this.obscured = under;
-    if (!overview && zoom < 8) {
-      const limit = Math.round((phone ? 8 : 14) * 2 ** Math.max(0, zoom - 6));
-      for (let i = limit; i < items.length; i++) {
-        const name = items[i]!.name;
-        if (!this.chipTargets.has(name)) places.set(name, null);
-      }
-    }
-    let targetLost = false;
     for (const marker of ranked) {
       const place = places.get(marker.name) ?? null;
       if (this.draw(marker, place, before.get(marker.name) ?? null)) {
         this.host.moved(marker.name);
-        targetLost ||= !place && this.chipTargets.has(marker.name);
+        retarget ||= !place && this.chipTargets.has(marker.name);
       }
     }
     this.endJumps();
+    // Once the codes are drawn: one still hidden does not take the focus
+    if (retarget) this.target(ranked, drawn, under);
     if (settle) this.reserve(room, size);
-    // At rest; and in a move as soon as a code that is its airport's target
-    // goes, which left the airport without one for as long as the map kept
-    // moving, as it does all through a replay that follows the aircraft
-    if (targetLost) this.target(ranked, drawn, under);
   }
 
   /**
@@ -746,6 +765,26 @@ export class AirportCodes {
         targets.get(marker) ?? { chip: false, half: null, out },
       );
     }
+  }
+
+  /**
+   * The airports whose squares meet one placed before them, which get their
+   * chip as their button if it finds a place (see target)
+   */
+  private crowded(drawn: readonly Drawn[]): ReadonlySet<string> {
+    const names = new Set<string>();
+    const squares = [...this.others];
+    const half = MARKER_TARGET_HALF_PX;
+    for (const { marker, x, y } of drawn) {
+      const meets = squares.some(
+        (square) =>
+          Math.max(Math.abs(x - square.x), Math.abs(y - square.y)) <
+          half + square.half,
+      );
+      if (meets) names.add(marker.name);
+      else squares.push({ x, y, half });
+    }
+    return names;
   }
 
   /**

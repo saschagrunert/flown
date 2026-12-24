@@ -8,7 +8,8 @@
  * Only where none of those is free does it go out further, on a longer stem
  * that says whose it is, and only then on a narrower chip. The home base
  * places first, then the busier airports. A code with nowhere to go is left
- * out until there is room again.
+ * out until there is room again; one that may not go far (`CodeItem.reach`)
+ * is left out sooner.
  *
  * Worked out on the screen from the dots as they are drawn, so it holds on
  * a turned, tilted or globe map and over the relief alike. While the map
@@ -42,6 +43,13 @@ export interface CodeItem {
    * seen from straight above, by its distance on a tilted one
    */
   scale?: number;
+  /**
+   * The longest of the stems it may look for a place on, an index of
+   * `CodeRoom.stems`; any of them when left out. A place it has already it
+   * keeps through a move, so a code does not go while the map moves only
+   * because busier airports came into view.
+   */
+  reach?: number;
 }
 
 /** Where a code goes */
@@ -433,7 +441,8 @@ const SECOND_CHANCES = 8;
  * Place the codes: for each, where it goes, or null for none. At rest, a
  * few codes left out get a second chance ahead of the others, which may
  * well find places of their own around them: whichever leaves out fewer is
- * taken.
+ * taken, but never at the cost of a code that may go anywhere, a busy
+ * airport's, which one that may not (`reach`) would otherwise push out.
  * @param items - The codes, the first placed first
  * @param previous - Where each was before; kept while it is free, unless
  *   `settle`
@@ -459,7 +468,14 @@ export function placeCodes(
     settle,
     retry,
   );
-  if (count(again) > count(best)) best = again;
+  // Where all of them may go anywhere they are all alike
+  const costs =
+    items.some(({ reach }) => reach !== undefined) &&
+    items.some(
+      ({ name, reach }) =>
+        reach === undefined && best.get(name) && !again.get(name),
+    );
+  if (count(again) > count(best) && !costs) best = again;
   return best;
 }
 
@@ -594,6 +610,7 @@ function search(
   for (const narrow of [false, true]) {
     if (narrow && item.narrow >= item.w) break;
     for (const [level, angle] of order) {
+      if (item.reach !== undefined && level > item.reach) continue;
       const c = candidate(item, angle, room, level, narrow);
       const fits = fit(item, c, room, grid, level === 0);
       if (fits === FREE) return c;

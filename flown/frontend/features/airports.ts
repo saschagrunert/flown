@@ -176,6 +176,8 @@ export function setAirportTarget(
     arm?.setAttribute("aria-hidden", "true");
   }
   const now = useChip ? code : dot;
+  // Before the focus, which an inert element does not take
+  setInert(now, out);
   if (focused && now !== was) now.focus({ preventScroll: true });
   setInert(dot, useChip || out);
   setInert(code, out);
