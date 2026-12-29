@@ -33,12 +33,12 @@ test = [
     "pytest-xdist>=3.9.0",
     "pytest-randomly>=5.1.0",
     "coverage>=7.18.0",
-    "hypothesis>=6.174.1",
+    "hypothesis>=6.177.1",
     "lxml-stubs>=0.5.1",
 ]
 dev = [
-    "ruff>=0.17.7",
-    "mypy>=2.4.1",
+    "ruff>=0.17.8",
+    "mypy>=2.5.0",
     "pip-audit>=2.10.1",
     # The audit of .github/workflows (make lint and the CI lint job)
     "zizmor>=1.33.1",
