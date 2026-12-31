@@ -24,7 +24,7 @@ import {
 } from "../utils/mapHelpers";
 
 /** WMTS in EPSG:3857, which names the row before the column */
-const SATELLITE_TILE_URL =
+export const SATELLITE_TILE_URL =
   "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg";
 
 /**

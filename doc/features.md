@@ -450,6 +450,22 @@ the title and the file name of the poster. While Altitude or Groundspeed is on,
 the poster says so under its heading, with the values at the two ends of the
 scale.
 
+**Story** shows the flights of the cards as up to five pictures in the format of
+a phone's stories, 1080 by 1920 pixels each: every flight of the year over the
+satellite picture and the relief of where it was flown, with the code of each
+airport and the flag of each country; the distance, with what it compares to and
+the longest flight; the destinations by name and country; the height climbed,
+over the profile of the highest flight and its terrain; and the landings, with
+the circuits flown around the home base. A slide that has nothing to show is
+left out, and each says a thing once. They appear one beside the other as they
+are drawn, which takes a few seconds on a phone. **Share** opens the share sheet
+with all of them on a phone that shares files, from where they go to a story;
+elsewhere **Save all** downloads them as one ZIP archive. Back or Escape returns
+to the cards. With an aircraft selected the story is of its flights. The cover
+asks EOX and AWS for the tiles of its ground (see
+[Privacy](privacy.md#requests-to-other-servers)), and is drawn without it when
+they do not arrive.
+
 ### Replay
 
 Replay frames the route above the controls, and does so again as the window

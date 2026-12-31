@@ -232,8 +232,8 @@ const markupPlugin = {
 // points of their own that the app imports the first time each is used
 // (services/featureLoader.ts), and so are search.ts (the search of airports
 // and places), phone.ts (the phone's bar and sheet), extras.ts (share
-// tokens, the export and the popup's list of flights) and local.ts (Your
-// flights). With
+// tokens, the export and the popup's list of flights), local.ts (Your
+// flights) and story.ts (Wrapped as pictures for a phone's stories). With
 // splitting, what the entry points have in common is moved into a chunk that
 // each of them imports, so there is a single instance of every module that
 // holds state (the DOM cache, the toast live region).
@@ -260,6 +260,7 @@ const buildOptions = {
     join(FRONTEND_DIR, "phone.ts"),
     join(FRONTEND_DIR, "extras.ts"),
     join(FRONTEND_DIR, "local.ts"),
+    join(FRONTEND_DIR, "story.ts"),
   ],
   outdir: STATIC_DIR,
   entryNames: "[name].bundle",
@@ -473,9 +474,9 @@ const BUDGET_APP = { raw: 190.5 * 1024, gzip: 67.75 * 1024 };
 const BUDGET_FEATURES = { raw: 169.5 * 1024, gzip: 65.25 * 1024 };
 // The Wrapped bundle: the Wrapped dialog with its intro, and the statistics
 // rail, fetched the first time either opens. It shares nothing with the
-// feature bundle that the app does not have as well. 47.49 KB and 16.38 KB
+// feature bundle that the app does not have as well. 48.56 KB and 16.7 KB
 // gzipped.
-const BUDGET_WRAPPED = { raw: 48.5 * 1024, gzip: 16.75 * 1024 };
+const BUDGET_WRAPPED = { raw: 49.5 * 1024, gzip: 17.25 * 1024 };
 // The search bundle: the panel of the search of airports and places, the
 // matching of the site's airports and the client of Photon, fetched the
 // first time the search opens. 13.39 KB and 5.35 KB gzipped.
@@ -496,6 +497,13 @@ const BUDGET_PHONE = { raw: 16.75 * 1024, gzip: 5.625 * 1024 };
 // files dropped or removed during a build from being lost to it. 32.5 KB
 // and 11.52 KB gzipped.
 const BUDGET_LOCAL = { raw: 33 * 1024, gzip: 11.75 * 1024 };
+// The story bundle: Wrapped as a handful of pictures in the format of a
+// phone's stories, with what each says, the canvases they are drawn on
+// (the ground of the cover from satellite and elevation tiles, the globe
+// and its land, the names on the map) and the view that shows and shares
+// them, fetched the first time Story is pressed. 36.87 KB and 16.68 KB
+// gzipped.
+const BUDGET_STORY = { raw: 39 * 1024, gzip: 17.75 * 1024 };
 // The worker of Your flights, which runs the site's Python in Pyodide and
 // fetches and decodes the elevation tiles for it (services/localTiles.ts);
 // the runtime itself comes from its CDN and is no part of this. 10.22 KB
@@ -534,6 +542,12 @@ const BUDGET_HTML_TO_IMAGE = { raw: 14 * 1024, gzip: 5.5 * 1024 };
 // and 63,325 B gzipped together. WOFF2 is compressed already, so gzip
 // takes nothing off.
 const BUDGET_FONTS = { raw: 65 * 1024, gzip: 65 * 1024 };
+// Inter's Latin Extended subset, which a browser fetches only for a page
+// that shows a letter of it (a name such as Portorož): 85,164 B raw and
+// 85,176 B gzipped.
+const BUDGET_FONT_EXTENDED = { raw: 85 * 1024, gzip: 85 * 1024 };
+/** The fonts no visit loads unless it shows what they are for */
+const EXTENDED_FONTS = ["inter-ext.woff2"];
 
 const APP_BUNDLE = "mapApp.bundle.js";
 const FEATURES_BUNDLE = "features.bundle.js";
@@ -542,6 +556,7 @@ const SEARCH_BUNDLE = "search.bundle.js";
 const PHONE_BUNDLE = "phone.bundle.js";
 const EXTRAS_BUNDLE = "extras.bundle.js";
 const LOCAL_BUNDLE = "local.bundle.js";
+const STORY_BUNDLE = "story.bundle.js";
 const SHARED_BUNDLE = "shared.bundle.js";
 const WORKER_BUNDLE = "yearWorker.bundle.js";
 const LOCAL_WORKER_BUNDLE = "localWorker.bundle.js";
@@ -568,6 +583,7 @@ function analyzeBundleSizes() {
     ["📱 Phone", [PHONE_BUNDLE], BUDGET_PHONE],
     ["🧰 Extras", [EXTRAS_BUNDLE], BUDGET_EXTRAS],
     ["📂 Your flights", [LOCAL_BUNDLE], BUDGET_LOCAL],
+    ["📸 Story", [STORY_BUNDLE], BUDGET_STORY],
     ["🧵 Year worker", [WORKER_BUNDLE], BUDGET_WORKER],
     ["📅 Year preload", [YEAR_PRELOAD_BUNDLE], BUDGET_YEAR_PRELOAD],
     ["🐍 Build worker", [LOCAL_WORKER_BUNDLE], BUDGET_LOCAL_WORKER],
@@ -586,10 +602,13 @@ function analyzeBundleSizes() {
     [
       "🔤 Fonts",
       Object.keys(VENDOR_FILES)
-        .filter((name) => name.endsWith(".woff2"))
+        .filter(
+          (name) => name.endsWith(".woff2") && !EXTENDED_FONTS.includes(name),
+        )
         .map(vendor),
       BUDGET_FONTS,
     ],
+    ["🔡 Latin Extended", EXTENDED_FONTS.map(vendor), BUDGET_FONT_EXTENDED],
   ];
 
   /** @type {Overrun[]} */
@@ -698,6 +717,7 @@ async function build() {
           PHONE_BUNDLE,
           EXTRAS_BUNDLE,
           LOCAL_BUNDLE,
+          STORY_BUNDLE,
           SHARED_BUNDLE,
           WORKER_BUNDLE,
           LOCAL_WORKER_BUNDLE,
@@ -718,6 +738,7 @@ async function build() {
         PHONE_BUNDLE,
         EXTRAS_BUNDLE,
         LOCAL_BUNDLE,
+        STORY_BUNDLE,
       ];
       if (result.metafile) {
         for (const name of composed) {

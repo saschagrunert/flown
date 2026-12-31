@@ -31,7 +31,8 @@ import { datasetIndex, type FilterView } from "../calculations/datasetIndex";
 import { flightsKey } from "../state/localFlags";
 import { knownNewAreaKm2, yearNewAreaKm2 } from "../calculations/newAreas";
 import { whenIdle } from "../utils/whenIdle";
-import { loadExtras } from "../services/featureLoader";
+import { loadExtras, loadStory } from "../services/featureLoader";
+import type { StoryInput } from "../features/story";
 import { dismissToast, showToast } from "../utils/toast";
 import { logError } from "../utils/logger";
 import { STATS_FAILED_HTML } from "./statsManager";
@@ -171,6 +172,13 @@ export class WrappedManager {
    */
   private statsAbort: AbortController | null = null;
   private posterAbort: AbortController | null = null;
+  /** Closes the story (see openStory), null while none is open */
+  private storyAbort: AbortController | null = null;
+  /**
+   * What the cards were filled from, for the story of the same flights;
+   * null while they are being prepared
+   */
+  private story: StoryInput | null = null;
   private destroyed = false;
   private unsubscribeData: () => void;
   /** Counts the openings, so a late answer knows its own */
@@ -240,6 +248,8 @@ export class WrappedManager {
     poster?.addEventListener("click", () => void this.savePoster(poster), {
       signal,
     });
+    const story = domCache.get("wrapped-story", HTMLButtonElement);
+    story?.addEventListener("click", () => void this.openStory(), { signal });
     // A card on: the next to the top of the column. The first is taller
     // than the column where its figures need it, so a page down could stop
     // short of the next. The focus goes to its heading, which reads out what
@@ -580,9 +590,18 @@ export class WrappedManager {
     );
   }
 
-  /** A close or a new filter invalidates both the figures and their poster. */
-  private stopCardWork(): void {
+  /**
+   * A close or a new filter invalidates the figures and their poster. A
+   * story that is open stays as it is until the dialog closes: it is of
+   * the flights the cards showed when it was asked for, and data that
+   * comes in behind it is no reason to take it away.
+   */
+  private stopCardWork(closing = false): void {
     this.posterAbort?.abort();
+    if (closing) {
+      this.storyAbort?.abort();
+      this.storyAbort = null;
+    }
     this.statsAbort?.abort();
     this.statsAbort = null;
   }
@@ -650,6 +669,37 @@ export class WrappedManager {
   }
 
   /**
+   * Show the flights of the cards as a story: a few pictures in the format
+   * of a phone's stories, to look through and to share (ui/storyViewer.ts).
+   * They come with a bundle of their own, fetched on the first press. The
+   * button stays as it is meanwhile, for the focus to come back to: one
+   * story at a time is what storyAbort holds.
+   */
+  private async openStory(): Promise<void> {
+    const input = this.story;
+    if (this.storyAbort || !input) return;
+    const controller = new AbortController();
+    this.storyAbort = controller;
+    try {
+      const story = await loadStory();
+      if (controller.signal.aborted) return;
+      if (!story) throw new Error("Story unavailable");
+      await story.showStory(input, {
+        fileStem: "flown_" + input.year,
+        title: document.title,
+        signal: controller.signal,
+        flagSrc: countryFlagSrc,
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      logError(error);
+      showToast("Could not open the story. Try again.", "error");
+    } finally {
+      if (this.storyAbort === controller) this.storyAbort = null;
+    }
+  }
+
+  /**
    * Say the cards are being prepared, in the words and the style of the
    * statistics panel's loading line, in place of the figures. The column is
    * busy until renderContent fills it: the cards of the last opening, or of
@@ -659,7 +709,9 @@ export class WrappedManager {
    */
   private renderLoading(): void {
     this.renderTitle();
+    this.story = null;
     domCache.get("wrapped-poster")?.setAttribute("hidden", "");
+    domCache.get("wrapped-story")?.setAttribute("hidden", "");
     const statsEl = domCache.get("wrapped-stats");
     if (statsEl) {
       const what = this.app.selectedYear === "all" ? "flight history" : "year";
@@ -699,9 +751,28 @@ export class WrappedManager {
       );
     }
     domCache.get("wrapped-poster")?.removeAttribute("hidden");
+    // The story is of the same flights, from what the cards are filled with
+    const story: StoryInput = {
+      year,
+      aircraft: this.app.selectedAircraft,
+      stats: filteredStats,
+      fleet: yearStats.aircraft_list,
+      paths: view?.paths ?? [],
+      segments,
+      airports: new Map(
+        (siteData.airports ?? []).map((airport) => [airport.name, airport]),
+      ),
+      homeBase: findHomeBase(view?.airportCounts() ?? {}),
+      newAreaKm2: null,
+    };
+    this.story = story;
+    domCache
+      .get("wrapped-story")
+      ?.toggleAttribute("hidden", filteredStats.num_paths === 0);
 
     // Build fun facts section with dynamic, varied facts
     const renderFacts = (newAreaKm2: number | null): void => {
+      story.newAreaKm2 = newAreaKm2;
       const funFactsEl = domCache.get("wrapped-fun-facts");
       if (!funFactsEl) return;
       const facts = generateFunFacts(
@@ -958,7 +1029,7 @@ export class WrappedManager {
     this.intro?.stop();
     this.listening.abort();
     this.cancelHover();
-    this.stopCardWork();
+    this.stopCardWork(true);
     this.unsubscribeData();
     this.cancelPendingMapTimers();
     this.cardsScroll?.stop();
@@ -989,7 +1060,7 @@ export class WrappedManager {
       this.app.forcedHeatCloud = false;
     });
     // Cards nobody will see are not worked out any further
-    this.stopCardWork();
+    this.stopCardWork(true);
     this.cancelPendingMapTimers();
     this.cardsScroll?.stop();
     this.cardsScroll = null;

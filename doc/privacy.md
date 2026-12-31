@@ -104,13 +104,22 @@ request.
 **The page asks AWS for the elevation tiles of the area in view** while the 3D
 view is on, at every zoom, to draw or shade the relief: AWS sees the visitor's
 address and which tiles, so roughly where on the map they look, as CARTO does
-for the base map. Nothing is fetched from AWS otherwise.
+for the base map. Otherwise only the story of Wrapped asks AWS (below).
 
 **The page asks EOX for the satellite imagery of the area in view** while the
 Satellite switch is on (see [Satellite imagery](output.md#satellite-imagery)):
 EOX sees the visitor's address and which tiles, as AWS and CARTO do. Nothing is
 fetched from EOX while it is off, and it is off unless the visitor, their saved
-state or the link they followed turns it on.
+state or the link they followed turns it on; the one exception is the story of
+Wrapped.
+
+**The page asks EOX and AWS for the ground of the story's cover** when Story is
+pressed in Wrapped (see [Wrapped](features.md#wrapped)), whatever the Satellite
+switch and the 3D view say: at most 48 satellite tiles and as many elevation
+tiles of the area the flights of the story cover, so both see the visitor's
+address and roughly where those flights went. Nothing is asked of either before
+the press, and the pictures themselves are drawn in the browser and go nowhere
+unless the visitor shares them.
 
 **The page asks Photon for the places a visitor searches for** (see
 [Search](features.md#search)): once the visitor has typed three characters or

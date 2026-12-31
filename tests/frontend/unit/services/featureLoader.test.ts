@@ -33,12 +33,14 @@ import {
   loadLocal,
   loadPhone,
   loadSearch,
+  loadStory,
   loadWrapped,
   resetExtrasLoader,
   resetFeatureLoader,
   resetLocalLoader,
   resetPhoneLoader,
   resetSearchLoader,
+  resetStoryLoader,
   resetWrappedLoader,
   wasSiteUpdated,
 } from "../../../../flown/frontend/services/featureLoader";
@@ -48,6 +50,7 @@ import type { SearchModule } from "../../../../flown/frontend/search";
 import type { ExtrasModule } from "../../../../flown/frontend/extras";
 import type { LocalModule } from "../../../../flown/frontend/local";
 import type { PhoneModule } from "../../../../flown/frontend/phone";
+import type { StoryModule } from "../../../../flown/frontend/story";
 import { logError } from "../../../../flown/frontend/utils/logger";
 
 vi.mock("../../../../flown/frontend/utils/logger", () => ({
@@ -474,6 +477,51 @@ describe("loadPhone", () => {
       "Could not load the phone bundle:",
       expect.any(Error),
     );
+  });
+});
+
+describe("loadStory", () => {
+  const story = { showStory: vi.fn() } as unknown as StoryModule;
+  /** Stands in for `import("../story")` */
+  const importStory = vi.fn<(failedImports: number) => Promise<StoryModule>>();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetFeatureLoader(importFeatures);
+    resetWrappedLoader(importWrapped);
+    resetStoryLoader(importStory);
+    importStory.mockResolvedValue(story);
+    loadStylesheet.mockResolvedValue(undefined);
+  });
+
+  it("imports its own bundle, which has no stylesheet, and none of the others", async () => {
+    await expect(loadStory()).resolves.toBe(story);
+
+    expect(importStory).toHaveBeenCalledTimes(1);
+    // The view is styled by the dialog's stylesheet, which is there
+    expect(loadStylesheet).not.toHaveBeenCalled();
+    expect(importWrapped).not.toHaveBeenCalled();
+    expect(importFeatures).not.toHaveBeenCalled();
+  });
+
+  it("does not fetch again once it has arrived", async () => {
+    await loadStory();
+
+    await expect(loadStory()).resolves.toBe(story);
+
+    expect(importStory).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves with null and reports when the bundle cannot be loaded", async () => {
+    importStory.mockRejectedValueOnce(new Error("offline"));
+
+    await expect(loadStory()).resolves.toBeNull();
+    expect(logError).toHaveBeenCalledWith(
+      "Could not load the story bundle:",
+      expect.any(Error),
+    );
+    // And tries again on the next press
+    await expect(loadStory()).resolves.toBe(story);
   });
 });
 

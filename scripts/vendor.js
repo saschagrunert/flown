@@ -63,6 +63,10 @@ const FLAG_SOURCE = join(NODE_MODULES, "flag-icons/flags/4x3");
 export const VENDOR_FILES = {
   "inter.woff2":
     "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
+  // The letters of names from further east (Portorož), which a browser
+  // fetches only for a page that shows one (unicode-range in styles.css)
+  "inter-ext.woff2":
+    "@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2",
   "plex-mono.woff2":
     "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2",
   "inter-license.txt": "@fontsource-variable/inter/LICENSE",

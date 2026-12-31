@@ -38,6 +38,7 @@ export function mountWrappedDom(): void {
     <div id="loading"></div>
     <div id="wrapped-modal" hidden>
       <button id="wrapped-poster" hidden>Save poster</button>
+      <button id="wrapped-story" hidden>Story</button>
       <button id="wrapped-skip-btn" hidden>Skip intro</button>
       <button class="close-btn">Close</button>
       <div id="wrapped-content">

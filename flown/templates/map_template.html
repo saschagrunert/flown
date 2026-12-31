@@ -1025,6 +1025,16 @@
           >
             Save poster
           </button>
+          <!-- The year as pictures for a phone's stories (ui/storyViewer.ts) -->
+          <button
+            type="button"
+            class="btn-surface"
+            id="wrapped-story"
+            data-icon="aviation"
+            hidden
+          >
+            Story
+          </button>
           <button id="wrapped-skip-btn" type="button" hidden>Skip intro</button>
           <button
             class="close-btn"
@@ -1115,6 +1125,45 @@
             <!-- Map will be moved here when wrapped is shown -->
           </div>
         </div>
+      </div>
+      <!-- The story of the dialog, over it: the slides are drawn and put
+           here by the story bundle (ui/storyViewer.ts) -->
+      <div
+        id="wrapped-story-view"
+        role="group"
+        aria-labelledby="wrapped-story-title"
+        hidden
+      >
+        <div id="wrapped-story-bar">
+          <h2 id="wrapped-story-title">Story</h2>
+          <span id="wrapped-story-count"></span>
+          <button
+            type="button"
+            class="btn-surface"
+            id="wrapped-story-share"
+            data-icon="export"
+            disabled
+          >
+            <span id="wrapped-story-share-label">Save all</span>
+          </button>
+          <button
+            type="button"
+            id="wrapped-story-close"
+            data-icon="close"
+            data-icon-size="20"
+            title="Back to Wrapped"
+          >
+            <span class="control-label">Back</span>
+          </button>
+        </div>
+        <!-- tabindex: the strip scrolls, so it has to be reachable by
+             keyboard (axe: scrollable-region-focusable) -->
+        <div
+          id="wrapped-story-slides"
+          tabindex="0"
+          role="region"
+          aria-label="Slides of the story"
+        ></div>
       </div>
     </div>
 

@@ -64,7 +64,7 @@ the flights is in [Rendering](rendering.md) and [Heat](heat.md), the tests in
   [Link previews](../output.md#link-previews)). It is no file of the site
 - **Build output** in `flown/static/` (`mapApp.bundle.js`, `features.bundle.js`,
   `wrapped.bundle.js`, `search.bundle.js`, `phone.bundle.js`,
-  `extras.bundle.js`, `local.bundle.js`, `shared.bundle.js`,
+  `extras.bundle.js`, `local.bundle.js`, `story.bundle.js`, `shared.bundle.js`,
   `yearWorker.bundle.js`, `localWorker.bundle.js`, `yearPreload.bundle.js`,
   their source maps, `vendor/` and `flags/`)
 - **Build scripts** `build.js` and `scripts/*.js`, plain JavaScript with JSDoc
@@ -151,22 +151,32 @@ across it (`ui/fileDrop.ts`) and the start of a page that shows those flights
 with the panel (`ui/localDataset.ts`); the app carries the button, its row in
 the More sheet, the watch for a drag of files (`ui/fileDropWatch.ts`), the start
 that asks for that configuration (`startApp` in `mapApp.ts`) and the flags both
-share (`state/localFlags.ts`). `shared.bundle.js` is the app itself and
-everything the lazy bundles use of it. `yearWorker.bundle.js` is a build of its
-own, which decodes the year files and writes the heat sources off the main
-thread (see [The year worker](data.md#the-year-worker)). `localWorker.bundle.js`
-is another, the worker that builds the visitor's flights: it imports Pyodide
-from its CDN, loads lxml and the package's own Python from `flown-src.zip` next
-to the page (`site_assets.py` writes it, without the modules of the command
-line, `NOT_IN_THE_PAGE`), and runs `flown.browser.build` on the files, with the
-airport database it fetches kept in a directory mounted on IndexedDB. The
-elevation tiles the build needs it does not fetch itself: it names those its
-cache has not, the worker fetches them eight at a time and decodes them with the
-browser's canvas (`services/localTiles.ts`), and the build runs again with them,
-checking them as it checks a download of its own. The page's Content Security
-Policy does not reach a worker started from a file of the site, which gets the
-policy of that file's response; a host that sends one would have to allow the
-CDN in it.
+share (`state/localFlags.ts`). `story.bundle.js` holds the story of Wrapped,
+which its dialog fetches when Story is pressed: what the slides say
+(`features/story.ts`), their drawing on a 2D canvas of 1080 by 1920 pixels
+(`ui/storyArt.ts`, with the land of its globe in `features/land.ts`), the view
+that shows and shares them (`ui/storyViewer.ts`) and the ZIP archive a desktop
+saves them in (`utils/zip.ts`). It has no stylesheet of its own: its view is
+part of the Wrapped dialog and styled by `wrapped.css`. The cover's ground is
+the Satellite switch's imagery and the 3D view's elevation, whose tile addresses
+the bundle repeats rather than imports: a module that two lazy bundles share and
+the app does not would become a chunk of its own, which the build refuses, and a
+unit test holds the copies to the originals. `shared.bundle.js` is the app
+itself and everything the lazy bundles use of it. `yearWorker.bundle.js` is a
+build of its own, which decodes the year files and writes the heat sources off
+the main thread (see [The year worker](data.md#the-year-worker)).
+`localWorker.bundle.js` is another, the worker that builds the visitor's
+flights: it imports Pyodide from its CDN, loads lxml and the package's own
+Python from `flown-src.zip` next to the page (`site_assets.py` writes it,
+without the modules of the command line, `NOT_IN_THE_PAGE`), and runs
+`flown.browser.build` on the files, with the airport database it fetches kept in
+a directory mounted on IndexedDB. The elevation tiles the build needs it does
+not fetch itself: it names those its cache has not, the worker fetches them
+eight at a time and decodes them with the browser's canvas
+(`services/localTiles.ts`), and the build runs again with them, checking them as
+it checks a download of its own. The page's Content Security Policy does not
+reach a worker started from a file of the site, which gets the policy of that
+file's response; a host that sends one would have to allow the CDN in it.
 
 `yearPreload.bundle.js` (`yearPreload.ts`) is a build of its own as well, and
 the one classic script among them: the page runs it right after `map_config.js`,

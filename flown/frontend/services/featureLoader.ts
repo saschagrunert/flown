@@ -12,14 +12,17 @@
  * its sheet, which a desktop does not fetch, extras.ts
  * (extras.bundle.js) for what no first visit needs: the tokens of shared
  * links, the export of the map as an image and the flight list of an
- * airport's popup, and local.ts (local.bundle.js) for Your flights, the
- * files a visitor drops on the page. They are apart because opening one
- * says nothing about the others. Each gets one shared promise, and a
+ * airport's popup, local.ts (local.bundle.js) for Your flights, the
+ * files a visitor drops on the page, and story.ts (story.bundle.js) for
+ * the pictures of Wrapped, which its dialog fetches when Story is
+ * pressed. They are apart because opening one says nothing about the
+ * others. Each gets one shared promise, and a
  * failure that resolves rather than throws so the caller can say something
  * useful.
  *
  * Their styles ride along in features.css, wrapped.css, search.css,
- * phone.css, extras.css and local.css for the same reason (see the header of
+ * phone.css, extras.css and local.css for the same reason (the story's
+ * view is the Wrapped dialog's, and styled by wrapped.css) (see the header of
  * static/styles.css); the phone's bar is drawn by styles.css, as the
  * columns give way to it there, and its sheet by phone.css. A bundle
  * and its stylesheet have to arrive before a panel is shown, so they are
@@ -48,6 +51,7 @@ import type { SearchModule } from "../search";
 import type { ExtrasModule } from "../extras";
 import type { PhoneModule } from "../phone";
 import type { LocalModule } from "../local";
+import type { StoryModule } from "../story";
 
 /** Next to the page, like every other file the site ships */
 export const FEATURES_CSS_URL = "./features.css";
@@ -159,6 +163,12 @@ const importLocal: Importer<LocalModule> = (failedImports) =>
     versioned("./local.bundle.js"),
     failedImports,
   );
+const importStory: Importer<StoryModule> = (failedImports) =>
+  importWithRetry(
+    () => import("../story"),
+    versioned("./story.bundle.js"),
+    failedImports,
+  );
 
 /** One lazy bundle: its loader and what tests use to start it over */
 interface LazyBundle<T> {
@@ -237,6 +247,7 @@ const search = lazyBundle("search", SEARCH_CSS_URL, importSearch);
 const extras = lazyBundle("extras", EXTRAS_CSS_URL, importExtras);
 const phone = lazyBundle("phone", PHONE_CSS_URL, importPhone);
 const local = lazyBundle("Your flights", LOCAL_CSS_URL, importLocal);
+const story = lazyBundle("story", null, importStory);
 
 /** The feature bundle's exports, or null when it could not be loaded */
 export function loadFeatures(): Promise<FeatureModule | null> {
@@ -276,6 +287,11 @@ export function loadLocal(): Promise<LocalModule | null> {
   return local.load();
 }
 
+/** The story bundle's exports, or null when it could not be loaded */
+export function loadStory(): Promise<StoryModule | null> {
+  return story.load();
+}
+
 /** The extras bundle's exports if they have arrived, or null */
 export function loadedExtras(): ExtrasModule | null {
   return extras.loaded();
@@ -308,4 +324,9 @@ export function resetPhoneLoader(importer: Importer<PhoneModule>): void {
 
 export function resetLocalLoader(importer: Importer<LocalModule>): void {
   local.reset(importer);
+}
+
+/** Forget the cached request and replace the import (used by tests) */
+export function resetStoryLoader(importer: Importer<StoryModule>): void {
+  story.reset(importer);
 }

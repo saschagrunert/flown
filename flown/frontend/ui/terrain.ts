@@ -39,7 +39,7 @@ import {
 import { aboveGround } from "./satellite";
 import { PATH_RIBBON_SOURCES, RIBBON_SOURCES } from "./reliefState";
 
-const TERRAIN_TILE_URL =
+export const TERRAIN_TILE_URL =
   "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 
 /**
