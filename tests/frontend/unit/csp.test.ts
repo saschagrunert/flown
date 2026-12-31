@@ -143,6 +143,7 @@ describe("the Content Security Policy", () => {
       "photon.komoot.io",
       "s3.amazonaws.com",
       "tiles.maps.eox.at",
+      "tiles.openfreemap.org",
     ]);
   });
 
@@ -178,6 +179,10 @@ describe("the Content Security Policy", () => {
     expect(connectSrc.filter((source) => /^[a-z-]+:$/.test(source))).toEqual([
       "blob:",
     ]);
+  });
+
+  it("plays the videos the page makes, and none from a server", () => {
+    expect(readPolicy().get("media-src")).toEqual(["blob:"]);
   });
 
   it("allows only the elevation bucket on S3, not every bucket", () => {

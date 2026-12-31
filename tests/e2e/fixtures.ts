@@ -203,6 +203,8 @@ const TILE_SOURCES: readonly { host: RegExp; path?: string }[] = [
     host: /^tiles\.maps\.eox\.at$/,
     path: "/wmts/1.0.0/s2cloudless-2024_3857/",
   },
+  // The map of the home base's film (MAP_URL in ui/storyViewer.ts)
+  { host: /^tiles\.openfreemap\.org$/, path: "/planet" },
 ];
 
 /** The site under test, served by the webServer in playwright.config.ts */

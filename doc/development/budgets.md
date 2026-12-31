@@ -17,23 +17,23 @@ for its bytes as written and one for them gzipped (level 9). CI's zlib
 compresses up to about 0.5 % differently from a local build, so go by the
 gzipped sizes CI prints when a budget is close.
 
-| Budget in `build.js`   | What it covers                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------------ |
-| `BUDGET_APP`           | The first visit: `mapApp.bundle.js` and the `shared.bundle.js` it loads with it                  |
-| `BUDGET_FEATURES`      | `features.bundle.js`: replay, the 3D view, the imagery, the profile, the cross-section, the tour |
-| `BUDGET_WRAPPED`       | `wrapped.bundle.js`: Wrapped, the statistics panel and the flight list                           |
-| `BUDGET_SEARCH`        | `search.bundle.js`: the search of airports and places, its panel and the client of Photon        |
-| `BUDGET_PHONE`         | `phone.bundle.js`: the phone's bar and sheet, which the phone layout alone fetches               |
-| `BUDGET_EXTRAS`        | `extras.bundle.js`: packing share tokens, the export of the map and an airport popup's flights   |
-| `BUDGET_LOCAL`         | `local.bundle.js`: Your flights, its panel, the store in the browser and the build's page side   |
-| `BUDGET_STORY`         | `story.bundle.js`: the story of Wrapped, what its slides say, their drawing and the view of them |
-| `BUDGET_WORKER`        | `yearWorker.bundle.js`, preloaded in the page head and started with the first year file          |
-| `BUDGET_YEAR_PRELOAD`  | `yearPreload.bundle.js`: the request for the year the page opens on, run ahead of the app        |
-| `BUDGET_LOCAL_WORKER`  | `localWorker.bundle.js`: the worker that builds the visitor's flights with Pyodide               |
-| `BUDGET_MAPLIBRE`      | The vendored MapLibre GL JS modules and stylesheet, less the styles of controls the app lacks    |
-| `BUDGET_HTML_TO_IMAGE` | The vendored html-to-image module, loaded on the first export                                    |
-| `BUDGET_FONTS`         | The vendored Inter and IBM Plex Mono WOFF2 files, which the page's stylesheet loads              |
-| `BUDGET_FONT_EXTENDED` | Inter's Latin Extended WOFF2 file, fetched only for a name with a letter of it                   |
+| Budget in `build.js`   | What it covers                                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `BUDGET_APP`           | The first visit: `mapApp.bundle.js` and the `shared.bundle.js` it loads with it                                      |
+| `BUDGET_FEATURES`      | `features.bundle.js`: replay, the 3D view, the imagery, the profile, the cross-section, the tour                     |
+| `BUDGET_WRAPPED`       | `wrapped.bundle.js`: Wrapped, the statistics panel and the flight list                                               |
+| `BUDGET_SEARCH`        | `search.bundle.js`: the search of airports and places, its panel and the client of Photon                            |
+| `BUDGET_PHONE`         | `phone.bundle.js`: the phone's bar and sheet, which the phone layout alone fetches                                   |
+| `BUDGET_EXTRAS`        | `extras.bundle.js`: packing share tokens, the export of the map and an airport popup's flights                       |
+| `BUDGET_LOCAL`         | `local.bundle.js`: Your flights, its panel, the store in the browser and the build's page side                       |
+| `BUDGET_STORY`         | `story.bundle.js`: the story of Wrapped, what its slides say, their drawing and the view of them, and its two videos |
+| `BUDGET_WORKER`        | `yearWorker.bundle.js`, preloaded in the page head and started with the first year file                              |
+| `BUDGET_YEAR_PRELOAD`  | `yearPreload.bundle.js`: the request for the year the page opens on, run ahead of the app                            |
+| `BUDGET_LOCAL_WORKER`  | `localWorker.bundle.js`: the worker that builds the visitor's flights with Pyodide                                   |
+| `BUDGET_MAPLIBRE`      | The vendored MapLibre GL JS modules and stylesheet, less the styles of controls the app lacks                        |
+| `BUDGET_HTML_TO_IMAGE` | The vendored html-to-image module, loaded on the first export                                                        |
+| `BUDGET_FONTS`         | The vendored Inter and IBM Plex Mono WOFF2 files, which the page's stylesheet loads                                  |
+| `BUDGET_FONT_EXTENDED` | Inter's Latin Extended WOFF2 file, fetched only for a name with a letter of it                                       |
 
 ## Stylesheets
 

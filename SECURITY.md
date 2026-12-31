@@ -61,20 +61,22 @@ glyphs and sprite of the base map), the open flightmaps tile server
 `elevation-tiles-prod` bucket on `s3.amazonaws.com`, not the whole host) the 3D
 view draws its relief from, EOX's satellite imagery (`tiles.maps.eox.at`), which
 the browser asks for only while the Satellite switch is on, and which then sees
-the visitor's address and the area in view, and Photon (`photon.komoot.io`),
-which the search asks for the places a visitor types (see
-[Privacy](doc/privacy.md#requests-to-other-servers)). Besides those
-`connect-src` allows `blob:`: MapLibre's worker reads the heatmap's sources from
-Blob URLs of the GeoJSON the page's year worker wrote. Chrome holds that worker
-to the policy its own script is served with (GitHub Pages sends none), a browser
-may hold it to the page's, and the e2e tests read those URLs from the page. A
-Blob URL names data a script made in that browser and is read by its own origin
-alone, so `blob:` reaches no server and nothing another site made. MapLibre
-fetches every tile, so `img-src` allows only the site itself, `data:` and
-`blob:`. MapLibre GL JS is published with the site as ES modules and starts its
-worker from one of them, so `worker-src 'self'` is enough and no `blob:` worker
-is allowed. Colours computed at runtime are applied through the CSSOM, and a
-test fails on any CSP violation the page reports.
+the visitor's address and the area in view, OpenFreeMap's vector tiles
+(`tiles.openfreemap.org`), which only the video of the home base's traffic asks
+for, and Photon (`photon.komoot.io`), which the search asks for the places a
+visitor types (see [Privacy](doc/privacy.md#requests-to-other-servers)). Besides
+those `connect-src` allows `blob:`: MapLibre's worker reads the heatmap's
+sources from Blob URLs of the GeoJSON the page's year worker wrote. Chrome holds
+that worker to the policy its own script is served with (GitHub Pages sends
+none), a browser may hold it to the page's, and the e2e tests read those URLs
+from the page. A Blob URL names data a script made in that browser and is read
+by its own origin alone, so `blob:` reaches no server and nothing another site
+made. MapLibre fetches every tile, so `img-src` allows only the site itself,
+`data:` and `blob:`. `media-src` allows `blob:` alone, for the videos the page
+makes itself. MapLibre GL JS is published with the site as ES modules and starts
+its worker from one of them, so `worker-src 'self'` is enough and no `blob:`
+worker is allowed. Colours computed at runtime are applied through the CSSOM,
+and a test fails on any CSP violation the page reports.
 
 The page enforces Trusted Types (`require-trusted-types-for 'script'`): a string
 reaches no sink that parses HTML or starts a script unless a policy made it, and

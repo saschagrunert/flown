@@ -53,7 +53,7 @@ export const STORY_HEIGHT = 1920;
 const W = STORY_WIDTH;
 const H = STORY_HEIGHT;
 /** The margin of the words and of the artwork that keeps one */
-const M = 84;
+export const M = 84;
 /** Nothing is drawn above this: the account's name goes there */
 const TOP = 250;
 /** The baseline of the captions and of the labels of an axis */
@@ -61,10 +61,10 @@ const ROW = 1670;
 /** Where the home base stands on the slides drawn around it */
 const HUB_Y = 1250;
 
-const NAVY = "#0b111a";
-const BLUE = "#77cdff";
-const TEXT = "#f2f2f2";
-const MUTED = "#a3b4ca";
+export const NAVY = "#0b111a";
+export const BLUE = "#77cdff";
+export const TEXT = "#f2f2f2";
+export const MUTED = "#a3b4ca";
 /** The notes under the unit: on a phone the muted grey is too dim for them */
 const SOFT = "#c5d1e0";
 const RULE = "#263341";
@@ -75,7 +75,7 @@ const HALO = "rgba(11,17,26,.9)";
 const LABEL_Y = TOP + 36;
 const FIGURE_Y = TOP + 320;
 const UNIT_Y = TOP + 462;
-const NOTE_Y = TOP + 544;
+export const NOTE_Y = TOP + 544;
 const NOTE_LINE = 58;
 const FIGURE_SIZE = 320;
 
@@ -116,7 +116,7 @@ export const STORY_IMAGERY_URL =
 export const STORY_ELEVATION_URL =
   "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 /** The pixels to a side of a tile of the elevation */
-const ELEVATION_TILE = 256;
+export const ELEVATION_TILE = 256;
 
 /** What the slides are drawn with beside the story, as the viewer loaded it */
 export interface StoryAssets {
@@ -167,7 +167,7 @@ function fontOf(type: Type): string {
 }
 
 /** The width of `text` in `type`, its spacing included */
-function widthOf(ctx: Ctx, text: string, type: Type): number {
+export function widthOf(ctx: Ctx, text: string, type: Type): number {
   ctx.font = fontOf(type);
   const spacing = type.spacing ?? 0;
   if (!spacing) return ctx.measureText(text).width;
@@ -180,7 +180,7 @@ function widthOf(ctx: Ctx, text: string, type: Type): number {
  * Set `text` at (x, y) and say how wide it came out. With `halo` the
  * ground's colour goes around its letters, which keeps them off the heat.
  */
-function put(
+export function put(
   ctx: Ctx,
   text: string,
   x: number,
@@ -264,8 +264,18 @@ function caption(ctx: Ctx, text: string | undefined, draw = true): number {
   return lines.length;
 }
 
+/** `type` as large as lets `text` fit into the column */
+function inColumn(ctx: Ctx, text: string, type: Type): Type {
+  const part = (W - 2 * M) / widthOf(ctx, text, type);
+  return part < 1 ? { ...type, size: type.size * part } : type;
+}
+
 /** The words of a slide, its notes in the lines they were wrapped to */
-function words(ctx: Ctx, slide: StorySlide, notes: readonly string[]): void {
+export function words(
+  ctx: Ctx,
+  slide: Pick<StorySlide, "label" | "figure" | "unit">,
+  notes: readonly string[],
+): void {
   put(ctx, slide.label.toUpperCase(), M, LABEL_Y, LABEL, BLUE);
   // The figure fills the column at most, and is as tight as large type wants
   const full: Type = {
@@ -293,9 +303,16 @@ function words(ctx: Ctx, slide: StorySlide, notes: readonly string[]): void {
     { weight: 760, size, spacing: -size * 0.045 },
     shade,
   );
-  put(ctx, slide.unit, M, UNIT_Y, UNIT, TEXT);
+  put(ctx, slide.unit, M, UNIT_Y, inColumn(ctx, slide.unit, UNIT), TEXT);
   notes.forEach((note, index) =>
-    put(ctx, note, M, NOTE_Y + index * NOTE_LINE, NOTE, SOFT),
+    put(
+      ctx,
+      note,
+      M,
+      NOTE_Y + index * NOTE_LINE,
+      inColumn(ctx, note, NOTE),
+      SOFT,
+    ),
   );
 }
 
@@ -1128,12 +1145,12 @@ const IMAGERY_YEAR = /cloudless-(\d{4})/.exec(STORY_IMAGERY_URL)?.[1] ?? "";
  * and as the map shows it (ui/satellite.ts), and the one of the elevation
  * (ui/terrain.ts)
  */
-const IMAGERY_CREDIT = [
+export const IMAGERY_CREDIT = [
   "Imagery: EOxCloudless (cloudless.eox.at) by EOX IT Services GmbH,",
   `contains modified Copernicus Sentinel data ${IMAGERY_YEAR}, CC BY-NC-SA 4.0.`,
 ];
-const RELIEF_CREDIT = "Elevation: Terrain Tiles (Mapzen and others)";
-const CREDIT: Type = { weight: 450, size: 22 };
+export const RELIEF_CREDIT = "Elevation: Terrain Tiles (Mapzen and others)";
+export const CREDIT: Type = { weight: 450, size: 22 };
 
 /** How the cover sees the flights */
 interface CoverView {
@@ -1318,6 +1335,8 @@ const RELIEF_SUN = [-0.5, 0.5, Math.SQRT1_2] as const;
 /** The relief of some tiles as one picture, and the tile at its corner */
 interface Relief {
   canvas: HTMLCanvasElement;
+  /** Its elevation, a value per pixel; NaN where no tile is */
+  metres: Float32Array;
   column: number;
   row: number;
 }
@@ -1329,7 +1348,7 @@ interface Relief {
  * colours of a pixel (flown/terrain.py reads the same). Null where none
  * of it has arrived.
  */
-function relief(
+export function relief(
   tiles: readonly StoryTile[],
   images: StoryAssets["elevation"],
 ): Relief | null {
@@ -1398,7 +1417,7 @@ function relief(
     }
   }
   ctx.putImageData(picture, 0, 0);
-  return { canvas, column, row };
+  return { canvas, metres, column, row };
 }
 
 /**
