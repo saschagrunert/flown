@@ -163,7 +163,7 @@ export function generateFunFactsHtml(funFacts: FunFact[]): string {
   let html = wrappedSectionTitle("fun-facts-title", "wrapped", "Facts");
   for (const fact of funFacts) {
     const factIcon = fact.icon ?? FACT_ICONS[fact.category] ?? "wrapped";
-    html += `<div class="fun-fact" data-category="${escapeHtml(fact.category)}"><span class="fun-fact-icon">${lazyIcon(factIcon, 20)}</span><span class="fun-fact-text">${fact.text.html}</span></div>`;
+    html += `<div class="fun-fact"><span class="fun-fact-icon">${lazyIcon(factIcon, 20)}</span><span class="fun-fact-text">${fact.text.html}</span></div>`;
   }
   return html;
 }
