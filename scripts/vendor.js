@@ -199,7 +199,7 @@ export const VENDOR_PATCHES = {
       // outside the view and were never loaded, and no trail was drawn near
       // the airplane.
       name: "tiles culled below the camera's centre on the relief",
-      find: /(getTileBoundingVolume\(\w+,\w+,(\w+),(\w+)\)\{let (\w+)=Math\.min\(0,\2\),(\w+)=Math\.max\(0,\2\);if\(\3\?\.terrain\)\{[^}]*?\5=)(\w+)\.maxElevation\?\?\5\}/,
+      find: /(getTileBoundingVolume\(\w+,\w+,(\w+),(\w+)\)\{let (\w+)=Math\.min\(0,\2\),(\w+)=Math\.max\(0,\3\?\.maxCullingElevation\?\?\2\);if\(\3\?\.terrain\)\{[^}]*?\5=)(\w+)\.maxElevation\?\?\5\}/,
       replace: "$1Math.max($6.maxElevation??$5,$5)}",
     },
     {
@@ -322,7 +322,7 @@ export const VENDOR_CSS_STRIPS = {
       "maplibregl-ctrl-logo",
       "maplibregl-ctrl-scale",
     ],
-    rules: 61,
+    rules: 60,
   },
 };
 

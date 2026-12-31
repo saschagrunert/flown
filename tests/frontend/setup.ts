@@ -2,7 +2,7 @@
  * What every unit test starts from (vitest.config.js, setupFiles)
  */
 import { afterEach, beforeEach } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 // The property tests (fast-check) as tests/conftest.py runs Hypothesis: CI
 // replays the same examples on every run, from a fixed seed, so one drawn

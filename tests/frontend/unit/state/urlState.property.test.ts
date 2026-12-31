@@ -6,7 +6,7 @@
  * `{ seed, path }` in the options of fc.assert to replay that run.
  */
 import { describe, it, expect } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   encodeStateToUrl,
   isSectionLine,
@@ -116,8 +116,8 @@ function expectedFromLink(state: AppState): AppState {
 }
 
 describe("links, for any state (fast-check)", () => {
-  it("parseUrlParams(encodeStateToUrl(state)) restores every field", () => {
-    fc.assert(
+  it("parseUrlParams(encodeStateToUrl(state)) restores every field", async () => {
+    await fc.assert(
       fc.property(toggles, view, (flags, rest) => {
         const state: AppState = { ...flags, ...rest };
         const link = encodeStateToUrl(state);
@@ -127,8 +127,8 @@ describe("links, for any state (fast-check)", () => {
     );
   });
 
-  it("writes every path id in base 36 and reads it back, within 40 bits", () => {
-    fc.assert(
+  it("writes every path id in base 36 and reads it back, within 40 bits", async () => {
+    await fc.assert(
       fc.property(fc.array(pathId, { minLength: 1, maxLength: 20 }), (ids) => {
         const link = encodeStateToUrl({ selectedPathIds: ids });
         expect(parseUrlParams(link)).toEqual({ selectedPathIds: ids });
@@ -138,8 +138,8 @@ describe("links, for any state (fast-check)", () => {
 });
 
 describe("the parser of the line (fast-check)", () => {
-  it("takes every line within the map's range, and reads it back from a link", () => {
-    fc.assert(
+  it("takes every line within the map's range, and reads it back from a link", async () => {
+    await fc.assert(
       fc.property(sectionLine, (line) => {
         expect(isSectionLine(line)).toBe(true);
         expect(parseUrlParams(new URLSearchParams({ x: line }))).toEqual({
@@ -149,8 +149,8 @@ describe("the parser of the line (fast-check)", () => {
     );
   });
 
-  it("refuses a line with an end past the poles or the antimeridian", () => {
-    fc.assert(
+  it("refuses a line with an end past the poles or the antimeridian", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.double({ min: -90, max: 90, noNaN: true }), {
           minLength: 4,
