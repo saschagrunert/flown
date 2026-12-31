@@ -1067,6 +1067,41 @@ test.describe("Mobile bar", () => {
       await expect(map).toBeInViewport();
     });
 
+    test("a video of the story is as wide as its picture (regression)", async ({
+      page,
+    }) => {
+      await openWrapped(page);
+      await page.locator("#wrapped-story").click();
+      const strip = page.locator("#wrapped-story-slides");
+      await expect(strip).toBeVisible();
+      // As ui/storyFilmView.ts builds one, which not every browser here can
+      // encode. What is in it is as wide as the video itself: Safari made
+      // the tile as wide as that, and left a gap on both sides of the picture
+      const [tile, picture, slide] = await strip.evaluate((el) => {
+        const tile = document.createElement("section");
+        tile.className = "story-film";
+        const picture = document.createElement("div");
+        picture.className = "story-film-picture";
+        const film = document.createElement("canvas");
+        [film.width, film.height] = [1080, 1920];
+        picture.append(film);
+        const button = document.createElement("button");
+        button.className = "btn-surface";
+        button.textContent = "Share video";
+        tile.append(picture, button);
+        el.append(tile);
+        return [tile, picture, el.querySelector(".story-slide")!].map(
+          (part) => {
+            const { width, height } = part.getBoundingClientRect();
+            return { width, height };
+          },
+        );
+      });
+      expect(tile!.width).toBeCloseTo(picture!.width, 0);
+      expect(picture!.width / picture!.height).toBeCloseTo(9 / 16, 2);
+      expect(tile!.height).toBeCloseTo(slide!.height, 0);
+    });
+
     test(
       "closing it from a link puts focus on the Wrapped tab",
       {
