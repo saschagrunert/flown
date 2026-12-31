@@ -17,7 +17,7 @@ import type { Airport } from "../../../../flown/frontend/types";
 import {
   filmGround,
   groundElevation,
-  groundImagery,
+  tilesIn,
   groundMap,
   groundTiles,
 } from "../../../../flown/frontend/ui/filmGround";
@@ -25,6 +25,11 @@ import {
   filmPoints,
   filmRamp,
 } from "../../../../flown/frontend/ui/filmRenderer";
+import { FILM_GLOBE_FRAGMENT } from "../../../../flown/frontend/ui/filmShaders";
+import {
+  filmGlobe,
+  globeImagery,
+} from "../../../../flown/frontend/ui/filmGlobe";
 import {
   makeStoryFilm,
   type LoadGround,
@@ -200,16 +205,14 @@ describe("the ground of a film", () => {
       expect(east).toBeGreaterThanOrEqual(3 + reach);
       expect(north).toBeGreaterThanOrEqual(-2 + reach);
       expect(south).toBeLessThanOrEqual(-2 - reach);
-      expect(groundElevation(tiles)).toHaveLength(
-        groundImagery(tiles).length / 4,
-      );
+      expect(groundElevation(tiles)).toHaveLength(tilesIn(tiles).length / 4);
     }
   });
 
   it("asks for no tile beyond the poles", () => {
     const north: [number, number] = [84, 20];
     const tiles = groundTiles(filmPlane(north), north, 0, 0, 900);
-    const rows = groundImagery(tiles).map(([, , y]) => y);
+    const rows = tilesIn(tiles).map(([, , y]) => y);
     expect(tiles.row).toBeLessThan(0);
     expect(Math.min(...rows)).toBe(0);
   });
@@ -257,6 +260,52 @@ describe("the ground of a film", () => {
     for (const from of [left!, top!]) {
       expect(from).toBeGreaterThan(0);
       expect(from + width!).toBeLessThan(3072);
+    }
+  });
+
+  it("has the world under it, and squares in between as far as it is", () => {
+    stubCanvas(null);
+    for (const [reach, levels] of [
+      [2000, 1],
+      [600, 2],
+      [20, 3],
+    ] as const) {
+      const tiles = groundTiles(plane, at, 0, 0, reach);
+      const wanted = globeImagery(tiles, at);
+      expect(wanted).toHaveLength(64 * levels);
+      const globe = filmGlobe(tiles, all(wanted), plane, at)!;
+      const { world, between } = globe;
+      // The ground goes on top only as a whole
+      expect(globe.ground[0]).toBe(1e6);
+      const whole = all([...wanted, ...tilesIn(tiles)]);
+      expect(filmGlobe(tiles, whole, plane, at)!.ground[0]).toBeLessThan(0);
+      const [west, north, east, south] = world.box;
+      expect(east - west).toBeCloseTo(plane.world, 3);
+      expect(north - south).toBeCloseTo(plane.world, 3);
+      const used = between.filter(({ picture }) => picture.width > 1);
+      expect(used).toHaveLength(levels - 1);
+      for (const { box } of used) {
+        expect(box[0]).toBeLessThan(0);
+        expect(box[2]).toBeGreaterThan(0);
+        expect(box[2] - box[0]).toBeLessThan(plane.world / 2);
+      }
+      // A hole in one of those shows the world, one in the world is none
+      const [first] = wanted;
+      const last = wanted.at(-1)!;
+      const without = (tile: StoryTile) =>
+        filmGlobe(
+          tiles,
+          all(wanted.filter((other) => other !== tile)),
+          plane,
+          at,
+        );
+      expect(without(first!)).toBeNull();
+      if (levels > 1) {
+        const left = without(last)!.between;
+        expect(left.filter(({ picture }) => picture.width > 1)).toHaveLength(
+          levels - 2,
+        );
+      }
     }
   });
 
@@ -379,15 +428,52 @@ describe("a film", () => {
       film.draw(t);
       return count() - before;
     };
-    expect(drawn(3)).toBe(1);
+    expect(drawn(5)).toBe(1);
     // Home and at least two others, and the flags of three countries
-    expect(drawn(14.9)).toBeGreaterThanOrEqual(6);
+    expect(drawn(21)).toBeGreaterThanOrEqual(6);
   });
 
   it("needs no map where the camera stays far away", async () => {
     stubCanvas(mockGl());
     await makeStoryFilm(REPLAY, FLAGS, everything);
-    expect(everything.mock.lastCall![2]).toEqual([]);
+    const [ground, globe] = everything.mock.calls.slice(-2);
+    expect(ground![1]).not.toEqual([]);
+    expect(ground![2]).toEqual([]);
+    // What is only for the globe comes after, and nothing twice
+    expect(globe!.slice(1)).toEqual([[], []]);
+    const keys = [...ground![0], ...globe![0]].map(tileKey);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).toContain("3/0/0");
+  });
+
+  it("begins the replay on the plain Earth", async () => {
+    const recorder = stubCanvas(mockGl());
+    const film = await makeStoryFilm(REPLAY, FLAGS, everything);
+    expect(film.seconds).toBe(21.5);
+    const names = recorder.texts().length;
+    film.draw(0);
+    expect(recorder.texts()).toHaveLength(names);
+    film.draw(2);
+    const words = recorder.texts().slice(names).join("");
+    expect(words).toContain("2026");
+    expect(words).toContain("5 flights");
+  });
+
+  it("begins over its ground without all of the world", async () => {
+    const gl = mockGl();
+    const recorder = stubCanvas(gl);
+    const film = await makeStoryFilm(REPLAY, FLAGS, (imagery, ...rest) =>
+      everything(
+        imagery.filter((tile) => tileKey(tile) !== "3/0/0"),
+        ...rest,
+      ),
+    );
+    expect(film.seconds).toBe(19);
+    film.draw(0);
+    expect(recorder.texts().join("")).toContain("2026");
+    const fragments = (gl["shaderSource"] as ReturnType<typeof vi.fn>).mock
+      .calls;
+    expect(fragments.flat()).not.toContain(FILM_GLOBE_FRAGMENT);
   });
 
   it("claims no credit for a ground that did not arrive", async () => {

@@ -458,11 +458,13 @@ After the slides come two videos of the same flights, in a browser that can
 encode H.264 (`VideoEncoder`: on an iPhone from iOS 16.4, not in Firefox for
 Android). **Make video** draws one on the device, which takes from half a minute
 on, and then plays it, with a button beside it that shares or saves it. Each is
-an MP4 of 19 seconds, 1080 by 1920 pixels at 30 frames a second, without sound:
+an MP4 of about 20 seconds, 1080 by 1920 pixels at 30 frames a second, without
+sound:
 
-- **Replay** starts every flight at once near the home base and draws back until
-  the last picture holds all of them, over the satellite ground in relief. Each
-  destination is named as the first flight lands there, one abroad with its
+- **Replay** begins on the whole Earth and falls down to the home base, where
+  the terrain rises. From there it starts every flight at once and draws back
+  until the last picture holds all of them, over the satellite ground in relief.
+  Each destination is named as the first flight lands there, one abroad with its
   country and flag.
 - **Traffic at** the home base opens on the apron, where the first airplanes
   taxi out, and draws back to the pattern with the departures, the arrivals and

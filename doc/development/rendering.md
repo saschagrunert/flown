@@ -279,6 +279,15 @@ light, second by second. Each film ends on a view fitted to its flights, and
 everything before is measured from it, so that a year of circuits and one across
 a continent need no numbers of their own.
 
+The replay opens on the globe (`ui/filmGlobe.ts`, `fromGlobe` of the shot): a
+ball worked out for each pixel, which touches the plane of the film at the home
+base, with the world at level 3 and up to two finer squares around the home base
+on it, and the ground of the film as the finest. The flat ground is bent onto
+the ball while that is seen, so it fades in where the ball shows the same place,
+and then unrolls as its terrain rises from the height of the home base. The
+tiles of the globe are loaded after those of the ground, and without all of the
+world the replay begins over its ground.
+
 The ground (`ui/filmGround.ts`) is the cover's: satellite imagery with the
 relief of the elevation tiles, on a mesh of their heights. The traffic at the
 home base is seen from 2 km, where a pixel of the imagery is as large as an

@@ -7,7 +7,6 @@
 import {
   ease,
   FILM_HEIGHT,
-  FILM_SECONDS,
   FILM_WIDTH,
   filmCamera,
   onFilm,
@@ -309,7 +308,7 @@ export function filmNames(
   const spotOf = (camera: FilmCamera, { x, y, up }: Label): Spot =>
     onFilm(camera, x, y, up * shot.lift);
   const moments: { t: number; spots: Spot[] }[] = [];
-  for (let t = 0; t <= FILM_SECONDS; t += MOMENT_S) {
+  for (let t = 0; t <= shot.seconds; t += MOMENT_S) {
     const camera = filmCamera(shot.view(t), shot.fov);
     moments.push({ t, spots: labels.map((label) => spotOf(camera, label)) });
   }
@@ -318,7 +317,9 @@ export function filmNames(
   return (ctx, t, camera) => {
     const shown = labels.flatMap((label): Shown[] => {
       const age = t - label.from;
-      const strength = label.home ? 1 : ease(-0.05, 0.4, age);
+      const strength = label.home
+        ? ease(...shot.opens, t)
+        : ease(-0.05, 0.4, age);
       const spot = strength > 0 ? spotOf(camera, label) : null;
       if (!spot) return [];
       if (!label.offset)

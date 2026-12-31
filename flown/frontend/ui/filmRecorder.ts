@@ -3,12 +3,7 @@
  * browser's own encoder (WebCodecs) into the file of utils/mp4.ts. Nothing
  * of it leaves the device.
  */
-import {
-  FILM_FPS,
-  FILM_HEIGHT,
-  FILM_SECONDS,
-  FILM_WIDTH,
-} from "../calculations/filmShot";
+import { FILM_FPS, FILM_HEIGHT, FILM_WIDTH } from "../calculations/filmShot";
 import { mp4, type VideoSample } from "../utils/mp4";
 import { nextTask } from "../utils/nextTask";
 import type { FilmRenderer } from "./filmRenderer";
@@ -69,12 +64,12 @@ const room = (encoder: VideoEncoder): Promise<unknown> =>
  * up; throws where the browser cannot go on.
  */
 export async function recordFilm(
-  film: Pick<FilmRenderer, "canvas" | "draw">,
+  film: Pick<FilmRenderer, "canvas" | "draw" | "seconds">,
   encoding: VideoEncoderConfig,
   signal: AbortSignal,
   progress: (part: number) => void,
 ): Promise<Blob | null> {
-  const total = FILM_SECONDS * FILM_FPS;
+  const total = Math.round(film.seconds * FILM_FPS);
   const samples: VideoSample[] = [];
   let config: Uint8Array | null = null;
   let failure: DOMException | null = null;
