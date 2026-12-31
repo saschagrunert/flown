@@ -325,8 +325,7 @@ export function filmNames(
       if (!label.offset)
         return [{ label, age, strength, spot, box: null, opacity: 0 }];
       const box = boxOf(spot, label, label.offset);
-      // It goes before the edge of the picture cuts it, and it keeps from
-      // the words of the start
+      // It goes before the edge of the picture cuts it
       const beyond = Math.max(
         0,
         EDGE - box[0],
@@ -334,9 +333,7 @@ export function filmNames(
         EDGE - box[1],
         box[3] - (FILM_HEIGHT - EDGE),
       );
-      const clear =
-        label.home || t > shot.title[1] ? 1 : ease(700, 760, box[1]);
-      const opacity = strength * (1 - ease(0, 46, beyond)) * clear;
+      const opacity = strength * (1 - ease(0, 46, beyond));
       return [{ label, age, strength, spot, box, opacity }];
     });
     ctx.save();

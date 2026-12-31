@@ -62,7 +62,7 @@ export interface FilmScene {
   ground: FilmGround;
   /** The Earth it begins on, if it does */
   globe?: FilmGlobe;
-  title: FilmCard;
+  title?: FilmCard;
   card: FilmCard;
   /** The names on the picture, if it has any */
   names?: FilmWords;
@@ -451,17 +451,19 @@ export function createFilmRenderer(scene: FilmScene): FilmRenderer {
 
   /** The words of this moment; how much of the start's or the end's shows */
   const write = (t: number, camera: FilmCamera): number => {
-    const { opens, title, card } = shot;
+    const { title, card } = shot;
     const ending = t >= card[0];
     const shown = ending
       ? ease(card[0], card[1], t)
-      : ease(...opens, t) * (1 - ease(...title, t));
+      : title && scene.title
+        ? 1 - ease(...title, t)
+        : 0;
     ctx.clearRect(0, 0, W, H);
     scene.names?.(ctx, t, camera);
     if (shown > 0) {
       ctx.globalAlpha = shown;
       if (ending) scene.card(ctx, 1 - (1 - ease(card[0], card[2], t)) ** 3);
-      else scene.title(ctx, 1);
+      else scene.title?.(ctx, 1);
       ctx.globalAlpha = 1;
     }
     gl.bindTexture(gl.TEXTURE_2D, wordsTexture);

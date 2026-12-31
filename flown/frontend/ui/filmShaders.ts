@@ -48,6 +48,10 @@ void main() {
   gl_Position = u_matrix * vec4(v_at, 1.0);
 }`;
 
+/** How much of the night there is as far away, in distances of the camera */
+const FOG = `
+float night(float away) { return 1.0 - exp(-pow(max(away - 0.75, 0.0) * 1.5, 1.6)); }`;
+
 /** The night the ground fades into: far away, and at the edge of its tiles */
 export const FILM_NIGHT = [0.027, 0.045, 0.075] as const;
 
@@ -60,7 +64,7 @@ uniform sampler2D u_map, u_field;
 uniform vec4 u_fieldBox;
 uniform vec3 u_eye, u_aim, u_night;
 uniform float u_far, u_gain;
-out vec4 o_color;
+out vec4 o_color;${FOG}
 void main() {
   vec3 color = texture(u_ground, v_uv).rgb * u_gain * vec3(0.85, 1.0, 1.25);
   vec2 field = (v_at.xy - u_fieldBox.xy) / (u_fieldBox.zw - u_fieldBox.xy);
@@ -68,8 +72,7 @@ void main() {
   float near = smoothstep(0.0, 0.1, min(inside.x, inside.y));
   vec4 map = mix(texture(u_map, v_uv), texture(u_field, field), near);
   color = color * (1.0 - map.a) + map.rgb * vec3(0.7, 0.86, 1.1);
-  float away = distance(v_at, u_eye) / u_far;
-  float fog = 1.0 - exp(-pow(max(away - 0.75, 0.0) * 1.5, 1.6));
+  float fog = night(distance(v_at, u_eye) / u_far);
   vec2 edge = min(v_uv, 1.0 - v_uv);
   fog = max(fog, 1.0 - smoothstep(0.0, 0.16, min(edge.x, edge.y)));
   float aside = distance(v_at.xy, u_aim.xy) / u_far;
@@ -90,6 +93,7 @@ uniform float u_lat, u_base, u_wide, u_gain, u_shown, u_far;
 uniform vec4 u_box0, u_box1, u_box2, u_box3;
 uniform sampler2D u_square0, u_square1, u_square2, u_square3;
 out vec4 o_color;
+${FOG}
 const float RADIUS = ${RADIUS};
 const float TURN = ${TURN};
 vec2 within(vec4 box, vec2 at) { return (at - box.xy) / (box.zw - box.xy); }
@@ -133,8 +137,10 @@ void main() {
   color += vec3(0.16, 0.5, 0.9) * rim * (0.25 + 0.6 * day);
   float high = max(past / RADIUS - 1.0, 0.0);
   vec3 air = vec3(0.13, 0.45, 0.85) * exp(-high * 22.0) * 0.62 * (0.3 + 0.7 * day);
-  // Last where there is no ground to take its place
-  float shown = mix(smoothstep(0.0, 0.6, u_shown), u_shown, inside(within(u_box3, at)));
+  // Last where the ground fades into the night, or where there is none
+  float far = (ahead - sqrt(max(RADIUS * RADIUS - past * past, 0.0))) / u_far;
+  float held = max(night(far), 1.0 - inside(within(u_box3, at)));
+  float shown = mix(u_shown, smoothstep(0.0, 0.6, u_shown), held);
   o_color = vec4(mix(u_night + air * step(0.0, ahead), color, ball), shown);
 }`;
 

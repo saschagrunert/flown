@@ -285,7 +285,7 @@ export async function makeStoryFilm(
     tracks,
     ground,
     ...(globe ? { globe } : {}),
-    title: cardOf(film.title),
+    ...(film.title ? { title: cardOf(film.title) } : {}),
     card: cardOf(film.card, (ctx) => {
       film.countries
         .flatMap((country) => flags.get(country) ?? [])
