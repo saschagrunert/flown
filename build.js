@@ -470,13 +470,12 @@ const BUDGET_APP = { raw: 190.5 * 1024, gzip: 67.75 * 1024 };
 // heat cloud), the imagery, the flight profile, the cross-section, the
 // hotspot tour and the intro of a link to shared flights. Fetched only when
 // one of them is first used (or ahead of a press that needs it), so no part
-// of a first visit. 168.49 KB and 64.8 KB gzipped.
-const BUDGET_FEATURES = { raw: 169.5 * 1024, gzip: 65.25 * 1024 };
-// The Wrapped bundle: the Wrapped dialog with its intro, and the statistics
-// rail, fetched the first time either opens. It shares nothing with the
-// feature bundle that the app does not have as well. 48.56 KB and 16.7 KB
-// gzipped.
-const BUDGET_WRAPPED = { raw: 49.5 * 1024, gzip: 17.25 * 1024 };
+// of a first visit. 166.9 KB and 64.17 KB gzipped.
+const BUDGET_FEATURES = { raw: 169 * 1024, gzip: 65.25 * 1024 };
+// The Wrapped bundle: the Wrapped dialog and the statistics rail, fetched
+// the first time either opens. It shares nothing with the feature bundle
+// that the app does not have as well. 44.33 KB and 15.17 KB gzipped.
+const BUDGET_WRAPPED = { raw: 46.5 * 1024, gzip: 16.25 * 1024 };
 // The search bundle: the panel of the search of airports and places, the
 // matching of the site's airports and the client of Photon, fetched the
 // first time the search opens. 13.39 KB and 5.35 KB gzipped.

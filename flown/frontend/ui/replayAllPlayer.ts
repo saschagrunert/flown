@@ -56,14 +56,6 @@ const MAX_DETAIL = 16;
 const CUTS_KEPT = 3;
 
 /**
- * How many zoom levels short of a run's zoom (ReplayAllRun.zoom) a camera
- * on its way switches to the curves cut for it: the trails of a few
- * hundred times real speed are some tens of pixels long there, where a cut
- * for far out starts to show its corners
- */
-const ZOOM_AHEAD_LEVELS = 2;
-
-/**
  * The layer the replay is drawn below: the first of the ribbons, right
  * over the heat cloud (see CLOUD_BEFORE in ui/heatCloud.ts), so it does not
  * cut the run of flat layers the relief draws into a texture of it, and
@@ -77,21 +69,6 @@ export interface ReplayAllRun {
   pathIds?: Iterable<number>;
   /** Seconds of flight a second; REPLAY_ALL_SPEED by default */
   speed?: number;
-  /**
-   * The zoom a camera that is on its way sets out for (Wrapped's intro,
-   * from far out). The curves cut for where it sets off would be straight
-   * spokes by the time it comes down, and those cut for where it comes to
-   * rest too many to draw far out: both are cut as the run starts, and the
-   * second drawn from ZOOM_AHEAD_LEVELS short of this zoom, until the map
-   * first comes to the end of a zoom. By default the map's zoom only.
-   */
-  zoom?: number;
-  /**
-   * How many times their size the heads and trails are drawn: 1 by
-   * default. Under Wrapped's intro, over a view of the whole year, they
-   * were specks.
-   */
-  scale?: number;
   /**
    * Whether the flights `pathIds` play one after another in the order
    * given (see sequenceStarts) rather than all at once. Their trails fade
@@ -108,7 +85,7 @@ export interface ReplayAllRun {
   /**
    * Whether the trails are drawn in the colours of the colour layer that
    * is on as the run starts (see colourOf), rather than in their own
-   * amber: not under Wrapped's intro, whose year is no colour layer's
+   * amber
    */
   colour?: boolean;
 }
@@ -127,7 +104,8 @@ const LASTING_FADE_S = 1e9;
  * Plays every flight of a run at once, or one after another, on the map of
  * `app`. It needs no panel and changes no state of the app, but for the
  * heading its orbit notes (ReplayState.bearingBefore), so another part of
- * it (Wrapped's intro) can play it under its own camera;
+ * it (the intro of a link to shared flights) can play it under its own
+ * camera;
  * ReplayAllControls is the one that makes it a replay of the map.
  */
 export class ReplayAllPlayer {
@@ -135,8 +113,6 @@ export class ReplayAllPlayer {
   time = 0;
   /** Seconds of flight a second */
   speed: number = REPLAY_ALL_SPEED;
-  /** The size the flights are drawn at (ReplayAllRun.scale) */
-  private scale = 1;
   /** Whether the trails stay (ReplayAllRun.lasting) */
   private lasting = false;
   /** Whether the clock runs */
@@ -164,12 +140,10 @@ export class ReplayAllPlayer {
    */
   legs: Map<number, number> | null = null;
   /**
-   * The zoom the camera is on its way to (ReplayAllRun.zoom), until the
-   * map comes to the end of a zoom, and whether it is near enough to draw
-   * the curves cut for it
+   * The zoom the camera is on its way to (see aim), until the map comes to
+   * the end of a zoom
    */
   private zoomAhead: number | null = null;
-  private aheadDrawn = false;
   /** The cuts of the curves by what they were cut for, the last at the end */
   private readonly cuts = new Map<string, ReplayAllPoints>();
   private frame: number | null = null;
@@ -308,11 +282,9 @@ export class ReplayAllPlayer {
       : keepOf(app, data, run.pathIds);
     this.colours = run.colour ? colourOf(app, data) : null;
     this.speed = run.speed ?? REPLAY_ALL_SPEED;
-    this.scale = run.scale ?? 1;
     this.lasting = !!run.lasting;
     this.levelsOut = 0;
-    this.zoomAhead = run.zoom ?? null;
-    this.aheadDrawn = this.nearAhead();
+    this.zoomAhead = null;
     this.lifted = isLiftedAt(map.getZoom());
     this.time = 0;
     // Smoothed for the run, the flights stay for the next one (see stop)
@@ -323,7 +295,6 @@ export class ReplayAllPlayer {
       return Promise.resolve(false);
     }
     const { signal } = (this.following = new AbortController());
-    if (this.zoomAhead !== null && !this.aheadDrawn) this.aim(this.zoomAhead);
     const store = app.store;
     store.subscribeKeys(
       ["threeDVisible", "terrainActive", "reliefLevel"],
@@ -335,7 +306,6 @@ export class ReplayAllPlayer {
     const zoomed = map.on("zoomend", () => {
       // The map's zoom is the one to follow from here on
       this.zoomAhead = null;
-      this.aheadDrawn = false;
       this.lifted = isLiftedAt(map.getZoom());
       this.cut();
     });
@@ -353,34 +323,17 @@ export class ReplayAllPlayer {
   }
 
   /**
-   * Cut the curves for the zoom `zoom` a camera on its way sets out for
-   * (see ReplayAllRun.zoom), from ZOOM_AHEAD_LEVELS short of it on, or
-   * from `now` on, until the map first comes to the end of a zoom: once a
-   * run has started, for a camera fitted to its flights. The intro of a
-   * link to shared flights (ui/shareIntro.ts) draws them so from the
-   * start: they are few, and the first of them flies as the camera comes
-   * down, where those cut for the zoom it set out from were spokes.
+   * Cut the curves for the zoom `zoom` a camera on its way sets out for,
+   * until the map first comes to the end of a zoom: once a run has started,
+   * for a camera fitted to its flights. The intro of a link to shared
+   * flights (ui/shareIntro.ts) draws them so from the start: they are few,
+   * and the first of them flies as the camera comes down, where those cut
+   * for the zoom it set out from were spokes.
    */
-  aim(zoom: number, now = false): void {
-    const map = this.app.map;
-    const signal = this.following?.signal;
-    if (!map || !signal) return;
+  aim(zoom: number): void {
+    if (!this.following) return;
     this.zoomAhead = zoom;
-    this.aheadDrawn = now || this.nearAhead();
-    if (this.aheadDrawn) {
-      this.cut();
-      return;
-    }
-    // Cut now, so that the camera's frames do not wait for it
-    this.pointsFor(zoom);
-    const zooming = map.on("zoom", () => {
-      if (this.zoomAhead === null || this.aheadDrawn || !this.nearAhead()) {
-        return;
-      }
-      this.aheadDrawn = true;
-      this.cut();
-    });
-    signal.addEventListener("abort", () => zooming.unsubscribe());
+    this.cut();
   }
 
   /**
@@ -438,7 +391,6 @@ export class ReplayAllPlayer {
     this.colours = null;
     this.legs = null;
     this.zoomAhead = null;
-    this.aheadDrawn = false;
     this.points = null;
     this.cuts.clear();
     this.layer.setPoints(null);
@@ -577,9 +529,8 @@ export class ReplayAllPlayer {
   /**
    * What the layer draws with in the frame, as the heat cloud is drawn:
    * the flights at their height, on the relief where it is drawn. Outside
-   * the 3D view as well, where under a camera that flies and tilts over
-   * them (Wrapped's intro, the replay's own tilt) they were lines on the
-   * ground.
+   * the 3D view as well, where under a camera that tilts over them (the
+   * replay's own tilt) they were lines on the ground.
    */
   private readonly style = (): ReplayAllStyle | null => {
     const app = this.app;
@@ -593,29 +544,14 @@ export class ReplayAllPlayer {
       liftM: this.lifted ? metres : 0,
       time: this.time,
       fade: this.fade(),
-      scale: this.scale,
     };
   };
-
-  /** Whether the camera is near enough the zoom of the run to draw its cut */
-  private nearAhead(): boolean {
-    const map = this.app.map;
-    return (
-      this.zoomAhead !== null &&
-      !!map &&
-      map.getZoom() >= this.zoomAhead - ZOOM_AHEAD_LEVELS
-    );
-  }
 
   /** Draw the curves cut for the view (see pointsFor) */
   private cut(): void {
     const map = this.app.map;
     if (!map) return;
-    const zoom =
-      this.zoomAhead !== null && this.aheadDrawn
-        ? this.zoomAhead
-        : map.getZoom();
-    const points = this.pointsFor(zoom);
+    const points = this.pointsFor(this.zoomAhead ?? map.getZoom());
     if (!points || points === this.points) return;
     this.points = points;
     this.layer.setPoints(points);

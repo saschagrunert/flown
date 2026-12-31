@@ -9,16 +9,16 @@
  * or an hour.
  *
  * ReplayAllPlayer (ui/replayAllPlayer.ts) plays and draws
- * (ui/replayAllLayer.ts), and nothing else:
- * Wrapped's intro plays it under its own camera. ReplayAllControls is the
- * "Replay all" control and its panel: it runs the player as a replay of the
- * map (replayActive), which hides the heatmap and the colour layers and
- * holds the selection, the filters and Wrapped as the replay of one flight
- * does, fits the camera to the flights north up, tilted as the 3D view
- * tilts it, and turns it slowly round them on request. The heat builds up
- * behind the flights instead of the heatmap, as far as the clock has come
- * (see ReplayAllControls.time) and at the height of the flights, unless the
- * Heatmap switch is off.
+ * (ui/replayAllLayer.ts), and nothing else: the intro of a link to shared
+ * flights (ui/shareIntro.ts) plays it under its own camera.
+ * ReplayAllControls is the "Replay all" control and its panel: it runs the
+ * player as a replay of the map (replayActive), which hides the heatmap
+ * and the colour layers and holds the selection, the filters and Wrapped
+ * as the replay of one flight does, fits the camera to the flights north
+ * up, tilted as the 3D view tilts it, and turns it slowly round them on
+ * request. The heat builds up behind the flights instead of the heatmap,
+ * as far as the clock has come (see ReplayAllControls.time) and at the
+ * height of the flights, unless the Heatmap switch is off.
  *
  * A selection of several flights plays one after another in the replay of
  * one flight (ui/replayManager.ts), not here.
@@ -185,8 +185,7 @@ export class ReplayAllControls {
 
   /**
    * The seconds into every flight while it is open, which the heat is
-   * drawn up to (see ui/heatCloud.ts), and null otherwise: Wrapped's intro
-   * plays its own player under the whole year
+   * drawn up to (see ui/heatCloud.ts), and null otherwise
    */
   get time(): number | null {
     return this.open ? this.player.time : null;

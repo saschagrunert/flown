@@ -93,7 +93,7 @@ export const TOUR_RETURN_MS = 2500;
 /** The shortest flight a resumed leg takes, however little of it was left */
 const TOUR_MIN_LEG_MS = 600;
 
-/** How far the camera is tilted over a place, as Wrapped's intro over home */
+/** How far the camera is tilted over a place */
 const TOUR_PITCH = 60;
 
 /**

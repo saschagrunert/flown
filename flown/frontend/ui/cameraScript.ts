@@ -1,7 +1,6 @@
 /**
- * The camera of a script: the moves Wrapped's intro (ui/wrappedIntro.ts)
- * and the hotspot tour (ui/hotspotTour.ts) make on their own, and the
- * user's hand that ends them.
+ * The camera of a script: the moves the hotspot tour (ui/hotspotTour.ts)
+ * makes on its own, and the user's hand that ends them.
  *
  * Every move carries REPLAY_CAMERA_MOVE, so what the app does as the map
  * comes to rest (the saved view and the link, the relief level of the
@@ -9,10 +8,6 @@
  * scripted, or for restCamera, as for the replay's camera. The turn over a
  * place is linear: eased, it came to a halt and set off again at every
  * stop of the tour.
- *
- * It comes with the feature bundle, and the intro, which is in Wrapped's,
- * finds it there (FeatureModule): a module of the two lazy bundles alone
- * would be a chunk of its own (see build.js).
  */
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { Coordinate } from "../utils/geometry";

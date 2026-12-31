@@ -330,7 +330,7 @@ describe("playShareIntro", () => {
     // The tilt kept, which the map has
     expect(ease).toMatchObject({ ...camera, bearing: 30 });
     expect(ease).not.toHaveProperty("pitch");
-    expect(aim).toHaveBeenCalledWith(camera.zoom, true);
+    expect(aim).toHaveBeenCalledWith(camera.zoom);
   });
 
   it("fits every fix of the shared flights, of one with no clock as well, which the trails leave out", () => {

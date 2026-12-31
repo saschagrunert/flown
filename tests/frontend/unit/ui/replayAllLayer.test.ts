@@ -160,7 +160,6 @@ const STYLE: ReplayAllStyle = {
   liftM: 3,
   time: 42,
   fade: 400,
-  scale: 1,
 };
 
 describe("the replay of all flights' layer", () => {
@@ -253,7 +252,7 @@ describe("the replay of all flights' layer", () => {
     expect(layer.time).toBe(42);
   });
 
-  it("draws the heads and trails at the size it is told, by the pixels MapLibre draws", () => {
+  it("draws the heads and trails by the pixels MapLibre draws", () => {
     layer.setPoints(flights());
     const sizes = (): unknown[][] =>
       gl.uniform2f.mock.calls
@@ -263,19 +262,15 @@ describe("the replay of all flights' layer", () => {
         .map((call): unknown[] => call.slice(1));
 
     draw();
-    style = { ...STYLE, scale: 2 };
-    draw();
     // Fewer pixels than the screen asks for, as maxCanvasSize leaves them
     vi.mocked(map.getCanvas).mockReturnValue({
       style: { width: "500px" },
     } as HTMLCanvasElement);
     draw();
 
-    const [plain, doubled, clamped] = sizes() as [number[], number[], number[]];
-    expect(doubled[0]).toBeCloseTo(2 * plain[0]!);
-    expect(doubled[1]).toBeCloseTo(2 * plain[1]!);
-    expect(clamped[0]).toBeCloseTo(1.6 * plain[0]!);
-    expect(clamped[1]).toBeCloseTo(1.6 * plain[1]!);
+    const [plain, clamped] = sizes() as [number[], number[]];
+    expect(clamped[0]).toBeCloseTo(0.8 * plain[0]!);
+    expect(clamped[1]).toBeCloseTo(0.8 * plain[1]!);
   });
 
   it("uploads the flights once, and a frame after that only the time", () => {

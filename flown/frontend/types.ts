@@ -266,33 +266,25 @@ export interface MapCenter {
 }
 
 /**
- * The user's map view while Wrapped holds the map: app-shaped center, zoom
- * in the map's own unit, and the globe and 3D switches, put back as the
- * dialog closes: the intro turns the globe on while it plays (see
- * ui/wrappedIntro.ts). Without the intro the overview keeps the projection
- * the user chose.
+ * Where the camera of a view is: app-shaped center, zoom in the map's own
+ * unit. The user's own while Wrapped holds the map fitted to its flights
+ * (WrappedManager.userMapView).
  */
-export interface UserMapView {
+export interface CameraView {
   center: MapCenter;
   zoom: number;
   bearing: number;
   pitch: number;
-  globeVisible: boolean;
-  threeDVisible: boolean;
 }
-
-/** Where the camera of a view is */
-export type CameraView = Pick<
-  UserMapView,
-  "center" | "zoom" | "bearing" | "pitch"
->;
 
 /**
  * The view the hotspot tour (ui/hotspotTour.ts) started from, which it goes
- * back to and the state manager saves while it runs: Wrapped's and the
- * heatmap switch
+ * back to and the state manager saves while it runs: the camera, and the
+ * globe, 3D and heatmap switches, which it changes for a while
  */
-export interface TourView extends UserMapView {
+export interface TourView extends CameraView {
+  globeVisible: boolean;
+  threeDVisible: boolean;
   heatmapVisible: boolean;
 }
 

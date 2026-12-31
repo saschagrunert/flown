@@ -634,7 +634,7 @@ describe("WrappedManager dialog", () => {
         heatmapVisible: true,
       };
 
-      wrappedManager.showWrapped(true);
+      wrappedManager.showWrapped();
 
       expect(el("wrapped-modal").hidden).toBe(true);
       expect(mockApp.store.get("wrappedVisible")).toBe(false);
@@ -1370,8 +1370,6 @@ describe("WrappedManager dialog", () => {
         zoom: 12,
         bearing: 0,
         pitch: 0,
-        globeVisible: false,
-        threeDVisible: false,
       };
       mockApp.map!.getCenter.mockReturnValue(new LngLat(11.6, 48.1));
       mockApp.map!.getZoom.mockReturnValue(12);

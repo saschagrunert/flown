@@ -1015,7 +1015,6 @@
     >
       <div id="wrapped-container">
         <div id="wrapped-header">
-          <!-- Shown while the intro plays (ui/wrappedIntro.ts) -->
           <button
             type="button"
             class="btn-surface"
@@ -1035,7 +1034,6 @@
           >
             Story
           </button>
-          <button id="wrapped-skip-btn" type="button" hidden>Skip intro</button>
           <button
             class="close-btn"
             data-action="closeWrapped"
@@ -1114,14 +1112,6 @@
             role="region"
             aria-label="Flight map overview"
           >
-            <!-- The title the intro opens on, over the map while it plays
-                 (ui/wrappedIntro.ts): the words of the first card, which
-                 is what assistive technology reads -->
-            <div id="wrapped-intro-title" aria-hidden="true">
-              <span id="wrapped-intro-heading"></span>
-              <span id="wrapped-intro-year"></span>
-              <span id="wrapped-intro-aircraft" hidden></span>
-            </div>
             <!-- Map will be moved here when wrapped is shown -->
           </div>
         </div>

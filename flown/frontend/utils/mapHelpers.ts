@@ -227,10 +227,10 @@ export function hasLostContext(map: MapLibreMap): boolean {
 /**
  * What the app's scripted cameras pass along with their moves: the replay's
  * follow pan and chase view (ReplayCamera), the orbit of the replay of all
- * flights, and the moves of ui/cameraScript.ts (Wrapped's intro, the hotspot
- * tour). MapLibre ends each jump with `moveend`, and `zoomend` if it zoomed:
- * what the app does once the map comes to rest skips these (isReplayCameraMove)
- * and runs once the camera itself rests, which fires both again untagged.
+ * flights, and the moves of ui/cameraScript.ts (the hotspot tour). MapLibre
+ * ends each jump with `moveend`, and `zoomend` if it zoomed: what the app
+ * does once the map comes to rest skips these (isReplayCameraMove) and runs
+ * once the camera itself rests, which fires both again untagged.
  */
 export const REPLAY_CAMERA_MOVE = { replayCamera: true } as const;
 

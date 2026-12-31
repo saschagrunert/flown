@@ -75,13 +75,12 @@ make check-obfuscation                  # data/ and visual fixtures obfuscated
     [Selection ribbons](doc/development/rendering.md#selection-ribbons),
     [Satellite imagery](doc/development/rendering.md#satellite-imagery)
 - [Heat](doc/development/heat.md): the flat heatmap and its heat lines, the heat
-  sources, the legend, the heat cloud of the 3D view with Wrapped's intro, the
-  replay of all flights and the readout of the cloud
+  sources, the legend, the heat cloud of the 3D view, the replay of all flights
+  and the readout of the cloud
   - [The flat heatmap](doc/development/heat.md#the-flat-heatmap),
     [The heat sources and the year worker](doc/development/heat.md#the-heat-sources-and-the-year-worker),
     [The heat legend and the heat scale](doc/development/heat.md#the-heat-legend-and-the-heat-scale),
     [The heat cloud of the 3D view](doc/development/heat.md#the-heat-cloud-of-the-3d-view),
-    [The cloud in Wrapped's intro](doc/development/heat.md#the-cloud-in-wrappeds-intro),
     [The replay of all flights](doc/development/heat.md#the-replay-of-all-flights),
     [The readout of the heat cloud](doc/development/heat.md#the-readout-of-the-heat-cloud)
 - [Data](doc/development/data.md): the Python package and its dependencies,

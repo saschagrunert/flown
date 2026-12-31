@@ -21,13 +21,12 @@
  * as other flights than theirs. The intro of a link to shared flights
  * (ui/shareIntro.ts) builds it up the same way behind the flights it draws
  * one after another, by the clock of its own player (growHeatCloud), and
- * on the flat map hands it over to the heatmap as Wrapped's cloud does
- * (see sync). The flat heatmap
- * steps aside for it (heatCloud in the store, see
+ * on the flat map hands it over to the heatmap (see sync). The flat
+ * heatmap steps aside for it (heatCloud in the store, see
  * ui/layerVisibility.ts) from the moment the cloud's layer is on the map
- * until the 3D view is turned off,
- * or, where the cloud's shaders do not work, until the map has a new WebGL
- * context, which leaves the heatmap as it was meanwhile.
+ * until the 3D view is turned off, or, where the cloud's shaders do not
+ * work, until the map has a new WebGL context, which leaves the heatmap as
+ * it was meanwhile.
  *
  * The heights are the ribbons', on the same ground and as exaggerated (see
  * calculations/heatCloud.ts), and the layer (ui/heatCloudLayer.ts) is
@@ -35,29 +34,12 @@
  * under the pointer in a custom layer, and the ribbons of the colour
  * layers stay what is hovered and clicked. It comes with the feature
  * bundle, with the relief, the first time the 3D view is on.
- *
- * Wrapped's intro flies over the cloud with the 3D view off
- * (forcedHeatCloud in the store). There the cloud stands on flat ground, as
- * on the globe the intro turns on, and is cut for the level of the zoom the
- * map last came to rest at, which the layer manager only follows in the 3D
- * view, and closer in than the last relief level for that zoom's own
- * level. It is the year of the cards: the flights the year and aircraft
- * filters keep, whatever the Heatmap switch, an isolated selection or a
- * colour layer say, at full strength. It pulses as in the 3D view, woken by
- * the flight and resting when the map does: the replay of all flights that
- * plays under the intro is no replay of the app's (replayActive), which
- * would dim it.
  */
 import type { MapApp } from "../mapApp";
 import type { StoreState } from "../state/store";
-import type { KMLDataset, PathSegment } from "../types";
+import type { KMLDataset } from "../types";
 import { cloudPoints, type CloudPoints } from "../calculations/heatCloud";
-import { heldFlights } from "../calculations/groundProfile";
-import {
-  keptGrounded,
-  smoothGrounded,
-  type GroundedRun,
-} from "../calculations/smoothGrounded";
+import { keptGrounded } from "../calculations/smoothGrounded";
 import { idsKey, keptFlights } from "./keptFlights";
 import { heatWeight } from "../calculations/heatLines";
 import {
@@ -112,8 +94,7 @@ const CLOUD_BEFORE = MAP_LAYERS.pathsAltitudeRibbons;
 
 /**
  * How long the cloud takes to fade out over the flat heatmap it hands the
- * map to, in ms: about as long as the heatmap takes to cut its tiles, in
- * Wrapped early in the camera's settle on the overview
+ * map to, in ms: about as long as the heatmap takes to cut its tiles
  */
 const CLOUD_HANDOVER_MS = 1000;
 
@@ -123,7 +104,6 @@ const CLOUD_REPLAY_OPACITY = 0.25;
 /** The keys the cloud follows */
 const CLOUD_KEYS: readonly (keyof StoreState)[] = [
   "threeDVisible",
-  "forcedHeatCloud",
   "wrappedVisible",
   "heatmapVisible",
   "replayActive",
@@ -141,39 +121,22 @@ const CLOUD_KEYS: readonly (keyof StoreState)[] = [
 ];
 
 /**
- * Whether the selection is isolated in the cloud: as in the heatmap, but
- * not in Wrapped's, the intro's (`forced`) or the 3D view's in the dialog,
- * whose cards describe every flight of the filters (see emphasis)
- */
-function isolatesIn(app: MapApp, forced: boolean): boolean {
-  // Share mode ends with its last flight (AppStore.settle)
-  return !forced && emphasis(app).isolate;
-}
-
-/**
- * Whether the cloud stands on the relief: where the 3D view draws it, and
- * never in Wrapped's (`forced`), which is on the globe, where the relief is
- * left out (see LayerManager.syncTerrain)
- */
-function onReliefIn(app: MapApp, forced: boolean): boolean {
-  return !forced && app.terrainActive;
-}
-
-/**
  * What the points of the cloud were made of, as a key: the dataset, the
- * filter, the isolated selection and the ground they stand on, in the 3D
- * view's cloud or in Wrapped's (`forced`); the zoom level they are cut for
- * is kept apart (see CLOUD_LEVELS_KEPT). Another key forgets the exposures
- * as well.
+ * filter, the selection where it is isolated as in the heatmap (not in
+ * the dialog of Wrapped, whose cards describe every flight of the filters,
+ * see emphasis) and the ground they stand on; the zoom level they are cut
+ * for is kept apart (see CLOUD_LEVELS_KEPT). Another key forgets the
+ * exposures as well.
  */
-function pointsKey(app: MapApp, forced: boolean): unknown[] {
-  const isolated = isolatesIn(app, forced) ? idsKey(app.selectedPathIds) : "";
+function pointsKey(app: MapApp): unknown[] {
+  // Share mode ends with its last flight (AppStore.settle)
+  const isolated = emphasis(app).isolate ? idsKey(app.selectedPathIds) : "";
   return [
     app.currentData,
     app.selectedYear,
     app.selectedAircraft,
     isolated,
-    onReliefIn(app, forced),
+    app.terrainActive,
   ];
 }
 
@@ -195,7 +158,7 @@ interface Cut {
   box: Box | null;
 }
 
-/** The points of a cloud kept by zoom level (see CLOUD_LEVELS_KEPT) */
+/** The points of the cloud kept by zoom level (see CLOUD_LEVELS_KEPT) */
 interface KeptPoints {
   /** What they were made of (pointsKey) */
   made: unknown[] | null;
@@ -257,15 +220,9 @@ function cloudDetail(level: number, zoom: number): number {
 }
 
 /**
- * How long points the cloud does not draw are kept: all of them while it
- * draws none (the 3D view is off, the Heatmap switch is off in it,
- * Wrapped's button had them cut ahead of time, prepareHeatCloud, for an
- * intro that did not come, or the intro is over), and those of the other
- * cloud while it draws one (Wrapped's cut ahead in the 3D view, or the 3D
- * view's while Wrapped's draws). With the flights smoothed for them
- * Wrapped's held 8.6 MB of the heap after a pointer had merely crossed the
- * button. The flights the 3D view's are cut from are kept as long (see
- * GROUND_IDLE_MS in calculations/groundProfile.ts).
+ * How long the points are kept while the cloud draws none (the 3D view is
+ * off, or the Heatmap switch is off in it). The flights they are cut from
+ * are kept as long (see GROUND_IDLE_MS in calculations/groundProfile.ts).
  */
 export const CLOUD_IDLE_MS = 15_000;
 
@@ -280,14 +237,13 @@ interface HeatClock {
 }
 
 /**
- * The apps whose cloud is followed, each with what cuts its points ahead
- * of time (see prepareHeatCloud), the relief level it is lifted as (see
- * heatCloudLevel) and what builds it up by a clock (see growHeatCloud)
+ * The apps whose cloud is followed, each with the relief level it is
+ * lifted as (see heatCloudLevel) and what builds it up by a clock (see
+ * growHeatCloud)
  */
 const followed = new WeakMap<
   MapApp,
   {
-    prepare: (levels: readonly number[]) => void;
     level: () => number;
     grow: (clock: HeatClock | null, zoom: number) => void;
   }
@@ -296,25 +252,12 @@ const followed = new WeakMap<
 /**
  * The relief level the cloud of `app` is lifted as, or null while nothing
  * follows it: the 3D view's, and outside it the level of the zoom the map
- * last came to rest at, not one of the moves of a replay's camera or of
- * Wrapped's intro. The replay of all flights lifts its flights as much
- * (ui/replayAll.ts), so they fly in the heat.
+ * last came to rest at, not one of the moves of a replay's camera. The
+ * replay of all flights lifts its flights as much (ui/replayAll.ts), so
+ * they fly in the heat.
  */
 export function heatCloudLevel(app: MapApp): number | null {
   return followed.get(app)?.level() ?? null;
-}
-
-/**
- * Cut the points of Wrapped's cloud (forcedHeatCloud) for the map `zooms`
- * ahead of time, once followHeatCloud follows it: Wrapped does while its
- * button is pointed at, so that its intro does not stall on them. They are
- * cut for all of the map, for the zoom level the cloud is drawn at once the
- * map comes to rest at such a zoom (see cloudDetail), and kept like the
- * points of the levels drawn last, for CLOUD_IDLE_MS unless the intro draws
- * them.
- */
-export function prepareHeatCloud(app: MapApp, zooms: readonly number[]): void {
-  followed.get(app)?.prepare(zooms);
 }
 
 /**
@@ -335,8 +278,8 @@ export function growHeatCloud(
 }
 
 /**
- * Draw the heat of the 3D view as a cloud while the 3D view is on, or the
- * store forces it (forcedHeatCloud), from now on, for as long as the app
+ * Draw the heat of the 3D view as a cloud while the 3D view is on, or a
+ * clock builds it up (growHeatCloud), from now on, for as long as the app
  * lives. A second call for the same app does nothing.
  */
 export function followHeatCloud(app: MapApp): void {
@@ -359,30 +302,17 @@ export function followHeatCloud(app: MapApp): void {
    * (see LayerManager.handleZoomEnd), not while it goes on
    */
   let lifted = isLiftedAt(map.getZoom());
-  /**
-   * The points kept of the 3D view's cloud and of Wrapped's (`forced`),
-   * each by what they were made of: a cut ahead of time for Wrapped does
-   * not take the place of the points the 3D view draws
-   */
-  const kept = { own: keptPoints(), forced: keptPoints() };
-  const keptOf = (forced: boolean): KeptPoints =>
-    forced ? kept.forced : kept.own;
+  /** The points kept, by what they were made of */
+  const kept = keptPoints();
   /** The points handed to the layer */
   let drawn: CloudPoints | null = null;
-  /**
-   * The flights of Wrapped's cloud smoothed on their flat ground, the same
-   * at every level, where groundedFlights holds none (see flightsFor)
-   */
-  let aside: GroundedRun | null = null;
-  /** Let go of the points of every level of one cloud (`forced`) */
-  const forget = (forced: boolean): void => {
-    const cloud = keptOf(forced);
-    cloud.made = null;
-    cloud.byLevel.clear();
-    cloud.exposures.clear();
-    if (forced) aside = null;
+  /** Let go of the points of every level */
+  const forget = (): void => {
+    kept.made = null;
+    kept.byLevel.clear();
+    kept.exposures.clear();
   };
-  /** Lets go of the points the cloud does not draw (CLOUD_IDLE_MS) */
+  /** Lets go of the points once the cloud draws none (CLOUD_IDLE_MS) */
   let idle: ReturnType<typeof setTimeout> | undefined;
   /**
    * The relief level of the zoom the map last came to rest at, which the
@@ -418,24 +348,19 @@ export function followHeatCloud(app: MapApp): void {
   const growing = (): boolean => until() !== null;
 
   /** Whether the layer is on the map */
-  const wanted = (): boolean =>
-    (app.threeDVisible || app.forcedHeatCloud || growing()) && !broken;
-  /** Whether it draws: the intro's whatever the Heatmap switch says */
-  const shown = (): boolean =>
-    wanted() && (app.forcedHeatCloud || showsHeat(app));
+  const wanted = (): boolean => (app.threeDVisible || growing()) && !broken;
+  /** Whether it draws */
+  const shown = (): boolean => wanted() && showsHeat(app);
 
   /**
    * When the cloud began to hand the map over to the flat heatmap (see
-   * sync), Wrapped's the dialog's, 0 while it does not: it fades out over
-   * CLOUD_HANDOVER_MS, drawn as it was, over the heatmap, which shows at
-   * once and has the time to cut its tiles. Taken off at once, it left
-   * the map without heat for the frames those took.
+   * sync), 0 while it does not: it fades out over CLOUD_HANDOVER_MS, drawn
+   * as it was, over the heatmap, which shows at once and has the time to
+   * cut its tiles. Taken off at once, it left the map without heat for the
+   * frames those took.
    */
   let leaving = 0;
   let left: ReturnType<typeof setTimeout> | undefined;
-  /** Wrapped's cloud was on, and Wrapped open, as the store last changed */
-  let wasForced = false;
-  let wasWrapped = false;
 
   const style = (): HeatCloudStyle | null => {
     if (!shown() && !leaving) return null;
@@ -444,17 +369,19 @@ export function followHeatCloud(app: MapApp): void {
       : 0;
     if (eased > 0) map.triggerRepaint();
     else easing = 0;
-    const forced = app.forcedHeatCloud || !!leaving;
     // The relief's own exaggeration, which it switches as a zoom ends (see
     // ui/terrain.ts), or the level's where the map draws none
     const exaggeration =
       map.getTerrain()?.exaggeration ?? liftExaggeration(level());
     const metres = exaggeration * FEET_TO_METERS;
     return {
-      groundM: onReliefIn(app, forced) ? metres : 0,
+      // On flat ground as it fades out over the heatmap
+      groundM: app.terrainActive && !leaving ? metres : 0,
       // At their height on the flat map too while the replay of all
-      // flights builds it up, where its trails fly in it
-      liftM: lifted && (app.threeDVisible || forced || growing()) ? metres : 0,
+      // flights builds it up, where its trails fly in it, and as it fades
+      // out there
+      liftM:
+        lifted && (app.threeDVisible || !!leaving || growing()) ? metres : 0,
       opacity: opacity + (1 - opacity) * eased,
       fade: leaving
         ? Math.max(1 - (performance.now() - leaving) / CLOUD_HANDOVER_MS, 0)
@@ -490,21 +417,13 @@ export function followHeatCloud(app: MapApp): void {
     publishScale();
   };
 
-  /**
-   * Let go in CLOUD_IDLE_MS of the points the cloud does not draw then:
-   * all of them, or those of the other cloud
-   */
+  /** Let go of the points in CLOUD_IDLE_MS, unless the cloud draws then */
   const release = (): void => {
     clearTimeout(idle);
     idle = setTimeout(() => {
-      if (app.signal.aborted) return;
-      if (shown()) {
-        forget(!app.forcedHeatCloud);
-        return;
-      }
+      if (app.signal.aborted || shown()) return;
       draw(null);
-      forget(false);
-      forget(true);
+      forget();
     }, CLOUD_IDLE_MS);
   };
 
@@ -513,50 +432,31 @@ export function followHeatCloud(app: MapApp): void {
 
   /**
    * The points of what the heatmap shows cut for the relief level `at` and
-   * the zoom level `detail`, or of Wrapped's cloud (`forced`), and with
-   * `around` only those around the view: those kept for it while nothing
-   * they were made of changed and they reach as far as the view, the other
-   * cloud's where they are of the same (both on flat ground, nothing
-   * isolated) and reach as far, or cut now
+   * the zoom level `detail`, and with `around` only those around the view:
+   * those kept for it while nothing they were made of changed and they
+   * reach as far as the view, or cut now
    */
   const pointsAt = (
     at: number,
-    forced: boolean,
     detail = at,
     around = false,
   ): CloudPoints | null => {
     const data = app.currentData;
     // With the flights timed on the clock it is built up to
-    const key = [
-      ...pointsKey(app, forced),
-      forced ? null : (clock?.legs ?? null),
-    ];
-    const cloud = keptOf(forced);
-    if (!sameKey(cloud.made, key)) {
-      forget(forced);
-      cloud.made = key;
+    const key = [...pointsKey(app), clock?.legs ?? null];
+    if (!sameKey(kept.made, key)) {
+      forget();
+      kept.made = key;
     }
-    const { byLevel } = cloud;
+    const { byLevel } = kept;
     if (!data) return null;
     const view = around ? viewBox(map, topM(at), 0) : null;
-    const fits = (cut: Cut | undefined): cut is Cut =>
-      !!cut && (!cut.box || (!!view && !leavesBox(view, cut.box)));
-    const other = keptOf(!forced);
-    const shared = sameKey(other.made, key);
     let cut = byLevel.get(detail);
-    if (!fits(cut)) {
-      const theirs = shared ? other.byLevel.get(detail) : undefined;
-      if (fits(theirs)) {
-        cut = theirs;
-      } else {
-        const box = around ? viewBox(map, topM(at), CLOUD_VIEW_SPARE) : null;
-        const exposure =
-          cloud.exposures.get(at) ??
-          (shared ? other.exposures.get(at) : undefined);
-        const points = makePoints(data, at, detail, box, forced, exposure);
-        cloud.exposures.set(at, points.busiest);
-        cut = { points, box };
-      }
+    if (!cut || (cut.box && (!view || leavesBox(view, cut.box)))) {
+      const box = around ? viewBox(map, topM(at), CLOUD_VIEW_SPARE) : null;
+      const points = makePoints(data, at, detail, box, kept.exposures.get(at));
+      kept.exposures.set(at, points.busiest);
+      cut = { points, box };
     }
     byLevel.delete(detail);
     const oldest = byLevel.keys().next();
@@ -571,30 +471,19 @@ export function followHeatCloud(app: MapApp): void {
    * The points of what the heatmap shows, when that changed or the view
    * left the part of the map they were cut for. While a replay runs they
    * are the relief level's, of all the map: its camera moves on its own,
-   * and the map does not come to rest (see isReplayCameraMove). So does
-   * the camera of Wrapped's intro, whose cloud is of all the map at every
-   * zoom (see prepareHeatCloud): cut around a view it leaves at once, its
-   * glow ended in a straight edge across the map.
+   * and the map does not come to rest (see isReplayCameraMove).
    */
   const updatePoints = (): void => {
     const at = level();
-    const forced = app.forcedHeatCloud;
     if (app.replayActive || clock) {
-      draw(pointsAt(at, forced, clock ? Math.max(at, reliefLevel(aimed)) : at));
+      draw(pointsAt(at, clock ? Math.max(at, reliefLevel(aimed)) : at));
       return;
     }
     const zoom = app.threeDVisible ? map.getZoom() : restZoom;
     const detail = cloudDetail(at, zoom);
-    draw(pointsAt(at, forced, detail, detail >= CULL_FROM_ZOOM && !forced));
+    draw(pointsAt(at, detail, detail >= CULL_FROM_ZOOM));
   };
   followed.set(app, {
-    prepare: (zooms) => {
-      for (const zoom of zooms) {
-        const at = reliefLevel(zoom);
-        pointsAt(at, true, cloudDetail(at, zoom));
-      }
-      release();
-    },
     level,
     grow: (to, zoom) => {
       if (!to && clock && app.threeDVisible) easing = performance.now();
@@ -605,54 +494,29 @@ export function followHeatCloud(app: MapApp): void {
   });
 
   /**
-   * The flights `keep` takes of `segments` smoothed on the ground of the
-   * cloud at `level`, with the segments they are of. The 3D view's are the
-   * ribbons' curves, smoothed once for both (see groundedFlights), and a
-   * few shared ones are smoothed alone (keptGrounded). Wrapped's stand on
-   * flat ground and are smoothed aside, unless groundedFlights holds them:
-   * a cut ahead of time must not take the place of the curves the ribbons
-   * stand on, and in 2D nothing lets go of what groundedFlights holds.
-   */
-  const flightsFor = (
-    segments: readonly PathSegment[],
-    keep: (pathId: number) => boolean,
-    level: number,
-    forced: boolean,
-  ): GroundedRun => {
-    const relief = onReliefIn(app, forced);
-    if (!forced) return keptGrounded(segments, keep, relief, level);
-    const held = heldFlights(segments, relief, level);
-    if (held) return { segments, flights: held };
-    if (aside?.segments !== segments) {
-      aside = { segments, flights: smoothGrounded(segments, relief, level) };
-    }
-    return aside;
-  };
-
-  /**
-   * The points of the flights the heatmap shows, or Wrapped's cloud shows
-   * (`forced`), cut for the relief level `level` and the zoom level
-   * `detail`, those in `box` or all of them, with the `exposure` where it is
-   * known
+   * The points of the flights the heatmap shows, cut for the relief level
+   * `level` and the zoom level `detail`, those in `box` or all of them,
+   * with the `exposure` where it is known. The flights are the ribbons'
+   * curves, smoothed once for both (see groundedFlights), and a few shared
+   * ones are smoothed alone (keptGrounded).
    */
   const makePoints = (
     data: KMLDataset,
     level: number,
     detail: number,
     box: Box | null,
-    forced: boolean,
     exposure: number | undefined,
   ): CloudPoints => {
     const keep = keptFlights(
       app,
       data,
-      isolatesIn(app, forced) ? app.selectedPathIds : null,
+      emphasis(app).isolate ? app.selectedPathIds : null,
     );
-    const { segments, flights } = flightsFor(
+    const { segments, flights } = keptGrounded(
       data.path_segments,
       keep,
+      app.terrainActive,
       level,
-      forced,
     );
     // Rolled off for the scale of the middle of the level cut for
     const gain = cloudLook(detail + 0.5).gain;
@@ -666,7 +530,7 @@ export function followHeatCloud(app: MapApp): void {
       exposure,
       heatWeight,
       (busiest) => gain * cloudExposure(busiest * gain),
-      forced ? undefined : (clock?.legs ?? undefined),
+      clock?.legs ?? undefined,
     );
   };
 
@@ -687,22 +551,15 @@ export function followHeatCloud(app: MapApp): void {
 
   const sync = (): void => {
     if (app.signal.aborted) return;
-    // Wrapped's cloud hands its map over to the flat heatmap as its intro
-    // ends (ui/wrappedIntro.ts), fading out over it, unless the 3D view
-    // keeps a cloud there, and so does the cloud of the intro of a link
-    // to shared flights on the flat map, and the page's own as the 3D view
-    // or the replay of all flights ends, while the heatmap is what shows
-    // after it. A close of Wrapped takes it off at once: the page's map
-    // shows the user's own heat.
-    const forced = app.forcedHeatCloud;
-    const wrapped = app.wrappedVisible;
+    // The cloud hands its map over to the flat heatmap, fading out over
+    // it: that of the intro of a link to shared flights on the flat map,
+    // and the page's own as the 3D view or the replay of all flights ends,
+    // while the heatmap is what shows after it.
     // Whether it was there as the store last changed
     const was = app.heatCloud;
-    const own =
-      (was || leaving) &&
-      showsHeat(app) &&
-      !(wasWrapped || wasForced || app.replayActive || broken);
-    if (forced || wanted() || !(wrapped || own)) {
+    const handsOver =
+      (was || leaving) && showsHeat(app) && !(app.replayActive || broken);
+    if (wanted() || !handsOver) {
       clearTimeout(left);
       leaving = 0;
     } else if (was && drawn) {
@@ -712,33 +569,26 @@ export function followHeatCloud(app: MapApp): void {
         sync();
       }, CLOUD_HANDOVER_MS);
     }
-    wasForced = forced;
-    wasWrapped = wrapped;
     place();
     // The flat heatmap steps aside while the layer is there to draw
     app.heatCloud = wanted();
     if (!app.heatCloud) {
       // Nothing to draw until the 3D view is back. Its points are kept for
-      // a while (CLOUD_IDLE_MS) like those Wrapped drew or had cut ahead of
-      // time (prepareHeatCloud), while what they were made of stays: the
+      // a while (CLOUD_IDLE_MS), while what they were made of stays: the
       // 3D view turned off and on again took 125 ms (four times slower CPU)
-      // to cut them anew, and Wrapped's button asks for its own again as
-      // soon as the closing dialog hands it the focus back.
+      // to cut them anew.
       if (!leaving) draw(null);
       release();
       map.triggerRepaint();
       return;
     }
-    // Wrapped's at full strength: the dialog hides what the heatmap steps
-    // back for
-    opacity =
-      app.forcedHeatCloud || growing()
-        ? 1
-        : app.replayActive
-          ? CLOUD_REPLAY_OPACITY
-          : dimsHeatCloud(app)
-            ? (dimmed ??= dimmedHeatmapOpacity())
-            : 1;
+    opacity = growing()
+      ? 1
+      : app.replayActive
+        ? CLOUD_REPLAY_OPACITY
+        : dimsHeatCloud(app)
+          ? (dimmed ??= dimmedHeatmapOpacity())
+          : 1;
     if (!map.isZooming()) lifted = isLiftedAt(map.getZoom());
     if (shown()) updatePoints();
     release();
@@ -751,8 +601,8 @@ export function followHeatCloud(app: MapApp): void {
   // come first among the map's listeners
   const zoomed = map.on("zoomend", (event: object) => {
     // Outside the 3D view the cloud follows the level itself, where the
-    // map comes to rest: not on every jump of the replay's camera, nor on
-    // the moves of Wrapped's intro (see REPLAY_CAMERA_MOVE)
+    // map comes to rest: not on every jump of the replay's camera (see
+    // REPLAY_CAMERA_MOVE)
     if (!isReplayCameraMove(event)) publishScale();
     const at = reliefLevel(map.getZoom());
     if (!isReplayCameraMove(event)) restZoom = map.getZoom();

@@ -169,7 +169,7 @@ export function playShareIntro(app: MapApp): void {
     input.abort();
     return;
   }
-  player.aim(camera.zoom, true);
+  player.aim(camera.zoom);
   player.pause();
   growHeatCloud(app, player, camera.zoom);
   // Of the shared flights alone, not of every flight of the dataset

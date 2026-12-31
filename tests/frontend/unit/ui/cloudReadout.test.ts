@@ -161,9 +161,8 @@ describe("the readout of the heat cloud", () => {
     expect(map().listenerCount("mousemove")).toBe(0);
     app.heatmapVisible = true;
 
-    // Wrapped's intro draws the cloud with the 3D view off
+    // With the 3D view off the heatmap is flat
     app.threeDVisible = false;
-    app.forcedHeatCloud = true;
     expect(map().listenerCount("mousemove")).toBe(0);
     expect(map().listenerCount("click")).toBe(0);
   });

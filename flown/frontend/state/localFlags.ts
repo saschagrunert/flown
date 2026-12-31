@@ -26,7 +26,7 @@ export function keyedToPage(
 /**
  * The same, apart for the visitor's flights (`local`): what is kept of one
  * set of flights names none of the other's, under `base:local`. The saved
- * state (storageKey in ui/stateManager.ts) and the intros Wrapped played.
+ * state (storageKey in ui/stateManager.ts).
  */
 export function flightsKey(
   base: string,

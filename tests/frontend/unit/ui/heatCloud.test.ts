@@ -18,7 +18,6 @@ import {
   followHeatCloud,
   growHeatCloud,
   heatCloudLevel,
-  prepareHeatCloud,
 } from "../../../../flown/frontend/ui/heatCloud";
 import {
   HEAT_CLOUD_LAYER,
@@ -30,7 +29,6 @@ import {
   cloudLook,
 } from "../../../../flown/frontend/ui/heatCloudShaders";
 import { toggleReplayAll } from "../../../../flown/frontend/ui/replayAll";
-import { ReplayAllPlayer } from "../../../../flown/frontend/ui/replayAllPlayer";
 import {
   REPLAY_ALL_LAYER,
   SHARE_INTRO_LAYER,
@@ -47,14 +45,12 @@ import {
 } from "../../../../flown/frontend/calculations/lift";
 import {
   groundedFlights,
-  heldFlights,
   heldGroundedFlights,
   levelGroundFt,
   releaseGroundProfiles,
 } from "../../../../flown/frontend/calculations/groundProfile";
 import { setBaseStyle } from "../../../../flown/frontend/mapLayers";
 import { REPLAY_CAMERA_MOVE } from "../../../../flown/frontend/utils/mapHelpers";
-import { CULL_FROM_ZOOM } from "../../../../flown/frontend/utils/viewBox";
 import {
   FEET_TO_METERS,
   MAP_LAYERS,
@@ -975,6 +971,27 @@ describe("the heat cloud", () => {
       expect(style()!.until).toBeUndefined();
     });
 
+    it("is cut again for the level of the zoom the flat map comes to rest at, not for the moves of a scripted camera", async () => {
+      const liftM = (level: number): number =>
+        liftExaggeration(level) * FEET_TO_METERS;
+      map().setZoom(7.4);
+      await follow();
+      toggleReplayAll(asMapApp(app));
+      const seven = drawn();
+      expect(style()!.liftM).toBeCloseTo(liftM(7), 9);
+
+      // The replay's own camera, tagged
+      map().setZoom(9.3);
+      map().emit("zoomend", REPLAY_CAMERA_MOVE);
+      expect(drawn()).toBe(seven);
+      expect(style()!.liftM).toBeCloseTo(liftM(7), 9);
+
+      // Where a zoom of the user's comes to rest
+      map().emit("zoomend");
+      expect(drawn()).not.toBe(seven);
+      expect(style()!.liftM).toBeCloseTo(liftM(9), 9);
+    });
+
     it("draws no heat while the Heatmap switch is off", async () => {
       app.heatmapVisible = false;
       await follow();
@@ -983,41 +1000,21 @@ describe("the heat cloud", () => {
       expect(style()).toBeNull();
     });
 
-    it("lifts the flights of Wrapped's intro as its cloud, at the level of the zoom the map came to rest at", async () => {
+    it("lifts the flights at the level of the zoom the map came to rest at outside the 3D view, not at one of a scripted camera's moves", async () => {
       expect(heatCloudLevel(asMapApp(app))).toBeNull();
       await follow();
-      app.forcedHeatCloud = true;
-      // The overview, untagged, then the intro's flight from far out
       map().setZoom(9.3);
       map().emit("zoomend");
       map().setZoom(1.2);
       map().emit("zoomend", REPLAY_CAMERA_MOVE);
       expect(heatCloudLevel(asMapApp(app))).toBe(9);
 
-      void new ReplayAllPlayer(asMapApp(app)).start({ zoom: 11 });
-
-      expect(flightsStyle()).toEqual(
-        expect.objectContaining({
-          groundM: 0,
-          liftM: liftExaggeration(9) * FEET_TO_METERS,
-        }),
-      );
-      expect(style()!.liftM).toBe(flightsStyle().liftM);
       // The 3D view's own level where it is on
       app.store.batch(() => {
         app.threeDVisible = true;
         app.reliefLevel = 4;
       });
       expect(heatCloudLevel(asMapApp(app))).toBe(4);
-    });
-
-    it("draws all of the heat under Wrapped's intro, which plays a player of its own", async () => {
-      await follow();
-      app.forcedHeatCloud = true;
-      void new ReplayAllPlayer(asMapApp(app)).start();
-
-      expect(style()).toMatchObject({ opacity: 1, flow: true });
-      expect(style()!.until).toBeUndefined();
     });
   });
 
@@ -1138,405 +1135,16 @@ describe("the heat cloud", () => {
     });
   });
 
-  describe("forced on with the 3D view off, as Wrapped's intro does", () => {
-    const liftM = (level: number): number =>
-      liftExaggeration(level) * FEET_TO_METERS;
-
-    beforeEach(() => {
-      map().setZoom(7.4);
-      cuts.count = 0;
-    });
-
-    it("is on the map in place of the heatmap, on flat ground, until the store lets go", async () => {
-      await follow();
-      app.forcedHeatCloud = true;
-
-      expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeDefined();
-      expect(app.store.get("heatCloud")).toBe(true);
-      expect(latitudesOf(drawn())).toEqual([47, 48, 49]);
-      // Pulsing as in the 3D view: the intro's replay-all is no replay of
-      // the map, which would dim it
-      expect(style()).toMatchObject({
-        groundM: 0,
-        liftM: liftM(7),
-        opacity: 1,
-        flow: true,
-      });
-      app.forcedHeatCloud = false;
-      expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeUndefined();
-      expect(app.store.get("heatCloud")).toBe(false);
-      expect(drawn()).toBeNull();
-    });
-
-    it("is of the whole map close in as well, where the intro's camera flies without coming to rest", async () => {
-      map().setZoom(11.3);
-      await follow();
-      app.forcedHeatCloud = true;
-
-      // Cut around a view it would leave at once, the glow ended in a
-      // straight edge across the map
-      expect(cuts.last[1]).toBeGreaterThanOrEqual(CULL_FROM_ZOOM);
-      expect(cuts.last[2]).toBeNull();
-    });
-
-    it("hands Wrapped's map over to the heatmap as its intro ends, fading out over it rather than leaving the map without heat", async () => {
-      vi.useFakeTimers();
-      const now = vi.spyOn(performance, "now").mockReturnValue(1000);
-      try {
-        await follow();
-        app.store.batch(() => {
-          app.wrappedVisible = true;
-          app.forcedHeatCloud = true;
-        });
-        const cloud = drawn();
-        expect(style()!.fade).toBe(1);
-
-        app.forcedHeatCloud = false;
-        // The heatmap shows at once, under the cloud, drawn as it was
-        expect(app.store.get("heatCloud")).toBe(false);
-        expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeDefined();
-        expect(drawn()).toBe(cloud);
-        expect(style()).toMatchObject({ liftM: liftM(7), opacity: 1 });
-        // Its glow goes, not its strength: that dimmed the heatmap under it
-        now.mockReturnValue(1250);
-        expect(style()!.fade).toBeCloseTo(0.75, 9);
-        expect(style()!.opacity).toBe(1);
-        now.mockReturnValue(3000);
-        expect(style()!.fade).toBe(0);
-        vi.advanceTimersByTime(1000);
-        expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeUndefined();
-        expect(drawn()).toBeNull();
-
-        // Forced again meanwhile, it stays
-        app.forcedHeatCloud = true;
-        app.forcedHeatCloud = false;
-        app.forcedHeatCloud = true;
-        vi.advanceTimersByTime(1000);
-        expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeDefined();
-        expect(style()!.fade).toBe(1);
-
-        // A close takes a fading cloud off at once
-        app.forcedHeatCloud = false;
-        expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeDefined();
-        app.wrappedVisible = false;
-        expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeUndefined();
-        expect(drawn()).toBeNull();
-        vi.advanceTimersByTime(1000);
-        expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeUndefined();
-        app.wrappedVisible = true;
-        app.forcedHeatCloud = true;
-
-        // The 3D view keeps a cloud of its own, and a closed dialog fades
-        // nothing
-        app.threeDVisible = true;
-        app.forcedHeatCloud = false;
-        expect(style()!.fade).toBe(1);
-        app.store.batch(() => {
-          app.threeDVisible = false;
-          app.forcedHeatCloud = true;
-        });
-        app.store.batch(() => {
-          app.wrappedVisible = false;
-          app.forcedHeatCloud = false;
-        });
-        expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeUndefined();
-      } finally {
-        now.mockRestore();
-        vi.useRealTimers();
-      }
-    });
-
-    it("draws the year of the cards, whatever the Heatmap switch, share mode, a colour layer or a selection say, and leaves them as they were", async () => {
-      app.store.batch(() => {
-        app.heatmapVisible = false;
-        app.selectedPathIds = new Set([1]);
-        app.isolateSelection = true;
-        app.altitudeVisible = true;
-        app.aviationVisible = true;
-      });
-      await follow();
-      app.forcedHeatCloud = true;
-
-      expect(style()).toMatchObject({ opacity: 1, flow: true });
-      expect(latitudesOf(drawn())).toEqual([47, 48, 49]);
-      // Still the year and aircraft filters'
-      app.selectedYear = "2026";
-      expect(latitudesOf(drawn())).toEqual([48, 49]);
-
-      app.forcedHeatCloud = false;
-      expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeUndefined();
-      expect(app.store.get("heatCloud")).toBe(false);
-      expect(app.heatmapVisible).toBe(false);
-      expect(app.isolateSelection).toBe(true);
-    });
-
-    it("gives the 3D view its own cloud back as it goes: isolated, dimmed, or none with the Heatmap switch off", async () => {
-      app.store.batch(() => {
-        app.threeDVisible = true;
-        app.reliefLevel = 7;
-        app.selectedPathIds = new Set([1]);
-        app.isolateSelection = true;
-      });
-      await follow();
-      const isolated = drawn();
-      expect(latitudesOf(isolated)).toEqual([47]);
-      const dimmed = style()!.opacity;
-      expect(dimmed).toBeLessThan(1);
-
-      app.forcedHeatCloud = true;
-      expect(latitudesOf(drawn())).toEqual([47, 48, 49]);
-      expect(style()!.opacity).toBe(1);
-      app.forcedHeatCloud = false;
-      expect(latitudesOf(drawn())).toEqual([47]);
-      expect(style()!.opacity).toBe(dimmed);
-      expect(app.store.get("heatCloud")).toBe(true);
-
-      app.heatmapVisible = false;
-      app.forcedHeatCloud = true;
-      expect(style()).not.toBeNull();
-      app.forcedHeatCloud = false;
-      expect(style()).toBeNull();
-      expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeDefined();
-    });
-
-    it("cuts ahead of time for the flat ground of the intro's globe, and leaves the flights the ribbons stand on on the relief", async () => {
-      app.store.batch(() => {
-        app.threeDVisible = true;
-        app.reliefLevel = 7;
-        app.terrainActive = true;
-      });
-      await follow();
-      const segments = DATA.path_segments;
-      const ribbons = heldFlights(segments, true, 7);
-      expect(ribbons).not.toBeNull();
-      cuts.count = 0;
-
-      prepareHeatCloud(asMapApp(app), [6, 7]);
-      expect(cuts.count).toBe(2);
-      expect(heldFlights(segments, true, 7)).toBe(ribbons);
-
-      // The intro: the cloud forced, then the relief gone with the globe,
-      // a round of the store later
-      app.forcedHeatCloud = true;
-      // On the ground its points were cut on from the first
-      expect(style()!.groundM).toBe(0);
-      app.terrainActive = false;
-      expect(cuts.count).toBe(2);
-    });
-
-    it("keeps the 3D view's own points while its button cuts Wrapped's ahead of time, and lets go of those that are not drawn", async () => {
-      vi.useFakeTimers();
-      try {
-        app.store.batch(() => {
-          app.threeDVisible = true;
-          app.reliefLevel = 7;
-          app.terrainActive = true;
-        });
-        await follow();
-        app.reliefLevel = 6;
-        const six = drawn();
-        cuts.count = 0;
-
-        prepareHeatCloud(asMapApp(app), [6, 7]);
-        expect(cuts.count).toBe(2);
-        // What changes nothing of its points cuts nothing, nor does a zoom
-        // back into a level it drew
-        app.selectedPathIds = new Set([1]);
-        expect(drawn()).toBe(six);
-        app.reliefLevel = 7;
-        app.reliefLevel = 6;
-        expect(drawn()).toBe(six);
-        expect(cuts.count).toBe(2);
-
-        // Those cut ahead go unless the intro draws them, the 3D view's
-        // stay while it draws them
-        vi.advanceTimersByTime(CLOUD_IDLE_MS);
-        app.forcedHeatCloud = true;
-        expect(cuts.count).toBe(3);
-        app.forcedHeatCloud = false;
-        expect(drawn()).toBe(six);
-        expect(cuts.count).toBe(3);
-        // And the 3D view's go while Wrapped's cloud draws in their place
-        app.forcedHeatCloud = true;
-        vi.advanceTimersByTime(CLOUD_IDLE_MS);
-        app.forcedHeatCloud = false;
-        expect(cuts.count).toBe(4);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it("holds nothing of what it cut ahead of time for long, flights nor points, unless the intro draws it", async () => {
-      vi.useFakeTimers();
-      try {
-        await follow();
-        prepareHeatCloud(asMapApp(app), [7]);
-        expect(cuts.count).toBe(1);
-        // Nothing left for the layer manager to let go of
-        expect(heldGroundedFlights()).toBeNull();
-
-        vi.advanceTimersByTime(CLOUD_IDLE_MS - 1);
-        prepareHeatCloud(asMapApp(app), [7]);
-        expect(cuts.count).toBe(1);
-        vi.advanceTimersByTime(CLOUD_IDLE_MS);
-        app.forcedHeatCloud = true;
-        expect(cuts.count).toBe(2);
-
-        // Not while it draws them
-        vi.advanceTimersByTime(CLOUD_IDLE_MS);
-        expect(drawn()).not.toBeNull();
-        app.forcedHeatCloud = false;
-        vi.advanceTimersByTime(CLOUD_IDLE_MS);
-        prepareHeatCloud(asMapApp(app), [7]);
-        expect(cuts.count).toBe(3);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it("is cut for the zoom the map comes to rest at, not for the moves of a scripted camera", async () => {
-      await follow();
-      app.forcedHeatCloud = true;
-      const seven = drawn();
-
-      // The intro's flight: far out and back, tagged
-      map().setZoom(1.2);
-      map().emit("zoomend", REPLAY_CAMERA_MOVE);
-      map().setZoom(9.3);
-      map().emit("zoomend", REPLAY_CAMERA_MOVE);
-      expect(drawn()).toBe(seven);
-      expect(style()!.liftM).toBeCloseTo(liftM(7), 9);
-
-      // Where it comes to rest
-      map().emit("zoomend");
-      expect(drawn()).not.toBe(seven);
-      expect(style()!.liftM).toBeCloseTo(liftM(9), 9);
-      expect(cuts.count).toBe(2);
-    });
-
-    it("is cut for the zoom's own level closer in than the last relief level, of all the map, as the map comes to rest", async () => {
-      await follow();
-      app.forcedHeatCloud = true;
-      // The overview, where the map comes to rest untagged
-      map().setZoom(13.4);
-      map().emit("zoomend");
-      const [level, detail, box] = cuts.last;
-      expect([level, detail]).toEqual([RELIEF_MAX_LEVEL, 13]);
-      // Not around the view, which the intro's camera leaves at once
-      expect(box).toBeNull();
-      expect(latitudesOf(drawn())).toEqual([47, 48, 49]);
-      expect(style()!.liftM).toBeCloseTo(liftM(RELIEF_MAX_LEVEL), 9);
-
-      // The intro's camera closer in, tagged, changes nothing, nor does
-      // what the cloud follows in the store meanwhile
-      const count = cuts.count;
-      map().setZoom(15.2);
-      map().emit("zoomend", REPLAY_CAMERA_MOVE);
-      map().emit("moveend", REPLAY_CAMERA_MOVE);
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      app.altitudeVisible = true;
-      expect(cuts.count).toBe(count);
-
-      // Where it comes to rest there, the zoom's level
-      map().emit("zoomend");
-      map().emit("moveend");
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(cuts.last.slice(0, 2)).toEqual([RELIEF_MAX_LEVEL, 15]);
-    });
-
-    it("draws the points cut ahead of time for a zoom beyond the last relief level without cutting them again", async () => {
-      await follow();
-      prepareHeatCloud(asMapApp(app), [12, 13]);
-      expect(cuts.count).toBe(2);
-      // Of all the map, with the exposure the first worked out
-      expect(cuts.last.slice(0, 3)).toEqual([RELIEF_MAX_LEVEL, 13, null]);
-      expect(cuts.last[3]).toBeGreaterThan(0);
-
-      map().setZoom(13.4);
-      map().emit("zoomend");
-      app.forcedHeatCloud = true;
-      expect(cuts.count).toBe(2);
-      expect(latitudesOf(drawn())).toEqual([47, 48, 49]);
-      // And from anywhere on the map, as they are of all of it
-      map().setCenter({ lng: 16, lat: 48 });
-      map().emit("moveend");
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(cuts.count).toBe(2);
-    });
-
-    it("leaves the level to the 3D view while that is on", async () => {
-      app.store.batch(() => {
-        app.threeDVisible = true;
-        app.reliefLevel = 5;
-      });
-      await follow();
-      app.forcedHeatCloud = true;
-      map().emit("zoomend");
-      expect(style()!.liftM).toBeCloseTo(liftM(5), 9);
-      // Turning the force off leaves the 3D view's cloud where it is
-      app.forcedHeatCloud = false;
-      expect(map().getLayer(HEAT_CLOUD_LAYER)).toBeDefined();
-    });
-
-    it("draws points cut ahead of time without cutting them again, for as long as what they are of stays", async () => {
-      await follow();
-      prepareHeatCloud(asMapApp(app), [6, 7]);
-      expect(cuts.count).toBe(2);
-      // Nothing drawn meanwhile, and a change of what does not make them
-      // keeps them
-      expect(setPoints).not.toHaveBeenCalled();
-      app.altitudeVisible = true;
-
-      app.forcedHeatCloud = true;
-      expect(cuts.count).toBe(2);
-      expect(latitudesOf(drawn())).toEqual([47, 48, 49]);
-
-      // Another year makes them anew
-      app.forcedHeatCloud = false;
-      prepareHeatCloud(asMapApp(app), [7]);
-      app.selectedYear = "2026";
-      app.forcedHeatCloud = true;
-      expect(latitudesOf(drawn())).toEqual([48, 49]);
-    });
-
-    it("keeps the points it drew once the store lets go, for the next opening, and shares them with the 3D view on flat ground", async () => {
-      await follow();
-      app.forcedHeatCloud = true;
-      const seven = drawn();
-      app.forcedHeatCloud = false;
-      // Wrapped's button asks for them again as the dialog closes
-      prepareHeatCloud(asMapApp(app), [7]);
-      expect(cuts.count).toBe(1);
-      app.forcedHeatCloud = true;
-      expect(drawn()).toBe(seven);
-      app.forcedHeatCloud = false;
-
-      // The same points: flat ground, nothing isolated
-      app.store.batch(() => {
-        app.threeDVisible = true;
-        app.reliefLevel = 7;
-      });
-      expect(drawn()).toBe(seven);
-      expect(cuts.count).toBe(1);
-      // The 3D view's go with it, Wrapped's stay a while
-      app.threeDVisible = false;
-      prepareHeatCloud(asMapApp(app), [7]);
-      expect(cuts.count).toBe(1);
-    });
-
-    it("prepares nothing before it is followed, and is followed once", async () => {
-      prepareHeatCloud(asMapApp(app), [7]);
-      expect(cuts.count).toBe(0);
-      await follow();
-      followHeatCloud(asMapApp(app));
-      await app.mapReady;
-      app.forcedHeatCloud = true;
-      expect(
-        map().addLayer.mock.calls.filter(
-          ([spec]) => (spec as { id: string }).id === HEAT_CLOUD_LAYER,
-        ),
-      ).toHaveLength(1);
-    });
+  it("is followed once", async () => {
+    await follow();
+    followHeatCloud(asMapApp(app));
+    await app.mapReady;
+    app.threeDVisible = true;
+    expect(
+      map().addLayer.mock.calls.filter(
+        ([spec]) => (spec as { id: string }).id === HEAT_CLOUD_LAYER,
+      ),
+    ).toHaveLength(1);
   });
 
   it("stops following the store and the map with the app", async () => {

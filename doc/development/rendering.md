@@ -3,8 +3,8 @@
 How the map draws the flights beyond their heat: the camera of a replay and its
 chase view, the relief of the 3D view with the ribbons that stand on it, the
 ribbons of a selection, and the satellite imagery. The heat, with the cloud of
-the 3D view, Wrapped's intro over it and the replay of all flights that builds
-it up, is in [Heat](heat.md).
+the 3D view and the replay of all flights that builds it up, is in
+[Heat](heat.md).
 
 ## Replay camera
 

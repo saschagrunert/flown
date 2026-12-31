@@ -327,63 +327,21 @@ one flight runs, or of several one after another (the replay of all flights
 builds it up at full strength, see
 [The replay of all flights](#the-replay-of-all-flights)), where the flat heatmap
 is hidden; the Heatmap button stays pressed then (`heatCloud` and
-`heatmapVisible`), and disabled as for every replay. Points the cloud does not
-draw (cut ahead, left while the switch is off, or the other cloud's) go after
-`CLOUD_IDLE_MS` (15 s). No style layer draws a glow at a height: `heatmap` lies
-on the ground, `circle` has no depth, and deck.gl or three.js would be several
-hundred kilobytes for one layer.
+`heatmapVisible`), and disabled as for every replay. The points of a cloud that
+is not drawn (the 3D view or the switch is off) go after `CLOUD_IDLE_MS` (15 s).
+No style layer draws a glow at a height: `heatmap` lies on the ground, `circle`
+has no depth, and deck.gl or three.js would be several hundred kilobytes for one
+layer.
 
-### The cloud in Wrapped's intro
+### Handing over to the heatmap
 
-Wrapped's intro forces the cloud on (`forcedHeatCloud`) with a style of its own:
-the flights of the year and aircraft filters on flat ground (it is on the
-globe), at full strength, whatever the switch, share mode, a colour layer or a
-selection say, and the switches are not touched. Its button cuts those points
-ahead of time, in idle callbacks rather than in the pointer's event, for the
-whole zoom level of the overview and the one below (closer in than the last
-relief level the cloud is cut for the zoom's own level, see
-[Cutting the points](#cutting-the-points)), of all the map, with that key and
-with the flights smoothed aside rather than in `groundedFlights`, whose curves
-the ribbons stand on, and kept apart from the 3D view's (shared where both stand
-on flat ground with nothing isolated and the other's cut is of the same zoom
-level and reaches as far as the view; each cloud keeps its own exposures), and
-the intro fits the overview in one update with the cloud and the globe, so the
-end of that zoom finds them rather than cutting the cloud and the ribbons for
-the relief the globe leaves out.
-
-Its moves are tagged, so the cloud stays cut for the overview all through the
-intro, and the camera comes down only two zoom levels closer than that (`HOME`
-in `ui/wrappedIntro.ts`): five levels closer, the few stretches the circuits and
-the taxiing at the home field are merged into at the overview's level were each
-a hundred pixels long and glowed far past white, a hard-edged polygon round the
-field.
-
-As the settle sets off, the intro hands the map back to the flat heatmap and the
-projection the user had (`flat` in `ui/wrappedIntro.ts`, which a skip goes
-through as well), so the camera settles on the overview a skip shows, and the
-flights to a destination hovered on the cards and back fly over a heatmap
-MapLibre draws anew at every zoom. The cloud, cut only where the map comes to
-rest, drew the year's coarse stretches over the field flown in to and the
-destination's view alone all the way back out.
-
-It fades out over the heatmap in `CLOUD_HANDOVER_MS` (1 s), drawn as it was: the
-heatmap shows at once and cuts its tiles under it, where taken off at once the
-cloud left the map without heat for the frames those took. The page's own cloud
-goes the same way as the 3D view is turned off or the replay of all flights
-closes, with the Heatmap switch on and no replay running. A close of Wrapped
-takes it off at once, as the page's map shows the user's own heat. The fade
-scales its heat (`fade` of `HeatCloudStyle`, on `u_gain`) rather than its
-`opacity`, which moves what it glows over towards that much of white and turned
-the heatmap under it red as it went to 0.
-
-Side by side the map has the whole dialog while the intro plays and keeps that
-size while it draws back into its panel beside the cards (a `clip-path`
-transition in `wrapped.css`), with its view padded by the width of the cards on
-its way to the overview (`overviewIn`), which moves the middle of MapLibre's
-perspective into the panel's part; it is measured and fitted in its panel once
-there, where it shows the same. A fit padded for the panel alone saw the globe
-from off to the side and jumped as the map took its panel, and resizing the map
-on every frame would draw its canvas anew in each.
+As the 3D view is turned off or the replay of all flights closes, with the
+Heatmap switch on and no replay running, the cloud fades out over the heatmap in
+`CLOUD_HANDOVER_MS` (1 s), drawn as it was: the heatmap shows at once and cuts
+its tiles under it, where taken off at once the cloud left the map without heat
+for the frames those took. The fade scales its heat (`fade` of `HeatCloudStyle`,
+on `u_gain`) rather than its `opacity`, which moves what it glows over towards
+that much of white and turned the heatmap under it red as it went to 0.
 
 ### Cutting the points
 
@@ -400,14 +358,12 @@ map moves on by then in a move whose rest it follows: a scripted one
 left every stop of the hotspot tour, which turns over each place as it arrives,
 after the first without heat (the points of the last four zoom levels are kept,
 so a zoom back into one takes no work; during a replay, whose camera moves on
-its own, they are the relief level's of all the map, and those of Wrapped's
-intro, whose camera does as well, are of all the map at every zoom: cut around a
-view the camera left at once, its glow ended in a straight edge across the map),
-along the curves the ribbons are cut from: every flight smoothed through its
-fixes on its ground at the relief level (`groundedFlights` in
-`calculations/groundProfile.ts`, which keeps the last for both; the layer
-manager lets go of it when no colour layer draws in 3D and the cloud does not
-show either, and 15 s after the 3D view or the replay of all flights goes).
+its own, they are the relief level's of all the map), along the curves the
+ribbons are cut from: every flight smoothed through its fixes on its ground at
+the relief level (`groundedFlights` in `calculations/groundProfile.ts`, which
+keeps the last for both; the layer manager lets go of it when no colour layer
+draws in 3D and the cloud does not show either, and 15 s after the 3D view or
+the replay of all flights goes).
 
 A flight's curve and its smoothed altitudes are the same on every ground and at
 every level, so the curves of a dataset are smoothed once and a level only lays
@@ -777,29 +733,28 @@ the vertex shader, which leaves out a stretch not begun and cuts the one under
 way where the clock is), on the flat map as well, in place of the flat heatmap,
 and under the replay's trails. With the Heatmap switch off it draws none. The
 trails are drawn at their height there too, and the heat with them: flat on the
-map, the replay drew lines on the ground under Wrapped's intro, whose camera
-flies and tilts over them through the lifted cloud, and a tilted map showed no
-height either. Both are lifted as the cloud is (`heatCloudLevel`: the 3D view's
-relief level, and outside it the level of the zoom the map last came to rest
-at), so the heads fly in the heat, and the cloud's shadow marks the ground. With
-the heat left flat under lifted trails, each trail lay beside its heat by its
-height (some 100 px at `z` 10 tilted by 60 degrees) and read as the track of
-another flight. A map tilted by less than 20 degrees (`TILT_MIN_PITCH`) is
-tilted to the 3D view's 50 (`TILT_PITCH`) as the replay opens, and laid back as
-it closes, unless the user tilted it meanwhile (by more than 5 degrees
-(`TILT_BY_HAND_DEG`) in one gesture: a right drag that turns the map tilts it as
-the pointer strays up or down) or turned the 3D view on. The heading goes back
-the same way unless the user turned the map, and the centre and the zoom unless
-they moved it: the fit for the tilted map, laid flat where it was, cut off the
-north of the flights. Meanwhile the link and the saved state keep all of it as
-it was before (`userView`, from `ReplayState.pitchBefore`, `bearingBefore` and
-`placeBefore`), and until the map is back there, so does what opens then and
-keeps the user's view (Wrapped, the hotspot tour, the replay of all flights
-again) rather than a view half way there (`returnToView`,
-`ReplayState.returningTo`, forgotten as that move ends). The compass and the 3D
-switch, pressed on the way, still get there, with the tilt they ask for
-(`MapOrientation.tiltTo`). The compass has the map given back north up and flat
-(`MapOrientation.resetNorth`): it stays in use during the replay.
+map, the replay drew lines on the ground, and a tilted map showed no height.
+Both are lifted as the cloud is (`heatCloudLevel`: the 3D view's relief level,
+and outside it the level of the zoom the map last came to rest at), so the heads
+fly in the heat, and the cloud's shadow marks the ground. With the heat left
+flat under lifted trails, each trail lay beside its heat by its height (some 100
+px at `z` 10 tilted by 60 degrees) and read as the track of another flight. A
+map tilted by less than 20 degrees (`TILT_MIN_PITCH`) is tilted to the 3D view's
+50 (`TILT_PITCH`) as the replay opens, and laid back as it closes, unless the
+user tilted it meanwhile (by more than 5 degrees (`TILT_BY_HAND_DEG`) in one
+gesture: a right drag that turns the map tilts it as the pointer strays up or
+down) or turned the 3D view on. The heading goes back the same way unless the
+user turned the map, and the centre and the zoom unless they moved it: the fit
+for the tilted map, laid flat where it was, cut off the north of the flights.
+Meanwhile the link and the saved state keep all of it as it was before
+(`userView`, from `ReplayState.pitchBefore`, `bearingBefore` and `placeBefore`),
+and until the map is back there, so does what opens then and keeps the user's
+view (Wrapped, the hotspot tour, the replay of all flights again) rather than a
+view half way there (`returnToView`, `ReplayState.returningTo`, forgotten as
+that move ends). The compass and the 3D switch, pressed on the way, still get
+there, with the tilt they ask for (`MapOrientation.tiltTo`). The compass has the
+map given back north up and flat (`MapOrientation.resetNorth`): it stays in use
+during the replay.
 
 The camera is fitted to the flights on the tilted map, not to their bounds: a
 fit of the bounds with the tilt (`fitBounds` with `pitch`) fits the corners of
@@ -827,14 +782,14 @@ The trails take the colours of the colour layer that is on as a run starts
 (`ReplayAllRun.colour`), on the range its legend shows (the shown selection's,
 as `resolveColorRange` takes it): each point carries the colour of the stretch
 that ends at it as its three bytes in one float, which the vertex shader hands
-the fragment shader flat, 0 for the trail's own amber. Wrapped's intro asks for
-none, its year is no colour layer's. A trail glows round its line, out to three
-times its half width, where the glow is below what the fragment shader keeps; it
-is pulled towards the camera for the depth test by the reach of the line only.
-Six times as wide, every stretch was four times the pixels of the line, and
-pulled by the glow's reach, the trails showed through ridges and ribbons. Where
-the Groundspeed layer draws no line, at no speed, the trail draws no stretch
-either (its colour negated), while the head is drawn in the ramp's low end.
+the fragment shader flat, 0 for the trail's own amber. A trail glows round its
+line, out to three times its half width, where the glow is below what the
+fragment shader keeps; it is pulled towards the camera for the depth test by the
+reach of the line only. Six times as wide, every stretch was four times the
+pixels of the line, and pulled by the glow's reach, the trails showed through
+ridges and ribbons. Where the Groundspeed layer draws no line, at no speed, the
+trail draws no stretch either (its colour negated), while the head is drawn in
+the ramp's low end.
 
 The intro of a link to shared flights (`ui/shareIntro.ts`) plays its flights one
 after another on a player of its own, whose clock it moves itself, with no
@@ -844,13 +799,14 @@ starting where it starts on the clock (`cloudPoints` with `starts`), for the
 zoom the camera goes to, and drawn at full strength up to the clock, on the flat
 map in place of the heatmap. At the end, and when a replay, the tour or Wrapped
 takes the map, it is let go: on the flat map the cloud fades out over the
-heatmap as Wrapped's does, in the 3D view it eases to the strength it is drawn
-at there. The camera is the tilted fit above, turned by the map's bearing,
-measured at every fix of the shared flights (`fixPoints`), those without a clock
-as well, and worked out before a player starts, so reduced motion jumps there
-without one. Measured at the points of the run, cut for the zoom the link opens
-at, a point every 18 km or so far out, the turn of a short out-and-back flight
-was a fifth short and ran out of the frame.
+heatmap (see [Handing over to the heatmap](#handing-over-to-the-heatmap)), in
+the 3D view it eases to the strength it is drawn at there. The camera is the
+tilted fit above, turned by the map's bearing, measured at every fix of the
+shared flights (`fixPoints`), those without a clock as well, and worked out
+before a player starts, so reduced motion jumps there without one. Measured at
+the points of the run, cut for the zoom the link opens at, a point every 18 km
+or so far out, the turn of a short out-and-back flight was a fifth short and ran
+out of the frame.
 
 The panel offers 100 to 1000 times (`REPLAY_ALL_SPEEDS`). A trail fades over 3 s
 on the screen (`TRAIL_FADE_S`), but over no more than 25 minutes of flight
@@ -892,11 +848,10 @@ band of height above the ground most of it was in (above the field on the globe
 and where a flight counted has no sampled ground). `ui/cloudReadout.ts` (feature
 bundle, started by `followHeatCloud`) listens to the map's pointer events only
 while the 3D view draws the cloud (`threeDVisible` and `heatCloud`, the Heatmap
-switch on, no replay, not in Wrapped or its intro's `forcedHeatCloud`, nor while
-the hotspot tour holds the map, `tourView` in the store) and looks once per
-frame at most (`frameCoalescer`); with the 3D view off it holds nothing but its
-store subscription, and lets go of what it kept. `calculations/cloudReadout.ts`
-is the maths:
+switch on, no replay, not in Wrapped, nor while the hotspot tour holds the map,
+`tourView` in the store) and looks once per frame at most (`frameCoalescer`);
+with the 3D view off it holds nothing but its store subscription, and lets go of
+what it kept. `calculations/cloudReadout.ts` is the maths:
 
 - Under the pointer means along the line of sight through it. The cloud adds up
   every glow on a pixel, so the pixel shows every flight the line passes near,
@@ -1010,13 +965,11 @@ counts the popups finds it.
 
 The flat heatmap has no readout. The code comes with the feature bundle, which a
 visit that never turns on the 3D view, a replay, the satellite imagery, the
-cross-section, the hotspot tour or a single selection, and never points at or
-focuses Wrapped (whose intro draws the cloud, see
-[The cloud in Wrapped's intro](#the-cloud-in-wrappeds-intro)), does not fetch:
-in 2D it would be fetched on every first visit, or add about 3 KB gzipped to a
-first visit that has no room left. The flat map's heat lines already show where
-the time was spent from `z` 12 in. The feature bundle grew by 8.2 KB raw and 3.3
-KB gzipped; the first visit by a few bytes: the readout imports only what the
+cross-section, the hotspot tour or a single selection does not fetch: in 2D it
+would be fetched on every first visit, or add about 3 KB gzipped to a first
+visit that has no room left. The flat map's heat lines already show where the
+time was spent from `z` 12 in. The feature bundle grew by 8.2 KB raw and 3.3 KB
+gzipped; the first visit by a few bytes: the readout imports only what the
 shared chunk exports already (each new import from it adds to its export list).
 `cloud-readout.spec.ts` turns the altitude colours on and enters the 3D view by
 its button near the home field (the button leaves the heatmap alone, which it

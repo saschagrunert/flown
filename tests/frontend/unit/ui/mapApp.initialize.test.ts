@@ -30,7 +30,6 @@ import {
   featurePart,
   MOBILE_BAR_UNAVAILABLE_MESSAGE,
 } from "../../../../flown/frontend/ui/lazyBundles";
-import * as motion from "../../../../flown/frontend/utils/motion";
 import {
   INPUT_EVENTS,
   PICK_INTENT_MS,
@@ -1623,8 +1622,6 @@ describe("MapApp.initialize", () => {
       // The timer fetches the Wrapped bundle first, so let the promise settle
       await vi.advanceTimersByTimeAsync(500);
       expect(mockWrappedManagerInstance.showWrapped).toHaveBeenCalledTimes(1);
-      // Without the intro, which only its button plays
-      expect(mockWrappedManagerInstance.showWrapped).toHaveBeenCalledWith();
       // From then on the saves write what the store says
       expect(app.savedState).not.toHaveProperty("wrappedVisible");
     });
@@ -1700,43 +1697,27 @@ describe("MapApp.initialize", () => {
       });
     };
 
-    it("gets Wrapped's intro ready as its button is pointed at for a moment or focused, unless motion is unwelcome", async () => {
+    it("fetches Wrapped's code as its button is pointed at for a moment or focused", async () => {
       vi.useFakeTimers();
-      const prepareWrappedIntro = vi.fn();
-      const bundle = { prepareWrappedIntro } as never;
-      vi.mocked(loadWrapped)
-        .mockResolvedValueOnce(bundle)
-        .mockResolvedValueOnce(bundle);
       const button = document.createElement("button");
       button.id = "wrapped-btn";
+      const tab = document.createElement("button");
+      tab.id = "mobile-tab-wrapped";
       const other = document.createElement("button");
-      document.body.append(button, other);
+      document.body.append(button, tab, other);
       keyboardFocus(true);
       await initializeApp(app);
+      vi.mocked(loadWrapped).mockClear();
 
       point(button);
       await vi.advanceTimersByTimeAsync(PICK_INTENT_MS - 1);
       expect(loadWrapped).not.toHaveBeenCalled();
-      // Once the page has a moment after that
-      await vi.waitFor(() =>
-        expect(prepareWrappedIntro).toHaveBeenCalledExactlyOnceWith(app),
-      );
-      // The keyboard's focus at once
-      button.focus();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(loadWrapped).toHaveBeenCalledTimes(1);
+      // The keyboard's focus at once, on the phone's tab as well
+      tab.focus();
       point(other);
-      await vi.waitFor(() =>
-        expect(prepareWrappedIntro).toHaveBeenCalledTimes(2),
-      );
-
-      // No intro plays under reduced motion, so nothing is fetched for it
-      vi.mocked(loadWrapped).mockClear();
-      const reduced = vi
-        .spyOn(motion, "prefersReducedMotion")
-        .mockReturnValue(true);
-      point(button);
-      await vi.advanceTimersByTimeAsync(PICK_INTENT_MS);
-      reduced.mockRestore();
-      expect(loadWrapped).not.toHaveBeenCalled();
+      expect(loadWrapped).toHaveBeenCalledTimes(2);
     });
 
     it("fetches the feature bundle as a control that needs it, or a flight's row, is pointed at for a moment or focused", async () => {
