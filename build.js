@@ -501,10 +501,10 @@ const BUDGET_LOCAL = { raw: 33 * 1024, gzip: 11.75 * 1024 };
 // (the ground of the cover from satellite and elevation tiles, the globe
 // and its land, the names on the map) and the view that shows and shares
 // them, and its two videos (what they show, their camera, their renderer and
-// its shaders, the map on their ground, the recorder and its MP4), which are
-// more than half of it. Fetched the first time Story is pressed. 79.23 KB
-// and 34.56 KB gzipped.
-const BUDGET_STORY = { raw: 82 * 1024, gzip: 35.5 * 1024 };
+// its shaders, the globe and the map on their ground, the recorder and its
+// MP4), which are more than half of it. Fetched the first time Story is pressed. 84.98 KB
+// and 36.75 KB gzipped.
+const BUDGET_STORY = { raw: 86 * 1024, gzip: 37.25 * 1024 };
 // The worker of Your flights, which runs the site's Python in Pyodide and
 // fetches and decodes the elevation tiles for it (services/localTiles.ts);
 // the runtime itself comes from its CDN and is no part of this. 10.22 KB

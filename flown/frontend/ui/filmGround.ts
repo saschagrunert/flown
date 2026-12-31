@@ -25,7 +25,7 @@ const MOST_GAIN = 1.5;
 /** As dark as this is the sea, or no tile at all */
 const DARK = 0.08;
 
-type Box = [west: number, north: number, east: number, south: number];
+export type Box = [west: number, north: number, east: number, south: number];
 
 /** The ground of a film, north up */
 export interface FilmGround {
@@ -100,8 +100,13 @@ export function groundTiles(
   return { zoom, column, row, count };
 }
 
-/** The tiles of a square, without those beyond the poles */
-function tilesIn({ zoom, column, row, count }: GroundTiles): StoryTile[] {
+/** The tiles of a square, as its imagery has them, up to the poles */
+export function tilesIn({
+  zoom,
+  column,
+  row,
+  count,
+}: GroundTiles): StoryTile[] {
   const tiles: StoryTile[] = [];
   for (let y = row; y < row + count; y++) {
     if (y < 0 || y >= 2 ** zoom) continue;
@@ -117,8 +122,7 @@ const coarser = ({ zoom, column, row, count }: GroundTiles): GroundTiles => ({
   count: count / 2,
 });
 
-/** What to load for a ground: the tiles of its imagery and its elevation */
-export const groundImagery = tilesIn;
+/** What to load of the elevation for a ground, beside its imagery */
 export const groundElevation = (tiles: GroundTiles): StoryTile[] =>
   tilesIn(coarser(tiles));
 
@@ -130,7 +134,7 @@ const FIELD_SIDE = 4096;
 const FIELD_TILES = 4;
 
 /** A box no film gets to */
-const NOWHERE: Box = [1e6, 1e6 + 1, 1e6 + 1, 1e6];
+export const NOWHERE: Box = [1e6, 1e6 + 1, 1e6 + 1, 1e6];
 
 /** The tiles around the home base, which lies in the middle two of a side */
 function fieldTiles([lat, lng]: readonly [number, number]): GroundTiles {
@@ -151,7 +155,7 @@ export const groundMap = (
 ): StoryTile[] => [...tilesIn(coarser(tiles)), ...tilesIn(fieldTiles(home))];
 
 /** Where a square of tiles is on the plane */
-function boxOf(
+export function boxOf(
   { zoom, column, row, count }: GroundTiles,
   plane: FilmPlane,
   [lat, lng]: readonly [number, number],
@@ -232,6 +236,38 @@ function mapOver(
 
 const night = FILM_NIGHT.map((part) => Math.round(part * 255)).join(",");
 
+/** The imagery of a square of tiles; the night where one did not arrive */
+export function laidOut(
+  square: GroundTiles,
+  imagery: ReadonlyMap<string, CanvasImageSource>,
+  over?: (ctx: CanvasRenderingContext2D) => void,
+): HTMLCanvasElement {
+  const { column, row, count } = square;
+  const picture = document.createElement("canvas");
+  const side = (picture.width = picture.height = count * IMAGERY_TILE);
+  const ctx = picture.getContext("2d");
+  if (!ctx) return picture;
+  ctx.fillStyle = `rgb(${night})`;
+  ctx.fillRect(0, 0, side, side);
+  for (const tile of tilesIn(square)) {
+    const image = imagery.get(tileKey(tile));
+    if (!image) continue;
+    ctx.drawImage(
+      image,
+      (tile[1] - column) * IMAGERY_TILE,
+      (tile[2] - row) * IMAGERY_TILE,
+      IMAGERY_TILE,
+      IMAGERY_TILE,
+    );
+  }
+  over?.(ctx);
+  // The hue of the map's navy over it
+  ctx.globalCompositeOperation = "color";
+  ctx.fillStyle = "rgba(24,52,92,.8)";
+  ctx.fillRect(0, 0, side, side);
+  return picture;
+}
+
 /**
  * The ground from the tiles that arrived. Where none did it is the night
  * the film fades into, and level at `up` kilometres, as the home base lies.
@@ -244,42 +280,21 @@ export function filmGround(
   up: number,
 ): FilmGround {
   const { column, row, count } = tiles;
-  const picture = document.createElement("canvas");
-  const side = (picture.width = picture.height = count * IMAGERY_TILE);
-  const ctx = picture.getContext("2d");
   const shade = relief(groundElevation(tiles), elevation);
-  if (ctx) {
-    ctx.fillStyle = `rgb(${night})`;
-    ctx.fillRect(0, 0, side, side);
-    for (const tile of tilesIn(tiles)) {
-      const image = imagery.get(tileKey(tile));
-      if (!image) continue;
-      ctx.drawImage(
-        image,
-        (tile[1] - column) * IMAGERY_TILE,
-        (tile[2] - row) * IMAGERY_TILE,
-        IMAGERY_TILE,
-        IMAGERY_TILE,
-      );
-    }
+  const picture = laidOut(tiles, imagery, (ctx) => {
+    if (!shade) return;
     ctx.imageSmoothingQuality = "high";
-    if (shade) {
-      ctx.globalAlpha = imagery.size ? RELIEF_STRENGTH : BARE_RELIEF;
-      const scale = (2 * IMAGERY_TILE) / ELEVATION_TILE;
-      ctx.drawImage(
-        shade.canvas,
-        (2 * shade.column - column) * IMAGERY_TILE,
-        (2 * shade.row - row) * IMAGERY_TILE,
-        shade.canvas.width * scale,
-        shade.canvas.height * scale,
-      );
-      ctx.globalAlpha = 1;
-    }
-    // The hue of the map's navy over it
-    ctx.globalCompositeOperation = "color";
-    ctx.fillStyle = "rgba(24,52,92,.8)";
-    ctx.fillRect(0, 0, side, side);
-  }
+    ctx.globalAlpha = imagery.size ? RELIEF_STRENGTH : BARE_RELIEF;
+    const scale = (2 * IMAGERY_TILE) / ELEVATION_TILE;
+    ctx.drawImage(
+      shade.canvas,
+      (2 * shade.column - column) * IMAGERY_TILE,
+      (2 * shade.row - row) * IMAGERY_TILE,
+      shade.canvas.width * scale,
+      shade.canvas.height * scale,
+    );
+    ctx.globalAlpha = 1;
+  });
   const heights = new Float32Array(MESH * MESH).fill(up);
   if (shade) {
     const { metres, canvas } = shade;

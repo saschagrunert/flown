@@ -15,11 +15,12 @@ vi.mock("../../../../flown/frontend/utils/toast");
 vi.mock("../../../../flown/frontend/utils/logger");
 
 const FILMS = [
-  { id: "replay", name: "Replay of 2026", about: "38 flights, all at once" },
+  { id: "replay", name: "Replay of 2026", about: "38 flights" },
   { id: "home", name: "Traffic at EDAQ", about: "7 rounds" },
 ] as unknown as StoryFilm[];
 
 const renderer = {
+  seconds: 19,
   canvas: document.createElement("canvas"),
   draw: vi.fn(),
   destroy: vi.fn(),
@@ -67,7 +68,7 @@ describe("the films of the story view", () => {
       "Replay of 2026",
       "Traffic at EDAQ",
     ]);
-    expect(tiles[0]!.textContent).toContain("38 flights, all at once");
+    expect(tiles[0]!.textContent).toContain("38 flights");
     expect(buttons.map((button) => button.textContent)).toEqual([
       "Make video",
       "Make video",

@@ -14,7 +14,10 @@ import { FILM_POINT } from "./filmTracks";
 
 export const FILM_WIDTH = 1080;
 export const FILM_HEIGHT = 1920;
-/** The last of them hold the final picture, for its figures to be read */
+/**
+ * The last of them hold the final picture, for its figures to be read; the
+ * opening on the globe comes before the first
+ */
 export const FILM_SECONDS = 19;
 export const FILM_FPS = 30;
 
@@ -38,12 +41,27 @@ export interface FilmCamera {
   eye: Point;
   at: Point;
   distance: number;
+  /**
+   * The way from the eye through the middle of the picture, and what to add
+   * to it for one through its right and through its upper edge
+   */
+  ray: [middle: Point, right: Point, up: Point];
 }
 
 /** What a film is made with; see yearShot and homeShot */
 export interface FilmShot {
+  /** How long it is */
+  seconds: number;
+  /** How much of the globe shows at a second, from 1 to 0 for the ground */
+  globe: (t: number) => number;
+  /** How far the terrain has risen by then, from 0 to 1 */
+  rise: (t: number) => number;
+  /** How far the ground is still bent onto the globe, from 1 to 0 for flat */
+  bend: (t: number) => number;
   /** How much higher than it is everything stands */
   lift: number;
+  /** The height of the home base, as lifted (km): the terrain rises from it */
+  base: number;
   /** Vertical field of view */
   fov: number;
   /** The seconds of the clock after which a trail has faded */
@@ -56,6 +74,8 @@ export interface FilmShot {
   trail: number;
   curtain: number;
   shadow: number;
+  /** When the words of the start and the name of the home base come */
+  opens: readonly [number, number];
   /** When the words of the start go: from, to */
   title: readonly [number, number];
   /** When those of the end come: from, to, and until its figure is counted */
@@ -131,7 +151,12 @@ export function filmCamera(view: FilmView, fov: number): FilmCamera {
       z * depth + (c === 3 ? (2 * far * near) / (near - far) : 0);
     matrix[c * 4 + 3] = -z;
   }
-  return { matrix, eye, at, distance };
+  const [middle, across1, up1] = [
+    back.map((part, i) => -part - (up[i]! * view.shift) / focal),
+    right.map((part) => part / across),
+    up.map((part) => part / focal),
+  ] as [Point, Point, Point];
+  return { matrix, eye, at, distance, ray: [middle, across1, up1] };
 }
 
 /** The pixel a point is at, `z` as lifted; null for one behind the camera */
@@ -291,7 +316,9 @@ export function yearShot(
   const near = Math.min(openingOf(end.distance), end.distance);
   const lift = liftAt(end.distance);
   return {
+    ...GROUNDED,
     lift,
+    base: homeKm * lift,
     fov: YEAR_FOV,
     fade: longest / 12,
     near: end.distance * 0.42,
@@ -334,6 +361,88 @@ export function yearShot(
     end,
   };
 }
+
+/** Seconds from the globe to where the flights set off */
+export const OPENING_SECONDS = 2.5;
+/** The camera falls from the first to the second, and settles as they do */
+const FALL = [0.25, 3] as const;
+/** It begins on the plain Earth, before its words come */
+const OPENS = [0.7, 1.4] as const;
+/** So far away the globe is as wide as the picture, but for its margins */
+const GLOBE_KM = 39000;
+const GLOBE_VIEW = { pitch: 14, bearing: 0, shift: -0.33 };
+/**
+ * The ground takes the place of the globe between so many times the
+ * distance the flights set off at: it is as large as they need it, and from
+ * further off its edges would show
+ */
+const GLOBE_GONE = [1.6, 6] as const;
+
+/**
+ * `shot` after an opening on the whole Earth, from where the camera falls
+ * down to the home base. The terrain rises as it gets there, and from then
+ * on everything is as it is without.
+ */
+export function fromGlobe(shot: FilmShot): FilmShot {
+  const later = (t: number): number => t - OPENING_SECONDS;
+  const view = (t: number): FilmView => {
+    const ground = shot.view(later(t));
+    const up = 1 - glide(...FALL, t);
+    return {
+      distance: Math.exp(
+        mix(Math.log(ground.distance), Math.log(GLOBE_KM), up),
+      ),
+      pitch: mix(ground.pitch, GLOBE_VIEW.pitch, up),
+      bearing: mix(ground.bearing, GLOBE_VIEW.bearing, up),
+      at: ground.at,
+      shift: mix(ground.shift, GLOBE_VIEW.shift, up),
+    };
+  };
+  const near = shot.view(0).distance;
+  const [gone, whole] = GLOBE_GONE.map((times) => Math.log(near * times)) as [
+    number,
+    number,
+  ];
+  const globe = (t: number): number =>
+    t >= OPENING_SECONDS ? 0 : ease(gone, whole, Math.log(view(t).distance));
+  // From where the ground first shows, and from where only it does
+  let first = 0;
+  while (first < OPENING_SECONDS && globe(first) === 1) first += 0.05;
+  let last = first;
+  while (globe(last) > 0) last += 0.05;
+  const [from, to] = shot.title;
+  const [comes, there, counted] = shot.card;
+  return {
+    ...shot,
+    seconds: shot.seconds + OPENING_SECONDS,
+    globe,
+    rise: (t) => ease(first, FALL[1], t),
+    bend: (t) => 1 - ease(last, FALL[1], t),
+    opens: OPENS,
+    title: [from + OPENING_SECONDS, to + OPENING_SECONDS],
+    card: [
+      comes + OPENING_SECONDS,
+      there + OPENING_SECONDS,
+      counted + OPENING_SECONDS,
+    ],
+    clock(t) {
+      const second = shot.clock(later(t));
+      // Before zero nothing has set off
+      return second > 0 ? second : -1;
+    },
+    view,
+  };
+}
+
+/** A film that begins over its ground */
+const GROUNDED = {
+  seconds: FILM_SECONDS,
+  globe: () => 0,
+  rise: () => 1,
+  bend: () => 0,
+  // There from the first picture on
+  opens: [-1, 0],
+} as const;
 
 const HOME_FOV = 36;
 /**
@@ -429,7 +538,9 @@ export function homeShot(
   const fast =
     slow + (over - slow * HOME_FLOWN) / (HOME_FLOWN - HOME_TAXI - turn / 2);
   return {
+    ...GROUNDED,
     lift: liftAt(end.distance),
+    base: homeKm * liftAt(end.distance),
     fov: HOME_FOV,
     fade: 26,
     near: end.distance * 0.55,
