@@ -267,7 +267,10 @@ function caption(ctx: Ctx, text: string | undefined, draw = true): number {
 /** `type` as large as lets `text` fit into the column */
 function inColumn(ctx: Ctx, text: string, type: Type): Type {
   const part = (W - 2 * M) / widthOf(ctx, text, type);
-  return part < 1 ? { ...type, size: type.size * part } : type;
+  const { size, spacing = 0 } = type;
+  return part < 1
+    ? { ...type, size: size * part, spacing: spacing * part }
+    : type;
 }
 
 /** The words of a slide, its notes in the lines they were wrapped to */
@@ -276,7 +279,8 @@ export function words(
   slide: Pick<StorySlide, "label" | "figure" | "unit">,
   notes: readonly string[],
 ): void {
-  put(ctx, slide.label.toUpperCase(), M, LABEL_Y, LABEL, BLUE);
+  const label = slide.label.toUpperCase();
+  put(ctx, label, M, LABEL_Y, inColumn(ctx, label, LABEL), BLUE);
   // The figure fills the column at most, and is as tight as large type wants
   const full: Type = {
     weight: 760,

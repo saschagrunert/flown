@@ -74,10 +74,10 @@ export interface FilmShot {
   trail: number;
   curtain: number;
   shadow: number;
-  /** When the words of the start and the name of the home base come */
-  opens: readonly [number, number];
-  /** When the words of the start go: from, to */
-  title: readonly [number, number];
+  /** The name of the home base comes from the first to the second */
+  opens: readonly [comes: number, there: number];
+  /** When the words of the start go: from, to; none without */
+  title?: readonly [number, number];
   /** When those of the end come: from, to, and until its figure is counted */
   card: readonly [number, number, number];
   /** From where on a line fades with its distance from home, and to where */
@@ -328,7 +328,6 @@ export function yearShot(
     trail: 0.8,
     curtain: clamp(0.018 * Math.sqrt(38 / tracks.length), 0.002, 0.03),
     shadow: 0.55,
-    title: [1.5, 2.3],
     card: [12, 12.8, 13.4],
     reach: EVERYWHERE,
     starts: durations.map(() => 0),
@@ -350,7 +349,7 @@ export function yearShot(
           mix(0, end.at[1], part),
           mix(start, end.at[2], part),
         ],
-        // Up out of the words of the start, then down below those of the end
+        // Up with the flights as they spread, then down below the words
         shift: mix(
           mix(-0.02, 0.23, ease(3, 8, t)),
           end.shift,
@@ -366,7 +365,7 @@ export function yearShot(
 export const OPENING_SECONDS = 2.5;
 /** The camera falls from the first to the second, and settles as they do */
 const FALL = [0.25, 3] as const;
-/** It begins on the plain Earth, before its words come */
+/** It begins on the plain Earth, before the name of the home base comes */
 const OPENS = [0.7, 1.4] as const;
 /** So far away the globe is as wide as the picture, but for its margins */
 const GLOBE_KM = 39000;
@@ -410,7 +409,6 @@ export function fromGlobe(shot: FilmShot): FilmShot {
   while (first < OPENING_SECONDS && globe(first) === 1) first += 0.05;
   let last = first;
   while (globe(last) > 0) last += 0.05;
-  const [from, to] = shot.title;
   const [comes, there, counted] = shot.card;
   return {
     ...shot,
@@ -419,7 +417,6 @@ export function fromGlobe(shot: FilmShot): FilmShot {
     rise: (t) => ease(first, FALL[1], t),
     bend: (t) => 1 - ease(last, FALL[1], t),
     opens: OPENS,
-    title: [from + OPENING_SECONDS, to + OPENING_SECONDS],
     card: [
       comes + OPENING_SECONDS,
       there + OPENING_SECONDS,

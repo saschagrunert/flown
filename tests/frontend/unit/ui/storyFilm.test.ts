@@ -373,7 +373,7 @@ describe("a film", () => {
     expect(textsAt(0.5)).toContain("Halle-Oppin, 2026");
     expect(textsAt(6)).toBe("");
     const end = textsAt(14.9);
-    expect(end).toContain("3 departures, 1 arrival, 3 rounds");
+    expect(end).toContain("3 out, 1 in, 3 rounds");
     // Whose pictures the ground is made of
     expect(end).toContain("EOX");
     expect(end).toContain("OpenFreeMap");
@@ -381,17 +381,23 @@ describe("a film", () => {
 
   it("keeps a long name in the picture", async () => {
     const recorder = stubCanvas(mockGl());
-    const unit = `in, out and around ${"Hessental ".repeat(9)}`;
-    const card = { ...TRAFFIC.card, unit };
+    const unit = `Halfway to ${"Hessental ".repeat(9)}`;
+    const label = `EDTY - ${"Hessental ".repeat(9)}`;
+    const card = { ...TRAFFIC.card, unit, label };
     const film = await makeStoryFilm({ ...TRAFFIC, card }, FLAGS, everything);
     film.draw(14.9);
     expect(recorder.texts()).toContain(unit);
     // Half its size a letter (canvasRecorder.ts), and a column of 912
-    const sizes = recorder.calls("font=").map(([font]) => {
-      return Number(/^600 ([\d.]+)px/.exec(String(font))?.[1]);
-    });
+    const sizesOf = (weight: number): number[] =>
+      recorder.calls("font=").map(([font]) => {
+        const [is, size] = String(font).split(" ");
+        return is === String(weight) ? parseFloat(size!) : NaN;
+      });
     const fits = (2 * 912) / unit.length;
-    expect(sizes.some((size) => Math.abs(size - fits) < 1)).toBe(true);
+    expect(sizesOf(600).some((size) => Math.abs(size - fits) < 1)).toBe(true);
+    // The label is spaced, which gets as much smaller: 4 for each 34
+    const spaced = 912 / ((0.5 + 4 / 34) * label.length);
+    expect(sizesOf(650).some((size) => Math.abs(size - spaced) < 1)).toBe(true);
   });
 
   it("looks at the home base where the ground of it is not known", async () => {
@@ -453,7 +459,10 @@ describe("a film", () => {
     const names = recorder.texts().length;
     film.draw(0);
     expect(recorder.texts()).toHaveLength(names);
-    film.draw(2);
+    // It has no words but those of the places until its end
+    for (const t of [2, 3.5, 6]) film.draw(t);
+    expect(recorder.texts()).toHaveLength(names);
+    film.draw(21);
     const words = recorder.texts().slice(names).join("");
     expect(words).toContain("2026");
     expect(words).toContain("5 flights");
@@ -469,7 +478,7 @@ describe("a film", () => {
       ),
     );
     expect(film.seconds).toBe(19);
-    film.draw(0);
+    film.draw(18);
     expect(recorder.texts().join("")).toContain("2026");
     const fragments = (gl["shaderSource"] as ReturnType<typeof vi.fn>).mock
       .calls;

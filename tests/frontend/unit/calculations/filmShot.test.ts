@@ -270,7 +270,6 @@ describe("the replay", () => {
       ).toEqual([]);
       // No words on the first picture
       expect(ease(...whole.opens, 0)).toBe(0);
-      expect(whole.opens[1]).toBeLessThan(whole.title[0]);
       for (const t of [1, 5, 12, 19]) {
         const later = t + OPENING_SECONDS;
         expect(whole.view(later)).toEqual(shot.view(t));

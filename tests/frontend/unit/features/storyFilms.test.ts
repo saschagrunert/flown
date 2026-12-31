@@ -80,23 +80,26 @@ describe("the films of the story", () => {
     const films = filmsOf(inputOf([OUT, PATTERN, BACK]));
     expect(films.map(({ id, name, about }) => [id, name, about])).toEqual([
       ["replay", "Replay of 2026", "3 flights"],
-      ["home", "Traffic at EDAQ", "1 departure, 1 arrival, 2 rounds"],
+      ["home", "Traffic at EDAQ", "1 out, 1 in, 2 rounds"],
     ]);
   });
 
   it("say at the end what they showed", () => {
     const [replay, home] = filmsOf(inputOf([OUT, PATTERN, BACK]));
+    // What it is of is only said here
+    expect(replay!.title).toBeUndefined();
     expect(replay!.card).toMatchObject({
+      label: "2026 in Flight",
       figure: "100",
       unit: "nautical miles",
       notes: ["3 flights, 2 hours, 2 countries"],
     });
     expect(home!.card).toMatchObject({
-      label: "Home base",
+      label: "EDAQ - Halle-Oppin",
       figure: "4",
       counts: 4,
-      unit: "in, out and around Halle-Oppin",
-      notes: ["1 departure, 1 arrival, 2 rounds"],
+      unit: "1 out, 1 in, 2 rounds",
+      notes: [],
     });
     expect(home!.tracks).toHaveLength(4);
     expect(home!.title).toMatchObject({

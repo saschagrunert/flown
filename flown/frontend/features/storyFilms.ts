@@ -32,7 +32,8 @@ export interface StoryFilm {
   /** Names it before it is made, and says what it shows */
   name: string;
   about: string;
-  title: FilmCardWords;
+  /** What it begins with, for one that says something there */
+  title?: FilmCardWords;
   card: FilmCardWords;
   /** The middle of the plane it is laid out on */
   home: Coordinate;
@@ -68,8 +69,8 @@ export function storyFilms(input: StoryInput, story: Story): StoryFilm[] {
 }
 
 function replayFilm(
-  { paths, stats }: StoryInput,
-  { slides, period, airports, countries, km }: Story,
+  { paths, stats, aircraft }: StoryInput,
+  { period, airports, countries, km }: Story,
   tracks: ReadonlyMap<number, FilmFix[]>,
   home: Coordinate,
 ): StoryFilm {
@@ -102,19 +103,15 @@ function replayFilm(
     .slice(0, MOST_NAMES);
   const hours = Math.floor((stats.total_flight_time_seconds ?? 0) / 3600);
   const flights = plural(stats.num_paths, "flight");
-  const label = slides[0]?.label ?? "";
   return {
     id: "replay",
     name: `Replay of ${period === "All years" ? "all years" : period}`,
     about: flights,
-    title: {
-      label,
-      figure: period,
-      unit: flights,
-      notes: [],
-    },
     card: {
-      label,
+      label: [
+        period === "All years" ? "Flight History" : `${period} in Flight`,
+        ...(aircraft === "all" ? [] : [aircraft]),
+      ].join(" · "),
       figure: formatNumber(km / NAUTICAL_MILES_TO_KM),
       counts: km / NAUTICAL_MILES_TO_KM,
       unit: "nautical miles",
@@ -145,15 +142,15 @@ function homeFilm(
 ): StoryFilm {
   const place = placeOf(home);
   const code = codeOf(home);
-  const parts = [
-    ...(departures ? [plural(departures, "departure")] : []),
-    ...(arrivals ? [plural(arrivals, "arrival")] : []),
+  const summary = [
+    ...(departures ? [`${formatNumber(departures)} out`] : []),
+    ...(arrivals ? [`${formatNumber(arrivals)} in`] : []),
     ...(rounds.length ? [plural(rounds.length, "round")] : []),
-  ];
+  ].join(", ");
   return {
     id: "home",
     name: `Traffic at ${code}`,
-    about: parts.join(", "),
+    about: summary,
     title: {
       label: "Home base",
       figure: code,
@@ -161,11 +158,11 @@ function homeFilm(
       notes: [],
     },
     card: {
-      label: "Home base",
+      label: code === place ? place : `${code} - ${place}`,
       figure: formatNumber(tracks.length),
       counts: tracks.length,
-      unit: `in, out and around ${place}`,
-      notes: [parts.join(", ")],
+      unit: summary,
+      notes: [],
     },
     home: at,
     tracks,
