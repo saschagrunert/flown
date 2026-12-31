@@ -466,6 +466,28 @@ asks EOX and AWS for the tiles of its ground (see
 [Privacy](privacy.md#requests-to-other-servers)), and is drawn without it when
 they do not arrive.
 
+After the slides come two videos of the same flights, in a browser that can
+encode H.264 (`VideoEncoder`: on an iPhone from iOS 16.4, not in Firefox for
+Android). **Make video** draws one on the device, which takes from half a minute
+on, and then plays it, with a button beside it that shares or saves it. Each is
+an MP4 of 19 seconds, 1080 by 1920 pixels at 30 frames a second, without sound:
+
+- **Replay** starts every flight at once near the home base and draws back until
+  the last picture holds all of them, over the satellite ground in relief. Each
+  destination is named as the first flight lands there, one abroad with its
+  country and flag.
+- **Traffic at** the home base opens on the apron, where the first airplanes
+  taxi out, and draws back to the pattern with the departures, the arrivals and
+  the rounds (from one time low over the field to the next, never 9 km away) of
+  the year. What the airplanes stood still is left out, and taxiing goes at the
+  same pace for all. The runways, with their numbers, the taxiways, the
+  buildings and the roads are drawn from OpenStreetMap, as far as it knows them,
+  over the satellite imagery, which is too coarse for them.
+
+The last picture, with the figures of the year, stays for about five seconds.
+Neither says when a flight was. A ground that does not load in 20 seconds is
+left out, and the end credits what was loaded.
+
 ### Replay
 
 Replay frames the route above the controls, and does so again as the window

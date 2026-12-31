@@ -121,6 +121,13 @@ address and roughly where those flights went. Nothing is asked of either before
 the press, and the pictures themselves are drawn in the browser and go nowhere
 unless the visitor shares them.
 
+**A video of the story asks them for its ground as well**, and OpenFreeMap for
+the map around the home base, when its Make video is pressed: at most 144
+satellite tiles and 36 elevation tiles, and for the one of the home base as many
+as 52 vector tiles of OpenFreeMap (`tiles.openfreemap.org`), which then sees the
+visitor's address and where the home base is. The video is made in the browser
+and goes nowhere either unless the visitor shares it.
+
 **The page asks Photon for the places a visitor searches for** (see
 [Search](features.md#search)): once the visitor has typed three characters or
 more into the search and paused or pressed Enter, the page sends what was typed,

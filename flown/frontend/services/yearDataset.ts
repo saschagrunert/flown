@@ -11,6 +11,7 @@
 
 import type { Coordinate } from "../utils/geometry";
 import type { KMLDataset, PathInfo, PathSegment } from "../types";
+import { nextTask } from "../utils/nextTask";
 
 /**
  * One year file, decoded. A path is `rowCounts[i]` rows, and one point more
@@ -153,22 +154,6 @@ export function buildDataset(decoded: DecodedYear): KMLDataset {
  * Short enough to fit into a frame next to what else the page is doing.
  */
 const SLICE_MS = 4;
-
-/**
- * Give the main thread back for a moment. A message rather than a timer:
- * timers are held back to once a second in a tab in the background, which
- * would stretch a year over minutes.
- */
-function nextTask(): Promise<void> {
-  return new Promise((resolve) => {
-    const channel = new MessageChannel();
-    channel.port1.onmessage = () => {
-      channel.port1.close();
-      resolve();
-    };
-    channel.port2.postMessage(null);
-  });
-}
 
 /**
  * Build the in-memory dataset of a decoded year a slice at a time, so that a

@@ -438,8 +438,9 @@ test.describe("Wrapped and Export", () => {
       ),
     );
     expect(sizes.length).toBeGreaterThanOrEqual(2);
+    // The videos come after them, where the browser can encode one
     await expect(page.locator("#wrapped-story-count")).toHaveText(
-      `${sizes.length} slides`,
+      new RegExp(`^${sizes.length} slides(, \\d videos?)?$`),
     );
     for (const [index, [width, height, alt]] of sizes.entries()) {
       expect([width, height]).toEqual([1080, 1920]);

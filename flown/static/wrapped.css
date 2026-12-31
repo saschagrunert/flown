@@ -640,6 +640,70 @@ body:has(#wrapped-modal:not([hidden]))
   box-shadow: 0 0 0 1px rgba(var(--color-text-rgb), 0.08);
   scroll-snap-align: start;
 }
+/* A film (ui/storyFilmView.ts): as tall as a slide, its button included */
+.story-film {
+  flex: none;
+  height: min(100%, (100vw - 2 * var(--wrapped-gutter)) * 16 / 9);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-md);
+  scroll-snap-align: start;
+}
+.story-film-picture {
+  flex: none;
+  /* What the button and the gap leave: its width follows, and the tile's */
+  height: calc(100% - var(--btn-min-height) - var(--space-md));
+  aspect-ratio: 9 / 16;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  overflow: hidden;
+  border-radius: var(--radius-sheet);
+  background: #0b111a;
+  box-shadow: 0 0 0 1px rgba(var(--color-text-rgb), 0.08);
+}
+.story-film-video {
+  width: 100%;
+  height: 100%;
+}
+.story-film-name::before {
+  content: "";
+  display: block;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto var(--space-md);
+  border: 2px solid var(--color-accent-blue);
+  border-radius: 50%;
+  /* The triangle of a play button */
+  background: conic-gradient(
+      from 240deg at 100% 50%,
+      var(--color-accent-blue) 60deg,
+      transparent 0
+    )
+    56% 50% / 18px 21px no-repeat;
+  box-sizing: border-box;
+}
+.story-film-name {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+.story-film-about {
+  margin: var(--space-sm) var(--space-md) 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+.story-film-picture:has(.story-film-name),
+.story-film button {
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.story-film button:disabled {
+  cursor: progress;
+  opacity: 0.5;
+}
 .wrapped-square-card .stat-unit {
   font-size: var(--text-base);
   font-weight: 500;

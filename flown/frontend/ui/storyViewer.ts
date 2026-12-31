@@ -23,17 +23,24 @@
  * gets the share sheet with every slide, from where they go to a story;
  * where files cannot be shared the slides are saved as one ZIP archive,
  * since a browser asks before it saves several files one after another.
+ *
+ * After the slides come the films of the same flights, where the browser
+ * can make them (ui/storyFilmView.ts).
  */
 import {
   buildStory,
+  type Story,
   type StoryInput,
   type StorySlide,
 } from "../features/story";
+import { storyFilms } from "../features/storyFilms";
 import { domCache } from "../utils/domCache";
 import { isSmallDevice } from "../utils/device";
 import { logError } from "../utils/logger";
 import { showToast } from "../utils/toast";
 import { zip } from "../utils/zip";
+import type { GroundAssets } from "./filmGround";
+import { filmEncoding } from "./filmRecorder";
 import {
   coverTiles,
   paintSlide,
@@ -45,6 +52,7 @@ import {
   type StoryAssets,
   type StoryTile,
 } from "./storyArt";
+import { filmTiles } from "./storyFilmView";
 import { isAbortError } from "./uiToggles";
 
 /** In the words Firefox asks for the permission in */
@@ -111,21 +119,27 @@ function download(blob: Blob, filename: string): void {
 }
 
 /**
- * Hand the slides over: to the share sheet where it takes files, as one
- * archive otherwise, and where sharing fails for another reason than the
- * user's
+ * Hand the slides over, or a film: to the share sheet where it takes
+ * files, and otherwise, or where sharing fails for another reason than the
+ * user's, as a download. Several files are one archive then.
  */
 async function deliver(
-  files: File[],
+  files: readonly File[],
   options: StoryOptions,
 ): Promise<"shared" | "saved" | "cancelled"> {
-  if (sharesFiles() && navigator.canShare({ files })) {
+  const data = { files: [...files], title: options.title };
+  if (sharesFiles() && navigator.canShare(data)) {
     try {
-      await navigator.share({ files, title: options.title });
+      await navigator.share(data);
       return "shared";
     } catch (error) {
       if (isAbortError(error)) return "cancelled";
     }
+  }
+  const [first] = files;
+  if (first && files.length === 1) {
+    download(first, first.name);
+    return "saved";
   }
   const entries = await Promise.all(
     files.map(async (file) => ({
@@ -166,12 +180,12 @@ async function loadFlag(
   }
 }
 
-/** A tile from a server, as it is: no colour of it is to be made another */
-async function loadTile(
+/** What the server of `template` answers for a tile; null without one */
+async function fetchTile(
   template: string,
   [zoom, column, row]: StoryTile,
   signal: AbortSignal,
-): Promise<ImageBitmap | null> {
+): Promise<Response | null> {
   // A column off the end of the map is the one it goes on with
   const wrapped = ((column % 2 ** zoom) + 2 ** zoom) % 2 ** zoom;
   const url = template
@@ -180,7 +194,21 @@ async function loadTile(
     .replace("{y}", String(row));
   try {
     const response = await fetch(url, { signal });
-    if (!response.ok) return null;
+    return response.ok ? response : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A tile as a picture, as it is: no colour of it is to be made another */
+async function loadTile(
+  template: string,
+  tile: StoryTile,
+  signal: AbortSignal,
+): Promise<ImageBitmap | null> {
+  const response = await fetchTile(template, tile, signal);
+  if (!response) return null;
+  try {
     return await createImageBitmap(await response.blob(), {
       colorSpaceConversion: "none",
       premultiplyAlpha: "none",
@@ -207,6 +235,79 @@ async function loaded<K, V>(
 }
 
 /**
+ * Tiles of the map over the ground of a film. The server names the current
+ * build of its planet, which is part of the address of a tile.
+ */
+async function loadMap(
+  tiles: readonly StoryTile[],
+  signal: AbortSignal,
+): Promise<Map<string, Uint8Array>> {
+  if (tiles.length === 0) return new Map();
+  try {
+    const response = await fetch(MAP_URL, { signal });
+    const { tiles: templates } = (await response.json()) as {
+      tiles: [string];
+    };
+    return await loaded(tiles, tileKey, async (tile) => {
+      const answer = await fetchTile(templates[0], tile, signal);
+      // Given up halfway, one tile is missing and not all of them
+      return (
+        answer?.arrayBuffer().then(
+          (bytes) => new Uint8Array(bytes),
+          () => null,
+        ) ?? null
+      );
+    });
+  } catch {
+    // The satellite's ground does without
+    return new Map();
+  }
+}
+
+/** The ground of the cover or of a film, as much of it as arrives */
+async function loadGround(
+  imagery: readonly StoryTile[],
+  elevation: readonly StoryTile[],
+  map: readonly StoryTile[],
+  signal: AbortSignal,
+): Promise<GroundAssets> {
+  const from = (
+    server: string,
+    tiles: readonly StoryTile[],
+  ): Promise<Map<string, ImageBitmap>> =>
+    loaded(tiles, tileKey, (tile) => loadTile(server, tile, signal));
+  const [pictures, heights, shapes] = await Promise.all([
+    from(STORY_IMAGERY_URL, imagery),
+    from(STORY_ELEVATION_URL, elevation),
+    loadMap(map, signal),
+  ]);
+  return { tiles: pictures, elevation: heights, map: shapes };
+}
+
+/**
+ * What `load` comes to with a signal that gives up what has not arrived
+ * after `ms`, or as soon as `signal` does
+ */
+async function within<T>(
+  ms: number,
+  signal: AbortSignal,
+  load: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const waiting = new AbortController();
+  const giveUp = (): void => waiting.abort();
+  const timer = setTimeout(giveUp, ms);
+  signal.addEventListener("abort", giveUp, { once: true });
+  // Closed while the fonts came: an abort that is over tells no listener
+  if (signal.aborted) giveUp();
+  try {
+    return await load(waiting.signal);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", giveUp);
+  }
+}
+
+/**
  * What the slides are drawn with (see the head of this file). It has
  * STORY_GROUND_WAIT_MS to arrive, and what has not by then is left out;
  * `signal` gives all of it up.
@@ -216,30 +317,73 @@ async function loadAssets(
   flags: ReadonlyMap<string, string>,
   signal: AbortSignal,
 ): Promise<StoryAssets> {
-  const waiting = new AbortController();
-  const giveUp = (): void => waiting.abort();
-  const timer = setTimeout(giveUp, STORY_GROUND_WAIT_MS);
-  signal.addEventListener("abort", giveUp, { once: true });
-  // Closed while the fonts came: an abort that is over tells no listener
-  if (signal.aborted) giveUp();
-  try {
-    const [flagImages, imagery, elevation] = await Promise.all([
+  return within(STORY_GROUND_WAIT_MS, signal, async (waiting) => {
+    const [images, ground] = await Promise.all([
       loaded(
         [...flags],
         ([country]) => country,
-        ([, url]) => loadFlag(url, waiting.signal),
+        ([, url]) => loadFlag(url, waiting),
       ),
-      loaded(tiles, tileKey, (tile) =>
-        loadTile(STORY_IMAGERY_URL, tile, waiting.signal),
-      ),
-      loaded(tiles, tileKey, (tile) =>
-        loadTile(STORY_ELEVATION_URL, tile, waiting.signal),
-      ),
+      loadGround(tiles, tiles, [], waiting),
     ]);
-    return { flags: flagImages, tiles: imagery, elevation };
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener("abort", giveUp);
+    return { flags: images, ...ground };
+  });
+}
+
+/** The map of the whole world as vector tiles, free and without a key */
+const MAP_URL = "https://tiles.openfreemap.org/planet";
+
+/** How long the ground of a film may take before it is drawn without */
+const FILM_GROUND_WAIT_MS = 20000;
+
+/**
+ * Put a tile for each film of the story after its slides, where this
+ * browser can encode one; says how many there are
+ */
+async function addFilms(
+  strip: HTMLElement,
+  input: StoryInput,
+  story: Story,
+  flags: StoryAssets["flags"],
+  options: StoryOptions,
+  signal: AbortSignal,
+): Promise<number> {
+  try {
+    const encoding = await filmEncoding();
+    if (!encoding || signal.aborted) return 0;
+    const tiles = filmTiles(storyFilms(input, story), {
+      fileStem: options.fileStem,
+      encoding,
+      flags,
+      signal,
+      loadGround: (imagery, elevation, map) =>
+        within(FILM_GROUND_WAIT_MS, signal, (waiting) =>
+          loadGround(imagery, elevation, map, waiting),
+        ),
+      handOver: sharesFiles() ? "Share video" : "Save video",
+      deliver: (file) => handOver([file], "Video", options),
+    });
+    strip.append(...tiles);
+    return tiles.length;
+  } catch (error) {
+    // The slides are there, and need none of it
+    logError(error);
+    return 0;
+  }
+}
+
+/** Deliver `files` and say what came of it, of the story or of a video */
+async function handOver(
+  files: readonly File[],
+  what: "Story" | "Video",
+  options: StoryOptions,
+): Promise<void> {
+  try {
+    const outcome = await deliver(files, options);
+    if (outcome !== "cancelled") showToast(`${what} ${outcome}`);
+  } catch (error) {
+    logError(error);
+    showToast(`Could not save the ${what.toLowerCase()}. Try again.`, "error");
   }
 }
 
@@ -353,23 +497,13 @@ export async function showStory(
       "click",
       () => {
         share.disabled = true;
-        deliver(files, options)
-          .then((outcome) => {
-            if (outcome !== "cancelled") {
-              showToast(outcome === "shared" ? "Story shared" : "Story saved");
-            }
-          })
-          .catch((error: unknown) => {
-            logError(error);
-            showToast("Could not save the story. Try again.", "error");
-          })
-          .finally(() => {
-            // Closed meanwhile: the button is the next story's, if any
-            if (signal.aborted) return;
-            share.disabled = false;
-            // A button that is disabled loses the focus to the page
-            if (document.activeElement === document.body) share.focus();
-          });
+        void handOver(files, "Story", options).finally(() => {
+          // Closed meanwhile: the button is the next story's, if any
+          if (signal.aborted) return;
+          share.disabled = false;
+          // A button that is disabled loses the focus to the page
+          if (document.activeElement === document.body) share.focus();
+        });
       },
       { signal },
     );
@@ -412,7 +546,20 @@ export async function showStory(
       const image = images[index];
       if (image) image.src = url;
     }
-    if (!listening.signal.aborted) share.disabled = false;
+    if (!listening.signal.aborted) {
+      share.disabled = false;
+      const films = await addFilms(
+        strip,
+        input,
+        story,
+        assets.flags,
+        options,
+        listening.signal,
+      );
+      if (count && films) {
+        count.textContent += films === 1 ? ", 1 video" : `, ${films} videos`;
+      }
+    }
   } catch (error) {
     // Not a view of empty frames: the dialog under it is where to try again
     logError(error);

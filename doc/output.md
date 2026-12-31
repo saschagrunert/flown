@@ -404,4 +404,11 @@ Wrapped's story, whose ground it is, dimmed:
 
 Such a picture falls under the same licence, wherever it is shared.
 
-Nothing about the imagery is part of the build.
+The videos of Wrapped's story show it as well, and credit it at their end. The
+one of the home base draws a map over it from the vector tiles of
+[OpenFreeMap](https://openfreemap.org), which it credits as OpenFreeMap asks for
+in a video:
+
+> OpenFreeMap © OpenMapTiles, data from OpenStreetMap
+
+Nothing about the imagery or that map is part of the build.

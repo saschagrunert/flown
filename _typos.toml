@@ -49,3 +49,5 @@ BA = "BA"
 [default.extend-identifiers]
 # The plural of the image format, which typos would split into "PN" and "Gs"
 PNGs = "PNGs"
+# The box of an MP4 file that holds one of its tracks
+trak = "trak"

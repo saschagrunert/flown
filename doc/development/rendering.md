@@ -262,3 +262,29 @@ above the imagery. Like the shading, the layer is none of the app's:
 `prefers-contrast: more`. The page fetches the tiles from `tiles.maps.eox.at`,
 named in `connect-src` like the other tile hosts; the e2e fixture answers them
 with its transparent tile.
+
+## The videos of the story
+
+The story's two videos (`features/storyFilms.ts`) are not recorded from the map:
+MapLibre draws neither in their format nor a set picture at a time. They have a
+WebGL 2 renderer of their own (`ui/filmRenderer.ts`), whose `draw(t)` makes the
+picture of any second from nothing but that second, so a slow phone makes the
+same film as a fast one, only later. `ui/filmRecorder.ts` puts each picture
+through the browser's `VideoEncoder`, and `utils/mp4.ts` writes the file.
+
+`calculations/filmTracks.ts` cuts the flights at the home base into departures,
+arrivals and rounds and smooths them on a plane around it, and
+`calculations/filmShot.ts` directs: the clock of the flights, the camera and the
+light, second by second. Each film ends on a view fitted to its flights, and
+everything before is measured from it, so that a year of circuits and one across
+a continent need no numbers of their own.
+
+The ground (`ui/filmGround.ts`) is the cover's: satellite imagery with the
+relief of the elevation tiles, on a mesh of their heights. The traffic at the
+home base is seen from 2 km, where a pixel of the imagery is as large as an
+airplane, so `ui/filmMap.ts` draws a map over it from OpenFreeMap's vector tiles
+(OpenMapTiles schema, read by `utils/vectorTile.ts`): one canvas for all of the
+ground, and one of 4096 pixels for the four by four tiles of level 14 around the
+home base. The server names its current build in the TileJSON at
+`https://tiles.openfreemap.org/planet`, which is asked for first. CARTO's tiles
+hold the same, but its terms allow no derived work.
