@@ -51,7 +51,7 @@ RUN npm run build
 # Stage 2: the Python package without the TypeScript sources. A stage of its
 # own so the sources never become a layer of the image; they are dropped here
 # rather than in .dockerignore, which would hide them from the build as well.
-FROM docker.io/library/python:3.14.11-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS package
+FROM docker.io/library/python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS package
 COPY flown/ /package/flown/
 RUN rm -rf /package/flown/frontend
 
@@ -61,7 +61,7 @@ RUN rm -rf /package/flown/frontend
 # pyproject.toml that leaves them as they were (a ruff or mypy setting)
 # writes the same file. --locked fails the build when uv.lock no longer
 # matches pyproject.toml instead of resolving again.
-FROM docker.io/library/python:3.14.11-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS requirements
+FROM docker.io/library/python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS requirements
 WORKDIR /build
 COPY pyproject.toml uv.lock ./
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
@@ -70,7 +70,7 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
       --quiet --output-file requirements.txt
 
 # Stage 4: Python runtime
-FROM docker.io/library/python:3.14.11-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
+FROM docker.io/library/python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
