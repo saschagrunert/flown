@@ -12,6 +12,22 @@
    search.css are fetched by the other lazy bundles and may land before or
    after this file, so no two of them may style the same elements. */
 
+/* The letters of names from further east, such as Portorož, which the
+   cards and the story show in Inter. The range is the file's own
+   (@fontsource-variable/inter), without what the Latin subset of styles.css
+   has too: a browser fetches it only for a page that shows one of them.
+   Here, not in styles.css, so that no first visit pays for the rule. */
+@font-face {
+  font-family: Inter;
+  src: url("./vendor/inter-ext.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range:
+    U+0100-0130, U+0132-0151, U+0154-02BA, U+02BD-02C5, U+02C7-02CC,
+    U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 /* ==========================================================================
    Wrapped (year in review) modal
 
@@ -517,17 +533,112 @@ body:has(#wrapped-modal:not([hidden]))
 #wrapped-card-airports {
   background: linear-gradient(145deg, #3b2038, var(--color-bg-primary));
 }
-#wrapped-poster {
+/* Save poster and Story stand to the left of the header, the last of them
+   that is shown pushing the rest to the right */
+#wrapped-poster,
+#wrapped-story {
   cursor: pointer;
+}
+#wrapped-story,
+#wrapped-poster:has(+ #wrapped-story[hidden]) {
   margin-right: auto;
 }
 #wrapped-poster[aria-disabled="true"] {
   opacity: 0.5;
   cursor: progress;
 }
-#wrapped-poster[hidden],
-#wrapped-modal.is-intro #wrapped-poster {
+:is(#wrapped-poster, #wrapped-story)[hidden],
+#wrapped-modal.is-intro :is(#wrapped-poster, #wrapped-story) {
   display: none;
+}
+
+/* The story (ui/storyViewer.ts): the slides side by side over the dialog,
+   which must not show through, each as tall as the view lets it be and no
+   wider than the screen of a phone held upright */
+#wrapped-story-view {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg-primary);
+}
+#wrapped-story-view[hidden] {
+  display: none;
+}
+#wrapped-story-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: calc(var(--space-md) + var(--safe-top))
+    calc(var(--wrapped-gutter) + var(--safe-right)) var(--space-md)
+    calc(var(--wrapped-gutter) + var(--safe-left));
+  flex-shrink: 0;
+}
+#wrapped-story-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+#wrapped-story-count {
+  margin-right: auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+#wrapped-story-share {
+  cursor: pointer;
+}
+#wrapped-story-share:disabled {
+  cursor: progress;
+  opacity: 0.5;
+}
+#wrapped-story-close {
+  background: transparent;
+  border: none;
+  color: rgba(var(--color-text-rgb), 0.6);
+  font-size: var(--text-md);
+  cursor: pointer;
+  padding: var(--space-xs) var(--space-md);
+  min-height: var(--btn-min-height);
+  border-radius: var(--radius-control);
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  letter-spacing: 0.04em;
+}
+#wrapped-story-close:hover {
+  background-color: rgba(var(--color-text-rgb), 0.08);
+  color: rgba(var(--color-text-rgb), 0.9);
+}
+#wrapped-story-close:focus-visible,
+#wrapped-story-slides:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+#wrapped-story-slides {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-base);
+  overflow: auto hidden;
+  padding: var(--space-xs) calc(var(--wrapped-gutter) + var(--safe-right))
+    calc(var(--space-base) + var(--safe-bottom))
+    calc(var(--wrapped-gutter) + var(--safe-left));
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--wrapped-gutter);
+}
+.story-slide {
+  flex: none;
+  width: auto;
+  height: min(100%, (100vw - 2 * var(--wrapped-gutter)) * 16 / 9);
+  aspect-ratio: 9 / 16;
+  border-radius: var(--radius-sheet);
+  /* The ground of a slide, until it is drawn */
+  background: #0b111a;
+  box-shadow: 0 0 0 1px rgba(var(--color-text-rgb), 0.08);
+  scroll-snap-align: start;
 }
 .wrapped-square-card .stat-unit {
   font-size: var(--text-base);

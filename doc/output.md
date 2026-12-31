@@ -27,7 +27,9 @@ output-dir/
 ├── extras.bundle.js.map
 ├── local.bundle.js        # Your flights, the panel for the visitor's own KML files, imported on first use
 ├── local.bundle.js.map
-├── shared.bundle.js       # The app, which the seven above import
+├── story.bundle.js        # Wrapped as pictures for a phone's stories, imported when Story is pressed
+├── story.bundle.js.map
+├── shared.bundle.js       # The app, which the eight above import
 ├── shared.bundle.js.map
 ├── yearWorker.bundle.js   # Decodes the year files and writes the heat sources, in a worker
 ├── yearWorker.bundle.js.map
@@ -54,6 +56,7 @@ output-dir/
 ├── apple-touch-icon.png
 ├── vendor/                # The fonts, MapLibre GL JS, html-to-image and the licenses
 │   ├── inter.woff2              # Inter, Latin subset
+│   ├── inter-ext.woff2          # Inter, Latin Extended, fetched for a name that needs it
 │   ├── plex-mono.woff2          # IBM Plex Mono, Latin subset
 │   ├── inter-license.txt
 │   ├── plex-mono-license.txt
@@ -392,7 +395,8 @@ beyond. It is licensed
 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) for
 non-commercial use, which this site is; a commercial one would need another
 source. The map credits it while it is drawn, with a link to the licence, and an
-exported image or poster that shows it carries the credit:
+exported image or poster that shows it carries the credit, as does the cover of
+Wrapped's story, whose ground it is, dimmed:
 
 > EOxCloudless [cloudless.eox.at](https://cloudless.eox.at) by EOX IT Services
 > GmbH (Contains modified Copernicus Sentinel data 2024),

@@ -22,6 +22,7 @@ import { STATS_FAILED_HTML } from "../../../../flown/frontend/ui/statsManager";
 import { HIDEABLE_CONTROL_IDS } from "../../../../flown/frontend/ui/wrappedChrome";
 import { LngLat, Popup } from "../../../mocks/maplibre-gl";
 import { asMapApp, stubCloseWatcher, type MockApp } from "../../testHelpers";
+import type { StoryModule } from "../../../../flown/frontend/story";
 import type { AirportMarker } from "../../../../flown/frontend/types";
 import {
   createFlightHistory,
@@ -125,6 +126,145 @@ describe("WrappedManager dialog", () => {
     expect(logged).toHaveBeenCalledWith(new Error("Export unavailable"));
     expect(document.body.textContent).toContain("Could not save the poster");
     expect(button.hasAttribute("aria-disabled")).toBe(false);
+  });
+
+  describe("Story", () => {
+    type ShowStory = StoryModule["showStory"];
+    const button = (): HTMLButtonElement =>
+      el("wrapped-story") as HTMLButtonElement;
+    /** A story bundle whose view stays open until `close` or its signal */
+    function stubStory(): {
+      showStory: ReturnType<typeof vi.fn<ShowStory>>;
+      close: () => void;
+    } {
+      let close = (): void => {};
+      const showStory = vi.fn<ShowStory>(
+        (_input, { signal }) =>
+          new Promise((resolve) => {
+            close = () => resolve(true);
+            signal.addEventListener("abort", close, { once: true });
+          }),
+      );
+      vi.spyOn(loader, "loadStory").mockResolvedValue({
+        showStory,
+        BUILD: "",
+      });
+      return { showStory, close: () => close() };
+    }
+
+    it("is offered once the cards are filled, of their flights", async () => {
+      const { showStory, close } = stubStory();
+      expect(button().hidden).toBe(true);
+      openWrapped();
+      expect(button().hidden).toBe(false);
+      document.title = "Flown";
+
+      button().click();
+      await vi.advanceTimersByTimeAsync(0);
+      // Not twice, and the button stays as it is: the focus comes back to it
+      button().click();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(button().disabled).toBe(false);
+      expect(showStory).toHaveBeenCalledTimes(1);
+      const [input, options] = showStory.mock.calls[0]!;
+      expect(input.year).toBe(mockApp.selectedYear);
+      expect(input.aircraft).toBe("all");
+      expect(input.stats.num_paths).toBeGreaterThan(0);
+      expect(input.paths).toHaveLength(input.stats.num_paths);
+      expect(input.segments.length).toBeGreaterThan(0);
+      expect(input.airports.get("EDDF Frankfurt")?.country).toBe("DE");
+      expect(input.stats.airport_names).toContain(input.homeBase);
+      expect(options.fileStem).toBe("flown_" + mockApp.selectedYear);
+      expect(options.title).toBe("Flown");
+      expect(options.signal.aborted).toBe(false);
+      // The site says which flags it has; this one has none
+      expect(options.flagSrc("DE")).toBeNull();
+
+      // Closed, it opens again
+      close();
+      await vi.advanceTimersByTimeAsync(0);
+      button().click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(showStory).toHaveBeenCalledTimes(2);
+    });
+
+    it("closes with the dialog", async () => {
+      const { showStory } = stubStory();
+      openWrapped();
+      button().click();
+      await vi.advanceTimersByTimeAsync(0);
+
+      wrappedManager.closeWrapped();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(showStory.mock.calls[0]![1].signal.aborted).toBe(true);
+      expect(document.body.textContent).not.toContain("Could not open");
+    });
+
+    it("stays open while the cards are filled anew behind it", async () => {
+      const { showStory } = stubStory();
+      openWrapped();
+      button().click();
+      await vi.advanceTimersByTimeAsync(0);
+
+      // A year that finished loading, or the airports of a retry
+      wrappedManager.refresh();
+      await vi.advanceTimersByTimeAsync(50);
+
+      // Of the flights it was asked for, until it or the dialog is closed
+      expect(showStory.mock.calls[0]![1].signal.aborted).toBe(false);
+      button().click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(showStory).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not open for a dialog that closed while its bundle came", async () => {
+      const { showStory } = stubStory();
+      openWrapped();
+      button().click();
+      wrappedManager.closeWrapped();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(showStory).not.toHaveBeenCalled();
+
+      // The next opening has a story of its own
+      openWrapped();
+      button().click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(showStory).toHaveBeenCalledTimes(1);
+    });
+
+    it("allows another try after its bundle fails to load", async () => {
+      const logged = vi.spyOn(logger, "logError").mockImplementation(() => {});
+      vi.spyOn(loader, "loadStory").mockResolvedValue(null);
+      openWrapped();
+
+      button().click();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(logged).toHaveBeenCalledWith(new Error("Story unavailable"));
+      expect(document.body.textContent).toContain(
+        "Could not open the story. Try again.",
+      );
+
+      stubStory();
+      button().click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(logged).toHaveBeenCalledTimes(1);
+    });
+
+    it("is not offered while the cards are prepared, or of no flights", () => {
+      openWrapped();
+      expect(button().hidden).toBe(false);
+
+      // Nothing of the year flown in this aircraft
+      mockApp.selectedAircraft = "D-NONE";
+      wrappedManager.refresh();
+      vi.advanceTimersByTime(50);
+
+      expect(button().hidden).toBe(true);
+    });
   });
 
   describe("More below", () => {

@@ -405,6 +405,67 @@ test.describe("Wrapped and Export", () => {
     await expect(page.locator("#wrapped-title")).toHaveText("Flight History");
   });
 
+  test("shows Wrapped as story pictures and saves them", async ({ page }) => {
+    await openWrapped(page);
+    const requested: string[] = [];
+    page.on("request", (request) => requested.push(request.url()));
+    await page.locator("#wrapped-story").click();
+
+    // Over the cards, which wait under it
+    const view = page.locator("#wrapped-story-view");
+    await expect(view).toBeVisible();
+    await expect(page.locator("#wrapped-container")).toHaveAttribute(
+      "inert",
+      "",
+    );
+    // Drawn one after another, with the ground of the cover from the
+    // servers of the imagery and the elevation: the pictures are done when
+    // they can be handed over
+    const save = page.locator("#wrapped-story-share");
+    await expect(save).toBeEnabled({ timeout: 20000 });
+    await expect(save).toHaveText("Save all");
+    expect(requested.some((url) => url.includes("tiles.maps.eox.at"))).toBe(
+      true,
+    );
+    expect(requested.some((url) => url.includes("/terrarium/"))).toBe(true);
+    const slides = view.locator("img.story-slide");
+    const sizes = await slides.evaluateAll((images) =>
+      Promise.all(
+        (images as HTMLImageElement[]).map(async (image) => {
+          await image.decode();
+          return [image.naturalWidth, image.naturalHeight, image.alt];
+        }),
+      ),
+    );
+    expect(sizes.length).toBeGreaterThanOrEqual(2);
+    await expect(page.locator("#wrapped-story-count")).toHaveText(
+      `${sizes.length} slides`,
+    );
+    for (const [index, [width, height, alt]] of sizes.entries()) {
+      expect([width, height]).toEqual([1080, 1920]);
+      expect(alt).toContain(`Slide ${index + 1} of ${sizes.length}: `);
+    }
+
+    // A desktop gets them as one archive
+    const downloaded = page.waitForEvent("download");
+    await save.click();
+    const archive = await downloaded;
+    expect(archive.suggestedFilename()).toMatch(/^flown_.*_story\.zip$/);
+    const bytes = await readFile(await archive.path());
+    expect(bytes.subarray(0, 4)).toEqual(Buffer.from("PK\u0003\u0004"));
+    expect(bytes.includes(Buffer.from("_story_01.jpg"))).toBe(true);
+    await expect(toastMessage(page, "Story saved")).toBeVisible();
+
+    // Escape leaves the story, not the dialog under it
+    await page.keyboard.press("Escape");
+    await expect(view).toBeHidden();
+    await expect(page.locator("#wrapped-modal")).toBeVisible();
+    await expect(page.locator("#wrapped-container")).not.toHaveAttribute(
+      "inert",
+    );
+    await expect(page.locator("#wrapped-story")).toBeFocused();
+  });
+
   /**
    * Stand in for html-to-image, for reliable headless testing: the page
    * imports the vendored module on the first export, and gets this instead

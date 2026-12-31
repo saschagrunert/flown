@@ -56,6 +56,7 @@ __all__ = [
     "SITE_FILES",
     "SITE_FILE_PATTERNS",
     "STATIC_DIR",
+    "STORY_BUNDLE_FILE",
     "WRAPPED_BUNDLE_FILE",
     "YEAR_WORKER_BUNDLE_FILE",
     "BuildCommit",
@@ -82,8 +83,8 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 BUNDLE_FILE = STATIC_DIR / "mapApp.bundle.js"
 # Replay, imported by the page the first time it is opened, and Wrapped, the
 # search, the phone's bar and sheet, the extras (share tokens, the export
-# and the popup's list of flights) and Your flights, likewise
-# (frontend/services/featureLoader.ts). Built by the same `npm run build`, so
+# and the popup's list of flights), Your flights and the story of Wrapped,
+# likewise (frontend/services/featureLoader.ts). Built by the same `npm run build`, so
 # a site without them is a site built wrong rather than a choice.
 FEATURES_BUNDLE_FILE = STATIC_DIR / "features.bundle.js"
 WRAPPED_BUNDLE_FILE = STATIC_DIR / "wrapped.bundle.js"
@@ -91,6 +92,7 @@ SEARCH_BUNDLE_FILE = STATIC_DIR / "search.bundle.js"
 PHONE_BUNDLE_FILE = STATIC_DIR / "phone.bundle.js"
 EXTRAS_BUNDLE_FILE = STATIC_DIR / "extras.bundle.js"
 LOCAL_BUNDLE_FILE = STATIC_DIR / "local.bundle.js"
+STORY_BUNDLE_FILE = STATIC_DIR / "story.bundle.js"
 # The app and every module the lazy bundles above use of it, which every
 # entry point imports
 SHARED_BUNDLE_FILE = STATIC_DIR / "shared.bundle.js"
@@ -110,6 +112,7 @@ BUNDLE_FILES = (
     PHONE_BUNDLE_FILE,
     EXTRAS_BUNDLE_FILE,
     LOCAL_BUNDLE_FILE,
+    STORY_BUNDLE_FILE,
     SHARED_BUNDLE_FILE,
     YEAR_WORKER_BUNDLE_FILE,
     LOCAL_WORKER_BUNDLE_FILE,
@@ -165,6 +168,7 @@ FAVICON_FILES = (
 # missing file is caught before a run does any work.
 VENDOR_FILES = (
     "inter.woff2",
+    "inter-ext.woff2",
     "plex-mono.woff2",
     "inter-license.txt",
     "plex-mono-license.txt",
