@@ -164,7 +164,7 @@ describe("wrappedHtml", () => {
       expect(html).toContain(
         '<span class="section-title-text">Facts</span></h2>',
       );
-      expect(html).toContain('<div class="fun-fact" data-category="distance">');
+      expect(html.match(/<div class="fun-fact">/g)).toHaveLength(2);
       // The category names the icon, drawn from the one icon family
       expect(html).toContain(
         '<span class="fun-fact-icon">' + icon("distance", 20) + "</span>",
@@ -172,7 +172,6 @@ describe("wrappedHtml", () => {
       expect(html).toContain(
         '<span class="fun-fact-text">You flew 10,000 miles!</span>',
       );
-      expect(html).toContain('data-category="altitude"');
       expect(html).toContain(
         '<span class="fun-fact-icon">' + icon("altitude", 20) + "</span>",
       );
@@ -193,7 +192,7 @@ describe("wrappedHtml", () => {
       expect(html).not.toContain("fun-fact-text");
     });
 
-    it("renders the markup of a fact's text, and escapes the category", () => {
+    it("renders the markup of a fact's text, and leaves its category out", () => {
       const funFacts: FunFact[] = [
         {
           category: 'a"b',
@@ -205,9 +204,9 @@ describe("wrappedHtml", () => {
       const rendered = generateFunFactsHtml(funFacts);
 
       // The text is markup made with its values escaped; the category
-      // lands in an attribute and is escaped here
+      // only picks the icon
       expect(rendered).toContain("Flew <strong>far</strong>");
-      expect(rendered).toContain('data-category="a&quot;b"');
+      expect(rendered).not.toContain('a"b');
     });
 
     it("writes a value of the data into a fact as text, never as markup", () => {

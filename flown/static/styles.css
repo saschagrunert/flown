@@ -64,10 +64,6 @@
   --color-accent-blue: #77cdff;
   /* The ring of whatever has the keyboard's focus */
   --focus-ring: 2px solid var(--color-accent-blue);
-  --color-accent-red: #f5576c;
-  --color-accent-pink: #f093fb;
-  --color-accent-cyan: #00f2fe;
-  --color-accent-orange: #ffa500;
   --color-error: #ff4444;
 
   /* RGB triplets for translucent variants: rgba(var(--x-rgb), alpha) */
@@ -85,19 +81,6 @@
   --color-bg-edge: rgba(var(--color-bg-secondary-rgb), 0.99);
   --color-text-rgb: 242, 242, 242;
   --color-accent-blue-rgb: 119, 205, 255;
-  --color-accent-cyan-rgb: 0, 242, 254;
-  --color-accent-pink-rgb: 240, 147, 251;
-  --color-accent-red-rgb: 245, 87, 108;
-  --color-accent-orange-rgb: 255, 165, 0;
-  --color-accent-gold-rgb: 255, 217, 61;
-  /* What fills Wrapped's map panel until the map is in it, near the faces of
-     its cards; the only multi-stop surface fill */
-  --gradient-wrapped-card: linear-gradient(
-    135deg,
-    #1a1a2e 0%,
-    #16213e 50%,
-    #0f3460 100%
-  );
   /* How far the heatmap steps back under a colour layer, so the gradient
      rather than the bloom is what reads */
   --heatmap-dimmed-opacity: 0.35;
