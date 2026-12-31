@@ -108,6 +108,13 @@ describe("the films of the story", () => {
     });
   });
 
+  it("count no hours beside flights that have none", () => {
+    const input = inputOf([OUT, PATTERN, BACK]);
+    input.stats.timed_paths = 2;
+    const [replay] = filmsOf(input);
+    expect(replay!.card.notes).toEqual(["3 flights, 2 countries"]);
+  });
+
   it("names a place when the first flight lands there", () => {
     const [replay] = filmsOf(inputOf([OUT, BACK]));
     const landed = replay!.tracks[0]!.at(-1)!.s;

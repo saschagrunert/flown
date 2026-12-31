@@ -51,6 +51,18 @@ function leg(
   }));
 }
 
+/** The segments with the times of a flight from `start` to `end` */
+const timed = (
+  segments: PathSegment[],
+  start: number,
+  end: number,
+): PathSegment[] =>
+  segments.map((segment, index) => ({
+    ...segment,
+    time: start + ((end - start) * index) / segments.length,
+    end_time: start + ((end - start) * (index + 1)) / segments.length,
+  }));
+
 function statsOf(fields: Partial<FilteredStatistics> = {}): FilteredStatistics {
   return {
     total_points: 100,
@@ -307,6 +319,19 @@ describe("buildStory", () => {
       ]);
     });
 
+    it("counts no hours beside flights that have none", () => {
+      const unitOf = (timed_paths: number): string =>
+        slideOf(
+          inputOf({
+            stats: statsOf({ timed_paths, total_flight_time_seconds: 7200 }),
+          }),
+          "cover",
+        ).unit;
+
+      expect(unitOf(2)).toBe("2 flights, 2 hours");
+      expect(unitOf(1)).toBe("2 flights");
+    });
+
     it("says nothing of hours, types or a speed it does not know", () => {
       const slide = slideOf(
         inputOf({ stats: statsOf({ total_flight_time_seconds: 1800 }) }),
@@ -365,13 +390,20 @@ describe("buildStory", () => {
 
     it("names the longest flight by where it went", () => {
       const slide = slideOf(
-        inputOf({ stats: statsOf({ longest_flight_nm: 371.26 }) }),
+        inputOf({
+          stats: statsOf({ longest_flight_nm: 371.26 }),
+          // It stood for ten minutes with the logger on
+          segments: [
+            ...timed(leg(1, HALLE, PORTOROZ), 600, 3 * 3600 + 5 * 60),
+            ...leg(2, HALLE, STRIP),
+          ],
+        }),
         "distance",
       );
 
       expect(slide.notes).toEqual([
         "About as far as Halle-Oppin to London.",
-        "Longest flight: Halle-Oppin to Portorož, 371.3 nm in 3 h 05 min.",
+        "Longest flight: Halle-Oppin to Portorož, 371.3 nm in 2 h 55 min.",
       ]);
     });
 
@@ -380,7 +412,10 @@ describe("buildStory", () => {
         inputOf({
           stats: statsOf({ longest_flight_nm: 120 }),
           paths: [PATHS[1]!, { id: 1 }],
-          segments: [...leg(2, HALLE, PORTOROZ), ...leg(1, HALLE, STRIP)],
+          segments: [
+            ...timed(leg(2, HALLE, PORTOROZ), 0, 1800),
+            ...leg(1, HALLE, STRIP),
+          ],
         }),
         "distance",
       );

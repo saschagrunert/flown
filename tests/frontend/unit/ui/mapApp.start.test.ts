@@ -151,6 +151,12 @@ describe("startApp", () => {
   ])(
     "waits until a stylesheet $how, which Safari does not do itself",
     async ({ type, of }) => {
+      // The load of the test's own page, still to come where this runs first
+      if (document.readyState !== "complete") {
+        await new Promise((resolve) =>
+          window.addEventListener("load", resolve, { once: true }),
+        );
+      }
       const readyState = vi
         .spyOn(document, "readyState", "get")
         .mockReturnValue("interactive");

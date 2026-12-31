@@ -60,6 +60,7 @@ import {
 import {
   FIELDS,
   isPageEscape,
+  onceStyled,
   toLngLat,
   whenContextRestored,
 } from "../utils/mapHelpers";
@@ -849,7 +850,12 @@ function createTool(app: MapApp): CrossSectionTool {
     leave();
     placeHandles();
     const target = map();
-    if (target) removeLayers(target);
+    // A lost WebGL context comes back with the layers it had
+    if (target) {
+      onceStyled(target, () => {
+        if (phase === "closed") removeLayers(target);
+      });
+    }
     syncChrome();
     notify();
     if (hadFocus) focusModeControl(app, CROSS_SECTION_BUTTON_ID);

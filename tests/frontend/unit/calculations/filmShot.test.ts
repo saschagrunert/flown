@@ -243,6 +243,21 @@ describe("the replay", () => {
     expect(bottom).toBeLessThan(1810);
   });
 
+  it("ends with all of them however close to home they stayed", () => {
+    for (const km of [1, 2, 5, 12, 50]) {
+      const { tracks, shot } = shotOf(
+        line(1, km, km / 2),
+        line(2, -km, 0),
+        line(3, 0, -km),
+      );
+      const { left, right, top, bottom } = lastPicture(shot, tracks);
+      expect(left, `${km} km`).toBeGreaterThan(0);
+      expect(right, `${km} km`).toBeLessThan(FILM_WIDTH);
+      expect(top, `${km} km`).toBeGreaterThan(700);
+      expect(bottom, `${km} km`).toBeLessThan(FILM_HEIGHT);
+    }
+  });
+
   it("falls from the whole Earth onto the same film", () => {
     // Across an ocean, a continent, and hops around the field
     for (const [east, north] of [

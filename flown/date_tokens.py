@@ -97,6 +97,7 @@ count the hours of an engine ("Engine 1500 hours"): they are a time of day
 as often.
 """
 
+import functools
 import re
 from bisect import bisect_left, bisect_right
 from datetime import UTC, datetime, time, timedelta
@@ -1953,9 +1954,15 @@ def _written_date_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+# Asked for several times on the way through one text
+@functools.lru_cache(maxsize=64)
+def _cached_date_spans(text: str) -> tuple[tuple[int, int], ...]:
+    return (*_written_date_spans(text), *_compact_day_spans(text, False))
+
+
 def _date_spans(text: str) -> list[tuple[int, int]]:
     """The dates of ``find_date_tokens`` in a text, January 1st included."""
-    return _written_date_spans(text) + _compact_day_spans(text, False)
+    return list(_cached_date_spans(text))
 
 
 def _full_date_spans(text: str, skip_near_jan_first: bool) -> list[tuple[int, int]]:
@@ -2137,6 +2144,14 @@ def _partial_date_spans(
     ``skip_near_jan_first`` those of January 1st are left out, with
     ``days_only`` those that name no day: a week, a month, a season.
     """
+    return list(_cached_partial_spans(text, skip_near_jan_first, days_only))
+
+
+@functools.lru_cache(maxsize=64)
+def _cached_partial_spans(
+    text: str, skip_near_jan_first: bool, days_only: bool
+) -> tuple[tuple[int, int], ...]:
+    """The spans of ``_partial_date_spans``, which one text asks for thrice."""
     rest = _blank(text, _with_time_after(text, _date_spans(text)))
     spans = (
         _text_month_spans(_TEXT_MONTH_WITHOUT_YEAR, rest, skip_near_jan_first)
@@ -2187,7 +2202,7 @@ def _partial_date_spans(
         for start, end in _weekday_day_spans(blanked)
         if blanked[start:end] == text[start:end]
     )
-    return spans
+    return tuple(spans)
 
 
 # A year, which the time of the pattern is not where the day before it has
@@ -2300,11 +2315,19 @@ def stray_date_spans(text: str) -> list[tuple[int, int]]:
     of January 1st stay: the parser may read the year of a flight from
     them. The Unix times are the caller's (``epoch_spans``).
     """
+    return list(_cached_stray_spans(text))
+
+
+# The rewrite goes over a text until nothing changes, and the check after it
+# over all of them again: an export with a description to every point of the
+# track took minutes
+@functools.lru_cache(maxsize=4096)
+def _cached_stray_spans(text: str) -> tuple[tuple[int, int], ...]:
     plain, positions = _plain(text)
     spans = _stray_spans(plain)
     if positions is None:
-        return spans
-    return [(positions[start], positions[end]) for start, end in spans]
+        return tuple(spans)
+    return tuple((positions[start], positions[end]) for start, end in spans)
 
 
 def _stray_spans(plain: str) -> list[tuple[int, int]]:

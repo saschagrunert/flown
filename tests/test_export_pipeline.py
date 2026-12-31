@@ -901,6 +901,19 @@ class TestProcessPathSegments:
         _, rows, _ = process_path_segments(path, km / (100 * 1.852) * 3600)
         assert [row[3] for row in rows] == [100.0] * 5
 
+    def test_the_average_speed_is_that_of_the_part_with_times(self):
+        """A logger whose clock was set on the way has none for the start,
+        whose distance made the average too fast."""
+        step_km = 100 * 1.852 / 60  # a minute at 100 kt
+        path = [
+            TrackPoint(
+                50.0 + i * step_km / 111.195, 8.5, 500.0, 60.0 * i if i > 3 else None
+            )
+            for i in range(10)
+        ]
+        _, rows, _ = process_path_segments(path, 300.0)
+        assert [row[3] for row in rows[:3]] == pytest.approx([100.0] * 3, abs=0.5)
+
     def test_unknown_speed_is_exported_as_zero(self):
         """The frontend reads 0 as "no speed" (see process_path_segments)."""
         path = [TrackPoint(50.0, 8.5, 100.0, None), TrackPoint(50.1, 8.6, 100.0, None)]

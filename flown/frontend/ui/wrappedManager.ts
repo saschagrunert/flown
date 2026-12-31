@@ -499,6 +499,8 @@ export class WrappedManager {
    */
   private stopCardWork(closing = false): void {
     this.posterAbort?.abort();
+    // The next press need not wait for what this one was waiting for
+    this.posterAbort = null;
     if (closing) {
       this.storyAbort?.abort();
       this.storyAbort = null;
@@ -560,9 +562,12 @@ export class WrappedManager {
       showToast(POSTER_FAILED_MESSAGE, "error");
     } finally {
       clearTimeout(saving);
-      dismissToast(SAVING_MESSAGE);
-      this.posterAbort = null;
-      button.removeAttribute("aria-disabled");
+      // Unless a later press is at it
+      if (this.posterAbort === controller) this.posterAbort = null;
+      if (!this.posterAbort) {
+        dismissToast(SAVING_MESSAGE);
+        button.removeAttribute("aria-disabled");
+      }
     }
   }
 

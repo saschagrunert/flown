@@ -738,6 +738,9 @@ looked up in the [OurAirports](https://ourairports.com/) database:
   build counts them, put the first takeoff or the last full stop at it, the ends
   of the recording do not matter. Where they do not have it, the takeoff and the
   landing roll count rather than those ends, if the times show them.
+- The small fields of the USA and Canada have codes with digits (`KL08`,
+  `CNC4`), which count where OurAirports knows an airfield of that code; types
+  of aircraft (`C172`) and weeks (`KW28`) are none
 - Markers with the same ICAO code are merged into one; of a name with a code
   OurAirports knows that code counts, not a word in the shape of one
   (`SOLO flight EDDC` is merged with `EDDC`). A name without a code is merged
@@ -798,8 +801,9 @@ The `gx:Track`s of placemarks are joined the same way, when the times of the one
 after begin no earlier than those of the one before end, and also further than
 50 m away when the aircraft could have flown there in the time between them at
 600 kt (a logger that lost its fix for a while); the tracks of one
-`gx:MultiTrack` are one flight anyway. Give the pieces of a flight one name, and
-flights of their own different names or times.
+`gx:MultiTrack` are one flight anyway, and the build warns of those that are
+more than 12 hours apart, such as the days of a logger. Give the pieces of a
+flight one name, and flights of their own different names or times.
 
 ### The flights show but the map behind them is black
 

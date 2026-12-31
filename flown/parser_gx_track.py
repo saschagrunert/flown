@@ -67,6 +67,10 @@ _GROUND_STOP_SECONDS = 5 * 60.0
 # A track that gets further than this from its first point left the airfield,
 # whatever its altitudes say
 _AIRFIELD_KM = 10.0
+# The tracks of a gx:MultiTrack are one flight whose recording paused. Further
+# apart than this they are the days of a logger rather than a pause: the
+# obfuscator tells flights apart by as much (obfuscate.FLIGHT_GAP)
+_PAUSE_SECONDS = 12 * 60 * 60.0
 
 type _TimedFix = tuple[float, float, float]
 
@@ -250,6 +254,23 @@ def timestamps_in_order(timestamps: Sequence[float | None]) -> list[bool]:
     return keep
 
 
+def _warn_of_days(filename: str, spans: Sequence[tuple[str, str]]) -> None:
+    """Say that the tracks of one path are too far apart for one flight.
+
+    ``spans`` are the first and the last <when> of each.
+    """
+    for (_, paused), (goes_on, _) in pairwise(spans):
+        start, end = parse_timestamp_epoch(paused), parse_timestamp_epoch(goes_on)
+        if start is not None and end is not None and end - start > _PAUSE_SECONDS:
+            logger.warning(
+                "%s: a gx:MultiTrack holds tracks more than 12 hours apart, "
+                "which count as one flight; give each flight a gx:Track in a "
+                "Placemark of its own",
+                filename,
+            )
+            return
+
+
 def parse_gx_tracks(
     tracks: Sequence[etree._Element], kml_file: str, coordinates: FlightPath
 ) -> tuple[FlightPath, list[str]]:
@@ -274,8 +295,11 @@ def parse_gx_tracks(
     timestamps: list[float | None] = []
     ignored_mode: str | None = None
     lost = total = 0
+    spans: list[tuple[str, str]] = []
     for track in tracks:
         whens, coord_texts = _collect_track_children(track)
+        if whens:
+            spans.append((whens[0], whens[-1]))
         # See NON_MSL_ALTITUDE_MODES: such a track has no usable altitudes
         mode = altitude_mode(track)
         msl_altitudes = mode not in NON_MSL_ALTITUDE_MODES
@@ -319,6 +343,7 @@ def parse_gx_tracks(
             points.append((*validated, when))
             timestamps.append(ts)
 
+    _warn_of_days(filename, spans)
     if ignored_mode is not None:
         # Once for all tracks of a gx:MultiTrack, which share the mode
         logger.warning(

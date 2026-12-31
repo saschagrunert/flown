@@ -1,7 +1,7 @@
 /**
  * Replay state data class - groups all replay-related properties.
  */
-import type { Marker, Popup } from "maplibre-gl";
+import type { JumpToOptions, LngLat, Marker, Popup } from "maplibre-gl";
 import type { MapApp } from "../mapApp";
 import type { PathSegment, PopupHost, TrailRun } from "../types";
 import type { TrailDone } from "./replayTrail";
@@ -92,7 +92,8 @@ export class ReplayState {
    * The user's own view the camera flies back to, while it does: the one
    * the hotspot tour or the replay of every flight started from, or the one
    * from before a chase, which the end of each hands back (see
-   * returnToView). Null otherwise.
+   * returnToView), or the place or start view it flies to for them (see
+   * headFor). Null otherwise.
    */
   returningTo: ViewCamera | null = null;
   playing = false;
@@ -254,6 +255,26 @@ export function userView(
     bearing: state.bearingBefore ?? map.getBearing(),
     pitch: state.pitchBefore ?? restingPitch(app),
   };
+}
+
+/**
+ * Note where the camera of `app`'s map has set off to for the user, to a
+ * place searched for or the start view, so that a tilt or a turn on the way
+ * (MapOrientation.tiltTo) takes it there rather than leaving it half way
+ */
+export function headFor(
+  app: Pick<MapApp, "map" | "replayState">,
+  to: JumpToOptions,
+): void {
+  const { map } = app;
+  if (!map?.isMoving() || !to.center) return;
+  const { lat, lng } = to.center as LngLat;
+  returnToView(app, {
+    center: { lat, lng },
+    zoom: to.zoom ?? map.getZoom(),
+    bearing: to.bearing ?? map.getBearing(),
+    pitch: to.pitch ?? map.getPitch(),
+  });
 }
 
 /**

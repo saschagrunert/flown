@@ -50,8 +50,12 @@ if TYPE_CHECKING:
 
 # Pre-compiled pattern for ICAO code extraction. VIII is no code but August
 # in Roman numerals, as a date in Poland or Hungary has it ("16.VIII.2026"),
-# which would make a route name with a date look like one with a code.
-_ICAO_PATTERN = re.compile(r"\b(?!VIII\b)([A-Z]{4})\b")
+# which would make a route name with a date look like one with a code. The
+# small fields of the USA and Canada have codes with digits (KL08, CNC4): see
+# _is_icao_code. KW28 is one too, but a week of the year in a German name.
+_ICAO_PATTERN = re.compile(
+    r"\b(?!VIII\b|KW[0-5]\d\b)([A-Z]{4}|[KC](?=[A-Z]*\d)[A-Z\d]{3})\b"
+)
 
 # Route names: "EDDS Stuttgart - EDDP Leipzig" or "EDDS to EDDP - 16 Aug 2026"
 # (see helpers.ROUTE_SEPARATOR): the hyphen and the "to" first, then the
@@ -60,7 +64,9 @@ _PLAIN_ROUTE_SEPARATOR = re.compile(PLAIN_ROUTE_SEPARATOR)
 _ROUTE_SEPARATOR = re.compile(ROUTE_SEPARATOR)
 # Between two codes the spaces may be left out, and a slash separates them
 # too: "EDDF-EDDM", "EDDF->EDDM", "EDDF/EDDM"
-_CODE_SEPARATOR = re.compile(rf"(?<=\b[A-Z]{{4}}){CODE_SEPARATOR}(?=[A-Z]{{4}}\b)")
+_CODE_SEPARATOR = re.compile(
+    rf"(?<=\b[A-Z][A-Z\d]{{3}}){CODE_SEPARATOR}(?=[A-Z][A-Z\d]{{3}}\b)"
+)
 # From the first space of a run only (see helpers.ROUTE_SEPARATOR)
 _ROUTE_DATE_SUFFIX = re.compile(rf"(?<!\s)\s+-\s+{DATE_PATTERN.pattern}\s*$")
 # The words of a name, letters only
@@ -1265,16 +1271,28 @@ def lookup_airport_elevation(icao_code: str | None) -> float | None:
     return record.elevation_m if record is not None else None
 
 
+def _is_icao_code(code: str) -> bool:
+    """Whether a match of ``_ICAO_PATTERN`` has the shape of a code.
+
+    Four letters in a region of ICAO, which excludes I, J, Q and X: none is
+    assigned to airports, which helps to reject false positives like the names
+    of months. With a digit, only a field the database knows is one: C172
+    is a type of aircraft.
+    """
+    if code[0] not in ICAO_REGION_PREFIXES:
+        return False
+    if code.isalpha():
+        return True
+    record = load_airport_database().get(code)
+    return record is not None and record.field
+
+
 def extract_icao_codes_from_name(airport_name: str | None) -> list[str]:
     """Extract potential ICAO airport codes from an airport name string."""
     if not airport_name:
         return []
 
-    matches = _ICAO_PATTERN.findall(airport_name)
-
-    # Filter to valid ICAO region prefixes (excludes I, J, Q, X which are not
-    # assigned to airport codes), helping reject false positives like month names
-    return [code for code in matches if code[0] in ICAO_REGION_PREFIXES]
+    return [code for code in _ICAO_PATTERN.findall(airport_name) if _is_icao_code(code)]
 
 
 def known_icao_codes(airport_name: str | None) -> list[str]:
@@ -1296,7 +1314,7 @@ def known_icao_codes(airport_name: str | None) -> list[str]:
 
 def _starts_with_icao_code(text: str) -> bool:
     match = _ICAO_PATTERN.match(text)
-    return match is not None and match.group(1)[0] in ICAO_REGION_PREFIXES
+    return match is not None and _is_icao_code(match.group(1))
 
 
 def airport_icao_code(airport_name: str | None) -> str | None:

@@ -2800,17 +2800,24 @@ describe("MapApp controls and map", () => {
         }
       });
 
-      it("takes an answer that is not a style for a failure", async () => {
-        fetchBaseStyle.mockResolvedValue(styleResponse({}, 503));
-        await initializeApp(app);
+      it.each([
+        [{}, 503, "HTTP 503"],
+        [{ error: "quota exceeded" }, 200, "Not a style"],
+        [null, 200, "Not a style"],
+      ])(
+        "takes an answer that is not a style for a failure: %j",
+        async (body, status, reason) => {
+          fetchBaseStyle.mockResolvedValue(styleResponse(body, status));
+          await initializeApp(app);
 
-        await vi.waitFor(() =>
-          expect(logError).toHaveBeenCalledWith(
-            "Base map style failed to load: HTTP 503",
-          ),
-        );
-        expect(mockMap(app).setStyle).not.toHaveBeenCalled();
-      });
+          await vi.waitFor(() =>
+            expect(logError).toHaveBeenCalledWith(
+              "Base map style failed to load: " + reason,
+            ),
+          );
+          expect(mockMap(app).setStyle).not.toHaveBeenCalled();
+        },
+      );
 
       it("is asked for again when the browser comes back online", async () => {
         vi.useFakeTimers();

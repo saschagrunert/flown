@@ -631,11 +631,16 @@ export function panPopupIntoView(
   const safe = safeAreaInsets();
   let top = Math.max(frame.top, safe.top);
   // The selection's chip lies over the top of the map, and over the close
-  // button of a tall popup on a small phone
-  const chip = document
-    .getElementById("selection-chip")
-    ?.getBoundingClientRect();
-  if (chip?.height && chip.left < box.right && chip.right > box.left)
+  // button of a tall popup on a small phone. Not on a phone held sideways,
+  // which hides it under an airport's popup (phone.css).
+  const element = document.getElementById("selection-chip");
+  const chip = element?.getBoundingClientRect();
+  if (
+    chip?.height &&
+    chip.left < box.right &&
+    chip.right > box.left &&
+    getComputedStyle(element!).visibility !== "hidden"
+  )
     top = Math.max(top, chip.bottom);
   let left = Math.max(frame.left, safe.left);
   let right = Math.min(frame.right, window.innerWidth - safe.right);

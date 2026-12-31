@@ -50,7 +50,11 @@ export function followBaseStyle(
     try {
       const response = await fetch(cartoStyleUrl(apiKey), { signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const style = (await response.json()) as StyleSpecification;
+      const style = (await response.json()) as StyleSpecification | null;
+      // An error answered as a success took every flight off the map
+      if (!style?.sources || !Array.isArray(style.layers)) {
+        throw new Error("Not a style");
+      }
       // A map without its WebGL context has no layers to carry over, and
       // would keep this style in place of the one it is to restore: every
       // flight was gone until a reload

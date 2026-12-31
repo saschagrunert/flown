@@ -171,7 +171,9 @@ bundle the browser keeps for an hour next to the year files of a new build,
 written in a newer format, cannot read them, and a reload does not help, since
 the browser takes the bundle from its cache again without asking the server.
 Only the Reload button of the page's own messages ("The site was updated") first
-has the browser ask for the files the page runs on.
+has the browser ask for the files the page runs on. A year file of an older
+build, which the browser may still hold where the server lets it (GitHub Pages
+does for ten minutes), the page asks for once more past the browser's cache.
 
 | Path                                                                                                     | Cache policy                                                                                                      |
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |

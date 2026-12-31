@@ -93,6 +93,36 @@ describe("WrappedManager dialog", () => {
     expect(button.hasAttribute("aria-disabled")).toBe(false);
   });
 
+  it("saves a poster pressed for again while the first gives up", async () => {
+    const done: (() => void)[] = [];
+    const exportPoster = vi.fn<typeof extras.exportPoster>(
+      () => new Promise((resolve) => void done.push(resolve)),
+    );
+    vi.spyOn(loader, "loadExtras").mockResolvedValue({
+      ...extras,
+      exportPoster,
+    });
+    const button = el("wrapped-poster") as HTMLButtonElement;
+    openWrapped();
+    button.click();
+    await vi.advanceTimersByTimeAsync(0);
+    wrappedManager.closeWrapped();
+    await vi.advanceTimersByTimeAsync(500);
+    openWrapped();
+
+    button.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(exportPoster).toHaveBeenCalledTimes(2);
+
+    // The end of the first is none of the second
+    done[0]!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    done[1]!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(button.hasAttribute("aria-disabled")).toBe(false);
+  });
+
   it("says that a poster is being saved once it takes a while", async () => {
     let saved = (): void => {};
     vi.spyOn(loader, "loadExtras").mockResolvedValue({

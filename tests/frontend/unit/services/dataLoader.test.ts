@@ -501,6 +501,15 @@ describe("a file the page has asked for already (yearPreload.ts)", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it("goes past the browser's cache when it is told to", async () => {
+    await fetchBytes(URL_2025, { cache: "reload" });
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(URL_2025, {
+      signal: expect.any(AbortSignal) as AbortSignal,
+      cache: "reload",
+    });
+  });
+
   it("is given up on where it stalls, with the request", async () => {
     vi.useFakeTimers();
     let reject: (reason: unknown) => void = () => {};
@@ -725,6 +734,20 @@ describe("DataLoader", () => {
       expect(onLoadError).toHaveBeenCalledWith(["2025"], false);
     });
 
+    it("asks past the browser's cache for a year file of another format", async () => {
+      // What the cache still holds after a deploy
+      defineYear(2025);
+      mockFetchJson.mockResolvedValueOnce({ ...rawYear(2025, {}), format: 99 });
+
+      expect((await loader.loadData("2025"))!.path_segments).toHaveLength(1);
+
+      expect(mockFetchJson.mock.calls).toEqual([
+        ["test-data/2025/data.json", undefined],
+        ["test-data/2025/data.json", { cache: "reload" }],
+      ]);
+      expect(onLoadError).not.toHaveBeenCalled();
+    });
+
     it("suggests a reload for a year file of another format", async () => {
       files["test-data/2025/data.json"] = { ...rawYear(2025, {}), format: 99 };
 
@@ -732,6 +755,10 @@ describe("DataLoader", () => {
 
       // A cached page next to newer data: the reload is what cures it
       expect(onLoadError).toHaveBeenCalledWith(["2025"], true);
+      expect(mockFetchJson).toHaveBeenCalledTimes(2);
+      // Once is enough to know that the page is the older one
+      await loader.loadData("2025");
+      expect(mockFetchJson).toHaveBeenCalledTimes(3);
     });
 
     it('defaults to "all" if year not specified', async () => {

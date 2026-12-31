@@ -499,4 +499,6 @@ export interface FetchJsonOptions {
    * to show but that the file is loading.
    */
   onProgress?: (loadedBytes: number) => void;
+  /** How the browser's cache takes part, as in `fetch` */
+  cache?: RequestCache;
 }

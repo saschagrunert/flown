@@ -503,6 +503,13 @@ describe("mapHelpers", () => {
         panPopupIntoView(map, openPopup(map, rect(100, 26, 300, 590)), 16);
         expect(map.panBy).toHaveBeenLastCalledWith([0, -44], { animate: true });
 
+        // One that is there but not to be seen, as on a phone held sideways
+        chip.style.visibility = "hidden";
+        map.panBy.mockClear();
+        panPopupIntoView(map, openPopup(map, rect(100, 26, 300, 290)), 16);
+        expect(map.panBy).not.toHaveBeenCalled();
+        chip.style.visibility = "";
+
         // Hidden without a selection, and one beside it
         for (const away of [rect(0, 0, 0, 0), rect(400, 8, 600, 54)]) {
           box.mockReturnValue(away);

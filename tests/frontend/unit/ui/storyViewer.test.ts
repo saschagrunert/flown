@@ -7,7 +7,6 @@ import type { StoryInput } from "../../../../flown/frontend/features/story";
 import type { Airport, PathSegment } from "../../../../flown/frontend/types";
 import {
   coverTiles,
-  paintSlide,
   STORY_ELEVATION_URL,
   STORY_IMAGERY_URL,
 } from "../../../../flown/frontend/ui/storyArt";
@@ -35,12 +34,34 @@ vi.mock("../../../../flown/frontend/utils/device", async (original) => ({
   isSmallDevice: vi.fn(() => false),
 }));
 
+/** What a slide does in its first step, and when it is given up halfway */
+const [firstStep, letGo] = vi.hoisted(() => [vi.fn(), vi.fn()]);
+/** Draws a slide, in the second step it takes */
+const paintSlide = vi.hoisted(() =>
+  vi.fn<
+    (
+      ...args: Parameters<
+        typeof import("../../../../flown/frontend/ui/storyArt").slideSteps
+      >
+    ) => HTMLCanvasElement | null
+  >(),
+);
 vi.mock("../../../../flown/frontend/ui/storyArt", async (original) => ({
   ...(await original<
     typeof import("../../../../flown/frontend/ui/storyArt")
   >()),
   coverTiles: vi.fn(),
-  paintSlide: vi.fn(),
+  slideSteps: function* (...args: Parameters<typeof paintSlide>) {
+    let done = false;
+    try {
+      firstStep();
+      yield;
+      done = true;
+      return paintSlide(...args);
+    } finally {
+      if (!done) letGo();
+    }
+  },
 }));
 
 const HALLE: Airport = {
@@ -158,9 +179,7 @@ describe("showStory", () => {
       // Off the west end of the map: the last column stands for it
       [7, -1, 42],
     ]);
-    vi.mocked(paintSlide).mockImplementation(() =>
-      document.createElement("canvas"),
-    );
+    paintSlide.mockImplementation(() => document.createElement("canvas"));
     network = { urls: [], answers: [] };
     vi.stubGlobal(
       "fetch",
@@ -205,6 +224,7 @@ describe("showStory", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     controller.abort();
     document.body.innerHTML = "";
     Reflect.deleteProperty(document, "fonts");
@@ -247,7 +267,7 @@ describe("showStory", () => {
     expect(share().disabled).toBe(true);
     expect(slides().map((slide) => slide.alt)).toEqual([
       "Slide 1 of 3: Year in Flight. 2026 1 flight.",
-      "Slide 2 of 3: Distance. 373 nautical miles · 690 km. 2% of the way around the Earth.",
+      "Slide 2 of 3: Distance. 373 nautical miles · 690 km. 2% of the way around the Earth. As one line over the globe, heading east.",
       "Slide 3 of 3: Destinations. 2 airports in 2 countries.",
     ]);
     expect(slides().every((slide) => slide.width === 1080)).toBe(true);
@@ -263,7 +283,7 @@ describe("showStory", () => {
     ]);
     expect(paintSlide).toHaveBeenCalledTimes(3);
     // A canvas is let go as soon as its picture is taken
-    for (const { value } of vi.mocked(paintSlide).mock.results) {
+    for (const { value } of paintSlide.mock.results) {
       expect((value as HTMLCanvasElement).width).toBe(0);
     }
     el("wrapped-story-close").click();
@@ -296,6 +316,20 @@ describe("showStory", () => {
     await closed;
   });
 
+  it("draws the slides without a typeface that never answers", async () => {
+    vi.useFakeTimers();
+    vi.mocked(document.fonts.load).mockReturnValue(new Promise(() => {}));
+
+    const closed = showStory(INPUT, options());
+    await vi.advanceTimersByTimeAsync(STORY_GROUND_WAIT_MS - 1);
+    expect(paintSlide).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(paintSlide).toHaveBeenCalledTimes(3);
+    controller.abort();
+    await closed;
+  });
+
   it("draws the slides with the flags and the ground of the cover", async () => {
     const closed = showStory(INPUT, options());
     await drawn();
@@ -314,7 +348,7 @@ describe("showStory", () => {
         ),
       ].sort(),
     );
-    const [, , assets] = vi.mocked(paintSlide).mock.calls[0]!;
+    const [, , assets] = paintSlide.mock.calls[0]!;
     expect([...assets!.flags.keys()]).toEqual(["DE", "SI"]);
     expect([...assets!.tiles.keys()]).toEqual(["7/68/42", "7/-1/42"]);
     expect([...assets!.elevation.keys()]).toEqual(["7/68/42", "7/-1/42"]);
@@ -370,7 +404,7 @@ describe("showStory", () => {
     const closed = showStory(INPUT, options());
     await drawn();
 
-    const [, , assets] = vi.mocked(paintSlide).mock.calls[0]!;
+    const [, , assets] = paintSlide.mock.calls[0]!;
     expect(assets!.flags.size).toBe(0);
     expect(assets!.tiles.size).toBe(0);
     expect(assets!.elevation.size).toBe(0);
@@ -408,12 +442,11 @@ describe("showStory", () => {
     await vi.advanceTimersByTimeAsync(100);
 
     expect(share().disabled).toBe(false);
-    const [, , assets] = vi.mocked(paintSlide).mock.calls[0]!;
+    const [, , assets] = paintSlide.mock.calls[0]!;
     expect([...assets!.flags.keys()]).toEqual(["DE"]);
     expect(assets!.tiles.size).toBe(0);
     controller.abort();
     await closed;
-    vi.useRealTimers();
   });
 
   describe("closes", () => {
@@ -535,8 +568,21 @@ describe("showStory", () => {
       expect(watcher.press()).toBe(false);
     });
 
+    it("in the middle of a slide, which is not finished", async () => {
+      // At the first step of the second
+      firstStep
+        .mockImplementationOnce(() => {})
+        .mockImplementationOnce(() => controller.abort());
+
+      await showStory(INPUT, options());
+
+      await vi.waitFor(() => expect(letGo).toHaveBeenCalledOnce());
+      expect(firstStep).toHaveBeenCalledTimes(2);
+      expect(paintSlide).toHaveBeenCalledTimes(1);
+    });
+
     it("when the dialog closes, in the middle of drawing", async () => {
-      vi.mocked(paintSlide).mockImplementationOnce(() => {
+      paintSlide.mockImplementationOnce(() => {
         controller.abort();
         return document.createElement("canvas");
       });
@@ -557,7 +603,7 @@ describe("showStory", () => {
   });
 
   it("closes and says so when a slide cannot be drawn", async () => {
-    vi.mocked(paintSlide)
+    paintSlide
       .mockImplementationOnce(() => document.createElement("canvas"))
       .mockImplementationOnce(() => null);
 

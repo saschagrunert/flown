@@ -1453,6 +1453,21 @@ describe("cross-section", () => {
       expect(data.features).toHaveLength(2);
     });
 
+    it("takes its corridor off a map whose WebGL context comes back after it closed", async () => {
+      const { app, canvas, map } = await setup();
+      followContextLoss(map as unknown as MapLibreMap);
+      await open(app);
+      drawLine(canvas);
+      map.emit("webglcontextlost");
+      toggleCrossSection(asMapApp(app));
+
+      map.emit("webglcontextrestored");
+      map.emit("style.load");
+
+      expect(map.getLayer(CROSS_SECTION_LAYERS.line)).toBeUndefined();
+      expect(map.getSource(CROSS_SECTION_SOURCE)).toBeUndefined();
+    });
+
     it("puts its panel after the page where the map is elsewhere", async () => {
       const { app } = await setup();
       const holder = document.createElement("div");

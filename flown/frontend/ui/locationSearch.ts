@@ -65,6 +65,7 @@ import { endGesture, isPageEscape } from "../utils/mapHelpers";
 import { prefersReducedMotion } from "../utils/motion";
 import { announceStatus, showToast } from "../utils/toast";
 import { mapChromePadding } from "./pathSelection";
+import { headFor } from "./replayState";
 import { trustedHtml } from "../utils/trustedHtml";
 
 /** The control that opens and closes the search in the left column */
@@ -798,7 +799,11 @@ class LocationSearch {
     // A map so small that the panels over it leave no room (a phone held
     // sideways with the keyboard up): the whole map, panels or not, rather
     // than a fit that does not move and a popup off screen
-    if (!map.cameraForBounds(box, fit)) fit.padding = NO_PADDING;
+    let to = map.cameraForBounds(box, fit);
+    if (!to) {
+      fit.padding = NO_PADDING;
+      to = map.cameraForBounds(box, fit);
+    }
     // MapLibre starts a move, and says so, within the call
     map.on("movestart", onStart);
     map.fitBounds(
@@ -807,6 +812,7 @@ class LocationSearch {
       { [MOVE_TAG]: tag },
     );
     map.off("movestart", onStart);
+    if (to && started) headFor(this.app, to);
     // A fit that does not move the map, as one with no room for the box
     // between the panels, ends no move either: there it is
     const arrival = this.arrival;

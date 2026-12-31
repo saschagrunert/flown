@@ -41,7 +41,12 @@
  * failed load asks the server which build it has (servesAnotherBuild) and
  * is an ordinary failure only if that is the page's, or cannot be told.
  */
-import { importWithRetry, timedImports, versioned } from "./lazyImport";
+import {
+  importWithRetry,
+  LAZY_LOAD_TIMEOUT_MS,
+  timedImports,
+  versioned,
+} from "./lazyImport";
 import { loadStylesheet } from "./stylesheet";
 import { logError } from "../utils/logger";
 import { RELOAD_ACTION, showToast } from "../utils/toast";
@@ -60,9 +65,6 @@ export const SEARCH_CSS_URL = "./search.css";
 export const LOCAL_CSS_URL = "./local.css";
 export const EXTRAS_CSS_URL = "./extras.css";
 export const PHONE_CSS_URL = "./phone.css";
-
-/** A lazy bundle is a fraction of a year file, so it gets less time */
-const LAZY_LOAD_TIMEOUT_MS = 30_000;
 
 /** How long the server may take to say which build it has */
 const BUILD_CHECK_TIMEOUT_MS = 5_000;

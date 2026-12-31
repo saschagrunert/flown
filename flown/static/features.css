@@ -310,9 +310,10 @@
    covered its readouts: during a replay they stack above it instead */
 body.replay-active .toast-stack,
 body.replay-all-active .toast-stack {
-  bottom: calc(
+  bottom: min(
     var(--space-lg) + var(--safe-bottom) + var(--replay-panel-h, 0px) +
-      var(--space-sm)
+      var(--space-sm),
+    var(--toast-top)
   );
 }
 
@@ -374,6 +375,16 @@ body.replay-all-active .toast-stack {
   flex: 1 1 auto;
   width: 240px;
   min-width: 80px;
+}
+/* The columns of controls end above the panel, which lay over the last row of
+   both in a low window and took its presses */
+@media (min-width: 768px) and (min-height: 480.02px) {
+  body.replay-all-active:has(#replay-all-controls) #left-buttons,
+  body.replay-all-active:has(#replay-all-controls) #right-buttons {
+    --below: calc(
+      var(--space-lg) + var(--replay-panel-h, 0px) + var(--space-sm)
+    );
+  }
 }
 /* The colour legends say nothing of these trails, and the panel, as wide as
    the map beside the rail, lies over the GitHub link */
@@ -986,9 +997,10 @@ body.cross-section-open .toast-stack {
   }
   body.replay-active .toast-stack,
   body.replay-all-active .toast-stack {
-    bottom: calc(
+    bottom: min(
       var(--attribution-h) + var(--space-sm) + var(--safe-bottom) +
-        var(--replay-panel-h, 0px) + var(--space-sm)
+        var(--replay-panel-h, 0px) + var(--space-sm),
+      var(--toast-top)
     );
   }
   /* The strip spans the width above the bar and the credit, like the
@@ -1282,6 +1294,18 @@ body.hotspot-tour-active .toast-stack {
 @media (min-width: 768px) and (min-height: 480.02px) {
   body.stats-open #hotspot-tour {
     left: calc(50% + var(--stats-rail-w) / 2);
+  }
+}
+/* On a tablet the legend stands on top of the panel, as it does on the
+   replay's: the panel lay over its scale */
+@media (min-width: 768px) and (max-width: 939.98px) and (min-height: 480.02px) {
+  body.hotspot-tour-active {
+    --legend-lift: calc(var(--tour-panel-h, 0px) + var(--space-sm));
+  }
+}
+@media (min-width: 940px) and (max-width: 1309.98px) and (min-height: 480.02px) {
+  body.stats-open.hotspot-tour-active {
+    --legend-lift: calc(var(--tour-panel-h, 0px) + var(--space-sm));
   }
 }
 /* On a phone the panel spans the width above the credit, where the bar

@@ -572,6 +572,30 @@ class TestMultiTrack:
         assert path_metadata[0]["timestamp"] == "2025-03-01T10:00:00Z"
         assert path_metadata[0]["end_timestamp"] == "2025-03-01T10:21:00Z"
 
+    @pytest.mark.parametrize(
+        ("hours", "warnings"),
+        [((10, 11, 22), 0), ((1, 14, 15), 1), ((0, 13, 47), 1)],
+    )
+    def test_tracks_of_several_days_are_warned_of_once(self, hours, warnings, capsys):
+        """A logger's file of several days came out as one flight in silence."""
+        multi = _multi_track(_placemark(_document(), name="EDDS"))
+        tracks = [
+            _track(
+                multi,
+                [f"8.{index} 50.0 300", f"8.{index} 50.1 350"],
+                [
+                    f"2025-03-0{1 + hour // 24}T{hour % 24:02}:0{minute}:00Z"
+                    for minute in (0, 9)
+                ],
+            )
+            for index, hour in enumerate(hours)
+        ]
+
+        _, path_groups, _ = _run(tracks)
+
+        assert len(path_groups) == 1
+        assert capsys.readouterr().err.count("more than 12 hours apart") == warnings
+
     def test_two_multi_tracks_are_two_flights(self):
         doc = _document()
         tracks: list[etree._Element] = []

@@ -102,6 +102,8 @@ const HEAT_STROKES: readonly (readonly [number, number])[] = [
 ];
 
 type Ctx = CanvasRenderingContext2D;
+/** Drawing that takes long, and lets the page answer at every `yield` */
+type Steps = Generator<void, void>;
 /** A tile of the imagery: its zoom, its column and its row */
 export type StoryTile = readonly [zoom: number, column: number, row: number];
 
@@ -354,13 +356,42 @@ const turned = (degrees: number): number =>
   ((((degrees + 180) % 360) + 360) % 360) - 180;
 
 /**
- * The bounds of `tracks`. The longitudes are counted from the first of
- * them (see turned), so east may lie past 180°: the projections below take
- * what they draw the same way round.
+ * The longitude opposite the widest gap that no step of `tracks` passes
+ * over, within half a turn of the first of them. Counted from there, the
+ * map is cut where nobody flew, whichever flight comes first.
  */
-function boundsOf(tracks: readonly Pick<StoryFlight, "lat" | "lon">[]): Bounds {
+function middleOf(tracks: readonly Pick<StoryFlight, "lat" | "lon">[]): number {
+  const over = new Uint8Array(360);
+  for (const { lon } of tracks) {
+    lon.forEach((to, index) => {
+      const from = to - turned(to - (lon[index - 1] ?? to));
+      const east = Math.max(from, to);
+      for (let at = Math.floor(Math.min(from, to)); at <= east; at++) {
+        over[((at % 360) + 360) % 360] = 1;
+      }
+    });
+  }
+  let [gap, widest, end] = [0, 0, 0];
+  // Twice around, for a gap over the end of the first
+  for (let at = 0; at < 720; at++) {
+    gap = over[at % 360] ? 0 : gap + 1;
+    if (gap > widest && gap <= 360) [widest, end] = [gap, at + 1];
+  }
+  const first = tracks.find((track) => track.lon.length)?.lon[0] ?? 0;
+  return widest ? first + turned(end - widest / 2 + 180 - first) : first;
+}
+
+/**
+ * The bounds of `tracks`. The longitudes are counted from the middle of
+ * what `flights` pass over (see middleOf), so east may lie past 180°: the
+ * projections below take what they draw the same way round.
+ */
+function boundsOf(
+  tracks: readonly Pick<StoryFlight, "lat" | "lon">[],
+  flights = tracks,
+): Bounds {
   const bounds: Bounds = [90, -90, Infinity, -Infinity];
-  const from = tracks.find((track) => track.lon.length)?.lon[0] ?? 0;
+  const from = middleOf(flights);
   for (const track of tracks) {
     track.lat.forEach((lat, index) => {
       const lon = from + turned((track.lon[index] ?? 0) - from);
@@ -575,49 +606,57 @@ function clearWords(ctx: Ctx, to: number): void {
  * The heat of the map: what `draw` strokes adds up, and the sum goes
  * through the heatmap's colours. At the size of the slide: at half of it
  * and scaled up, the lines came out soft. `width` scales the strokes
- * and `gain` their weight, for a slide whose lines are few.
+ * and `gain` their weight, for a slide whose lines are few. A step
+ * is one stroke of all the lines (see slideSteps).
  */
-function heat(
+function* heat(
   ctx: Ctx,
   draw: (scratch: Ctx) => void,
   width = 1,
   gain = 1,
-): void {
+): Steps {
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const scratch = canvas.getContext("2d", { willReadFrequently: true });
   if (!scratch) return;
-  scratch.globalCompositeOperation = "lighter";
-  scratch.lineJoin = scratch.lineCap = "round";
-  scratch.strokeStyle = "#fff";
-  for (const [stroke, opacity] of HEAT_STROKES) {
-    scratch.lineWidth = stroke * width;
-    scratch.globalAlpha = Math.min(1, opacity * gain);
-    draw(scratch);
+  try {
+    scratch.globalCompositeOperation = "lighter";
+    scratch.lineJoin = scratch.lineCap = "round";
+    scratch.strokeStyle = "#fff";
+    for (const [stroke, opacity] of HEAT_STROKES) {
+      scratch.lineWidth = stroke * width;
+      scratch.globalAlpha = Math.min(1, opacity * gain);
+      draw(scratch);
+      // A canvas only notes down what is drawn: read, it draws it now
+      scratch.getImageData(0, 0, 1, 1);
+      yield;
+    }
+    const image = scratch.getImageData(0, 0, W, H);
+    const data = image.data;
+    for (let at = 0; at < data.length; at += 4) {
+      const density = ((data[at + 3] ?? 0) / 255) ** 1.55;
+      let stop = 1;
+      while (stop < HEAT.length - 1 && (HEAT[stop]?.[0] ?? 1) < density) stop++;
+      const from = HEAT[stop - 1] ?? [];
+      const to = HEAT[stop] ?? [];
+      const f = from[0] ?? 0;
+      const share = Math.min(1, (density - f) / ((to[0] ?? 1) - f));
+      const mix = (channel: number): number =>
+        (from[channel] ?? 0) +
+        ((to[channel] ?? 0) - (from[channel] ?? 0)) * share;
+      data[at] = mix(1);
+      data[at + 1] = mix(2);
+      data[at + 2] = mix(3);
+      // The faintest of it fades out rather than ending on an edge
+      data[at + 3] = 255 * mix(4) * Math.min(1, density / 0.002);
+    }
+    scratch.putImageData(image, 0, 0);
+    ctx.drawImage(canvas, 0, 0);
+  } finally {
+    // Closed while it was drawn as well
+    letGo(canvas);
   }
-  const image = scratch.getImageData(0, 0, W, H);
-  const data = image.data;
-  for (let at = 0; at < data.length; at += 4) {
-    const density = ((data[at + 3] ?? 0) / 255) ** 1.55;
-    let stop = 1;
-    while (stop < HEAT.length - 1 && (HEAT[stop]?.[0] ?? 1) < density) stop++;
-    const from = HEAT[stop - 1] ?? [];
-    const to = HEAT[stop] ?? [];
-    const f = from[0] ?? 0;
-    const share = Math.min(1, (density - f) / ((to[0] ?? 1) - f));
-    const mix = (channel: number): number =>
-      (from[channel] ?? 0) +
-      ((to[channel] ?? 0) - (from[channel] ?? 0)) * share;
-    data[at] = mix(1);
-    data[at + 1] = mix(2);
-    data[at + 2] = mix(3);
-    // The faintest of it fades out rather than ending on an edge
-    data[at + 3] = 255 * mix(4) * Math.min(1, density / 0.002);
-  }
-  scratch.putImageData(image, 0, 0);
-  ctx.drawImage(canvas, 0, 0);
-  letGo(canvas);
 }
 
 /**
@@ -1576,11 +1615,27 @@ function imagery(
   scratch.fillRect(0, 0, W, H);
   // None of it under the words
   scratch.globalCompositeOperation = "destination-in";
-  const mask = scratch.createLinearGradient(0, top, 0, top + 220);
-  mask.addColorStop(0, "rgba(0,0,0,0)");
-  mask.addColorStop(1, "#000");
-  scratch.fillStyle = mask;
-  scratch.fillRect(0, 0, W, H);
+  // Nor an edge where Mercator's tiles end, which a map of half the world
+  // is small enough to show
+  const [first, last] = [tiles[0], tiles.at(-1)];
+  const ends = [first?.[2] ?? 0, (last?.[2] ?? 0) + 1].map((row) => {
+    const part = Math.PI * (1 - (2 * row) / 2 ** (first?.[0] ?? 0));
+    return project(Math.atan(Math.sinh(part)) / DEGREES_TO_RADIANS, 0)[1];
+  });
+  const upper = Math.max(top, ends[0]!);
+  // A world whole in the picture is a band, which keeps its middle
+  const soft = Math.min(220, (ends[1]! - upper) / 4);
+  for (const [from, to] of [
+    [upper, upper + soft],
+    [ends[1]!, ends[1]! - soft],
+  ] as const) {
+    if (to < from && from >= H) continue;
+    const mask = scratch.createLinearGradient(0, from, 0, to);
+    mask.addColorStop(0, "rgba(0,0,0,0)");
+    mask.addColorStop(1, "#000");
+    scratch.fillStyle = mask;
+    scratch.fillRect(0, 0, W, H);
+  }
   ctx.save();
   ctx.globalAlpha = 0.5;
   ctx.drawImage(canvas, 0, 0);
@@ -1814,14 +1869,14 @@ const ART: Record<
     slide: StorySlide,
     top: number,
     assets: StoryAssets,
-  ) => void
+  ) => Steps
 > = {
   /**
    * Every flight in full from the side, each as high as it was flown with
    * its shadow under it, on the ground as a satellite sees it. The
    * airports have their codes, and every country its flag on a pin.
    */
-  cover(ctx, story, _slide, top, assets) {
+  *cover(ctx, story, _slide, top, assets) {
     const view = coverView(story, top + COVER_GAP);
     const project = coverProjection(view);
     const lit = imagery(
@@ -1845,7 +1900,7 @@ const ART: Record<
         ctx.fillRect(Math.min(from, to), view.top - 40, 170, H);
       }
     }
-    heat(
+    yield* heat(
       ctx,
       (scratch) => {
         for (const track of view.lifted) {
@@ -1899,7 +1954,7 @@ const ART: Record<
   },
 
   /** The distance as one arc over the globe, from where the flights start */
-  distance(ctx, story, slide, top) {
+  *distance(ctx, story, slide, top) {
     const [lat, lon] = story.origin ?? [0, 0];
     // Down to the caption, or past its row where the slide has none
     const low = slide.caption ? ROW - 70 : ROW + 30;
@@ -2078,7 +2133,7 @@ const ART: Record<
     ctx.strokeStyle = "rgba(60,150,255,.25)";
     ctx.lineWidth = 2;
     line(ctx, 240, shadow);
-    heat(ctx, (scratch) => line(scratch, 240, flown), 0.85, 5);
+    yield* heat(ctx, (scratch) => line(scratch, 240, flown), 0.85, 5);
     const [startX, startY] = project(start);
     dot(ctx, startX, startY, 13);
     if (story.home) {
@@ -2097,14 +2152,17 @@ const ART: Record<
    * The airports by name on the map of the flights between them, as large
    * as the slide takes: the flights run off its edges, the names do not
    */
-  destinations(ctx, story, _slide, top) {
+  *destinations(ctx, story, _slide, top) {
     const low = 1740;
-    const bounds = boundsOf([
-      {
-        lat: story.airports.map((airport) => airport.lat),
-        lon: story.airports.map((airport) => airport.lon),
-      },
-    ]);
+    const bounds = boundsOf(
+      [
+        {
+          lat: story.airports.map((airport) => airport.lat),
+          lon: story.airports.map((airport) => airport.lon),
+        },
+      ],
+      story.flights,
+    );
     const project = fitted(
       bounds,
       W / 2,
@@ -2112,12 +2170,12 @@ const ART: Record<
       W - 120,
       low - top - 44,
     );
-    heat(ctx, tracks(story.flights, project), 1.25, 1);
+    yield* heat(ctx, tracks(story.flights, project), 1.25, 1);
     airportNames(ctx, story, project, top - 16, ROW + 14);
   },
 
   /** The highest flight, over the ground it crossed where the build knows it */
-  climb(ctx, story, _slide, top) {
+  *climb(ctx, story, _slide, top) {
     const flight = story.highest;
     if (!flight) return;
     // Which flight the chart is of, over it
@@ -2198,7 +2256,7 @@ const ART: Record<
         );
       }
     }
-    heat(
+    yield* heat(
       ctx,
       (scratch) => {
         path(scratch, flight.alt);
@@ -2271,7 +2329,7 @@ const ART: Record<
    * The circuits at the home base from the side, as high as they were
    * flown over a ground of squares a kilometre wide
    */
-  landings(ctx, story) {
+  *landings(ctx, story) {
     const [lat, lon] = story.origin ?? [0, 0];
     const project = tilted(
       lat,
@@ -2363,7 +2421,7 @@ const ART: Record<
       "rgba(60,170,255,.05)",
       Infinity,
     );
-    heat(
+    yield* heat(
       ctx,
       (scratch) => {
         for (const track of lifted)
@@ -2382,10 +2440,12 @@ const ART: Record<
 };
 
 /**
- * Draw `slide` of `story` on a canvas of its own. Null where the browser
- * gives the page no canvas to draw on.
+ * Draw `slide` of `story` on a canvas of its own, a step at a time: with
+ * hundreds of flights a slide takes seconds on a phone, and the page can
+ * answer in between. Null where the browser gives the page no canvas to
+ * draw on.
  */
-export function paintSlide(
+export function* slideSteps(
   story: Story,
   slide: StorySlide,
   assets: StoryAssets = {
@@ -2393,7 +2453,7 @@ export function paintSlide(
     tiles: new Map(),
     elevation: new Map(),
   },
-): HTMLCanvasElement | null {
+): Generator<void, HTMLCanvasElement | null> {
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
@@ -2418,7 +2478,14 @@ export function paintSlide(
   // The artwork starts where the words end, and they are drawn over it:
   // some of it fills the slide
   const [top, notes] = wordsEnd(ctx, slide);
-  ART[slide.id](ctx, story, slide, top, assets);
+  let done = false;
+  try {
+    yield* ART[slide.id](ctx, story, slide, top, assets);
+    done = true;
+  } finally {
+    // Closed halfway: nobody gets the canvas to let go of it
+    if (!done) letGo(canvas);
+  }
   words(ctx, slide, notes);
   caption(ctx, slide.caption);
   return canvas;

@@ -101,7 +101,11 @@ function replayFilm(
         visits.get(b.name)! - visits.get(a.name)!,
     )
     .slice(0, MOST_NAMES);
-  const hours = Math.floor((stats.total_flight_time_seconds ?? 0) / 3600);
+  // As on the cover (buildStory): not the hours of some of the flights
+  const hours =
+    (stats.timed_paths ?? stats.num_paths) < stats.num_paths
+      ? 0
+      : Math.floor((stats.total_flight_time_seconds ?? 0) / 3600);
   const flights = plural(stats.num_paths, "flight");
   return {
     id: "replay",

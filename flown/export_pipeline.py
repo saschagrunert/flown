@@ -244,8 +244,13 @@ def process_path_segments(
 
     segment_speeds = extract_segment_speeds(path, path_start_time)
     window = SpeedWindow(segment_speeds)
+    # The duration is that of the points with a time, and so is the distance:
+    # of a logger whose clock was set on the way, the whole flight in the
+    # time of a part of it was too fast
+    timed = [index for index, point in enumerate(path) if point.ts is not None]
+    measured = segment_speeds[timed[0] : timed[-1]] if timed else segment_speeds
     average_knots = calculate_fallback_groundspeed(
-        sum(segment.distance for segment in segment_speeds), path_duration_seconds
+        sum(segment.distance for segment in measured), path_duration_seconds
     )
 
     start: list[float] = []

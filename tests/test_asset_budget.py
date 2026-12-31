@@ -34,7 +34,7 @@ from flown.site_assets import CSS_FILES, STATIC_DIR, _copy_and_minify_css
 # doc/development/budgets.md.
 STYLESHEET_BUDGET_BYTES = {
     "styles.css": 49 * 1024,
-    "features.css": 23 * 1024,
+    "features.css": 24 * 1024,
     "wrapped.css": int(31.25 * 1024),
     "search.css": int(5.75 * 1024),
     "local.css": int(6.5 * 1024),

@@ -828,6 +828,48 @@ describe("FilterManager", () => {
       }
     });
 
+    it("gives a Reset view up for Wrapped, and no other switch", async () => {
+      // The cards of the year of before stayed open over the newest one
+      addYearOption("2025");
+      addYearOption("2024");
+      mockApp.selectedYear = "2024";
+      const yearSelect = document.getElementById(
+        "year-select",
+      ) as HTMLSelectElement;
+      yearSelect.value = "2024";
+      let resolve: (d: KMLDataset) => void = () => {};
+      mockApp.dataManager.loadData.mockImplementation(
+        () => new Promise<KMLDataset>((r) => (resolve = r)),
+      );
+      const also = vi.fn();
+
+      const reset = filterManager.filterByYear("2025", also);
+      mockApp.store.set("wrappedVisible", true);
+      resolve(year2024Data());
+      expect(await reset).toBe(false);
+      expect(also).not.toHaveBeenCalled();
+      expect(yearSelect.value).toBe("2024");
+
+      // The cards follow a year that is picked
+      mockApp.store.set("wrappedVisible", false);
+      const picked = filterManager.filterByYear("2025");
+      mockApp.store.set("wrappedVisible", true);
+      resolve(year2024Data());
+      expect(await picked).toBe(true);
+      expect(mockApp.selectedYear).toBe("2025");
+
+      // Also one still waiting to load, after a Reset view that is over
+      mockApp.store.set("wrappedVisible", false);
+      const over = filterManager.filterByYear("2025", also);
+      resolve(year2024Data());
+      expect(await over).toBe(true);
+      yearSelect.value = "2024";
+      filterManager.pickYear();
+      mockApp.store.set("wrappedVisible", true);
+      expect(filterManager.loading).toBe(true);
+      expect(yearSelect.value).toBe("2024");
+    });
+
     it("leaves a running replay alone when the toast's Retry is pressed", async () => {
       // The toast of a failed switch stays into a replay, and its Retry
       // swapped the dataset under the flight being played
