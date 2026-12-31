@@ -62,7 +62,7 @@ site.
 - Satellite imagery as the ground under the flights, keyless
 - Airspaces, airports, navaids and reporting points of open flightmaps over the
   map, once zoomed in
-- Year-in-review "Wrapped" summary
+- Year-in-review "Wrapped" summary, to share as story pictures and videos
 - Shareable URLs that encode the exact map state
 - Your own flights on any Flown site: drop your KML files on the page and the
   browser builds and shows them in place of the site's, without uploading

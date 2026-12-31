@@ -318,6 +318,25 @@ describe("LayerManager 3D view", () => {
       }
     });
 
+    it("cuts the ribbons again on the level they were cut for once a jump there emptied them", async () => {
+      mockApp.map!.jumpTo({ zoom: 9.2 });
+      await drawClimb();
+      await terrainCode();
+      expect(ribbons().length).toBeGreaterThan(0);
+      vi.useFakeTimers();
+      try {
+        // Wrapped opens (4.7) and is closed in the middle of its flight
+        mockApp.map!.jumpTo({ zoom: 4.7 });
+        mockApp.map!.emit("zoomend");
+        mockApp.map!.jumpTo({ zoom: 9.2 });
+        mockApp.map!.emit("zoomend");
+        vi.advanceTimersByTime(0);
+        expect(ribbons().length).toBeGreaterThan(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("leaves the zooms of the replay's camera to its own rest", async () => {
       mockApp.map!.jumpTo({ zoom: 7.2 });
       await drawClimb();

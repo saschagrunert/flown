@@ -702,7 +702,9 @@ looked up in the [OurAirports](https://ourairports.com/) database:
   the last (`EDAQ - EDAU - EDDC` from `EDAQ` to `EDDC`, shown as
   `EDAQ … - EDDC …`; the stops in between get no marker). Any other name with
   more than one is no route: it is shown as written, and the flight gets no
-  arrival from the name.
+  arrival from the name. A name that is no route but holds the codes of the
+  fields the flight took off from and landed at (`Lesson 5 - EDAQ to EDAC`) gets
+  those two as its airports, where the landings found them.
 - A code OurAirports does not know keeps the name from the file. Outside a route
   such a code names an airport only as the whole name (`EDXX`): a word in the
   shape of a code among others (`SOLO flight`, `EDXX Home strip`) is free text.

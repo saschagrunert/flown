@@ -82,3 +82,34 @@ export function countryDisplayName(code: string): string {
     return code;
   }
 }
+
+/**
+ * The letters of names that are no letter and an accent, which NFD leaves
+ * whole: "Łódź" is found as "lodz", "København" as "kobenhavn"
+ */
+const LETTERS: Readonly<Record<string, string>> = {
+  ø: "o",
+  æ: "ae",
+  œ: "oe",
+  ł: "l",
+  đ: "d",
+  ð: "d",
+  þ: "th",
+  ß: "ss",
+  ı: "i",
+  ħ: "h",
+};
+
+/**
+ * Lower case and without accents, so "Zürich" is found as "zurich". Here and
+ * not with either search, of the places and of the flight list: a module
+ * only two of the lazy bundles use would be a chunk of its own.
+ */
+export function foldText(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[øæœłđðþßıħ]/g, (letter) => LETTERS[letter]!)
+    .trim();
+}

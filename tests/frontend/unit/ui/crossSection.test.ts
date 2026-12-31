@@ -1125,8 +1125,14 @@ describe("cross-section", () => {
       expect(summary()).toContain("ft MSL");
       expect(part(".section-ground").getAttribute("d")).toMatch(/Z$/);
 
-      // A new line keeps the corridor picked
+      // A new line keeps the corridor picked, and shows nothing of the old
       part(".section-btn[aria-label='Draw a new line']").click();
+      const placing = root().textContent;
+      expect(summary()).toBeNull();
+      heights!.value = "agl";
+      heights!.dispatchEvent(new Event("change"));
+      expect(root().textContent).toBe(placing);
+      expect(summary()).toBeNull();
       drawLine(canvas);
       expect(summary()).toContain("within 2 km");
     });

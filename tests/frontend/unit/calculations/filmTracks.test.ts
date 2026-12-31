@@ -110,6 +110,43 @@ describe("the traffic at an airfield", () => {
     expect(into[0]!.s).toBe(0);
   });
 
+  it("follows one that stays near no longer than the others take", () => {
+    // Two hours of circles 11 km out, the furthest at the end of them
+    const airwork: Fix[] = Array.from({ length: 360 }, (_, step) => [
+      11 + step / 1000 + Math.sin(step / 5),
+      Math.cos(step / 5),
+      2000,
+      20,
+    ]);
+    const { tracks, departures, arrivals } = trafficOf([
+      ...TAXI_OUT,
+      ...wayOut(11),
+      ...airwork,
+      ...wayIn(11),
+      ...LANDING,
+    ]);
+    expect([departures, arrivals]).toEqual([1, 1]);
+    for (const track of tracks) expect(track.at(-1)!.s).toBeLessThan(1100);
+  });
+
+  it("does not take a flight high over the field for one from it", () => {
+    const over: Fix[] = Array.from({ length: 41 }, (_, step) => [
+      step - 20,
+      0.2,
+      3000,
+      20,
+    ]);
+    const tracks = tracksOf(flightOf(1, over, {}));
+    expect(fieldTraffic(tracks, AT, HOME_FT).tracks).toEqual([]);
+    // Without either to know the ground by, its lowest is taken for it
+    expect(fieldTraffic(tracks, AT).departures).toBe(1);
+    // An altimeter may be off, and a flight that begins there was down
+    const flight = tracksOf(
+      flightOf(1, [...TAXI_OUT, ...ROUND, ...TAXI_IN], {}),
+    );
+    expect(fieldTraffic(flight, AT, HOME_FT - 900).rounds).toHaveLength(1);
+  });
+
   it("keeps the taxiing, without the time it stood", () => {
     const [taxi] = trafficOf([...TAXI_OUT, ...wayOut(30)]).tracks;
     const stood: Fix[] = Array.from({ length: 60 }, () => [0.3, 0.3, 0, 5]);
@@ -223,6 +260,22 @@ describe("a smoothed track", () => {
     expect(Math.max(...gaps)).toBeLessThan(0.6);
     const clock = column(points, 3);
     expect(clock).toEqual([...clock].sort((a, b) => a - b));
+  });
+
+  it("is smoother than the fixes of the log", () => {
+    const zigzag = track.map((fix, i) => ({
+      ...fix,
+      lat: fix.lat + (i % 2 ? 0.004 : -0.004),
+    }));
+    const spread = (made: Float32Array): number => {
+      const north = column(made, 1);
+      return north
+        .slice(1)
+        .reduce((sum, y, k) => sum + Math.abs(y - north[k]!), 0);
+    };
+    const raw = smoothTrack(zigzag, plane, 0.5, [0, 0, 0]);
+    const soft = smoothTrack(zigzag, plane, 0.5, [2, 4, 2]);
+    expect(spread(soft)).toBeLessThan(spread(raw) / 2);
   });
 
   it("has more of them where it taxies, if told to", () => {

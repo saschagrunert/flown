@@ -224,6 +224,21 @@ describe("coverTiles", () => {
     expect(tiles[0]?.[0]).toBeLessThan(6);
   });
 
+  it("keep to their number where the finest zoom would take more", () => {
+    recordCanvas();
+    // Along the equator the slide is as wide as 72 tiles at zoom 6
+    const [west, east] = [-15, 15].map((lon) =>
+      airport("X" + lon, "Field " + lon, 0, lon, "GA"),
+    ) as [Airport, Airport];
+
+    const tiles = coverTiles(
+      storyOf({ paths: [{ id: 1 }], segments: leg(1, west, east, 9000) }),
+    );
+
+    expect(tiles.length).toBeGreaterThan(8);
+    expect(tiles.length).toBeLessThanOrEqual(48);
+  });
+
   it("are none without flights, a cover or a canvas", () => {
     recordCanvas();
     const story = storyOf();
@@ -460,6 +475,115 @@ describe("paintSlide", () => {
         "Copernicus Sentinel data 2024, CC BY-NC-SA 4.0.",
       );
       expect(texts).toContain("Elevation: Terrain Tiles (Mapzen and others)");
+    });
+
+    it("lays the relief from pixel to pixel, no strip over another", () => {
+      const story = storyOf();
+      recordCanvas();
+      const elevation = tilesOf(story, "elevation");
+      const recorder = recordCanvas({ pixels: hills });
+
+      paintSlide(story, slideOf(story, "cover"), assetsOf({ elevation }));
+
+      const strips = recorder
+        .calls("drawImage")
+        .filter((args) => args.length === 9)
+        .map((args) => args.slice(1) as number[]);
+      expect(strips.length).toBe(32 * elevation.size);
+      const rows = new Map<number, number>();
+      for (const [left, , , , x, y, width, height] of strips) {
+        for (const at of [x, y, width, height]) {
+          expect(Number.isInteger(at)).toBe(true);
+        }
+        // The strips of one column of tiles, from north to south
+        expect(y).toBeGreaterThanOrEqual(rows.get(left!) ?? -Infinity);
+        rows.set(left!, y! + height!);
+      }
+    });
+
+    it("keeps the box of the home base on the slide", () => {
+      for (const home of [HALLE, SALZBURG]) {
+        for (const lon of [-4, 4]) {
+          const recorder = recordCanvas();
+          const other = airport("EDZZ", "Other", home.lat, home.lon + lon);
+          const story = storyOf({
+            paths: [{ id: 1 }],
+            segments: leg(1, home, other, 3000),
+            homeBase: home.name,
+            stats: statsOf({ airport_names: [home.name, other.name] }),
+            airports: new Map([home, other].map((one) => [one.name, one])),
+          });
+
+          paintSlide(story, slideOf(story, "cover"));
+
+          const box = recorder
+            .calls("roundRect")
+            .find(([, , , height]) => height === 58) as number[];
+          expect(box[0]).toBeGreaterThanOrEqual(24);
+          expect(box[0]! + box[2]!).toBeLessThanOrEqual(STORY_WIDTH - 24);
+        }
+      }
+    });
+
+    it("draws flights around the world off one side and on at the other", () => {
+      const TOKYO = airport("RJTT", "Tokyo", 35.55, 139.78, "JP");
+      const ANGELES = airport("KLAX", "Los Angeles", 33.94, -118.4, "US");
+      // Over the Pacific, a fix every 5 degrees
+      const pacific = Array.from({ length: 20 }, (_, step) => {
+        const at = (index: number): [number, number] => {
+          const lon = TOKYO.lon + (101.8 * index) / 20;
+          return [35, lon > 180 ? lon - 360 : lon];
+        };
+        return {
+          path_id: 2,
+          coords: [at(step), at(step + 1)] as [
+            [number, number],
+            [number, number],
+          ],
+          altitude_ft: 36000,
+          groundspeed_knots: 480,
+        };
+      });
+      const story = storyOf({
+        paths: [{ id: 1 }, { id: 2 }, { id: 3 }],
+        segments: [
+          ...leg(1, HALLE, TOKYO, 36000),
+          ...pacific,
+          ...leg(3, ANGELES, HALLE, 36000),
+        ],
+        stats: statsOf({
+          airport_names: [HALLE.name, TOKYO.name, ANGELES.name],
+        }),
+        airports: new Map(
+          [HALLE, TOKYO, ANGELES].map((entry) => [entry.name, entry]),
+        ),
+      });
+      recordCanvas();
+      const tiles = tilesOf(story, "imagery");
+
+      for (const id of ["cover", "destinations"] as const) {
+        const recorder = recordCanvas();
+        paintSlide(story, slideOf(story, id), assetsOf({ tiles }));
+
+        // No line of it goes from side to side
+        for (const { calls } of recorder.contexts) {
+          let x = NaN;
+          for (const [name, to] of calls) {
+            if (name === "lineTo") {
+              expect(Math.abs(Number(to) - x)).toBeLessThan(STORY_WIDTH / 2);
+            }
+            if (name === "lineTo" || name === "moveTo") x = Number(to);
+          }
+        }
+        // Nor is a tile drawn over the others
+        const [zoom] = [...tiles.keys()][0]!.split("/").map(Number);
+        for (const args of recorder.calls("drawImage")) {
+          if (args.length !== 9) continue;
+          const width = Number(args[7]);
+          expect(width).toBeGreaterThan(0);
+          expect(width).toBeLessThan((3 * STORY_WIDTH) / 2 ** zoom!);
+        }
+      }
     });
 
     it("credits only what arrived", () => {
@@ -777,6 +901,46 @@ describe("paintSlide", () => {
       expect(texts).toContain("2,500 ft");
       // No ground under the flight, so none to name
       expect(texts).not.toContain("terrain");
+    });
+
+    it("keeps the names of airports without a code apart, and off the scale", () => {
+      const recorder = recordCanvas();
+      const [from, to]: [Airport, Airport] = [
+        {
+          name: "Hof Meierwiese Segelfluggelände Hinterwald",
+          lat: 51,
+          lon: 11,
+        },
+        {
+          name: "Flugplatz Schwäbisch Hall Weckrieden am Berg",
+          lat: 49,
+          lon: 9,
+        },
+      ];
+      const story = storyOf({
+        paths: [{ id: 1, start_airport: from.name, end_airport: to.name }],
+        segments: leg(1, from, to, 5000),
+        stats: statsOf({ airport_names: [from.name, to.name] }),
+        airports: new Map([from, to].map((entry) => [entry.name, entry])),
+        homeBase: from.name,
+      });
+
+      paintSlide(story, slideOf(story, "climb"));
+
+      // What stands on the row of the axis, by the size it was set in
+      let size = 0;
+      const row: [left: number, right: number][] = [];
+      for (const [name, text, x, y] of recorder.contexts[0]!.calls) {
+        if (name === "font=") size = parseFloat(String(text).split(" ")[1]!);
+        if (name === "fillText" && y === 1670) {
+          row.push([Number(x), Number(x) + String(text).length * size * 0.5]);
+        }
+      }
+      expect(row.length).toBeGreaterThanOrEqual(2);
+      row.sort((a, b) => a[0] - b[0]);
+      row.slice(1).forEach(([left], index) => {
+        expect(left).toBeGreaterThan(row[index]![1]);
+      });
     });
 
     it("leaves the terrain unnamed where the flight is close over it", () => {

@@ -25,11 +25,13 @@ export function followFlightOverview(app: MapApp): void {
     const totals = flightTotals(data);
     let seconds = 0;
     let km = 0;
+    let timed = 0;
     const airports = new Set<string>();
     for (const path of paths) {
       const flight = totals.get(path.id);
       seconds += flight?.seconds ?? 0;
       km += flight?.km ?? 0;
+      if (flight?.seconds) timed++;
       if (path.start_airport) airports.add(path.start_airport);
       if (path.end_airport) airports.add(path.end_airport);
     }
@@ -45,7 +47,12 @@ export function followFlightOverview(app: MapApp): void {
       selected || app.selectedAircraft === "all" ? "" : app.selectedAircraft;
     const scope = selected ? ", selected" : all ? ", all years" : " " + year;
     const phoneScope = aircraft || (all ? "" : year);
-    const count = pluralFlights(paths.length);
+    // Beside a count of all the flights, the time of some of them says so
+    const count =
+      pluralFlights(paths.length) +
+      (seconds && timed < paths.length
+        ? ", " + formatNumber(timed) + " timed"
+        : "");
     const fields =
       formatNumber(airports.size) +
       (airports.size === 1 ? " airport" : " airports");

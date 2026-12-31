@@ -82,13 +82,14 @@ function statCard(
   );
 }
 
-function flightTimeCard(flightTime: string): string {
+function flightTimeCard(flightTime: string, of: string): string {
   return (
     '<div class="stat-card">' +
     '<div class="stat-value">' +
     markFlightTimeUnits(flightTime, "stat-unit") +
     "</div>" +
     '<div class="stat-label">Flight time</div>' +
+    (of ? '<div class="stat-alt">' + of + "</div>" : "") +
     "</div>"
   );
 }
@@ -119,7 +120,16 @@ export function generateStatsHtml(
     // that knows only when the flight began and ended has a groundspeed but
     // no flight time
     (filteredStats?.total_flight_time_seconds
-      ? flightTimeCard(yearStats.flight_time)
+      ? flightTimeCard(
+          yearStats.flight_time,
+          // The time of some of the flights says so, as in the statistics
+          filteredStats.timed_paths &&
+            filteredStats.timed_paths < filteredStats.num_paths
+            ? formatNumber(filteredStats.timed_paths) +
+                " of " +
+                pluralFlights(filteredStats.num_paths)
+            : "",
+        )
       : "") +
     (knots > 0
       ? statCard(

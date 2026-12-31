@@ -64,8 +64,13 @@ uniform sampler2D u_map, u_field;
 uniform vec4 u_fieldBox;
 uniform vec3 u_eye, u_aim, u_night;
 uniform float u_far, u_gain;
+uniform vec4 u_box;
+uniform float u_bend, u_wide;
 out vec4 o_color;${FOG}
 void main() {
+  // On the ball there is one of each place: a ground wider than the world
+  // would lie over itself there
+  if (u_bend > 0.0 && abs(mix(u_box.x, u_box.z, v_uv.x)) > 0.5 * u_wide) discard;
   vec3 color = texture(u_ground, v_uv).rgb * u_gain * vec3(0.85, 1.0, 1.25);
   vec2 field = (v_at.xy - u_fieldBox.xy) / (u_fieldBox.zw - u_fieldBox.xy);
   vec2 inside = min(field, 1.0 - field);

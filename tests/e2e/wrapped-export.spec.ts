@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
-import { test, expect, type Locator, type Page } from "./fixtures";
+import { test, expect, HEAVY, type Locator, type Page } from "./fixtures";
 import {
+  expectNoA11yViolations,
   findSegmentFarFromAirports,
   gotoApp,
   knownYears,
@@ -447,6 +448,8 @@ test.describe("Wrapped and Export", () => {
       expect(alt).toContain(`Slide ${index + 1} of ${sizes.length}: `);
     }
 
+    await expectNoA11yViolations(page, "the story of Wrapped");
+
     // A desktop gets them as one archive
     const downloaded = page.waitForEvent("download");
     await save.click();
@@ -465,6 +468,50 @@ test.describe("Wrapped and Export", () => {
       "inert",
     );
     await expect(page.locator("#wrapped-story")).toBeFocused();
+  });
+
+  test.describe("the videos of the story", HEAVY, () => {
+    test("are drawn and encoded, one after the other", async ({ page }) => {
+      test.slow();
+      await openWrapped(page);
+      const encodes = await page.evaluate(
+        async () =>
+          "VideoEncoder" in window &&
+          (
+            await VideoEncoder.isConfigSupported({
+              codec: "avc1.640028",
+              width: 1080,
+              height: 1920,
+              framerate: 30,
+              bitrate: 12_000_000,
+            })
+          ).supported === true,
+      );
+      test.skip(!encodes, "this browser encodes no H.264");
+      const broken: string[] = [];
+      page.on("console", (message) => {
+        if (message.type() === "error") broken.push(message.text());
+      });
+
+      for (const index of [0, 1]) {
+        await page.locator("#wrapped-story").click();
+        await expect(page.locator("#wrapped-story-count")).toHaveText(
+          /, 2 videos$/,
+          { timeout: 20000 },
+        );
+        // A few frames of it: all of them take software WebGL minutes. That
+        // it gets there says that the shaders compile, which no unit test
+        // does
+        const button = page.locator(".story-film button").nth(index);
+        await button.click();
+        await expect(button).toHaveText(/^Making video, [1-9]/, {
+          timeout: 60000,
+        });
+        await page.keyboard.press("Escape");
+        await expect(page.locator("#wrapped-story-view")).toBeHidden();
+      }
+      expect(broken.filter((text) => text.includes("shader"))).toEqual([]);
+    });
   });
 
   /**

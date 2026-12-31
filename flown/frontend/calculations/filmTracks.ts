@@ -77,6 +77,12 @@ const ROUND_S = 700;
 const ROUND_KM = 9;
 /** A departure is followed out to here, and an arrival from here */
 export const TRAFFIC_KM = 14;
+/**
+ * and for no longer than this (s): one that stays within that distance, for
+ * its airwork say, is away for hours, and the clock of the film would run
+ * as fast as the longest track needs
+ */
+const TRAFFIC_S = 900;
 /** Slower than this over the field an airplane taxies, or stands */
 const TAXI_KNOTS = 28;
 /**
@@ -86,6 +92,13 @@ const TAXI_KNOTS = 28;
 const TAXI_MS = 10;
 /** A fix of the taxiing this near the last one (km) is the noise of GPS */
 const TAXI_STEP_KM = 0.006;
+
+/**
+ * The lowest a flight was over the field is the ground there where it is
+ * this near the field's elevation (ft), which altimeters are; otherwise the
+ * flight passed overhead
+ */
+const FIELD_LEEWAY_FT = 500;
 
 /** Kilometres between a fix and a place near it */
 function kmFrom(fix: FilmFix, [lat, lng]: Coordinate): number {
@@ -112,14 +125,16 @@ export interface FieldTraffic {
  * The traffic of `flights` at the airfield `at`: what each did between one
  * time low over it and the next, whether the wheels touched the runway or
  * not. Back soon and never far is a round. Of anything else the way out is
- * a departure and the way back in an arrival, as far as TRAFFIC_KM, or to
- * where it was furthest. The taxiing before and after belongs to them, as
- * far as the log has it; where an airplane only touched the runway, one
- * ends and the next begins over the middle of the field.
+ * a departure and the way back in an arrival, as far as TRAFFIC_KM or
+ * TRAFFIC_S, or to where it was furthest. The taxiing before and after
+ * belongs to them, as far as the log has it; where an airplane only touched
+ * the runway, one ends and the next begins over the middle of the field.
+ * `elevationFt` is the airfield's own, where it is known.
  */
 export function fieldTraffic(
   flights: Iterable<readonly FilmFix[]>,
   at: Coordinate,
+  elevationFt?: number,
 ): FieldTraffic {
   const traffic: FieldTraffic = {
     tracks: [],
@@ -129,12 +144,20 @@ export function fieldTraffic(
   };
   for (const flight of flights) {
     const km = flight.map((fix) => kmFrom(fix, at));
+    const end = flight.length - 1;
     // The ground as the build knows it, or else the lowest the flight was
-    // over the field
-    const lowest = flight.reduce(
+    // over the field, unless it never was down there
+    let lowest = flight.reduce(
       (least, { ft }, i) => (km[i]! < FIELD_KM ? Math.min(least, ft) : least),
       Infinity,
     );
+    if (
+      elevationFt !== undefined &&
+      lowest - elevationFt > FIELD_LEEWAY_FT &&
+      Math.min(km[0]!, km[end]!) > FIELD_KM
+    ) {
+      lowest = elevationFt;
+    }
     const low = flight.map(
       ({ ft, groundFt }, i) =>
         km[i]! < FIELD_KM && ft - (groundFt ?? lowest) < FIELD_FT,
@@ -150,7 +173,6 @@ export function fieldTraffic(
       traffic.tracks.push(track);
       return track;
     };
-    const end = flight.length - 1;
     const stays = staysOf(flight, low, slow, km);
     for (let k = 0; k <= stays.length; k++) {
       // Away between two times over the field, or before the first of them,
@@ -170,12 +192,24 @@ export function fieldTraffic(
       }
       if (left) {
         let out = from;
-        while (out < turn && km[out]! < TRAFFIC_KM) out++;
+        while (
+          out < turn &&
+          km[out]! < TRAFFIC_KM &&
+          flight[out]!.s - flight[from]!.s < TRAFFIC_S
+        ) {
+          out++;
+        }
         if (cut(first, out)) traffic.departures++;
       }
       if (back) {
         let into = until;
-        while (into > turn && km[into]! < TRAFFIC_KM) into--;
+        while (
+          into > turn &&
+          km[into]! < TRAFFIC_KM &&
+          flight[until]!.s - flight[into]!.s < TRAFFIC_S
+        ) {
+          into--;
+        }
         if (cut(into, last)) traffic.arrivals++;
       }
     }

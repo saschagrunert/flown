@@ -47,11 +47,7 @@ import { Marker } from "../utils/maplibre";
 import type { MapApp } from "../mapApp";
 import type { Airport } from "../types";
 import { airportCode } from "../features/airports";
-import {
-  foldText,
-  matchAirports,
-  namesAirport,
-} from "../calculations/airportSearch";
+import { matchAirports, namesAirport } from "../calculations/airportSearch";
 import {
   PhotonClient,
   PLACE_DEBOUNCE_MS,
@@ -63,7 +59,7 @@ import { siteData } from "../state/siteData";
 import { MAP_MAX_ZOOM } from "../utils/constants";
 import { isComposing, isRendered } from "../utils/domCache";
 import { escapeHtml } from "../utils/escape";
-import { countryDisplayName } from "../utils/formatters";
+import { countryDisplayName, foldText } from "../utils/formatters";
 import { icon } from "../utils/icons";
 import { endGesture, isPageEscape } from "../utils/mapHelpers";
 import { prefersReducedMotion } from "../utils/motion";

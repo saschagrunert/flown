@@ -1074,6 +1074,20 @@ class TestNameAirports:
         """Only a code the database knows tells the flight's airports."""
         assert self._named(name) == ("EDAQ Halle-Oppin", "EDDP Leipzig/Halle")
 
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Lesson 5 - EDAQ to EDDP",
+            "N123AB - EDAQ to EDDP",
+            "Halle (EDAQ) - Leipzig (EDDP)",
+            "EDAQ EDDP",
+            "10 Jun 2025 - EDAQ to EDDP",
+        ],
+    )
+    def test_a_name_with_both_codes_that_is_no_route_gets_the_fields(self, name):
+        """As a whole it was published as one airport."""
+        assert self._named(name) == ("EDAQ Halle-Oppin", "EDDP Leipzig/Halle")
+
     def test_a_field_the_database_does_not_name_keeps_its_code(self):
         found = FlightLandings(takeoffs=1, departure="EXMP")
         assert self._named("Flight", found) == ("EXMP", None)
@@ -1087,6 +1101,9 @@ class TestNameAirports:
         [
             # A single airport, a route with codes and one without
             ("EDDS", {}),
+            ("EDAQ", {}),
+            # Codes that are not those of the fields it was at
+            ("Lesson 5 - EDAQ to EDDS", {}),
             # A code the database lacks, which is all of the name but its date
             ("EDXX 14.03.2020", {}),
             ("EDDS - EDDF", {"start_airport": "EDDS", "end_airport": "EDDF"}),

@@ -251,7 +251,8 @@ describe("showStory", () => {
       "Slide 3 of 3: Destinations. 2 airports in 2 countries.",
     ]);
     expect(slides().every((slide) => slide.width === 1080)).toBe(true);
-    expect(slides().every((slide) => !slide.getAttribute("src"))).toBe(true);
+    // An empty picture each: one without any shows as a broken image
+    for (const slide of slides()) expect(slide.src).toMatch(/^data:image/);
 
     await drawn();
 
@@ -505,10 +506,33 @@ describe("showStory", () => {
       arrive();
 
       expect(await closed).toBe(true);
-      const asked = vi.mocked(fetch).mock.calls;
-      expect(asked.length).toBeGreaterThan(0);
-      for (const [, init] of asked) expect(init?.signal?.aborted).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(fetch).not.toHaveBeenCalled();
       expect(paintSlide).not.toHaveBeenCalled();
+    });
+
+    it("at once, while a slide that never comes is drawn", async () => {
+      vi.mocked(HTMLCanvasElement.prototype.toBlob).mockImplementation(
+        () => undefined,
+      );
+      const closed = showStory(INPUT, options());
+      await vi.waitFor(() => expect(paintSlide).toHaveBeenCalled());
+
+      el("wrapped-story-close").click();
+
+      expect(await closed).toBe(true);
+      expect(toasts()).toEqual([]);
+    });
+
+    it("with its button without leaving a Back behind that does nothing", async () => {
+      const watcher = stubCloseWatcher();
+      const closed = showStory(INPUT, options());
+      await drawn();
+
+      el("wrapped-story-close").click();
+      await closed;
+
+      expect(watcher.press()).toBe(false);
     });
 
     it("when the dialog closes, in the middle of drawing", async () => {
@@ -705,6 +729,16 @@ describe("showStory", () => {
       expect(logError).toHaveBeenCalledWith(failure);
       expect(toasts()).toEqual(["Could not save the story. Try again."]);
       expect(saved).toEqual([]);
+
+      // Gone with the try that works
+      vi.mocked(File.prototype.arrayBuffer).mockResolvedValue(
+        new ArrayBuffer(1),
+      );
+      share().click();
+      await handedOver();
+      expect(
+        document.querySelector(".toast-visible")?.textContent ?? "",
+      ).not.toContain("Could not save");
       controller.abort();
       await closed;
     });

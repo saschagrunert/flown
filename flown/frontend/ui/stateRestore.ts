@@ -39,13 +39,16 @@ export async function applyPendingFilterChanges(app: MapApp): Promise<void> {
   // Capture both before filtering: switching the year rebuilds the aircraft
   // dropdown and would otherwise overwrite a pending aircraft selection.
   // A first load that failed leaves its year in the dropdown (see
-  // loadInitialData), so it is no change either
+  // loadInitialData), so it is no change either. Nor does it know the
+  // aircraft: the dropdown says "all" beside the one of the link
   const pendingYear =
     yearSelect && yearSelect.value !== app.selectedYear
       ? yearSelect.value
       : null;
   const pendingAircraft =
-    aircraftSelect && aircraftSelect.value !== app.selectedAircraft
+    app.currentData &&
+    aircraftSelect &&
+    aircraftSelect.value !== app.selectedAircraft
       ? aircraftSelect.value
       : null;
 

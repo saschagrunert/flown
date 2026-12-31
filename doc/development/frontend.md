@@ -21,10 +21,10 @@ the flights is in [Rendering](rendering.md) and [Heat](heat.md), the tests in
     that follow the store (`ui/appChrome.ts`) and what the app says when a lazy
     bundle cannot be fetched (`ui/lazyBundles.ts`), with the parts of the lazy
     features each app keeps once made (`featurePart`). `features.ts`,
-    `wrapped.ts`, `search.ts`, `phone.ts`, `extras.ts` and `local.ts` are the
-    entry points of the lazy bundles
+    `wrapped.ts`, `story.ts`, `search.ts`, `phone.ts`, `extras.ts` and
+    `local.ts` are the entry points of the lazy bundles
   - `calculations/` - Statistics and data processing
-  - `features/` - Airports, layers, replay, wrapped
+  - `features/` - Airports, layers, replay, wrapped and its story
   - `services/` - Data loading and caching
   - `state/` - The store, the table of toggles (`toggles.ts`, from which the
     saved state, the link, the buttons, the actions and the phone's sheet rows

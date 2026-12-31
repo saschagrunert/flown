@@ -22,7 +22,7 @@ import { datasetIndex, type FilterView } from "../calculations/datasetIndex";
 import { flightTotals, type FlightTotals } from "../calculations/flightTotals";
 import { NAUTICAL_MILES_TO_KM } from "../utils/constants";
 import { domCache, isComposing } from "../utils/domCache";
-import { formatNumber } from "../utils/formatters";
+import { foldText, formatNumber } from "../utils/formatters";
 import { formatFlightTime } from "../utils/statsFormat";
 import { escapeHtml } from "../utils/escape";
 import { pluralFlights } from "../utils/htmlGenerators";
@@ -162,10 +162,6 @@ export interface ListSort {
   descending: boolean;
 }
 
-/** Lower case and without accents, so "stefanik" finds "Štefánik" */
-const folded = (text: string): string =>
-  text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
-
 /** The rows of a filter's flights, in file order */
 export function flightRows(
   paths: readonly PathInfo[],
@@ -178,7 +174,7 @@ export function flightRows(
       path,
       route,
       totals: totals.get(path.id),
-      searchText: folded(
+      searchText: foldText(
         [
           route,
           path.start_airport,
@@ -198,7 +194,7 @@ export function flightRows(
  * airports (code or name), registration, type, model or year
  */
 export function searchRows(rows: FlightRow[], query: string): FlightRow[] {
-  const words = folded(query).split(/\s+/).filter(Boolean);
+  const words = foldText(query).split(/\s+/).filter(Boolean);
   if (words.length === 0) return rows;
   return rows.filter((row) =>
     words.every((word) => row.searchText.includes(word)),

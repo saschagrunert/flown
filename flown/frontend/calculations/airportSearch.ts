@@ -14,7 +14,7 @@
  * Among equals the shorter name goes first, then the alphabet.
  */
 import type { Airport } from "../types";
-import { countryDisplayName } from "../utils/formatters";
+import { countryDisplayName, foldText } from "../utils/formatters";
 
 /** How many airports the search lists at most */
 export const AIRPORT_RESULTS = 5;
@@ -28,33 +28,6 @@ const AIRPORT_RANK = {
   allWords: 4,
   inside: 5,
 } as const;
-
-/**
- * The letters of names that are no letter and an accent, which NFD leaves
- * whole: "Łódź" is found as "lodz", "København" as "kobenhavn"
- */
-const LETTERS: Readonly<Record<string, string>> = {
-  ø: "o",
-  æ: "ae",
-  œ: "oe",
-  ł: "l",
-  đ: "d",
-  ð: "d",
-  þ: "th",
-  ß: "ss",
-  ı: "i",
-  ħ: "h",
-};
-
-/** Lower case and without accents, so "Zürich" is found as "zurich" */
-export function foldText(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[øæœłđðþßıħ]/g, (letter) => LETTERS[letter]!)
-    .trim();
-}
 
 /** The words of a text, split at anything but a letter or a digit */
 function wordsOf(text: string): string[] {

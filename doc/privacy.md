@@ -160,7 +160,9 @@ worker in the browser. The files dropped and everything built from them stay in
 the browser's storage; the requests carry nothing of them beyond which elevation
 tiles the flights touch, as a build's do, so AWS learns roughly where they went.
 **Without the ground under the flights**, a choice of the panel, asks AWS for
-none, and stops a build on its way that would. Once they are shown, the map
+none, and stops a build on its way that would. It is about the build alone: a
+story of Wrapped and its videos ask for the ground of the visitor's own flights
+as of any others (above), once they are pressed. Once they are shown, the map
 moves to them, so the servers of the map in view (CARTO, and AWS, EOX and open
 flightmaps while their layers are on) learn roughly where the visitor's own
 flights are, as they learn where any visitor looks. On a site at
@@ -269,30 +271,31 @@ of a date either, which the year of the flight completes (`16 Aug`, `16.08.`,
 `16. 8.`, `16 lug`, `augusztus 16.`, `agosto 16`, `Okt 3`, `16/08`, `16-8`,
 `16 8 26`, `8月16日`, `2026年8月`, `16.VII.`, `KW33`, `KW-33`, `KW33/26`,
 `KW 33-34`, `CW33`, `33. KW`, `Woche 33`, `semaine 33`, `33. týden`, `33. hét`,
-`vecka 33`, `33. uge`, `260816`, `log_260816`, `03/2026`, `08-2026`, `2026.08`,
-`2026.228`, `2026/228`, `2026228`, `VII/2026`, `Summer 2026`, `Summer '26`,
-`Sommer26`, `Spätsommer 2026`, `été 2026`, `2026 Sommer`, `sommar 2026`,
-`2026 nyarán`, `лето 2026`, `Q3 2026`, `Q3/26`, `3Q26`, `H2/26`,
-`3rd quarter 2026`, a month in one word with a flight (`Augusttour`,
-`Septemberflug`), a season with such a word and a year (`Sommertour 2026`, the
-`Summer` of `Summer tour 2026`), four digits after an aircraft type that are a
-day and a month as in `DA20-2608` or `DA20-16-08`, `Sat` with a day of the month
-(`Sa 16`, `Sat. 16th`) and next to a date, also stuck to it as in `Sat16Aug`, or
-`sáb`, `lun.` or `za` of the other languages next to one), also with a time or a
-word joined to it (`260816_14-30`, `16-08-EDDS`, `KW33_EDDS`, `EDDS-08-2026`).
-January alone passes with its year (`January 2026`, `01-2026`), as the check
-cannot tell it from the date of a flight that was moved there, and so does the
-first week (`KW01`). A number alone outside a name or a description is a number
-(`<value>16.8</value>`, the `<heading>` of a view), and the rewrite only takes a
-part of a date out of the elements of free text, so one anywhere else has to go
-by hand. Nor may a weekday named in full, in those languages (`Saturday`,
-`Samstag`, `sonntags`, `samedi`, `sobota`, `lördag`, `lördagen`, `lauantaina`,
-`суббота`): the timestamps no longer fall on it; the places named after one keep
-it (`Friday Harbor`, `Murska Sobota`, `Santo Domingo`, `Dunajská Streda`). Nor
-may a holiday, in English or German and a few of the other languages
-(`Christmas Eve`, `Easter Monday`, `Thanksgiving`, `Columbus Day`, `May Day`,
-`July Fourth`, `Groundhog Day`, `Bastille Day`, `Heiligabend`, `Ostermontag`,
-`Pfingsten`, `Pfingstsamstag`, `Nikolaustag`, `Walpurgisnacht`, `3. Advent`,
+`vecka 33`, `33. uge`, `260816`, `081626`, `log_260816`, `260816_2`, `03/2026`,
+`08-2026`, `2026.08`, `2026.228`, `2026/228`, `2026228`, `VII/2026`,
+`Summer 2026`, `Summer '26`, `Sommer26`, `Spätsommer 2026`, `été 2026`,
+`2026 Sommer`, `sommar 2026`, `2026 nyarán`, `лето 2026`, `Q3 2026`, `Q3/26`,
+`3Q26`, `H2/26`, `3rd quarter 2026`, a month in one word with a flight
+(`Augusttour`, `Septemberflug`), a season with such a word and a year
+(`Sommertour 2026`, the `Summer` of `Summer tour 2026`), four digits after an
+aircraft type that are a day and a month as in `DA20-2608` or `DA20-16-08`,
+`Sat` with a day of the month (`Sa 16`, `Sat. 16th`) and next to a date, also
+stuck to it as in `Sat16Aug`, or `sáb`, `lun.` or `za` of the other languages
+next to one), also with a time or a word joined to it (`260816_14-30`,
+`16-08-EDDS`, `KW33_EDDS`, `EDDS-08-2026`). January alone passes with its year
+(`January 2026`, `01-2026`), as the check cannot tell it from the date of a
+flight that was moved there, and so does the first week (`KW01`). A number alone
+outside a name or a description is a number (`<value>16.8</value>`, the
+`<heading>` of a view), and the rewrite only takes a part of a date out of the
+elements of free text, so one anywhere else has to go by hand. Nor may a weekday
+named in full, in those languages (`Saturday`, `Samstag`, `sonntags`, `samedi`,
+`sobota`, `lördag`, `lördagen`, `lauantaina`, `суббота`): the timestamps no
+longer fall on it; the places named after one keep it (`Friday Harbor`,
+`Murska Sobota`, `Santo Domingo`, `Dunajská Streda`). Nor may a holiday, in
+English or German and a few of the other languages (`Christmas Eve`,
+`Easter Monday`, `Thanksgiving`, `Columbus Day`, `May Day`, `July Fourth`,
+`Groundhog Day`, `Bastille Day`, `Heiligabend`, `Ostermontag`, `Pfingsten`,
+`Pfingstsamstag`, `Nikolaustag`, `Walpurgisnacht`, `3. Advent`,
 `Tag der Deutschen Einheit`, `Nationalfeiertag`, `Ferragosto`, `Wigilia`,
 `Osterfliegen`, `Christmasflight`), which names the day as well; the places
 named after one keep it (`Christmas Island`, `Easter Island`,
@@ -460,47 +463,47 @@ Removed from the site:
   them, which the touchdowns of its path info name anyway
 - Dates and times of day in placemark and file names (`16 Aug 2026`,
   `the 16th of August 2026`, `16/Aug/2026`, `16/08`, `16-08`, `16_08`, `26.08`,
-  `16.8`, `16 08 2026`, `16082026`, `16AUG26`, `16-AUG-26`, `260816`,
-  `log_260816`, `260816-1430`, `03/2026`, `2026/8/16`, `KW33 2026`, `KW33`,
-  `CW33`, `Week 33`, `Wk 33`, `33. KW`, `Woche 33`, `semana 33`, `KW-33`,
-  `KW33/26`, `KW 33-34`, `33. týden`, `hét 33`, `vecka 33`, `v. 33 2026`,
-  `uge 33`, `viikko 33`, `2026W33`, `2026/W33`, `2026.228`, `2026/228`,
-  `2026228`, `08-2026`, `2026_08`, `2026.08`, `2026-0816`, `1608 2026`,
-  `Aug '26`, `16 Aug. '26`, `08/16/'26`, `August the 16th`, `Jul/Aug 2026`,
-  `16-18 Aug 2026`, `16.-18.08.2026`, `16./17.08.2026`, `16. - 18. 8. 2026`,
-  `16. u. 17. 8.`, `16,08,2026`, `16|08|2026`, `2026:08:16`, `16-8`, `25_7`,
-  `16 8 26`, `2026年8月16日`, `8月16日`, `2026년 8월 16일`, `DA20-2608`,
-  `DA20-16-08`, `Summer 2026`, `Summer '26`, `summer2026`, `Sommer 2026`,
-  `Spätsommer 2026`, `été 2026`, `verano 2026`, `zomer 2026`, `lato 2026`,
-  `sommar 2026`, `kesällä 2026`, `latem 2026`, `v létě 2026`, `poleti 2026`,
-  `лето 2026`, `2026 Summer`, `2026. nyár`, `2026 nyarán`, `Q3 2026`, `Q3-26`,
-  `3Q26`, `H2 2026`, `H2/26`, `1H 2026`, `3rd quarter 2026`, `Augusttour`,
-  `Sommertour 2026`, `2026-08-16T14Z`, `14:30`, `1430Z`, `0930z`, `1430 UTC`,
-  `1430L`, `1513h`, `1513H`, `1430hrs`, `14h30`, `14H30`, `9h30`, `14h30m`,
-  `14h`, `14Z`, `15.13h`, `14.30 Uhr`, `3pm`, `930am`, `0930a`, `10 AM`,
-  `0930Z-1045Z`, `2026-08-16_1430`, `2026-08-16-14-30`, `2026-08-16 14-30`,
-  `2026-08-16 14-30h`, `2026-08-16 14-30 h`, `2026-08-16T14-30-00Z`,
-  `14.30-15.45 Uhr`, `14.30 to 15.45Z`, `202608161430`, `161430ZAUG26`,
-  `FM161400`, the `1430` of `Takeoff 1430` and `ETD 1430`; a range with a unit
-  or a runway after the date stays, `2026-08-16 14-30 min`,
-  `2026-08-16 18-75 m`, `2026-08-16 07-25 RWY`, while hours and minutes of the
-  clock with a bare `h`, `m` or `s` are a time), with the zone, the fraction of
-  a second or the offset that follows a time (`1430 GMT`, `1430 Zulu`,
-  `09:30 EDT`, `14:30 AEST`, `1430 local`, `0930 hours`, `14:30:00.5Z`,
-  `14:30 +02:00`, `1430+0200`; the common zones, not every one there is), also
-  with German month names written day first (`16. Mai 2026`, `16. März`,
-  `16MAI26`, `Mai 2026`, `2026 Mai`, `16ter August`) and those of the other
-  languages the check knows (`16 août 2026`, `16 de agosto`, `16. srpna 2026`,
-  `16 sierpnia`, `16 ago`, `16 sie`, `16 augusti`, `16. elokuuta`,
-  `16 августа 2026 г.`, `16-го августа`, `16-go sierpnia`, `2026. augusztus`,
-  `2026 augusztusában`, `elokuussa 2026`, `в августе 2026`, `w sierpniu 2026`,
-  `v srpnu 2026`, `2026 augusztusi`, `Aug2026`, `2026 Jul/Aug`, and with the
-  word for the year, `2026 r. sierpień`, `2026 года август`,
-  `16 sierpnia 2026 r.`, `v srpnu roku 2026`), also with the month first
-  (`augusztus 16.`, `augusztus 16-án`, `agosto 16, 2026`; without the year only
-  a month name of five letters or more and the German ones that are no name,
-  `Okt 3` and `März 3`, so `Mars 2`, `Juli 5` and `Mai 16` stay), and with a
-  space after the dots (`16. 8. 26`, `16. 8.`); a month name alone
+  `16.8`, `16 08 2026`, `16082026`, `16AUG26`, `16-AUG-26`, `260816`, `081626`,
+  `log_260816`, `260816_2`, `260816-1430`, `03/2026`, `2026/8/16`, `KW33 2026`,
+  `KW33`, `CW33`, `Week 33`, `Wk 33`, `33. KW`, `Woche 33`, `semana 33`,
+  `KW-33`, `KW33/26`, `KW 33-34`, `33. týden`, `hét 33`, `vecka 33`,
+  `v. 33 2026`, `uge 33`, `viikko 33`, `2026W33`, `2026/W33`, `2026.228`,
+  `2026/228`, `2026228`, `08-2026`, `2026_08`, `2026.08`, `2026-0816`,
+  `1608 2026`, `Aug '26`, `16 Aug. '26`, `08/16/'26`, `August the 16th`,
+  `Jul/Aug 2026`, `16-18 Aug 2026`, `16.-18.08.2026`, `16./17.08.2026`,
+  `16. - 18. 8. 2026`, `16. u. 17. 8.`, `16,08,2026`, `16|08|2026`,
+  `2026:08:16`, `16-8`, `25_7`, `16 8 26`, `2026年8月16日`, `8月16日`,
+  `2026년 8월 16일`, `DA20-2608`, `DA20-16-08`, `Summer 2026`, `Summer '26`,
+  `summer2026`, `Sommer 2026`, `Spätsommer 2026`, `été 2026`, `verano 2026`,
+  `zomer 2026`, `lato 2026`, `sommar 2026`, `kesällä 2026`, `latem 2026`,
+  `v létě 2026`, `poleti 2026`, `лето 2026`, `2026 Summer`, `2026. nyár`,
+  `2026 nyarán`, `Q3 2026`, `Q3-26`, `3Q26`, `H2 2026`, `H2/26`, `1H 2026`,
+  `3rd quarter 2026`, `Augusttour`, `Sommertour 2026`, `2026-08-16T14Z`,
+  `14:30`, `1430Z`, `0930z`, `1430 UTC`, `1430L`, `1513h`, `1513H`, `1430hrs`,
+  `14h30`, `14H30`, `9h30`, `14h30m`, `14h`, `14Z`, `15.13h`, `14.30 Uhr`,
+  `3pm`, `930am`, `0930a`, `10 AM`, `0930Z-1045Z`, `2026-08-16_1430`,
+  `2026-08-16-14-30`, `2026-08-16 14-30`, `2026-08-16 14-30h`,
+  `2026-08-16 14-30 h`, `2026-08-16T14-30-00Z`, `14.30-15.45 Uhr`,
+  `14.30 to 15.45Z`, `202608161430`, `161430ZAUG26`, `FM161400`, the `1430` of
+  `Takeoff 1430` and `ETD 1430`; a range with a unit or a runway after the date
+  stays, `2026-08-16 14-30 min`, `2026-08-16 18-75 m`, `2026-08-16 07-25 RWY`,
+  while hours and minutes of the clock with a bare `h`, `m` or `s` are a time),
+  with the zone, the fraction of a second or the offset that follows a time
+  (`1430 GMT`, `1430 Zulu`, `09:30 EDT`, `14:30 AEST`, `1430 local`,
+  `0930 hours`, `14:30:00.5Z`, `14:30 +02:00`, `1430+0200`; the common zones,
+  not every one there is), also with German month names written day first
+  (`16. Mai 2026`, `16. März`, `16MAI26`, `Mai 2026`, `2026 Mai`,
+  `16ter August`) and those of the other languages the check knows
+  (`16 août 2026`, `16 de agosto`, `16. srpna 2026`, `16 sierpnia`, `16 ago`,
+  `16 sie`, `16 augusti`, `16. elokuuta`, `16 августа 2026 г.`, `16-го августа`,
+  `16-go sierpnia`, `2026. augusztus`, `2026 augusztusában`, `elokuussa 2026`,
+  `в августе 2026`, `w sierpniu 2026`, `v srpnu 2026`, `2026 augusztusi`,
+  `Aug2026`, `2026 Jul/Aug`, and with the word for the year, `2026 r. sierpień`,
+  `2026 года август`, `16 sierpnia 2026 r.`, `v srpnu roku 2026`), also with the
+  month first (`augusztus 16.`, `augusztus 16-án`, `agosto 16, 2026`; without
+  the year only a month name of five letters or more and the German ones that
+  are no name, `Okt 3` and `März 3`, so `Mars 2`, `Juli 5` and `Mai 16` stay),
+  and with a space after the dots (`16. 8. 26`, `16. 8.`); a month name alone
   (`Flugplatz Juli`) stays, and so does one with other words before its year
   (`August tour 2026`), which the build warns of, and so do runway designators
   in a name that speaks of a runway (`RWY 08/26`, `07L/25R`) and a version after

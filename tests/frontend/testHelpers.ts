@@ -328,6 +328,7 @@ interface MockManagers {
     undoThreeD: Mock;
     resetNorth: Mock;
     keepTilt: Mock;
+    tookTilt: Mock;
   };
   uiToggles: {
     toggleHeatmap: Mock;
@@ -589,6 +590,7 @@ function createMockManagers(): MockManagers {
       undoThreeD: vi.fn(),
       resetNorth: vi.fn(),
       keepTilt: vi.fn(),
+      tookTilt: vi.fn(),
     },
     uiToggles: {
       toggleHeatmap: vi.fn(),

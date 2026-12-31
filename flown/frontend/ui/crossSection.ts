@@ -883,6 +883,8 @@ function createTool(app: MapApp): CrossSectionTool {
     "change",
     () => {
       reference = referenceSelect.value === "msl" ? "msl" : "agl";
+      // The figures of the old line do not belong beside a new one
+      if (phase !== "shown") return;
       compute();
       announceSoon();
     },

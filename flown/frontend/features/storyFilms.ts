@@ -60,7 +60,7 @@ export function storyFilms(input: StoryInput, story: Story): StoryFilm[] {
   const films = [replayFilm(input, story, tracks, origin)];
   if (home) {
     const at: Coordinate = [home.lat, home.lon];
-    const traffic = fieldTraffic(tracks.values(), at);
+    const traffic = fieldTraffic(tracks.values(), at, home.elevation_ft);
     if (traffic.tracks.length > 0) {
       films.push(homeFilm(home, period, at, traffic));
     }

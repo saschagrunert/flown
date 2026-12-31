@@ -302,6 +302,10 @@ export class ReplayAllControls {
       } else state.pitchBefore ??= taken;
     });
     this.stopWatchingUser = () => {
+      // Not where the compass has laid the map flat since
+      if (taken !== null && app.threeDVisible && state.pitchBefore === null) {
+        app.mapOrientation.tookTilt(taken);
+      }
       unfollow();
       turned.unsubscribe();
       tilting.unsubscribe();
