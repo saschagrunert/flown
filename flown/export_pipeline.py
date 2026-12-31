@@ -278,11 +278,12 @@ def process_path_segments(
         # types.FlightPath). Were both missing, the row would keep the
         # altitude of the one before rather than be skipped: a skipped row
         # would break the end-to-start chain the row format relies on.
-        altitudes = [alt for alt in (p1.alt, p2.alt) if alt is not None]
-        if altitudes:
-            avg_alt_m = sum(altitudes) / len(altitudes)
+        # The altitude is the one at the row's point, the end of its segment,
+        # where the page draws it.
+        altitude_m = p2.alt if p2.alt is not None else p1.alt
+        if altitude_m is not None:
             altitude_ft = (
-                round(avg_alt_m * METERS_TO_FEET / ALTITUDE_STEP) * ALTITUDE_STEP
+                round(altitude_m * METERS_TO_FEET / ALTITUDE_STEP) * ALTITUDE_STEP
             )
 
         groundspeed_knots = _segment_groundspeed(segment, window, average_knots)

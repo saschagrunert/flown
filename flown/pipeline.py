@@ -1082,7 +1082,6 @@ def _export_site(
         # The page opens on the latest year, see resolveYearSelection
         render_html(
             site.site_stage / output_file.name,
-            data_dir_name,
             max(result.years, default=None),
             site_url,
             private,

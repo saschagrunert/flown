@@ -878,14 +878,14 @@ class TestTrimPaths:
     )
     def test_an_end_on_a_steep_climb_keeps_its_altitude(self, name, metres, end):
         """Flight 95 trimmed by 300 m starts on a steep climb logged
-        sparsely, flight 88 trimmed by a kilometre ends on one: smoothed
-        alone, the first or the last fix went 100 ft up to the line of the
+        sparsely, flight 88 trimmed by a kilometre ends on one: the first or
+        the last fix read as a glitch, and went 100 ft up to the line of the
         fixes after or before it."""
         path, metadata = self._flight(name)
         smoothed = without_altitude_spikes(path)
         span = trim_span(path, metres, smoothed)
-        alone = without_altitude_spikes(path[span])
-        assert abs((alone[end].alt or 0.0) - (path[span][end].alt or 0.0)) > 25
+        # The flight can have climbed or sunk there, whatever is trimmed
+        assert without_altitude_spikes(path[span])[end].alt == path[span][end].alt
 
         _, _, drawn = trim_paths([path], [metadata], metres)
 
@@ -2354,7 +2354,8 @@ class TestListFlights:
         assert list_flights(files).failing_files == []
         listing = list_flights(files, trim_ends=600)
         assert listing.failing_files == files[1:]
-        assert listing.rows[1].skipped == "stays on one spot"
+        # It moved: the reason of the build, not that it never did
+        assert "--trim-ends" in listing.rows[1].skipped
 
     @pytest.mark.usefixtures("bundle")
     def test_a_slow_flight_keeps_its_airport_after_a_drive(self, tmp_path, parse_data):

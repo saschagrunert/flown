@@ -449,7 +449,6 @@ def _carto_preloads(api_key: str) -> str:
 
 def render_html(
     output_file: Path,
-    data_dir_name: str,
     latest_year: int | None = None,
     site_url: str | None = None,
     private: bool = False,
@@ -460,9 +459,9 @@ def render_html(
 
     ``latest_year`` is the year a first visit opens on, which the year
     filter shows from the first paint (the page adds the other years once it
-    has read the metadata); None leaves the filter on all years. The file of
-    the year is requested by a script, as a link or the last visit may open
-    the page on another (frontend/yearPreload.ts). CARTO's style is
+    has read the metadata); None leaves the filter on all years. The data
+    files are requested by a script, as a link or the last visit may open
+    the page on another year (frontend/yearPreload.ts). CARTO's style is
     preloaded after the site's own files. ``site_url`` is
     where the site is published (see ``previews.normalize_site_url``),
     which the link preview of the page is named by; None leaves the image
@@ -472,7 +471,6 @@ def render_html(
     """
     logger.info("\nGenerating the page...")
 
-    data_dir = html.escape(data_dir_name)
     # It showed "All years" until the metadata was in, and then the year
     year_option = (
         f'<option value="{latest_year}" selected>{latest_year}</option>'
@@ -481,7 +479,6 @@ def render_html(
     )
     tmpl = string.Template(load_template())
     html_content = tmpl.substitute(
-        data_dir_name=data_dir,
         year_option=year_option,
         base_style_preload=_carto_preloads(_carto_api_key()),
         link_preview=page_preview_tags(site_url),

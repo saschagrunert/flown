@@ -506,6 +506,7 @@ describe("panel statistics", () => {
           { id: 1, aircraft_registration: "constructor" },
           { id: 2, aircraft_registration: "constructor" },
           { id: 3, aircraft_registration: "D-EAGJ" },
+          { id: 4, aircraft_registration: "constructor" },
         ],
         segments: [
           createSegment({ path_id: 1, time: 0 }),
@@ -513,6 +514,7 @@ describe("panel statistics", () => {
           createSegment({ path_id: 2, time: 100 }),
           createSegment({ path_id: 2, time: 1900 }),
           createSegment({ path_id: 3 }),
+          createSegment({ path_id: 4 }),
         ],
         year: "all",
         aircraft: "all",
@@ -521,12 +523,13 @@ describe("panel statistics", () => {
       const byRegistration = Object.fromEntries(
         stats.aircraft_list.map((a) => [
           a.registration,
-          [a.flight_time_seconds, a.flight_time_str],
+          [a.flight_time_seconds, a.flight_time_str, a.timed_flights],
         ]),
       );
       expect(byRegistration).toEqual({
-        constructor: [5400, "1 h 30 min"],
-        "D-EAGJ": [0, undefined],
+        // Of two of its three flights
+        constructor: [5400, "1 h 30 min", 2],
+        "D-EAGJ": [0, undefined, undefined],
       });
     });
 

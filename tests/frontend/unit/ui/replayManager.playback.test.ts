@@ -244,7 +244,7 @@ describe("ReplayManager playback", () => {
 
       replayManager.seekReplay("100");
       expect(replayManager.state.playing).toBe(true);
-      expect(spoken()).toBe("1:40 of 4:00, 4,000 ft, 120 kt");
+      expect(spoken()).toBe("1:40 of 4:00, 3,667 ft, 120 kt");
       vi.advanceTimersByTime(3000);
       expect(spoken()).toMatch(/^1:40 /);
       replayManager.pauseReplay();

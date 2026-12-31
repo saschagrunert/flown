@@ -1325,6 +1325,23 @@ describe("DataLoader", () => {
       expect(mockFetchJson).toHaveBeenCalledTimes(2);
     });
 
+    it("leaves a given-up year out of the load of another", async () => {
+      withSizes({ "2024": 100, "2025": 300 });
+      defineYear(2024);
+      defineYear(2025);
+
+      const controller = new AbortController();
+      void loader.loadData("2025", controller.signal);
+      const other = loader.loadData("2024");
+      controller.abort();
+      mockShowLoading.mockClear();
+      request(2024).read(50);
+      request(2024).settle();
+      await other;
+
+      expect(shown()).toEqual(["2024 (100) 50/100"]);
+    });
+
     it("shows a given-up year again for the caller that comes back to it", async () => {
       withSizes({ "2025": 300 });
       defineYear(2025);

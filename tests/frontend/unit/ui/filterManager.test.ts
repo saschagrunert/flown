@@ -422,6 +422,27 @@ describe("FilterManager", () => {
       expect(toastMock.showToast).not.toHaveBeenCalled();
     });
 
+    it("overrules an aircraft picked before a Reset view", async () => {
+      addYearOption("2024");
+      addYearOption("2025");
+      const select = aircraftSelect();
+      select.add(new Option("D-ABCD", "D-ABCD"));
+      // Another year that is still loading, and an aircraft picked meanwhile
+      mockApp.dataManager.loadData.mockImplementationOnce(
+        () => new Promise<KMLDataset>(() => {}),
+      );
+      void filterManager.filterByYear("2024");
+      select.value = "D-ABCD";
+      filterManager.filterByAircraft();
+
+      await filterManager.filterByYear("2025", () => {
+        mockApp.selectedAircraft = "all";
+      });
+
+      expect(mockApp.selectedAircraft).toBe("all");
+      expect(select.value).toBe("all");
+    });
+
     it("changes nothing more when the year it is given fails to load", async () => {
       mockApp.heatmapVisible = false;
       mockApp.dataManager.loadData.mockResolvedValue(null);

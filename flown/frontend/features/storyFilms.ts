@@ -15,7 +15,14 @@ import type { Airport } from "../types";
 import { NAUTICAL_MILES_TO_KM } from "../utils/constants";
 import { formatNumber } from "../utils/formatters";
 import type { Coordinate } from "../utils/geometry";
-import { codeOf, placeOf, type Story, type StoryInput } from "./story";
+import { wholeHours } from "../utils/statsFormat";
+import {
+  codeOf,
+  nauticalMiles,
+  placeOf,
+  type Story,
+  type StoryInput,
+} from "./story";
 
 /** The words over a film, at its start or at its end */
 export interface FilmCardWords {
@@ -105,7 +112,7 @@ function replayFilm(
   const hours =
     (stats.timed_paths ?? stats.num_paths) < stats.num_paths
       ? 0
-      : Math.floor((stats.total_flight_time_seconds ?? 0) / 3600);
+      : wholeHours(stats.total_flight_time_seconds ?? 0);
   const flights = plural(stats.num_paths, "flight");
   return {
     id: "replay",
@@ -118,7 +125,7 @@ function replayFilm(
       ].join(" · "),
       figure: formatNumber(km / NAUTICAL_MILES_TO_KM),
       counts: km / NAUTICAL_MILES_TO_KM,
-      unit: "nautical miles",
+      unit: nauticalMiles(km / NAUTICAL_MILES_TO_KM),
       notes: [
         [
           flights,

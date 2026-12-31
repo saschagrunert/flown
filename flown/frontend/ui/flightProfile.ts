@@ -157,6 +157,10 @@ function drawChart(
     low = Math.min(low, groundFt[i]!, altitudeFt[i]!);
     high = Math.max(high, groundFt[i]!, altitudeFt[i]!);
   }
+  for (const { endAltitudeFt, endGroundFt } of legs) {
+    low = Math.min(low, endGroundFt, endAltitudeFt);
+    high = Math.max(high, endGroundFt, endAltitudeFt);
+  }
   const x0 = x[0]!;
   const x1 = endOf(profile);
   const y0 = low;
@@ -170,15 +174,15 @@ function drawChart(
   let floor = "";
   parts.routes.replaceChildren();
   const names: string[] = [];
-  legs.forEach(({ first, last, end }, k) => {
+  legs.forEach(({ first, last, end, endAltitudeFt, endGroundFt }, k) => {
     floor += `M${xOf(x[first]!)} ${VIEW_H}`;
     for (let i = first; i <= last; i++) {
       path += `${i > first ? "L" : "M"}${xOf(x[i]!)} ${yOf(altitudeFt[i]!)}`;
       floor += `L${xOf(x[i]!)} ${yOf(groundFt[i]!)}`;
     }
     // The last segment to its end
-    path += `H${xOf(end)}`;
-    floor += `H${xOf(end)}V${VIEW_H}Z`;
+    path += `L${xOf(end)} ${yOf(endAltitudeFt)}`;
+    floor += `L${xOf(end)} ${yOf(endGroundFt)}V${VIEW_H}Z`;
     // Its route over it, from the middle of the gap before it to the
     // middle of the one after, the gaps marked by its edges
     const from = k ? (legs[k - 1]!.end + x[first]!) / 2 : x0;
@@ -334,17 +338,18 @@ export function followFlightProfile(app: MapApp): HTMLElement {
     legs.find(({ last }) => index <= last)!;
   /**
    * The value of a column of the profile at a point: on the last segment of
-   * a flight towards `end`, or held to it
+   * a flight towards the value at its end
    */
   const at = (
     values: Float64Array,
     point: ProfilePoint,
-    end = values[point.index]!,
-  ): number =>
-    valueAt((i) => (i > legOf(point.index).last ? end : values[i]!), point);
+    end: "end" | "endAltitudeFt" | "endGroundFt",
+  ): number => {
+    const leg = legOf(point.index);
+    return valueAt((i) => (i > leg.last ? leg[end] : values[i]!), point);
+  };
   /** The value of x at a point */
-  const xAt = (point: ProfilePoint): number =>
-    at(profile!.x, point, legOf(point.index).end);
+  const xAt = (point: ProfilePoint): number => at(profile!.x, point, "end");
   /**
    * The point of the profile under a pointer at `clientX`: in a gap
    * between two flights, the nearer end of one
@@ -384,8 +389,8 @@ export function followFlightProfile(app: MapApp): HTMLElement {
   const showPoint = (point: ProfilePoint, onMap: boolean): void => {
     const shown = profile!;
     setCursor(hoverCursor, point);
-    const altitude = at(shown.altitudeFt, point);
-    const heightFt = altitude - at(shown.groundFt, point);
+    const altitude = at(shown.altitudeFt, point, "endAltitudeFt");
+    const heightFt = altitude - at(shown.groundFt, point, "endGroundFt");
     const x = xAt(point);
     dot.style.left = `${chartX(x) / (VIEW_W / 100)}%`;
     dot.style.top = `${((y1 - altitude) / (y1 - y0)) * 100}%`;

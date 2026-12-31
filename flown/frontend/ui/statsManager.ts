@@ -32,7 +32,7 @@ import {
 } from "../utils/constants";
 import { countryDisplayName, formatNumber } from "../utils/formatters";
 import { escapeHtml } from "../utils/escape";
-import { pluralize } from "../utils/htmlGenerators";
+import { aircraftTime, pluralize } from "../utils/htmlGenerators";
 import {
   formatBuildDate,
   markFlightTimeUnits,
@@ -345,7 +345,7 @@ function aircraftSection(stats: FilteredStatistics): string {
       "</span>" +
       (aircraft.flight_time_str
         ? '<span class="stats-metric-alt">' +
-          escapeHtml(aircraft.flight_time_str) +
+          escapeHtml(aircraftTime(aircraft)) +
           "</span>"
         : "") +
       "</span>" +

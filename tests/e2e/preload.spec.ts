@@ -3,10 +3,9 @@
  *
  * The page asks for the two index files and the year it opens on before
  * MapLibre and the bundle have run. The loader then has to take those
- * responses instead of downloading the largest file of the page a second
- * time: the year's from the window, where yearPreload.ts leaves it, and the
- * index files' from their preloads, which only match its fetch() when the two
- * agree on the URL and on the request mode (the `crossorigin` on the link).
+ * responses from the window, where yearPreload.ts leaves them, instead of
+ * downloading the largest file of the page a second time. In WebKit as well,
+ * which does so for a preload that is still arriving.
  */
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
@@ -37,7 +36,7 @@ async function requestedWithoutApp(
   return requested.sort();
 }
 
-test("the first data files are preloaded and fetched once", async ({
+test("the first data files are asked for early and fetched once", async ({
   page,
 }) => {
   const requested = dataRequests(page);
@@ -48,12 +47,9 @@ test("the first data files are preloaded and fetched once", async ({
   const latest = await page.evaluate(() =>
     Math.max(...window.mapApp!.siteData.metadata!.available_years),
   );
-  const preloaded = await page
-    .locator('link[rel="preload"][as="fetch"]:not([href^="https:"])')
-    .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-  expect(preloaded).toEqual(["data/metadata.json", "data/airports.json"]);
-  expect(requested.sort()).toEqual(
-    [`${latest}/data.json`, "airports.json", "metadata.json"].sort(),
+  expect(requested.sort()).toEqual(filesOf([latest]));
+  expect(await requestedWithoutApp(page, "/index.html")).toEqual(
+    filesOf([latest]),
   );
 });
 

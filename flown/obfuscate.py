@@ -254,7 +254,7 @@ TEXT_PART_PATTERN = re.compile(
     r"<!\[CDATA\[(?P<cdata>(?s:.*?))\]\]>|<!--(?s:.*?)-->|<\?(?s:.*?)\?>|(?P<text>[^<]+)"
 )
 # Either quote: creator="SkyDemon" or creator='SkyDemon'
-CREATOR_PATTERN = re.compile(r"""(\screator=(?P<quote>["']))(.*?)((?P=quote))""")
+CREATOR_PATTERN = re.compile(r"""(\screator\s*=\s*(?P<quote>["']))(.*?)((?P=quote))""")
 GENERIC_CREATOR = "flown"
 
 # Charterware file name: YYYY-MM-DD_HHMMh_REGISTRATION_ROUTE (see aircraft.py)
@@ -273,6 +273,12 @@ FLIGHT_GAP = timedelta(hours=12)
 # Closer than this, a timestamp outside every track joins the flight before it
 # even across New Year
 CONTINUOUS_GAP = timedelta(hours=2)
+
+# So many different times of point markers, over so long, say when a flight was
+# where, and the rewrite may not make them a single time (see
+# _point_times_lost). A few seconds before the start of a line are no flight.
+POINTS_THAT_TIME_A_FLIGHT = 10
+SPAN_THAT_TIMES_A_FLIGHT = timedelta(minutes=2)
 
 # So long a gap right after the start of a track that is at midnight on January
 # 1st already may be the time of day of a flight whose clock was not set at
@@ -1315,6 +1321,37 @@ def _write_atomic(filepath: Path, content: str) -> bool:
     return True
 
 
+def _point_times_lost(content: str) -> bool:
+    """Whether one pass of the rewrite would take the times of a flight away.
+
+    The times outside every path are held to the ones of the paths of their
+    flight (see ``_Flight.held``), as a marker or a view says little more
+    than the day. In a file whose Points time the line, as the export of a
+    flight tracker does, a line that has a time of its own next to them, its
+    start alone say, made all of theirs that one time, and the flight had no
+    duration any more. With a gx:Track the flight has its times from there.
+    By the time they are held to: of two flights of a day, which are one
+    here, the first may keep its times and the second lose them.
+    """
+    timestamps = _scan_timestamps(content)
+    flights = _flights(timestamps.stamps, timestamps.groups)
+    tracked = {
+        id(flights[stamp.time])
+        for stamp in timestamps.stamps
+        if stamp.role is _Role.TRACK
+    }
+    held: dict[tuple[int, datetime], set[datetime]] = {}
+    for stamp in timestamps.stamps:
+        flight = flights[stamp.time]
+        if stamp.role is _Role.LOOSE and id(flight) not in tracked:
+            held.setdefault((id(flight), flight.held(stamp)), set()).add(stamp.time)
+    return any(
+        len(times) >= POINTS_THAT_TIME_A_FLIGHT
+        and max(times) - min(times) >= SPAN_THAT_TIMES_A_FLIGHT
+        for times in held.values()
+    )
+
+
 KMZ_REFUSAL = (
     "the obfuscator cannot check or rewrite the dates inside a zip archive; "
     "unzip it and keep the .kml file instead"
@@ -1370,6 +1407,18 @@ def obfuscate_kml_file(filepath: Path) -> bool:
             filepath,
             len(left),
             "".join(f"\n    {violation}" for violation in left),
+        )
+        return False
+
+    # Two passes: flights of several days are on one day after the first
+    if _point_times_lost(content) or _point_times_lost(_shifted_timestamps(content)):
+        logger.error(
+            "Not rewriting %s: its points time the flight, but a line in it has "
+            "a time of its own that does not cover them, and the rewrite would "
+            "leave the flight without its times. Take the <TimeStamp> or "
+            "<TimeSpan> of the line out, or put each flight into a file of its "
+            "own, then run it again",
+            filepath,
         )
         return False
 

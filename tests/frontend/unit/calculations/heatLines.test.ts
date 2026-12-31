@@ -112,6 +112,42 @@ describe("heatLineFeatures", () => {
     );
   });
 
+  it("counts the time around a flight alike wherever it is", () => {
+    // A wait on a spot, and a flight past it a row of cells further north,
+    // which has the time of the wait around it
+    const heatOf = (lng: number): number => {
+      const north = 50 + 40 * DEG_PER_M;
+      const wait = createSegment({
+        path_id: 1,
+        coords: [
+          [50, lng],
+          [50, lng + 1e-5],
+        ],
+        time: 0,
+      });
+      const past = Array.from({ length: 11 }, (_, i) =>
+        createSegment({
+          path_id: 2,
+          coords: [
+            [north, lng + (i - 5) * 1e-4],
+            [north, lng + (i - 4) * 1e-4],
+          ],
+          time: i,
+        }),
+      );
+      const lines = heatLineFeatures(
+        [wait, { ...wait, time: 60 }, ...past],
+        all,
+      );
+      return heatAt(lines, north, lng);
+    };
+
+    const atGreenwich = heatOf(0);
+    for (const lng of [-150, 120, 170]) {
+      expect(heatOf(lng) / atGreenwich).toBeGreaterThan(0.7);
+    }
+  });
+
   it("takes the time from the groundspeed when the log has none", () => {
     const fast = flight(1, { lng: 8, stepS: 5, timed: false });
     const slow = flight(2, { lng: 9, stepS: 50, timed: false });

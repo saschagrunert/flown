@@ -31,9 +31,12 @@ from flown.exceptions import AirportDatabaseError
 from flown.geometry import planar_km
 from flown.landings import (
     FIELD_RADIUS_KM,
+    ON_RUNWAY_METRES,
     Field,
     FieldIndex,
     FlightLandings,
+    _Fix,
+    _on_runway_metres,
     detect_path_landings,
     field_index,
     name_airports,
@@ -182,6 +185,29 @@ class TestTheRules:
         assert found.touchdowns == [("EXMP", "27"), ("EXMP", "27")]
         # A touch-and-go is no arrival; the full stop after it is
         assert (found.departure, found.arrival) == ("EXMP", "EXMP")
+
+    def test_beside_a_runway_is_not_on_it(self):
+        """The centreline goes on for ever, and so does the ground beside it."""
+        ends = _strip(50.0, 8.0, 90, 1000, placed=True)
+        north = 1 / 111_320
+
+        def off_by(metres):
+            return _on_runway_metres(_Fix(50.0 + metres * north, 8.0, 500, 0), ends)
+
+        assert off_by(30) == pytest.approx(30, abs=1)
+        assert off_by(ON_RUNWAY_METRES + 20) is None
+
+    def test_a_touch_and_go_in_a_sparse_log_is_no_glitch(self):
+        """A fix every half a minute: the one on the runway is hundreds of
+        feet below those around it, and was smoothed up to the line between
+        them (regression: a go-around)."""
+        flight = Flight(fix_seconds=30.0).leg(60, 10).leg(120, 70, 500)
+        flight.leg(60, 90, 0, 0).leg(150, 90, 0, 90).leg(60, 80, 0, 180)
+        flight.leg(120, 70, -500).leg(120, 70, 500).leg(300, 90, 0, 90)
+
+        found = _detect(flight)
+
+        assert (found.touch_and_goes, found.go_arounds) == (1, 0)
 
     def test_the_departure_is_the_field_of_the_first_takeoff_alone(self):
         """A takeoff 14 km east of the field, where the database has none,
@@ -709,6 +735,22 @@ class TestTheRules:
         )
 
         assert found.touchdowns == [touchdown]
+
+    def test_a_runway_it_is_on_comes_before_one_the_list_does_not_place(self):
+        """Both line up with the track where the nearest field's does not: the
+        one 30 m beside the touchdown is nearer than the one 1 km away."""
+        field = FIELD._replace(runways=(RunwayEnd("18", 180.0), RunwayEnd("36", 0.0)))
+        flight = Flight(lon=8.0113 + 0.0453, alt_ft=LOGGED_GROUND_FT + 750)
+        flight.leg(90, 70, -500).stop()
+        lat, lon = 50.0 + 30 / 111_320, 8.03
+        on_it = FIELD._replace(
+            ident="ON", lat=50.012, runways=_strip(lat, 8.0113, 90, 1000, placed=True)
+        )
+        near = FIELD._replace(ident="NEAR", lon=lon)
+
+        found = _detect(flight, FieldIndex([field, near, on_it]))
+
+        assert found.touchdowns == [("ON", "27")]
 
     @staticmethod
     def _pass_reading(heights, fix_seconds):

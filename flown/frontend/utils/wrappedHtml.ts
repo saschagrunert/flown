@@ -7,7 +7,11 @@ import type { FilteredStatistics, FunFact, YearStats } from "../types";
 import { FEET_TO_METERS, NAUTICAL_MILES_TO_KM } from "./constants";
 import { formatNumber } from "./formatters";
 import { escapeHtml } from "./escape";
-import { pluralFlights, type AirportCount } from "./htmlGenerators";
+import {
+  aircraftTime,
+  pluralFlights,
+  type AirportCount,
+} from "./htmlGenerators";
 import { markFlightTimeUnits, splitAirportName } from "./statsFormat";
 import { ArrowUpFromLine, Clock, Earth, Milestone } from "lucide";
 import {
@@ -223,7 +227,7 @@ export function generateAircraftFleetHtml(yearStats: YearStats): string {
       maxFlights,
       minFlights,
     );
-    const flightTimeStr = aircraft.flight_time_str || "---";
+    const flightTimeStr = aircraftTime(aircraft) || "---";
 
     html +=
       '<div class="fleet-aircraft ' +

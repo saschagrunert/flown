@@ -33,7 +33,11 @@ import {
   EARTH_CIRCUMFERENCE_M,
   type Coordinate,
 } from "../utils/geometry";
-import { formatFlightTime, splitAirportName } from "../utils/statsFormat";
+import {
+  formatFlightTime,
+  splitAirportName,
+  wholeHours,
+} from "../utils/statsFormat";
 
 /** Height of Mount Everest in feet, as the dialog's fact of the climb has it */
 const EVEREST_FT = 29029;
@@ -207,6 +211,11 @@ export function placeOf(airport: Airport): string {
  */
 const whole = (name: string): string => name.replaceAll(" ", "\u00a0");
 
+/** The unit of `nm` nautical miles as a slide writes them, in whole ones */
+export function nauticalMiles(nm: number): string {
+  return Math.round(nm) === 1 ? "nautical mile" : "nautical miles";
+}
+
 /** The code of an airport, or its name where it has none */
 export function codeOf(airport: Airport): string {
   return airport.code ?? placeOf(airport);
@@ -216,8 +225,8 @@ export function codeOf(airport: Airport): string {
  * The flights of `segments`, a fix per segment and one for the end of the
  * last. A flight keeps the ground under it only where every fix has it, as
  * the profile of a flight does (see groundProfileFt). A segment knows the
- * ground under its end, so a fix has the one of the segment before, and
- * the first, which no segment ends at, its own.
+ * altitude and the ground of its end, so a fix has those of the segment
+ * before, and the first, which no segment ends at, its own.
  */
 export function storyFlights(
   paths: readonly PathInfo[],
@@ -266,11 +275,12 @@ export function storyFlights(
   }
   const lastFlight = previous && flights.get(previous.path_id);
   if (previous && lastFlight) push(lastFlight, previous.coords[1], previous);
-  for (const { ground } of flights.values()) {
+  for (const { alt, ground } of flights.values()) {
     // Collected a fix early (see above): the last has its own twice
-    if (ground?.length) {
-      ground.pop();
-      ground.unshift(ground[0] ?? 0);
+    for (const values of [alt, ground]) {
+      if (!values?.length) continue;
+      values.pop();
+      values.unshift(values[0] ?? 0);
     }
   }
   return [...flights.values()].filter((flight) => flight.lat.length > 1);
@@ -386,7 +396,7 @@ export function buildStory(input: StoryInput): Story {
   const hours =
     (stats.timed_paths ?? stats.num_paths) < stats.num_paths
       ? 0
-      : Math.floor(seconds / 3600);
+      : wholeHours(seconds);
   // What was flown and how fast it went, in one sentence where both are
   // known. Over the ground: the wind had its part in it.
   const speed = maxKnots
@@ -445,7 +455,7 @@ export function buildStory(input: StoryInput): Story {
       label: "Distance",
       figure: formatNumber(nm),
       // In the unit of the air and in the one everybody knows
-      unit: `nautical miles · ${formatNumber(km)} km`,
+      unit: `${nauticalMiles(nm)} · ${formatNumber(km)} km`,
       notes: [
         ...(reach ? [reach] : []),
         ...(stats.num_paths > 1 && stats.longest_flight_nm

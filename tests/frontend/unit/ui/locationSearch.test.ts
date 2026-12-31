@@ -26,6 +26,7 @@ import {
   siteData,
 } from "../../../../flown/frontend/state/siteData";
 import { announceStatus } from "../../../../flown/frontend/utils/toast";
+import * as device from "../../../../flown/frontend/utils/device";
 import * as motion from "../../../../flown/frontend/utils/motion";
 import type { Airport } from "../../../../flown/frontend/types";
 import type { Map as MockMap } from "../../../mocks/maplibre-gl";
@@ -989,6 +990,21 @@ describe("a pick", () => {
     key("Enter");
 
     expect(lastFit().options["maxZoom"]).toBe(15);
+  });
+
+  it("draws no ring round the map for the Enter of a touch keyboard", () => {
+    const focus = vi.spyOn(map.getCanvas(), "focus");
+    const pick = (): FocusOptions | undefined => {
+      toggleSearch(asMapApp(app));
+      type("EDDS");
+      key("Enter");
+      return focus.mock.lastCall![0];
+    };
+
+    expect(pick()).toEqual({ preventScroll: true });
+    const touch = vi.spyOn(device, "isTouchDevice").mockReturnValue(true);
+    expect(pick()).toEqual({ preventScroll: true, focusVisible: false });
+    touch.mockRestore();
   });
 
   it("jumps rather than flies under reduced motion", () => {

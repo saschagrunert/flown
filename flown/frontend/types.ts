@@ -60,6 +60,7 @@ type Touchdown = [airport: string, runway: string | null];
 export interface PathSegment {
   path_id: number;
   coords: [Coordinate, Coordinate];
+  /** Feet, at the segment's end */
   altitude_ft: number;
   /**
    * Knots; 0 where the build knew none (a log without timing), which is
@@ -128,6 +129,8 @@ export interface AircraftAggregate {
   flights: number;
   flight_time_seconds?: number;
   flight_time_str?: string;
+  /** How many of its flights that time is of: those with times */
+  timed_flights?: number;
 }
 
 /**

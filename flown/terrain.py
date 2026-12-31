@@ -316,9 +316,10 @@ def _content_coordinates(contents: Iterable[bytes]) -> Iterable[Coordinate]:
     )
 
 
-# What the ground kept for a path follows from: the code that samples it, the
+# What the ground kept for a path follows from: the code that samples it, with
+# its constants and the edge of the tiles in geometry, the
 # zoom and the tiles. A change to any of them makes a key no entry has
-_GROUND_MODULES = ("terrain", "terrain_pixels", "png")
+_GROUND_MODULES = ("terrain", "terrain_pixels", "png", "constants", "geometry")
 _GROUND_FORMAT = 1
 
 

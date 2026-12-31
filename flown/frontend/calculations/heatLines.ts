@@ -123,9 +123,11 @@ function secondsAround(
   [lat, lng]: [number, number],
 ): number {
   const row = rowOf(lat);
-  const column = columnOf(row, lng);
   let most = 0;
   for (let dr = -1; dr <= 1; dr++) {
+    // The columns of each row are of a width of their own: far from Greenwich
+    // the same column of the next row is hundreds of metres away
+    const column = columnOf(row + dr, lng);
     for (let dc = -1; dc <= 1; dc++) {
       const seconds = cells.get(cellKey(row + dr, column + dc)) ?? 0;
       if (seconds > most) most = seconds;

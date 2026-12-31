@@ -73,27 +73,13 @@
          slow line, and the year after that. -->
     <script src="./map_config.js" defer fetchpriority="high"></script>
     <script src="./yearPreload.bundle.js" defer fetchpriority="high"></script>
-    <!-- What the app asks for as soon as it runs: the two index files, its
-         bundle and the chunk that imports, MapLibre and the year worker.
-         Requesting them here overlaps their download instead of starting
-         each once the one before has run; the loader's fetch for the same
-         URL is then served from the preload (crossorigin is what makes the
-         two requests match). MapLibre's worker is not among them: at 150 KB
-         it held up the start of the app on a slow line, which does not need
-         it until the map is made, and WebKit asks a second time for a file
-         whose preload is still arriving. -->
-    <link
-      rel="preload"
-      as="fetch"
-      crossorigin
-      href="$data_dir_name/metadata.json"
-    />
-    <link
-      rel="preload"
-      as="fetch"
-      crossorigin
-      href="$data_dir_name/airports.json"
-    />
+    <!-- What the app needs as soon as it runs: its bundle and the chunk that
+         imports, MapLibre and the year worker. Requesting them here overlaps
+         their download instead of starting each once the one before has run.
+         The data files are yearPreload's to ask for: WebKit asks a second
+         time for a file whose preload is still arriving. MapLibre's worker
+         is not among them either: at 150 KB it held up the start of the app
+         on a slow line, which does not need it until the map is made. -->
     <link rel="modulepreload" href="./mapApp.bundle.js" />
     <link rel="modulepreload" href="./shared.bundle.js" />
     <link rel="modulepreload" href="./vendor/maplibre-gl.mjs" />

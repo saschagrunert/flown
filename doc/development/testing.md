@@ -96,11 +96,12 @@ not tied to a viewport (`core`, `layers`, `local-flights`, `state`) on a phone
 viewport. The `webkit` project runs `core`, `layers`, `mobile`, `search` and
 `state` on an emulated iPhone (not `local-flights`, whose stub of the worker
 WebKit does not route), and `webkit-desktop` runs `3d-relief`, `error-free`,
-`orientation` and `replay`, which drive the desktop controls, in a desktop
-Safari viewport. The `visual` project compares screenshots of a fixture site in
-Chromium, and `visual-phone` those of the bottom bar and its sheet on the phone
-of the `mobile` project. Both only exist inside the Playwright image (or with
-`VISUAL_SNAPSHOTS=1`), so a plain run leaves them out (see
+`orientation`, `preload` and `replay`, which drive the desktop controls or look
+at what the page asks for, in a desktop Safari viewport. The `visual` project
+compares screenshots of a fixture site in Chromium, and `visual-phone` those of
+the bottom bar and its sheet on the phone of the `mobile` project. Both only
+exist inside the Playwright image (or with `VISUAL_SNAPSHOTS=1`), so a plain run
+leaves them out (see
 [Visual snapshots](../../CONTRIBUTING.md#visual-snapshots)).
 
 The specs scan the page with axe for WCAG A and AA violations

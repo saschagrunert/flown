@@ -512,6 +512,17 @@ class TestStripDates:
             ("Rundflug 9 Uhr EDDS", "Rundflug EDDS"),
             ("EDDS DOF/260816", "EDDS"),
             ("EDDS 260816", "EDDS"),
+            # The date header of an IGC file
+            ("EDDS HFDTE160826", "EDDS HFDTE"),
+            # Behind character references, percent codes and tags
+            ("Home strip 2026%2D08%2D16", "Home strip"),
+            ("Home strip 16&nbsp;Aug", "Home strip"),
+            ("Home strip 16&amp;nbsp;Aug", "Home strip"),
+            ("Hof 16<b>.</b>08<!-- -->.2026", "Hof"),
+            ("M&uuml;nchen 16.08.2026", "München"),
+            # A code of nothing a name shows
+            ("Hof%1B 2026-08-16", "Hof"),
+            ("Hof %E9 2026-08-16", "Hof"),
             ("EDDS 160826", "EDDS"),
             # A day and month without the last dot or with a hyphen
             ("EDDS 26.08", "EDDS"),
@@ -688,6 +699,10 @@ class TestStripDates:
             ("EDMO 16.08.2026", "EDMO"),
             ("OE-SAT 16.08.2026", "OE-SAT"),
             ("D-EFRI 16.08.2026", "D-EFRI"),
+            # No date behind them: as written
+            ("M&uuml;nchen Ost", "M&uuml;nchen Ost"),
+            ("<Home strip>", "<Home strip>"),
+            ("A & B Field 100%", "A & B Field 100%"),
             ("C172", "C172"),
             ("PA28", "PA28"),
             ("DA20", "DA20"),
@@ -3454,6 +3469,14 @@ class TestTimesAsPilotsWriteThem:
     def test_a_long_run_of_them_is_linear(self, unit):
         ratio = growth(strip_dates, lambda size: unit * (size // len(unit)), 1_000)
         assert ratio < LINEAR_GROWTH
+
+    @pytest.mark.parametrize(
+        ("start", "unit", "end"),
+        [("&", "amp;", "x"), ("%", "25", "x"), ("", "<a", ">" * 20_000)],
+    )
+    def test_a_name_encoded_over_and_over_is_given_up(self, start, unit, end):
+        """A pass for each time over took minutes, and then the stack."""
+        assert strip_dates("Home " + start + unit * 20_000 + end) is None
 
 
 class TestMonthsAndSeasonsOfTrips:

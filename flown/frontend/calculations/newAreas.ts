@@ -34,7 +34,8 @@ export function cellOf([lat, lng]: Readonly<Coordinate>): number {
 /**
  * The cells `segments` pass over. A segment is sampled every half a cell
  * along its length, so one whose fixes are far apart (a planned route, a
- * slow logger) leaves out none of the cells between them.
+ * slow logger) leaves out none of the cells between them but those it only
+ * cuts a corner of.
  */
 export function visitedCells(segments: readonly PathSegment[]): Set<number> {
   const cells = new Set<number>();

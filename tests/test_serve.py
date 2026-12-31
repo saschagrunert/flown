@@ -115,6 +115,28 @@ def test_prints_the_address_it_is_reached_at(monkeypatch):
     assert _serve_module().OPEN_URL == "http://127.0.0.1:9000/"
 
 
+@pytest.mark.parametrize("port", ["abc", "70000", "taken"])
+def test_a_port_it_cannot_use_is_one_line(site, tmp_path, port):
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, str(SERVE)],
+        env={
+            **os.environ,
+            "DATA_DIR": str(tmp_path),
+            "BIND_HOST": "127.0.0.1",
+            "PORT": site.rpartition(":")[2] if port == "taken" else port,
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    said = (result.stdout + result.stderr).splitlines()
+    assert len(said) == 1
+    assert said[0].startswith("Error: ")
+
+
 def test_refuses_to_start_without_the_directory(tmp_path):
     result = subprocess.run(  # noqa: S603
         [sys.executable, str(SERVE)],

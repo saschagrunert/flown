@@ -178,6 +178,37 @@ const HEADING_DAMPING_S = 0.4;
 const HEADING_MOVE_M = 15;
 
 /**
+ * How far along the segment at `index` the replay is, 0 to 1. A segment's
+ * time is when it starts, so until the next segment's time the airplane is
+ * on this one, moving from its first point to its second. The last one of a
+ * flight takes the time the curve gives it (see replayCurve), and the
+ * airplane waits at its end for the next. The curve's time of each segment
+ * is that (ReplayCurve.spent).
+ */
+function fractionAlong(state: ReplayState, index: number): number {
+  const start = state.segments[index]?.time ?? 0;
+  const next = state.segments[index + 1];
+  const duration =
+    state.smoothed?.spent[index] ??
+    (next ? (next.time ?? 0) : state.maxTime) - start;
+  return duration > 0
+    ? Math.min(Math.max((state.currentTime - start) / duration, 0), 1)
+    : 1;
+}
+
+/**
+ * The whole feet the airplane is at on the segment at `index`, whose own
+ * are those of its end: a log with a fix a minute said them a minute early
+ */
+function altitudeAt(state: ReplayState, index: number): number {
+  const segment = state.segments[index]!;
+  const before = state.segments[index - 1];
+  const end = segment.altitude_ft;
+  const start = before?.path_id === segment.path_id ? before.altitude_ft : end;
+  return Math.round(start + (end - start) * fractionAlong(state, index));
+}
+
+/**
  * The way from `position` to the first fix of the flight further than
  * HEADING_MOVE_M from it, from the segment at `index` on; null without one
  */
@@ -392,8 +423,11 @@ export class ReplayRenderer {
   }
 
   /** What the readout shows: the segment, and its track as written */
-  private shownReadout: { segment: PathSegment | null; track: string } | null =
-    null;
+  private shownReadout: {
+    segment: PathSegment | null;
+    feet: number;
+    track: string;
+  } | null = null;
 
   /**
    * Create the readout strip inside the replay panel once. It reports the
@@ -443,14 +477,23 @@ export class ReplayRenderer {
   /**
    * Write the values of the current position. Only changed cells are
    * touched, so a paused replay does not keep dirtying the DOM, and nothing
-   * is formatted while the segment and the track as written stay.
+   * is formatted while the segment, its feet and the track as written stay.
    */
-  private updateReadout(segment: PathSegment | null, bearing: number): void {
+  private updateReadout(
+    segment: PathSegment | null,
+    bearing: number,
+    feet = 0,
+  ): void {
     const track = segment ? formatTrack(bearing) : READOUT_PLACEHOLDER;
     const shown = this.shownReadout;
-    if (shown?.segment === segment && shown.track === track) return;
-    this.shownReadout = { segment, track };
-    const feet = segment?.altitude_ft ?? 0;
+    if (
+      shown?.segment === segment &&
+      shown.track === track &&
+      shown.feet === feet
+    ) {
+      return;
+    }
+    this.shownReadout = { segment, feet, track };
     const knots = segment?.groundspeed_knots ?? 0;
     // Grouped digits, like the legends, the statistics panel and the segment
     // tooltip, rather than a fourth style
@@ -506,7 +549,10 @@ export class ReplayRenderer {
     const airplane = state.airplaneMarker;
     const position = airplane.position();
     const popupContent = generateSegmentPopupHtml({
-      segment: currentSegment,
+      segment: {
+        ...currentSegment,
+        altitude_ft: altitudeAt(state, Math.max(idx, 0)),
+      },
       position,
       altRange: state.colorAltRange,
       speedRange: state.colorSpeedRange,
@@ -691,7 +737,7 @@ export class ReplayRenderer {
 
     const { position, onCurve } = this.placeAirplane(state, currentIndex);
     const bearing = this.dampedBearing(state, position, onCurve, isManualSeek);
-    this.updateReadout(lastSegment, bearing);
+    this.updateReadout(lastSegment, bearing, altitudeAt(state, currentIndex));
     // Placed by the camera as it turns the icon, after it has moved (see
     // ReplayCamera.follow)
     this.followAirplane(state, marker, position, bearing, isManualSeek);
@@ -789,7 +835,7 @@ export class ReplayRenderer {
         // And what the readout shows there, which the slider is the
         // keyboard's only way through
         const there = segment
-          ? `, ${formatNumber(segment.altitude_ft)} ft, ${formatSpeed(segment.groundspeed_knots)}`
+          ? `, ${formatNumber(altitudeAt(state, at))} ft, ${formatSpeed(segment.groundspeed_knots)}`
           : "";
         return (legClock ?? currentLabel + " of " + maxLabel) + there;
       },
@@ -806,22 +852,8 @@ export class ReplayRenderer {
     index: number,
   ): { position: [number, number]; onCurve: ReplayPoint | null } {
     const segment = state.segments[index]!;
-    const next = state.segments[index + 1];
-    const currentTime = state.currentTime;
-    // A segment's time is when it starts, so until the next segment's time
-    // the airplane is on this one, moving from its first point to its
-    // second. The last one of a flight takes the time the curve gives it
-    // (see replayCurve), and the airplane waits at its end for the next.
-    // The curve's time of each segment is that (ReplayCurve.spent).
     const [[lat1, lon1], [lat2, lon2]] = segment.coords;
-    let fraction = 1;
-    const start = segment.time ?? 0;
-    const duration =
-      state.smoothed?.spent[index] ??
-      (next ? (next.time ?? 0) : state.maxTime) - start;
-    if (duration > 0) {
-      fraction = Math.min(Math.max((currentTime - start) / duration, 0), 1);
-    }
+    const fraction = fractionAlong(state, index);
     // On the flight's curve, where the lines and the trail run, as far
     // along it as the time says (see replayPoint); in the 3D view at its
     // height there. Known before the camera moves, which follows the
@@ -840,7 +872,7 @@ export class ReplayRenderer {
     // Nothing is drawn at time 0 (see drawNewSegments)
     this.setTrailTip(
       state,
-      onCurve && currentTime > 0 && state.layerActive
+      onCurve && state.currentTime > 0 && state.layerActive
         ? {
             index,
             point: onCurve.point,

@@ -51,7 +51,7 @@ export function sectionSummary(
   section: CrossSection,
   selected: number,
 ): string {
-  const where = `within ${widthLabel(section.halfWidthM).slice(1)} of a ${formatKm(section.lengthM)} line (${lineLabel(section)})`;
+  const where = `within ${widthLabel(section.halfWidthM).slice(1)} of a line of ${formatKm(section.lengthM)} (${lineLabel(section)})`;
   if (section.totalSeconds <= 0) {
     return `Cross-section: no ${selected ? "selected " : ""}flight passes ${where}`;
   }

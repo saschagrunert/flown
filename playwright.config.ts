@@ -205,8 +205,9 @@ export default defineConfig<object, SiteOptions>({
       // Turning, tilting, the globe, the relief, the replay and the
       // interactions that must not log an error in Safari's engine. Their
       // specs drive the desktop controls, which is why they run in a desktop
-      // viewport rather than in the webkit project above.
-      testMatch: /(3d-relief|error-free|orientation|replay)\.spec\.ts$/,
+      // viewport rather than in the webkit project above. And what the page
+      // asks for early, which Safari may ask for twice.
+      testMatch: /(3d-relief|error-free|orientation|preload|replay)\.spec\.ts$/,
       // Like the phone projects: a retry would not turn the run green
       // (failOnFlakyTests), and an attempt in Safari's engine drawing WebGL
       // in software is slow

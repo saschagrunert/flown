@@ -98,12 +98,14 @@ as often.
 """
 
 import functools
+import html
 import re
 from bisect import bisect_left, bisect_right
 from datetime import UTC, datetime, time, timedelta
 from fractions import Fraction
 from itertools import pairwise
 from typing import TYPE_CHECKING
+from urllib.parse import unquote
 
 from .date_words import (
     GERMAN_MONTHS,
@@ -845,8 +847,9 @@ _NO_COLOR_BEFORE = (
 _DAY_COUNTER = r"[/_-]0?\d(?!\d)"
 _DAY_COUNTER_PATTERN = re.compile(_DAY_COUNTER)
 _SIX_DIGITS = re.compile(r"\d{6}")
+# The date header of an IGC file, "HFDTE160826", is the one word it follows.
 _SIX_DIGIT_DATE = re.compile(
-    rf"(?<![^\W_]|\.)(?<!\d[/-]){_NO_COLOR_BEFORE}"
+    rf"(?:(?<![^\W_]|\.)|(?<=HFDTE))(?<!\d[/-]){_NO_COLOR_BEFORE}"
     rf"(?:(?P<with_time>{_YYMMDD})(?=(?:[01]\d|2[0-3])[0-5]\d(?!\d))|"
     rf"(?:{_YYMMDD}|{_DAY_2}{_MONTH_2}\d{{2}}|{_MONTH_2}{_DAY_2}[0-3]\d)"
     rf"(?:(?=[-_]{_CLOCK})|(?![^\W_]|(?!{_DAY_COUNTER})[/_-]\d|\.\d)))"
@@ -2773,7 +2776,11 @@ def strip_dates(text: str | None) -> str | None:
     hyphen comes out as one where the name changes. What is left holds
     nothing of this either: the result is stripped again until it stays
     the same ("Sat Sat 16 Aug" loses both), and a name that still changes
-    after ``MOST_PASSES`` of them is None.
+    after ``MOST_PASSES`` of them is None. A date that only shows once the
+    character references, the percent codes and the tags of the name are
+    read ("16&nbsp;Aug", "2026%2D08%2D16", "16<b>.</b>08.") goes too, and
+    the name is then as it reads (``_as_read``). One encoded more than
+    ``MOST_PASSES`` times over is None.
 
     Runway designators (RWY 08/26, 07L/25R), frequencies (118.500),
     altitudes and squawks (7000, FL100) are no dates and stay, and so are
@@ -2797,6 +2804,20 @@ def _stripped_once(text: str | None) -> str | None:
     """One pass of ``strip_dates``."""
     if not text:
         return None
+    if _ENCODED.search(text):
+        read = _as_read(text)
+        if read is None:
+            return None
+        if read != text:
+            without, dated = _without_dates(read)
+            if dated:
+                return without
+    return _without_dates(text)[0]
+
+
+def _without_dates(text: str) -> tuple[str | None, bool]:
+    """``text`` without its dates, None without a letter left, and whether
+    it had any."""
     plain, _ = _plain(text)
     dates = _with_weekday_around(
         plain, _with_time_after(plain, _date_spans(plain))
@@ -2819,10 +2840,33 @@ def _stripped_once(text: str | None) -> str | None:
     ]
     # The common case, and the one that keeps a name exactly as it was
     if not dates and not found:
-        return text if any(c.isalpha() for c in text) else None
+        return text if any(c.isalpha() for c in text) else None, False
     stripped = _blank(rest, found)
     stripped = _tidy(stripped)
-    return stripped if any(c.isalpha() for c in stripped) else None
+    return stripped if any(c.isalpha() for c in stripped) else None, True
+
+
+# What may be a character reference, a percent code or a tag
+_ENCODED = re.compile(r"[&%<]")
+_TAG = re.compile(r"<!--(?:(?!<!--).)*?-->|</?[A-Za-z][^<>]*>", re.DOTALL)
+
+
+# What a code can stand for that no name shows: control characters, and what
+# bytes that are no UTF-8 are read as
+_UNSHOWN = re.compile(r"[\x00-\x1f\x7f-\x9f\ufffd]")
+
+
+def _as_read(text: str) -> str | None:
+    """A name as a balloon or a browser shows it, whatever it is encoded in.
+
+    None for one encoded more than ``MOST_PASSES`` times over.
+    """
+    for _ in range(MOST_PASSES):
+        read = _UNSHOWN.sub(" ", _TAG.sub("", unquote(html.unescape(text))))
+        if read == text:
+            return text
+        text = read
+    return None
 
 
 def _tidy(text: str) -> str:

@@ -15,6 +15,7 @@ from .date_tokens import strip_dates
 from .export_writers import free_text_airport_names
 from .path_content import is_exportable_path
 from .pipeline import (
+    TRIMMED_AWAY_REASON,
     ParsedFile,
     no_flight_reason,
     parse_files,
@@ -104,6 +105,7 @@ def _listed_paths(
 def _skip_reason(
     index: int,
     exportable: bool,
+    trimmed_away: bool,
     selection: ExportSelection,
     exported: set[int],
     metadata: PathMetadata,
@@ -111,6 +113,8 @@ def _skip_reason(
     """Why the path at ``index`` is not published, "" when it is."""
     if metadata.get("year") is None:
         return "no determinable year"
+    if trimmed_away:
+        return TRIMMED_AWAY_REASON
     if not exportable:
         return "stays on one spot"
     if index in exported:
@@ -178,8 +182,12 @@ def list_flights(kml_files: Sequence[str], trim_ends: float = 0) -> Listing:
     trimmed, trimmed_metadata, _ = trim_paths(paths, metadata, trim_ends)
     # A file the trim leaves without a flight fails the build as well
     failing.update(trimmed_away_files(paths, trimmed, metadata))
+    exportable = [is_exportable_path(path) for path in trimmed]
+    trimmed_away = [
+        not after and is_exportable_path(before)
+        for before, after in zip(paths, exportable, strict=True)
+    ]
     paths, metadata = trimmed, trimmed_metadata
-    exportable = [is_exportable_path(path) for path in paths]
     selection = select_exported_paths(paths, metadata, exportable)
     published = selection.exported()
     airports = published_airports(paths, metadata, published, trim_ends, landings)
@@ -196,7 +204,12 @@ def list_flights(kml_files: Sequence[str], trim_ends: float = 0) -> Listing:
                 points=len(path),
                 timed=any(point.ts is not None for point in path),
                 skipped=_skip_reason(
-                    index, exportable[index], selection, exported, meta
+                    index,
+                    exportable[index],
+                    trimmed_away[index],
+                    selection,
+                    exported,
+                    meta,
                 ),
                 fails_build=files[index] in failing,
             )

@@ -413,6 +413,8 @@ export class PathSelection {
     if (!wanted() || moved || app.mapHeld) return;
     if (features) {
       features.frameFlights(app, pathIds, true);
+      // An open airport popup moved with the map, or is off it
+      app.airportManager.panPopupAtRest(true);
       return;
     }
     // Without the bundle, a fit of its bounds as the map is flat

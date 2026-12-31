@@ -493,8 +493,9 @@ def render_preview(tracks: Sequence[array[float]]) -> bytes:
 
 
 # The modules whose code decides the bytes of an image: this one draws it,
-# png writes it, and geometry projects its tracks
-_DRAWING_MODULES = ("previews", "png", "geometry")
+# png writes it, geometry projects its tracks, and constants says how long the
+# steps it draws may be
+_DRAWING_MODULES = ("previews", "png", "geometry", "constants")
 
 
 class DrawnPath:

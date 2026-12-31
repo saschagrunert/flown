@@ -526,6 +526,18 @@ describe("wrapped feature", () => {
       expect(time?.text.html).toContain("27 hours");
     });
 
+    it("gives no flight time of only some of the flights", () => {
+      const timeOf = (timed_paths: number): boolean =>
+        generateFunFacts(yearStats, {
+          total_flight_time_seconds: 3600,
+          num_paths: 3,
+          timed_paths,
+        }).some((f) => f.category === "time");
+
+      expect(timeOf(3)).toBe(true);
+      expect(timeOf(1)).toBe(false);
+    });
+
     it("says one hour in the singular", () => {
       const facts = generateFunFacts(yearStats, {
         total_flight_time_seconds: 3600 + 59 * 60,

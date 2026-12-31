@@ -192,27 +192,31 @@ midnight it was. A time during a track keeps its place, so take out by hand one
 that a reader can tell, such as the midnight that a track crosses. Flights of
 several days land on one day, so this holds for a view or markers of a day
 without a track as well: a pair of markers two hours apart next to a flight of
-40 minutes ends up within it. A `<TimeSpan>` of a Folder or a Document keeps its
-length when a LineString inside has no time of its own, since it is all that
-says how long that flight took, unless it covers a whole day or more. The same
-goes for the `00:00:00` a logger writes at the start of a track until its clock
-is set, for the clock that ticks from there, for a midnight in the middle of a
-track where the logger lost its fix, and for the `23:59:59` or `00:00:00` at the
-end of a track that ends the day and not the flight: every time out of order
-that is before the start of its track or after its end moves to the time before
-it, or to the start, and so do those midnights, which the long gap next to them
-tells (see [Troubleshooting](usage.md#a-flight-is-missing)); the site leaves
-them out. In a file on January 1st already such a gap may be one of the
-recording, so the check only warns of one of more than two hours. A flight timed
-by a `Point` for every position (Flightradar24, GPSBabel) keeps such a midnight
-or end of the day, and with it its time of day: the check only warns of the gap
-next to it, before the rewrite and after it, and the points beyond it have to go
-by hand. A `<TimeSpan>` of a LineString that starts or ends at midnight may be
-one of a flight that did, so it keeps its length; the check and the rewrite warn
-of it, and only before the rewrite can you see it. A flight across midnight
-stays in one piece and in the year it started in. A file holding flights on
-several dates moves each of them to midnight on January 1st of its own year. A
-date in a name that the parser reads a year from (`EDDS to EDDP - 16 Aug 2026`,
+40 minutes ends up within it. Where ten points or more, over two minutes or
+more, time the flight, as in the export of a flight tracker, and a line next to
+them has a time of its own that does not cover them, their times would become
+one: such a file is not rewritten, and the error says what to change in it. A
+`<TimeSpan>` of a Folder or a Document keeps its length when a LineString inside
+has no time of its own, since it is all that says how long that flight took,
+unless it covers a whole day or more. The same goes for the `00:00:00` a logger
+writes at the start of a track until its clock is set, for the clock that ticks
+from there, for a midnight in the middle of a track where the logger lost its
+fix, and for the `23:59:59` or `00:00:00` at the end of a track that ends the
+day and not the flight: every time out of order that is before the start of its
+track or after its end moves to the time before it, or to the start, and so do
+those midnights, which the long gap next to them tells (see
+[Troubleshooting](usage.md#a-flight-is-missing)); the site leaves them out. In a
+file on January 1st already such a gap may be one of the recording, so the check
+only warns of one of more than two hours. A flight timed by a `Point` for every
+position (Flightradar24, GPSBabel) keeps such a midnight or end of the day, and
+with it its time of day: the check only warns of the gap next to it, before the
+rewrite and after it, and the points beyond it have to go by hand. A
+`<TimeSpan>` of a LineString that starts or ends at midnight may be one of a
+flight that did, so it keeps its length; the check and the rewrite warn of it,
+and only before the rewrite can you see it. A flight across midnight stays in
+one piece and in the year it started in. A file holding flights on several dates
+moves each of them to midnight on January 1st of its own year. A date in a name
+that the parser reads a year from (`EDDS to EDDP - 16 Aug 2026`,
 `EDDS 2026-08-16`, or without one of these forms the first date that writes its
 year out, `EDDS 16.08.2026`, which becomes `EDDS 01.01.2026`) moves to January
 1st of its year, and every other date, part of a date, time of day, weekday,

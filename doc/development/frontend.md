@@ -181,14 +181,14 @@ CDN in it.
 
 `yearPreload.bundle.js` (`yearPreload.ts`) is a build of its own as well, and
 the one classic script among them: the page runs it right after `map_config.js`,
-ahead of the modules, and it requests the file of the year the page opens on,
-which the app would only ask for once MapLibre and its own code have loaded. The
-request is left on the window (`earlyFiles`) for the loader to take: WebKit does
-not hand a `<link rel="preload">` that is still arriving to a later `fetch`, and
-downloaded the year twice on a slow line. It reads the year as the app will
-(`StateManager.loadState`), from a shared link's token, the link, or the saved
-state, and takes a few lines of `state/shareToken.ts` along for it. Every visit
-waits for it, so nothing else belongs in there.
+ahead of the modules, and it requests the two index files and the file of the
+year the page opens on, which the app would only ask for once MapLibre and its
+own code have loaded. The requests are left on the window (`earlyFiles`) for the
+loader to take: WebKit does not hand a `<link rel="preload">` that is still
+arriving to a later `fetch`, and downloaded them twice on a slow line. It reads
+the year as the app will (`StateManager.loadState`), from a shared link's token,
+the link, or the saved state, and takes a few lines of `state/shareToken.ts`
+along for it. Every visit waits for it, so nothing else belongs in there.
 
 ### Pyodide
 

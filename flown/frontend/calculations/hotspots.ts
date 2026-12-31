@@ -93,7 +93,11 @@ const ROW_DEGREES = rowDegrees(HOTSPOT_CELL_M);
 /** The row and the column of the cell a `[lat, lng]` point lies in */
 function cellOf([lat, lng]: Readonly<Coordinate>): [number, number] {
   const row = Math.floor(lat / ROW_DEGREES);
-  return [row, Math.floor(lng / columnWidth(row, ROW_DEGREES))];
+  return [row, columnAt(row, lng)];
+}
+
+function columnAt(row: number, lng: number): number {
+  return Math.floor(lng / columnWidth(row, ROW_DEGREES));
 }
 
 /**
@@ -139,12 +143,15 @@ export function findHotspots(
   });
   if (total <= 0) return [];
 
-  // The columns of the rows around a cell are a little narrower or wider
-  // than its own, which a seed's score does not need to know
   for (const cell of cells.values()) {
+    const middle = (cell.column + 0.5) * columnWidth(cell.row, ROW_DEGREES);
     for (let dr = -SEED_CELLS; dr <= SEED_CELLS; dr++) {
+      // The columns of each row are of a width of their own: far from
+      // Greenwich the same column of the next row is kilometres away
+      const row = cell.row + dr;
+      const column = columnAt(row, middle);
       for (let dc = -SEED_CELLS; dc <= SEED_CELLS; dc++) {
-        const near = cells.get(cellKey(cell.row + dr, cell.column + dc));
+        const near = cells.get(cellKey(row, column + dc));
         if (near) cell.around += near.seconds;
       }
     }

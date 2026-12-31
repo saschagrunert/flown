@@ -89,10 +89,15 @@ describe("the films of the story view", () => {
     );
     expect(buttons.every((button) => button.disabled)).toBe(true);
     expect(tiles[0]!.contains(renderer.canvas)).toBe(true);
-    expect(request).toHaveBeenCalledWith("screen");
+    expect(request).toHaveBeenCalledExactlyOnceWith("screen");
+    // A browser lets go of the lock of a hidden page
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(request).toHaveBeenCalledTimes(2);
     finish(null);
     await vi.waitFor(() => expect(buttons[1]!.disabled).toBe(false));
     expect(release).toHaveBeenCalledOnce();
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(request).toHaveBeenCalledTimes(2);
     expect(renderer.destroy).toHaveBeenCalledOnce();
   });
 

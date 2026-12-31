@@ -6,7 +6,7 @@
 import { NAUTICAL_MILES_TO_KM } from "../utils/constants";
 import { formatNumber } from "../utils/formatters";
 import { pluralFlights, pluralize } from "../utils/htmlGenerators";
-import { formatFlightTime } from "../utils/statsFormat";
+import { formatFlightTime, wholeHours } from "../utils/statsFormat";
 import { markup } from "../utils/markup";
 import { countCountries } from "./countries";
 import {
@@ -66,7 +66,8 @@ type FunFactStats = Pick<
   | "max_altitude_ft"
   | "most_common_cruise_altitude_ft"
   | "most_common_cruise_altitude_m"
->;
+> &
+  Partial<Pick<FilteredStatistics, "timed_paths" | "num_paths">>;
 
 /**
  * Well-known city pairs used to put the longest flight into perspective.
@@ -373,13 +374,17 @@ export function generateFunFacts(
     landingFacts(facts, filteredStats, period);
 
     // Time facts (lower priority - time is shown in stats cards above)
-    if (filteredStats.total_flight_time_seconds) {
+    // Not of some of the flights: the card says how many, a fact does not
+    if (
+      filteredStats.total_flight_time_seconds &&
+      (filteredStats.timed_paths ?? 0) >= (filteredStats.num_paths ?? 0)
+    ) {
       const seconds = filteredStats.total_flight_time_seconds;
       // Under an hour, whole hours would read "0 hours"; one
       // hour is not "1 hours"
       const duration =
-        seconds >= 3600
-          ? pluralize(Math.floor(seconds / 3600), "hour")
+        wholeHours(seconds) > 0
+          ? pluralize(wholeHours(seconds), "hour")
           : formatFlightTime(seconds);
       facts.push({
         icon: "clock",

@@ -80,7 +80,10 @@ function addFlightTimes(
   for (const path of paths) {
     const entry = byRegistration.get(path.aircraft_registration ?? "");
     const seconds = secondsByPath.get(path.id);
-    if (entry && seconds) entry.flight_time_seconds! += seconds;
+    if (entry && seconds) {
+      entry.flight_time_seconds! += seconds;
+      entry.timed_flights = (entry.timed_flights ?? 0) + 1;
+    }
   }
   for (const aircraft of aircraftList) {
     if (aircraft.flight_time_seconds && aircraft.flight_time_seconds > 0) {
