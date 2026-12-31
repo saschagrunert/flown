@@ -200,9 +200,9 @@ export class StateManager {
     for (const key of PERSISTED_KEYS) {
       app.store.subscribe(key, () => {
         this.changed.add(key);
-        // The first load sets keys of its own accord, as Wrapped's intro
-        // does, and a look at a panel is no choice of what is behind it. Nor
-        // is the line of a cross-section that closes for a replay.
+        // The first load sets keys of its own accord, and a look at a panel
+        // is no choice of what is behind it. Nor is the line of a
+        // cross-section that closes for a replay.
         if (
           (this.byVisitor ?? !app.isInitializing) &&
           !PANEL_KEYS.has(key) &&
@@ -277,13 +277,14 @@ export class StateManager {
     // keeping is the one the user had before, and so it is while the
     // replay's chase view flies the map along a flight. The `?.` is for
     // both living in lazily loaded bundles: before one has ever been opened
-    // there is no saved view either way. Wrapped keeps the user's globe and
-    // 3D switches with it, which its intro changes for a while, and so does
-    // the hotspot tour with the 3D view and the heatmap it turns on.
-    const wrapped = this.app.wrappedManager?.userMapView() ?? this.app.tourView;
-    const kept: Partial<ToggleFlags> = wrapped ?? {};
+    // there is no saved view either way. The hotspot tour keeps the user's
+    // globe, 3D and heatmap switches with its view, which it changes for a
+    // while.
+    const tour = this.app.tourView;
+    const kept: Partial<ToggleFlags> = tour ?? {};
     const view =
-      wrapped ??
+      this.app.wrappedManager?.userMapView() ??
+      tour ??
       this.app.replayManager?.userMapView() ??
       // Not what the replay of every flight made of it for a while, nor a
       // place on the way back to it

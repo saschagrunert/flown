@@ -19,7 +19,6 @@
 import "./mapApp";
 export { StatsManager } from "./ui/statsManager";
 export { WrappedManager } from "./ui/wrappedManager";
-export { prepareWrappedIntro } from "./ui/wrappedIntro";
 
 /**
  * The build this bundle belongs to, which the app compares with its own

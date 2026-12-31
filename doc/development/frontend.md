@@ -110,9 +110,8 @@ sheet) and the hotspot tour (`ui/hotspotTour.ts`, with its places found in
 Wrapped, the content of the statistics panel and the flight list of its Flights
 tab (the rail itself is part of the app, and says it is loading until the bundle
 is in; see `ui/statsPanel.ts`); the page imports each of the last two the first
-time one of its features is opened, and both as soon as Wrapped's button is
-pointed at or focused, for its intro (`ui/wrappedIntro.ts`), unless the system
-asks for reduced motion. `search.bundle.js` holds the search of airports and
+time one of its features is opened, and Wrapped's as soon as its button is
+pointed at or focused. `search.bundle.js` holds the search of airports and
 places (`ui/locationSearch.ts`, with the matching of the site's airports in
 `calculations/airportSearch.ts` and the client of Photon in
 `services/photon.ts`); the first visit carries only its button, its row in the
@@ -229,10 +228,7 @@ without the app would still get a chunk of its own, and the build fails if it
 ever writes another file (`assertExpectedOutputs` in `build.js`); such a module
 belongs where the app reaches it (`segmentBounds` in `utils/geometry.ts` is one,
 `countryDisplayName` in `utils/formatters.ts`, for Wrapped and the search,
-another), or in the feature bundle, which hands it to Wrapped's code through
-`FeatureModule`: the camera moves Wrapped's intro and the hotspot tour share
-(`ui/cameraScript.ts`) do that, as the intro waits for the feature bundle
-anyway.
+another).
 
 ### Vendored libraries
 

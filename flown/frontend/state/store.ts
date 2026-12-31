@@ -62,14 +62,6 @@ export interface StoreState extends ToggleFlags {
    */
   heatmapExposure: number;
   /**
-   * Whether the heat cloud is drawn with the 3D view off as well: for
-   * Wrapped's intro (ui/wrappedIntro.ts), which flies over it without
-   * lifting the flights, until it settles, is skipped or the dialog
-   * closes (WrappedManager.closeWrapped). Neither saved nor carried by a
-   * link.
-   */
-  forcedHeatCloud: boolean;
-  /**
    * The line of the cross-section as a link writes it, "lat,lng,lat,lng"
    * from its start to its end (see isSectionLine in state/urlState.ts),
    * "" while it shows none (see ui/crossSection.ts, its writer once the
@@ -168,7 +160,6 @@ export function createDefaultState(): StoreState {
     heatCloud: false,
     heatCloudScale: 0,
     heatmapExposure: 1,
-    forcedHeatCloud: false,
     crossSectionLine: "",
     selectionRibbons: false,
     aviationInView: true,

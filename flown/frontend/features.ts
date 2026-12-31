@@ -10,13 +10,11 @@
  * layer manager fetches as they are first wanted, the satellite imagery,
  * which its switch fetches, the profile of the selected flights, which the
  * app fetches as a few are first selected, the cross-section, which its
- * control fetches, the hotspot tour with the camera moves it shares
- * with Wrapped's intro, and the intro of a link to shared flights, which
- * the app fetches as such a link opens, and the camera that frames the
- * flights of share mode and a flight picked from a list as the map is
- * tilted.
- * Wrapped has a bundle of its own (wrapped.ts) and fetches this one only
- * for its intro's camera moves and heat cloud.
+ * control fetches, the hotspot tour, and the intro of a link to shared
+ * flights, which the app fetches as such a link opens, and the camera that
+ * frames the flights of share mode and a flight picked from a list as the
+ * map is tilted.
+ * Wrapped has a bundle of its own (wrapped.ts).
  *
  * The app is imported for the bundler's sake. esbuild puts every module in
  * a chunk by the set of entry points that reach it, so with five of them a
@@ -32,7 +30,7 @@ import "./mapApp";
 export { ReplayManager } from "./ui/replayManager";
 export { followTerrain } from "./ui/terrain";
 export { followSatellite } from "./ui/satellite";
-export { followHeatCloud, prepareHeatCloud } from "./ui/heatCloud";
+export { followHeatCloud } from "./ui/heatCloud";
 export { followSelectionRibbons } from "./ui/selectionRibbons";
 export { ribbonBox, ribbonFeatures, viewLeaves } from "./ui/pathRibbons";
 export { ribbonsNear } from "./ui/ribbonPick";
@@ -41,16 +39,9 @@ export {
   heldGroundedFlights,
   releaseGroundedFlights,
 } from "./calculations/groundProfile";
-export { ReplayAllPlayer } from "./ui/replayAllPlayer";
 export { toggleReplayAll } from "./ui/replayAll";
 export { followFlightProfile } from "./ui/flightProfile";
 export { toggleCrossSection } from "./ui/crossSection";
-export {
-  flyToStop,
-  followTakeover,
-  jumpToStop,
-  turnTo,
-} from "./ui/cameraScript";
 export { toggleHotspotTour } from "./ui/hotspotTour";
 export { playShareIntro } from "./ui/shareIntro";
 export { frameFlights } from "./ui/frameFlights";

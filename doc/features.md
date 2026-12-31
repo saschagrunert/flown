@@ -413,24 +413,12 @@ with a cross-section open, where the link opens on that view.
 
 ### Wrapped
 
-View the year-in-review summary; Escape closes it. Opened from its button for
-the first time in a session for that year, it starts with the map filling the
-dialog and the title of the year over the globe, and, in an intro of about ten
-seconds, a flight down towards your home base, two zoom levels closer than the
-overview, so the routes of the year show around it, over the heat cloud of the
-year (every flight the year and aircraft filters keep, at full strength,
-whatever the Heatmap switch, share mode or a colour layer say), while the
-flights of the summary play underneath at 300x, as in Replay all (at their
-height in the heat) but drawn larger; then the cloud fades into the heatmap,
-back on the map's own projection, and it settles on the overview as the cards
-come in one after another and the map draws back into its panel beside them
-(below 1024 px wide, where the cards are stacked, it fades from over them
-instead); Skip intro, or a press, wheel or key on the map, goes straight to the
-summary, and the flight does not play while the system asks for reduced motion.
-Opened again for the same year in the same tab, it goes straight to the summary.
-The map of the summary and of the poster shows every flight of the cards as
-well: share mode and a selection wait until it closes, and with every layer off
-it draws the heatmap. What you selected and switched is there again after it.
+View the year-in-review summary; Escape closes it. It opens on its cards, with
+the map beside them (below them where the window is narrower than 1024 px)
+fitted to the flights of the summary. The map of the summary and of the poster
+shows every flight of the cards: share mode and a selection wait until it
+closes, and with every layer off it draws the heatmap. What you selected and
+switched is there again after it.
 
 Beside the map the cards scroll in a column of their own, each as tall as its
 content, and **More below** at the foot of the first takes the column, and the

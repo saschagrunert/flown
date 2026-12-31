@@ -39,7 +39,6 @@ export function mountWrappedDom(): void {
     <div id="wrapped-modal" hidden>
       <button id="wrapped-poster" hidden>Save poster</button>
       <button id="wrapped-story" hidden>Story</button>
-      <button id="wrapped-skip-btn" hidden>Skip intro</button>
       <button class="close-btn">Close</button>
       <div id="wrapped-content">
         <div id="wrapped-title"></div>
@@ -58,13 +57,7 @@ export function mountWrappedDom(): void {
           <div id="wrapped-airports-grid"></div>
         </section>
         <div id="wrapped-cards-column"></div>
-        <div id="wrapped-map-container">
-          <div id="wrapped-intro-title">
-            <span id="wrapped-intro-heading"></span>
-            <span id="wrapped-intro-year"></span>
-            <span id="wrapped-intro-aircraft" hidden></span>
-          </div>
-        </div>
+        <div id="wrapped-map-container"></div>
       </div>
     </div>
     <div id="github-footer"></div>

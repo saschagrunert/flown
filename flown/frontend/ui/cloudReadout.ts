@@ -119,7 +119,6 @@ const READOUT_KEYS: readonly (keyof StoreState)[] = [
   "threeDVisible",
   "heatCloud",
   "heatmapVisible",
-  "forcedHeatCloud",
   "replayActive",
   "wrappedVisible",
   "currentData",
@@ -154,15 +153,14 @@ export function followCloudReadout(app: MapApp): void {
   const container = map.getContainer();
 
   /**
-   * Whether the cloud of the 3D view is drawn, and the map is the user's.
-   * Wrapped's intro draws it too (forcedHeatCloud), but there the map is
-   * only looked at, and so it is while the hotspot tour flies over it.
+   * Whether the cloud of the 3D view is drawn, and the map is the user's:
+   * in Wrapped it is only looked at, and so it is while the hotspot tour
+   * flies over it.
    */
   const active = (): boolean =>
     app.threeDVisible &&
     app.heatCloud &&
     app.heatmapVisible &&
-    !app.forcedHeatCloud &&
     !app.replayActive &&
     !app.wrappedVisible &&
     !app.tourView;

@@ -46,8 +46,7 @@
   --wrapped-year: calc(var(--text-display) * 3);
   --wrapped-stat: calc(var(--text-display) * 1.25);
   --wrapped-section: var(--text-base);
-  /* The width of the cards column side by side, which the map draws back
-     from at the end of the intro */
+  /* The width of the cards column side by side */
   --wrapped-cards-width: 500px;
   position: fixed;
   inset: 0;
@@ -105,10 +104,8 @@
   flex-shrink: 0;
 }
 /* The cards are the only thing that scrolls. Scrolling the row itself took
-   the map with it and left most of the dialog empty for cards two to four.
-   The map is laid over it while the intro plays (see below). */
+   the map with it and left most of the dialog empty for cards two to four. */
 #wrapped-content {
-  position: relative;
   display: flex;
   gap: var(--space-lg);
   flex: 1;
@@ -181,8 +178,7 @@
 /* The page's own chrome goes as the dialog comes in, before its fade: the
    heat legend and the stats rail, whose display lingers through a fade of
    their own (see styles.css), and the phone's bar and compass showed
-   through the first frames of the intro, and the GitHub button through
-   the backdrop */
+   through its first frames, and the GitHub button through the backdrop */
 body:has(#wrapped-modal:not([hidden]))
   :is(
     .color-legend,
@@ -192,113 +188,6 @@ body:has(#wrapped-modal:not([hidden]))
     #github-footer
   ) {
   visibility: hidden;
-}
-
-/* Wrapped's intro (ui/wrappedIntro.ts). While it plays the map has the
-   dialog to itself, over the cards, which wait; it shows at once, under a
-   light shade and the title of the first card, which read as the start of
-   the intro while the tiles of the globe come in, and both lift once the
-   camera has flown in for two seconds: lifted as it set off, the title was
-   gone within a second of the globe showing. As it settles (is-settling,
-   INTRO_SETTLE_MS) the cards come in one after another, slower than
-   without the intro, and the map draws back into its panel beside
-   them, still the size of the dialog, cut to the panel's part of it; the
-   camera settles on the overview as that part shows it, and the map is
-   measured again once it is there. Stacked it fades from over the cards
-   instead, and goes to its panel below them after. */
-#wrapped-modal.is-intro .wrapped-square-card,
-#wrapped-modal.is-intro .wrapped-square-card * {
-  animation-play-state: paused;
-}
-#wrapped-modal:is(.is-intro, .is-settling) #wrapped-map-container {
-  position: absolute;
-  inset: 0 var(--wrapped-gutter)
-    calc(var(--wrapped-gutter) + var(--safe-bottom));
-  z-index: 1;
-  min-width: 0;
-  clip-path: inset(0 round var(--radius-card));
-}
-/* For the whole opening an intro played in, not only while it plays: the
-   delay going back to 0.9 s as a Skip took is-intro off within the first
-   1.7 s started the map's fade-in over again */
-#wrapped-modal.has-intro #wrapped-map-container {
-  animation-delay: 0s;
-}
-#wrapped-modal.is-settling #wrapped-map-container {
-  clip-path: inset(
-    0 0 0 calc(var(--wrapped-cards-width) + var(--space-lg)) round
-      var(--radius-card)
-  );
-  transition: clip-path 2s cubic-bezier(0.45, 0, 0.2, 1);
-}
-/* All in by 2.5 s, before the settle ends and hands them back their own
-   delays and length */
-#wrapped-modal.is-settling .wrapped-square-card {
-  animation-duration: 0.9s;
-}
-#wrapped-modal.is-settling .wrapped-square-card:nth-child(1) {
-  animation-delay: 0.4s;
-}
-#wrapped-modal.is-settling .wrapped-square-card:nth-child(2) {
-  animation-delay: 0.8s;
-}
-#wrapped-modal.is-settling .wrapped-square-card:nth-child(3) {
-  animation-delay: 1.2s;
-}
-#wrapped-modal.is-settling .wrapped-square-card:nth-child(4) {
-  animation-delay: 1.6s;
-}
-/* The shade: the middle of the globe clear enough to show from the first
-   frame, the edges darker under the title */
-#wrapped-modal.is-intro #wrapped-map-container::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background: radial-gradient(
-    ellipse at 50% 50%,
-    rgba(10, 10, 20, 0.3) 0%,
-    rgba(10, 10, 20, 0.75) 80%
-  );
-  opacity: 0;
-  transition: opacity 2s ease-in 1.5s;
-}
-#wrapped-modal.is-intro #wrapped-map-container.is-dark::before {
-  opacity: 1;
-  transition: none;
-}
-/* While the tiles come in the panel is the face of the cards, still,
-   under the title: the sweep over it read as a load */
-#wrapped-modal.is-intro #wrapped-map-container.is-awaiting-map::after {
-  animation: none;
-}
-#wrapped-intro-title {
-  display: none;
-}
-#wrapped-modal.is-intro #wrapped-intro-title {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--wrapped-gutter);
-  pointer-events: none;
-  transition:
-    opacity 1s ease-in 2s,
-    transform 1.4s ease-in 2s;
-}
-/* It rises out of the way of the heat coming up under it */
-#wrapped-modal.is-intro
-  #wrapped-map-container:not(.is-dark)
-  #wrapped-intro-title {
-  opacity: 0;
-  transform: translateY(-15%);
-}
-#wrapped-intro-heading {
-  font-weight: 700;
 }
 
 /* Cards column - left side */
@@ -421,10 +310,9 @@ body:has(#wrapped-modal:not([hidden]))
 /* The card's own accent, the one its figures are drawn in. The title used
    to carry a third gradient family (pink, red, gold) of its own. It and the
    year no longer shimmer: an endless move of the gradient behind clipped,
-   glowing text was painted again in every frame, under the intro's flight
-   too. They keep the half of the gradient it started on. */
-.wrapped-square-card h1,
-#wrapped-intro-heading {
+   glowing text was painted again in every frame. They keep the half of the
+   gradient it started on. */
+.wrapped-square-card h1 {
   font-size: var(--wrapped-title);
   margin: 0 0 var(--space-sm) 0;
   text-align: center;
@@ -442,8 +330,7 @@ body:has(#wrapped-modal:not([hidden]))
 .wrapped-square-card h2 {
   margin: 0;
 }
-.wrapped-square-card .year,
-#wrapped-intro-year {
+.wrapped-square-card .year {
   font-size: var(--wrapped-year);
   font-weight: 900;
   text-align: center;
@@ -463,8 +350,7 @@ body:has(#wrapped-modal:not([hidden]))
 }
 /* The aircraft filter, under the year: a registration beside it broke at
    its hyphen */
-#wrapped-aircraft,
-#wrapped-intro-aircraft {
+#wrapped-aircraft {
   max-width: 100%;
   margin: 0 0 var(--space-md);
   overflow: hidden;
@@ -547,8 +433,7 @@ body:has(#wrapped-modal:not([hidden]))
   opacity: 0.5;
   cursor: progress;
 }
-:is(#wrapped-poster, #wrapped-story)[hidden],
-#wrapped-modal.is-intro :is(#wrapped-poster, #wrapped-story) {
+:is(#wrapped-poster, #wrapped-story)[hidden] {
   display: none;
 }
 
@@ -772,8 +657,7 @@ body:has(#wrapped-modal:not([hidden]))
   font-size: var(--text-sm);
   color: var(--color-text-muted);
 }
-#wrapped-header .close-btn,
-#wrapped-skip-btn:not([hidden]) {
+#wrapped-header .close-btn {
   background: transparent;
   border: none;
   color: rgba(var(--color-text-rgb), 0.6);
@@ -791,13 +675,11 @@ body:has(#wrapped-modal:not([hidden]))
   gap: var(--space-sm);
   letter-spacing: 0.04em;
 }
-#wrapped-header .close-btn:hover,
-#wrapped-skip-btn:hover {
+#wrapped-header .close-btn:hover {
   background-color: rgba(var(--color-text-rgb), 0.08);
   color: rgba(var(--color-text-rgb), 0.9);
 }
-#wrapped-header .close-btn:focus-visible,
-#wrapped-skip-btn:focus-visible {
+#wrapped-header .close-btn:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;
   color: var(--color-text);
@@ -1214,25 +1096,6 @@ body:has(#wrapped-modal:not([hidden]))
     width: 100%;
     height: 100%;
   }
-  #wrapped-modal.is-intro #wrapped-cards-column {
-    display: none;
-  }
-  /* Between the gutters: the width of its panel ran past the right one */
-  #wrapped-modal:is(.is-intro, .is-settling) #wrapped-map-container {
-    width: auto;
-    height: auto;
-    padding-bottom: 0;
-  }
-  /* Faded from over the cards as they come in, rather than taken away
-     before them, which left a frame of the empty dialog between the two;
-     all but gone as the first comes in, as the cards showing through it
-     looked muddy, and not in the way of a tap on them */
-  #wrapped-modal.is-settling #wrapped-map-container {
-    clip-path: inset(0 round var(--radius-card));
-    transition: none;
-    animation: wrapped-intro-leave 0.45s linear both;
-    pointer-events: none;
-  }
 }
 
 /* ==========================================================================
@@ -1249,8 +1112,7 @@ body:has(#wrapped-modal:not([hidden]))
     padding: calc(var(--space-sm) + var(--safe-top)) var(--wrapped-gutter)
       var(--space-sm);
   }
-  #wrapped-header .close-btn,
-  #wrapped-skip-btn {
+  #wrapped-header .close-btn {
     font-size: var(--text-md);
     padding: var(--space-xs) var(--space-sm);
   }
@@ -1340,14 +1202,6 @@ body:has(#wrapped-modal:not([hidden]))
    which every visit loads. `spin`, the loading indicator's, is the one that
    stays there.
    ========================================================================== */
-@keyframes wrapped-intro-leave {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
 @keyframes fadeInUp {
   from {
     opacity: 0;

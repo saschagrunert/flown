@@ -5,9 +5,9 @@
  *
  * The suite runs with reduced motion, under which the tour cuts to each
  * place and waits for the user to step on: nothing on the page moves or
- * goes away by itself, so no step here races an animation (see the Skip of
- * wrapped-intro.spec.ts). The flights and the turns are left to the unit
- * tests: in software WebGL they take as long as the machine makes them.
+ * goes away by itself, so no step here races an animation. The flights and
+ * the turns are left to the unit tests: in software WebGL they take as long
+ * as the machine makes them.
  *
  * The 3D view with the heat cloud, tilted over a place, is the slowest
  * thing the page draws. With a browser per core in CI the panel came up

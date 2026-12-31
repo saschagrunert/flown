@@ -1,9 +1,8 @@
 /**
- * Work that can wait for the page to have a moment: what is got ready
- * ahead of a click (the fetch of Wrapped's code as its button is pointed
- * at, the cut of the heat cloud for its intro) and what a readout of the
- * heat cloud needs at a new zoom, none of it in the task of the event that
- * asked for it.
+ * Work that can wait for the page to have a moment: the fetch of code the
+ * page does not need yet, what a readout of the heat cloud needs at a new
+ * zoom and the fact Wrapped counts last, none of it in the task of the
+ * event that asked for it.
  */
 
 /**

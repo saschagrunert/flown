@@ -262,7 +262,7 @@ function actionHandlers(app: MapApp) {
         .finally(() => pending.delete("showWrapped"));
       void showLoading("showWrapped", load)
         .then((manager) => {
-          if (latest()) manager?.showWrapped(true);
+          if (latest()) manager?.showWrapped();
         })
         .catch(logError);
     },

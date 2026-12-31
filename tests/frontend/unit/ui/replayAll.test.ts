@@ -586,46 +586,7 @@ describe("the replay of all flights", () => {
       expect(cuts.detail).toBe(10);
     });
 
-    it("cuts the curves ahead for the zoom a camera on its way sets out for, and draws them as it comes near", () => {
-      // A camera setting off from far out for zoom 9
-      map().setZoom(1);
-      cuts.count = 0;
-      void player.start({ zoom: 9 });
-      // For where it is, and ahead for where it goes
-      expect(cuts.count).toBe(2);
-      const drawn = vi.spyOn(layer()!, "setPoints");
-
-      // Far out it draws the curves cut for far out
-      map().setZoom(5);
-      map().emit("zoom");
-      expect(drawn).not.toHaveBeenCalled();
-      // Near, those cut ahead, cut no more
-      map().setZoom(7.1);
-      map().emit("zoom");
-      map().setZoom(8);
-      map().emit("zoom");
-      expect(drawn).toHaveBeenCalledOnce();
-      expect(cuts.count).toBe(2);
-      // Where it comes to rest: the same
-      map().setZoom(9.4);
-      map().emit("zoomend", REPLAY_CAMERA_MOVE);
-      expect(drawn).toHaveBeenCalledOnce();
-      expect(cuts.count).toBe(2);
-      // From there on the map's zoom, as without it
-      map().setZoom(3);
-      map().emit("zoom");
-      expect(drawn).toHaveBeenCalledOnce();
-      map().emit("zoomend");
-      expect(drawn).toHaveBeenCalledTimes(2);
-    });
-
-    it("cuts the curves once for a run that sets out near its zoom, and for the map's alone without one", () => {
-      map().setZoom(8);
-      cuts.count = 0;
-      void player.start({ zoom: 9 });
-      expect(cuts.count).toBe(1);
-      player.stop();
-
+    it("cuts the curves for the map's zoom as a run starts, and again only as the map comes to rest", () => {
       map().setZoom(1);
       cuts.count = 0;
       void player.start();
@@ -639,34 +600,27 @@ describe("the replay of all flights", () => {
       expect(drawn).toHaveBeenCalledOnce();
     });
 
-    it("cuts the curves for a zoom it is aimed at once it has started, now or near it", () => {
+    it("cuts the curves for a zoom it is aimed at once it has started, until the map comes to rest", () => {
+      // Nothing to aim before a run
+      cuts.count = 0;
+      player.aim(11);
+      expect(cuts.count).toBe(0);
+
       map().setZoom(1);
       void player.start();
       const drawn = vi.spyOn(layer()!, "setPoints");
       cuts.count = 0;
 
-      // Cut ahead of the camera, drawn from two levels short of it
-      player.aim(11);
+      // For where the camera goes, drawn at once
+      player.aim(12);
       expect(cuts.count).toBe(1);
-      expect(cuts.detail).toBe(11);
-      expect(drawn).not.toHaveBeenCalled();
-      map().setZoom(9.2);
-      map().emit("zoom");
+      expect(cuts.detail).toBe(12);
       expect(drawn).toHaveBeenCalledOnce();
-      expect(cuts.count).toBe(1);
-
-      // Or at once
-      player.stop();
-      map().setZoom(1);
-      void player.start();
-      cuts.count = 0;
-      player.aim(12, true);
-      expect(cuts.count).toBe(1);
-      expect(cuts.detail).toBe(12);
       // The map's own zoom from the end of a zoom on
-      map().setZoom(12.3);
+      map().setZoom(10.3);
       map().emit("zoomend");
-      expect(cuts.detail).toBe(12);
+      expect(cuts.detail).toBe(10);
+      expect(drawn).toHaveBeenCalledTimes(2);
     });
 
     it("colours the trails as the colour layer that is on colours the flights, on the range of its legend, and in their own amber without one or unasked", () => {

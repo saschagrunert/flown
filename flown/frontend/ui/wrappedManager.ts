@@ -3,7 +3,7 @@
  */
 import type { FitBoundsOptions } from "maplibre-gl";
 import type { MapApp } from "../mapApp";
-import type { Airport, UserMapView } from "../types";
+import type { Airport, CameraView } from "../types";
 import { domCache } from "../utils/domCache";
 import { hideControls, restoreControls } from "./wrappedChrome";
 import { toLngLat, whenMapComplete } from "../utils/mapHelpers";
@@ -28,7 +28,6 @@ import {
 } from "../calculations/panelStats";
 import type { FilteredStatistics } from "../types";
 import { datasetIndex, type FilterView } from "../calculations/datasetIndex";
-import { flightsKey } from "../state/localFlags";
 import { knownNewAreaKm2, yearNewAreaKm2 } from "../calculations/newAreas";
 import { whenIdle } from "../utils/whenIdle";
 import { loadExtras, loadStory } from "../services/featureLoader";
@@ -49,10 +48,8 @@ import {
   FIT_PADDING,
   followDestinationHover,
   overviewBounds,
-  startWrappedIntro,
-  type IntroOverview,
-  type WrappedIntro,
-} from "./wrappedIntro";
+  type WrappedOverview,
+} from "./wrappedMap";
 import { userView } from "./replayState";
 import { trustedHtml } from "../utils/trustedHtml";
 
@@ -88,33 +85,6 @@ const MAP_RESTORE_DELAY_MS = 100;
  * offline, or in a tab that is hidden and renders no frames.
  */
 const MAP_REVEAL_TIMEOUT_MS = 1200;
-
-/** Where a session notes the years whose intro has played (see introsSeen) */
-export const INTRO_SEEN_KEY = "flown-wrapped-intro";
-
-/**
- * The years whose intro has played in this session, under `key`: ten
- * seconds at every opening was a wait for anyone who went back to the
- * cards. Where the storage is out of reach, none, and it plays every time,
- * as it did. The key is the page's, and apart for the visitor's own
- * flights (flightsKey), whose 2025 is not the site's.
- */
-function introsSeen(key: string): string[] {
-  try {
-    return (sessionStorage.getItem(key) ?? "").split(",");
-  } catch {
-    return [];
-  }
-}
-
-/** Note that the intro of the year `year` has played (see introsSeen) */
-function introSeen(key: string, year: string): void {
-  try {
-    sessionStorage.setItem(key, [...introsSeen(key), year].join(","));
-  } catch {
-    // Blocked storage
-  }
-}
 
 const coordinatesByAirports = new WeakMap<Airport[], Map<string, Coordinate>>();
 
@@ -165,7 +135,7 @@ export class WrappedManager {
    * the close has put it back, so a reopening in between does not take the
    * fitted view for the user's.
    */
-  private savedView: UserMapView | null = null;
+  private savedView: CameraView | null = null;
   /**
    * Stops the statistics the cards wait for (see fillCards), null when
    * they wait for none
@@ -183,13 +153,8 @@ export class WrappedManager {
   private unsubscribeData: () => void;
   /** Counts the openings, so a late answer knows its own */
   private opened = 0;
-  /** The intro while it plays (see ui/wrappedIntro.ts) */
-  private intro: WrappedIntro | null = null;
-  /**
-   * Where the dialog fits the map to, while it is open. The intro reads
-   * it as it comes to rest, so a change of the data moves it there too.
-   */
-  private overview: IntroOverview | null = null;
+  /** Where the dialog fits the map to, while it is open */
+  private overview: WrappedOverview | null = null;
   /** The airports of the destinations card, in the order of its rows */
   private destinations: string[] = [];
   /** Takes the listeners of the dialog's own controls off */
@@ -204,7 +169,7 @@ export class WrappedManager {
    * on the overview once the dialog was closed. The zoom is the map's own;
    * the state manager converts it like any other.
    */
-  userMapView(): UserMapView | null {
+  userMapView(): CameraView | null {
     return this.savedView;
   }
 
@@ -225,8 +190,7 @@ export class WrappedManager {
     // cards, which were computed from the data that was there before, and
     // so does a filter that changes without new data (an aircraft held
     // while a year loaded, applied as that load failed). The map follows
-    // them to the flights now there; an intro still playing those of before
-    // makes way, and comes to rest on the new overview.
+    // them to the flights now there.
     this.unsubscribeData = app.store.subscribeKeys(
       ["currentData", "selectedYear", "selectedAircraft"],
       () => {
@@ -235,15 +199,11 @@ export class WrappedManager {
         const overview = this.overview;
         if (!overview) return;
         overview.bounds = overviewBounds(app);
-        if (this.intro) this.intro.skip();
-        else app.map?.fitBounds(overview.bounds, overview.options);
+        app.map?.fitBounds(overview.bounds, overview.options);
       },
     );
 
     const signal = this.listening.signal;
-    domCache
-      .get("wrapped-skip-btn")
-      ?.addEventListener("click", () => this.intro?.skip(), { signal });
     const poster = domCache.get("wrapped-poster", HTMLButtonElement);
     poster?.addEventListener("click", () => void this.savePoster(poster), {
       signal,
@@ -273,7 +233,7 @@ export class WrappedManager {
       },
       { signal },
     );
-    // Hovering a destination flies the map there, once the intro is over
+    // Hovering a destination flies the map there
     const grid = domCache.get("wrapped-airports-grid");
     if (grid) {
       this.cancelHover = followDestinationHover(
@@ -284,7 +244,7 @@ export class WrappedManager {
           const name = this.destinations[rows.indexOf(row)];
           return name ? airportCoordinates().get(name) : undefined;
         },
-        () => (this.intro || !app.wrappedVisible ? null : this.overview),
+        () => (app.wrappedVisible ? this.overview : null),
         signal,
       );
     }
@@ -314,10 +274,7 @@ export class WrappedManager {
    * Moving the map in takes two frames; its tiles take as long as the
    * network does, and the panel showed a black rectangle for all of it.
    */
-  private revealMapWhenPainted(
-    container: HTMLElement,
-    revealed?: () => void,
-  ): void {
+  private revealMapWhenPainted(container: HTMLElement): void {
     const map = this.app.map;
     // Taken down early by a close, which aborts the wait with it
     const waiting = new AbortController();
@@ -326,7 +283,6 @@ export class WrappedManager {
       waiting.abort();
       this.revealMap = null;
       container.classList.remove("is-awaiting-map");
-      revealed?.();
     };
     this.revealMap = reveal;
     if (!map) {
@@ -335,30 +291,17 @@ export class WrappedManager {
     }
     // The fitted view at rest with its tiles drawn, the first moment the
     // panel has anything to show (whenMapComplete, at every frame; a map
-    // already at rest is complete at once). The intro's far globe
-    // (`revealed`) as soon as its tiles are drawn: it waited for its labels
-    // to fade in as well, a third of a second more of the dialog with the
-    // title alone (see ui/wrappedIntro.ts). Nor before the heat of the
+    // already at rest is complete at once). Nor before the heat of the
     // flights is on it: the year worker draws it (see DataManager.drawHeat),
     // and the map is at rest meanwhile, with the heat of what it showed
     // before.
     void whenMapComplete(
       map,
-      () =>
-        !this.app.dataManager.heatRequests && (!!revealed || !map.isMoving()),
+      () => !this.app.dataManager.heatRequests && !map.isMoving(),
       [],
       MAP_REVEAL_TIMEOUT_MS,
       waiting.signal,
     ).then(reveal);
-  }
-
-  /**
-   * The home base of the flights the dialog describes, where the intro
-   * flies to, if it is known
-   */
-  private homeBase(): Coordinate | null {
-    const home = findHomeBase(this.filterView()?.airportCounts() ?? {});
-    return home ? (airportCoordinates().get(home) ?? null) : null;
   }
 
   /**
@@ -376,12 +319,8 @@ export class WrappedManager {
     };
   }
 
-  /**
-   * Open the dialog, with the intro when `intro` asks for it (its button
-   * does, a restored state does not), motion is welcome and the year's
-   * intro has not played in this session yet
-   */
-  showWrapped(intro = false): void {
+  /** Open the dialog on its cards, with the map fitted to their flights */
+  showWrapped(): void {
     if (!this.app.map || this.app.wrappedVisible) return;
     // Replay owns the map while it runs, and so does the hotspot tour; the
     // control is disabled then, and this covers every other way in (the
@@ -391,7 +330,7 @@ export class WrappedManager {
     // A close that is still settling must not remeasure a map that is about
     // to move back into the dialog
     this.cancelPendingMapTimers();
-    const opened = ++this.opened;
+    this.opened++;
 
     this.fillCards();
 
@@ -417,34 +356,12 @@ export class WrappedManager {
     // the camera flies back to the user's view from the tour or a chase,
     // that one is (userView)
     const view = this.savedView ? null : userView(this.app);
-    if (view) {
-      this.savedView = {
-        ...view,
-        globeVisible: this.app.globeVisible,
-        threeDVisible: this.app.threeDVisible,
-      };
-    }
+    if (view) this.savedView = view;
     const overview = (this.overview = {
       bounds: overviewBounds(this.app),
       options: this.fitOptions(),
     });
-    const year = this.app.selectedYear;
-    const introKey = flightsKey(INTRO_SEEN_KEY, !!this.app.config.localFlights);
-    const home =
-      intro && !prefersReducedMotion() && !introsSeen(introKey).includes(year)
-        ? this.homeBase()
-        : null;
-    // The map shows at once in an opening with the intro (wrapped.css)
-    domCache.get("wrapped-modal")?.classList.toggle("has-intro", !!home);
-    if (home) {
-      // Seen once it plays (begin, below): a year without a home base yet
-      // has not, nor has one whose intro gave up waiting for its code
-      this.intro = startWrappedIntro(this.app, home, overview, () => {
-        this.intro = null;
-      });
-    } else {
-      this.app.map.fitBounds(overview.bounds, overview.options);
-    }
+    this.app.map.fitBounds(overview.bounds, overview.options);
 
     // The controls go while the dialog has the map (see hideControls)
     this.savedControlDisplays = hideControls();
@@ -507,29 +424,8 @@ export class WrappedManager {
         this.mapResizeTimer = null;
         if (!this.app.map || !this.app.wrappedVisible) return;
         this.app.map.resize();
-        const intro = this.intro;
-        if (!intro) {
-          this.app.map.fitBounds(overview.bounds, overview.options);
-          this.revealMapWhenPainted(wrappedMapContainer);
-          return;
-        }
-        // The far view is drawn before the camera sets off from it; a
-        // skip while the intro waited has fitted the map already
-        void intro.begin().then((plays) => {
-          // Closed or torn down meanwhile, and perhaps opened again since
-          if (
-            this.destroyed ||
-            !this.app.wrappedVisible ||
-            this.opened !== opened
-          ) {
-            return;
-          }
-          if (plays) introSeen(introKey, year);
-          this.revealMapWhenPainted(
-            wrappedMapContainer,
-            plays ? () => intro.fly() : undefined,
-          );
-        });
+        this.app.map.fitBounds(overview.bounds, overview.options);
+        this.revealMapWhenPainted(wrappedMapContainer);
       }, 100);
     }, 50);
   }
@@ -608,8 +504,7 @@ export class WrappedManager {
 
   /**
    * Title the dialog for the selected year, or for all of them, with the
-   * aircraft it is of while one is selected, and the intro that opens on
-   * the same words (see ui/wrappedIntro.ts)
+   * aircraft it is of while one is selected
    */
   private renderTitle(): void {
     // The card is titled by its words alone: a sparkle emoji ignored the
@@ -625,9 +520,7 @@ export class WrappedManager {
     const period = all ? "All years" : year;
     for (const [id, text] of [
       ["wrapped-title", title],
-      ["wrapped-intro-heading", title],
       ["wrapped-year", period],
-      ["wrapped-intro-year", period],
     ] as const) {
       const el = domCache.get(id);
       if (el) el.textContent = text;
@@ -635,9 +528,8 @@ export class WrappedManager {
     // The figures are of its flights alone. Emptied too, as the name of the
     // dialog reads it out hidden as well.
     const aircraft = this.app.selectedAircraft;
-    for (const id of ["wrapped-aircraft", "wrapped-intro-aircraft"]) {
-      const el = domCache.get(id);
-      if (!el) continue;
+    const el = domCache.get("wrapped-aircraft");
+    if (el) {
       el.hidden = aircraft === "all";
       el.textContent = el.hidden ? "" : aircraft;
     }
@@ -970,13 +862,7 @@ export class WrappedManager {
       if (parent) this.inertObserver.observe(parent, { childList: true });
     }
 
-    // Skip while the intro plays: the cards are inert under the map for
-    // its ten seconds, and Skip comes before Close, so from Close a forward
-    // Tab never reached it. Once it hides it hands the focus to Close
-    // (showIntroChrome in ui/wrappedIntro.ts).
-    const skip = modal.querySelector<HTMLElement>("#wrapped-skip-btn");
-    const first =
-      skip && !skip.hidden ? skip : modal.querySelector(".close-btn");
+    const first = modal.querySelector(".close-btn");
     if (first instanceof HTMLElement) first.focus();
   }
 
@@ -1026,7 +912,6 @@ export class WrappedManager {
   /** Drop every pending timer and listener; the dialog stays as it is */
   destroy(): void {
     this.destroyed = true;
-    this.intro?.stop();
     this.listening.abort();
     this.cancelHover();
     this.stopCardWork(true);
@@ -1044,21 +929,8 @@ export class WrappedManager {
   }
 
   closeWrapped(): void {
-    // Before the timers: the reveal they cancel would start its flight
-    this.intro?.stop();
     this.cancelHover();
     this.overview = null;
-    // The globe and the 3D view go back with the view, before the map is
-    // measured again, and the intro's cloud, should the dialog close while
-    // it plays
-    const view = this.savedView;
-    this.app.store.batch(() => {
-      if (view) {
-        this.app.globeVisible = view.globeVisible;
-        this.app.threeDVisible = view.threeDVisible;
-      }
-      this.app.forcedHeatCloud = false;
-    });
     // Cards nobody will see are not worked out any further
     this.stopCardWork(true);
     this.cancelPendingMapTimers();

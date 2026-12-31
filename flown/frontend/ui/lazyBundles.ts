@@ -18,9 +18,9 @@
  * the message each part of the app shows when its code could not be
  * loaded, `loadLazyBundle`, which shows it and takes back the one of an
  * earlier failure once a later try has worked, the fetch of a bundle ahead
- * of a click on its control (`prepareOnIntent`), so Wrapped's intro is
- * ready to play, Copy link has its token and the feature bundle is on its
- * way before a press that needs it, the key that opens the search
+ * of a click on its control (`prepareOnIntent`), so Copy link has its token
+ * and Wrapped and the feature bundle are on their way before a press that
+ * needs them, the key that opens the search
  * (`followSearchKey`) and the parts of the lazy features each app keeps
  * (`featurePart`). It is part of the first visit, like the app: nothing
  * here may reach into the lazy bundles other than through featureLoader.
@@ -31,7 +31,6 @@ import type { CrossSectionTool } from "./crossSection";
 import type { ProfileStrip } from "./flightProfile";
 import type { HotspotTour } from "./hotspotTour";
 import type { ReplayAllControls } from "./replayAll";
-import type { ReplayAllPlayer } from "./replayAllPlayer";
 import {
   loadExtras,
   loadFeatures,
@@ -40,13 +39,10 @@ import {
   wasSiteUpdated,
 } from "../services/featureLoader";
 import { TRY_AGAIN } from "../services/lazyImport";
-import { logError } from "../utils/logger";
 import { PICK_INTENT_MS } from "../utils/constants";
 import { KEYED_FIELDS } from "../utils/mapHelpers";
 import { runAction } from "./actions";
-import { prefersReducedMotion } from "../utils/motion";
 import { dismissToast, showToast } from "../utils/toast";
-import { whenIdle } from "../utils/whenIdle";
 
 /**
  * Said when the feature bundle or the Wrapped bundle cannot be fetched.
@@ -91,7 +87,7 @@ export const WRAPPED_BUNDLE_MESSAGES = [
 /**
  * The parts of the lazy features an app keeps once they are made, by name:
  * the controls of the replay of all flights, the hotspot tour, the
- * cross-section, the flight profile and the player of Wrapped's intro. Each
+ * cross-section and the flight profile. Each
  * listens to the map and the page for as long as the app lives (its
  * `signal`), so it is made once and found again here rather than made anew
  * on every use.
@@ -101,7 +97,6 @@ interface FeatureParts {
   hotspotTour: HotspotTour;
   crossSection: CrossSectionTool;
   flightProfile: ProfileStrip;
-  wrappedIntro: ReplayAllPlayer;
 }
 
 /**
@@ -196,11 +191,10 @@ const EXTRAS_INTENT = /^(share|selection-link)(-btn)?$/;
 
 /**
  * Get ready for a control while it is pointed at or focused, on either
- * layout. Wrapped and its intro (see prepareWrappedIntro) once the page has
- * a moment (whenIdle), and not under reduced motion, where no intro plays:
- * Wrapped's code comes with the click, as it always has. The code of share
- * tokens for Copy link, which writes the link in the moment of the press
- * and cannot wait for it (UIToggles.shareLink). The feature bundle for the
+ * layout. Wrapped's code for its button and its tab, so the dialog opens
+ * with the press. The code of share tokens for Copy link, which writes the
+ * link in the moment of the press and cannot wait for it
+ * (UIToggles.shareLink). The feature bundle for the
  * controls that need it and for a flight about to be picked, the rows that
  * pick a flight alone, of the flight list (ui/flightList.ts) and of an
  * airport's popup (ui/airportFlights.ts), whose profile, and the frame the
@@ -234,15 +228,8 @@ export function prepareOnIntent(app: MapApp): void {
           : FEATURE_INTENT.test(id) ||
               target.matches?.(".flight-btn,.popup-flight")
             ? loadFeatures
-            : /^(mobile-tab-)?wrapped(-btn)?$/.test(id) &&
-                !prefersReducedMotion()
-              ? () =>
-                  whenIdle(() => {
-                    if (app.signal.aborted) return;
-                    loadWrapped()
-                      .then((wrapped) => wrapped?.prepareWrappedIntro(app))
-                      .catch(logError);
-                  })
+            : /^(mobile-tab-)?wrapped(-btn)?$/.test(id)
+              ? loadWrapped
               : null;
     if (!load) return;
     // Pointed at anew, or left: what was pointed at before is passed
@@ -253,7 +240,7 @@ export function prepareOnIntent(app: MapApp): void {
       event.type === "pointerenter" &&
       (event as PointerEvent).pointerType !== "touch"
     ) {
-      timer = setTimeout(load, PICK_INTENT_MS);
+      timer = setTimeout(() => void load(), PICK_INTENT_MS);
     }
   };
   // None of these events bubbles; each reaches a listener that captures

@@ -1,7 +1,7 @@
 /**
  * The parts of the lazy features an app keeps once made (featurePart in
  * ui/lazyBundles.ts): the controls of the replay of all flights, the
- * hotspot tour, the cross-section and the player of Wrapped's intro.
+ * hotspot tour, the cross-section and the flight profile.
  */
 import { describe, it, expect } from "vitest";
 import type { CrossSectionTool } from "../../../../flown/frontend/ui/crossSection";

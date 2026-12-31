@@ -62,8 +62,6 @@ export interface ReplayAllStyle {
   time: number;
   /** The seconds of flight a trail takes to fade */
   fade: number;
-  /** How many times their size the heads and trails are drawn */
-  scale: number;
 }
 
 /**
@@ -302,8 +300,7 @@ export class ReplayAllLayer implements CustomLayerInterface {
     gl.uniform2f(u.u_heights, style.groundM, style.liftM);
     gl.uniform2f(u.u_viewport, gl.drawingBufferWidth, height);
     setDepth(gl, u.u_depth, options, height);
-    const size = ratio * style.scale;
-    gl.uniform2f(u.u_size, TRAIL_HALF_WIDTH_PX * size, HEAD_RADIUS_PX * size);
+    gl.uniform2f(u.u_size, TRAIL_HALF_WIDTH_PX * ratio, HEAD_RADIUS_PX * ratio);
 
     gl.bindVertexArray(ready.vao);
     drawing(gl);
