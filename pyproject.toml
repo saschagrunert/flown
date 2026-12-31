@@ -33,7 +33,7 @@ test = [
     "pytest-xdist>=3.9.0",
     "pytest-randomly>=5.1.0",
     "coverage>=7.18.0",
-    "hypothesis>=6.177.1",
+    "hypothesis>=6.177.3",
     "lxml-stubs>=0.5.1",
 ]
 dev = [
@@ -68,7 +68,7 @@ build = [
 # coverage job of the test workflow alone installs it: left to itself the
 # Codecov action downloads whatever release is the newest that day
 codecov = [
-    "codecov-cli>=11.3.2",
+    "codecov-cli>=11.4.0",
 ]
 
 [project.urls]
