@@ -47,12 +47,14 @@ import {
   expectAviationTiles,
   getCenter,
   getOrientation,
+  getZoom,
   heatmapOnMap,
   mapPopupCloseButton,
   mapPopupContent,
   openAirportPopup,
   setOrientation,
   twistRotate,
+  waitForMapReady,
 } from "./map";
 
 /** The smallest comfortable touch target on both mobile platforms */
@@ -160,12 +162,12 @@ test.describe("Mobile bar", () => {
           };
         });
       await expect.poll(beyond).toEqual({ text: false, shown: false });
-      // One of the visitor's own flights can have a longer name, whose text ends
-      // with the button rather than running out over the map
+      // One of the visitor's own flights can have a longer name, whose text
+      // takes a second line
       await summary
         .locator(".overview-counts")
         .evaluate((text) => text.prepend("Motor glider "));
-      expect(await beyond()).toEqual({ text: true, shown: false });
+      expect(await beyond()).toEqual({ text: false, shown: false });
     },
   );
 
@@ -186,6 +188,63 @@ test.describe("Mobile bar", () => {
         const below = (await profile.boundingBox())!;
         return above.y + above.height <= below.y;
       })
+      .toBe(true);
+  });
+
+  test("the first flight picked is framed clear of the summary and the chip", async ({
+    page,
+  }) => {
+    await waitForPathData(page);
+    const start = await getZoom(page);
+    // The tallest of the small flights: the height decides its framing, and
+    // the start view shows it too small to leave it as it is
+    const pathId = await page.evaluate(() => {
+      const app = window.mapApp!;
+      const flights = new Map<number, [number[], number[]]>();
+      for (const { path_id, coords, time } of app.currentData!.path_segments) {
+        if (time === undefined || time === null) continue;
+        const [lats, lngs] = flights.get(path_id) ?? [[], []];
+        for (const [lat, lng] of coords) {
+          lats.push(lat);
+          lngs.push(lng);
+        }
+        flights.set(path_id, [lats, lngs]);
+      }
+      const span = (values: number[]): number =>
+        Math.max(...values) - Math.min(...values);
+      const [tallest] = [...flights]
+        .map(([id, [lats, lngs]]) => ({
+          id,
+          height: span(lats),
+          ratio: span(lats) / span(lngs),
+        }))
+        .filter(({ height }) => height > 0.1 && height < 0.8)
+        .sort((a, b) => b.ratio - a.ratio);
+      app.pathSelection.selectFlight(tallest!.id);
+      return tallest!.id;
+    });
+    await expect.poll(() => getZoom(page)).toBeGreaterThan(start + 0.5);
+    await waitForMapReady(page);
+    // The summary moves up as the profile opens, which the framing was
+    // measured too early for: the flight ended behind them
+    await expect
+      .poll(() =>
+        page.evaluate((id) => {
+          const map = window.mapApp!.map!;
+          const box = (selector: string) =>
+            document.querySelector(selector)!.getBoundingClientRect();
+          const top = map.getContainer().getBoundingClientRect().top;
+          const ys = window
+            .mapApp!.currentData!.path_segments.filter((s) => s.path_id === id)
+            .flatMap((s) =>
+              s.coords.map(([lat, lng]) => map.project([lng, lat]).y + top),
+            );
+          return (
+            Math.min(...ys) >= box("#selection-chip").bottom &&
+            Math.max(...ys) <= box("#phone-summary").top
+          );
+        }, pathId),
+      )
       .toBe(true);
   });
 
@@ -1791,6 +1850,31 @@ test.describe("Mobile bar", () => {
           }),
         )
         .toEqual([true, true]);
+    });
+
+    test("the flights of a popup stay clear of the profile of the selected one", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await waitForPathData(page);
+      const airport = await busiestAirport(page);
+      await selectPathForReplay(page);
+      await expect(page.locator("#flight-profile")).toBeVisible();
+
+      await openAirportPopup(page, airport);
+
+      // The profile lay over the list, and took its taps
+      const second = mapPopupContent(page).locator(".popup-flight").nth(1);
+      await expect
+        .poll(() =>
+          second.evaluate((row) => {
+            const { left, width, top, height } = row.getBoundingClientRect();
+            return row.contains(
+              document.elementFromPoint(left + width / 2, top + height / 2),
+            );
+          }),
+        )
+        .toBe(true);
     });
 
     test("a phone turned far from an open popup stays where it was moved to", async ({

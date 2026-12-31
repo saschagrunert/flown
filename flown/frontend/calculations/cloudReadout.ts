@@ -35,7 +35,7 @@ import {
 import { formatDuration } from "../utils/duration";
 import { formatNumber } from "../utils/formatters";
 import { pluralFlights } from "../utils/htmlGenerators";
-import { ROW_STRIDE } from "./grid";
+import { cellTable } from "./cellTable";
 import { heatWeight, type SegmentWeight } from "./heatLines";
 import { groundProfilesFt } from "./groundProfile";
 
@@ -95,6 +95,13 @@ export type SegmentGrid = (
   visit: (index: number) => void,
 ) => void;
 
+/** A copy of `values` with room for as many again */
+function grown(values: Int32Array): Int32Array<ArrayBuffer> {
+  const more = new Int32Array(values.length * 2);
+  more.set(values);
+  return more;
+}
+
 /**
  * The segments of a dataset by the cells of a grid they pass through, the
  * cells `cellM` high and about as wide at the first segment. A segment goes
@@ -117,10 +124,16 @@ export function makeSegmentGrid(
       ),
   );
   const columnDeg = 360 / columns;
-  /** The key of a cell, its column wrapped round the world */
-  const keyOf = (row: number, column: number): number =>
-    row * ROW_STRIDE + (((column % columns) + columns) % columns);
-  const cells = new Map<number, number[]>();
+  /** A column, wrapped round the world */
+  const wrapped = (column: number): number =>
+    ((column % columns) + columns) % columns;
+  // The segments of all the cells in one array, those of a cell in a row:
+  // a list for each cell took four times the memory. First which cell each
+  // point of a segment is in, and how many a cell has
+  const cells = cellTable(1);
+  let inCell = new Int32Array(4 * segments.length + 64);
+  let ofSegment = new Int32Array(inCell.length);
+  let count = 0;
   segments.forEach(({ coords: [[lat0, lng0], [lat1, lng1]] }, index) => {
     const steps =
       Math.abs(lng1 - lng0) > 180
@@ -135,15 +148,32 @@ export function makeSegmentGrid(
           );
     for (let k = 0; k <= steps; k++) {
       const t = k / steps;
-      const key = keyOf(
+      const cell = cells.at(
+        wrapped(Math.floor((lng0 + (lng1 - lng0) * t) / columnDeg)),
         Math.floor((lat0 + (lat1 - lat0) * t) / rowDeg),
-        Math.floor((lng0 + (lng1 - lng0) * t) / columnDeg),
       );
-      const list = cells.get(key);
-      if (!list) cells.set(key, [index]);
-      else if (list[list.length - 1] !== index) list.push(index);
+      if (k > 0 && inCell[count - 1] === cell) continue;
+      if (count === inCell.length) {
+        inCell = grown(inCell);
+        ofSegment = grown(ofSegment);
+      }
+      inCell[count] = cell;
+      ofSegment[count++] = index;
+      cells.sums()[cell]!++;
     }
   });
+  // Then where those of each cell start, and the segments put there
+  const starts = new Uint32Array(cells.count() + 1);
+  for (let cell = 0; cell < cells.count(); cell++) {
+    starts[cell + 1] = starts[cell]! + cells.sums()[cell]!;
+  }
+  const free = starts.slice();
+  const held = new Uint32Array(count);
+  for (let entry = 0; entry < count; entry++) {
+    held[free[inCell[entry]!]!++] = ofSegment[entry]!;
+  }
+  // The visits below keep what the loop above closed over
+  inCell = ofSegment = new Int32Array();
   /** The call that last met each segment */
   const met = new Uint32Array(segments.length);
   let call = 0;
@@ -162,7 +192,10 @@ export function makeSegmentGrid(
         row++
       ) {
         for (let column = columnFrom; column <= columnTo; column++) {
-          for (const index of cells.get(keyOf(row, column)) ?? []) {
+          const cell = cells.find(wrapped(column), row);
+          if (cell < 0) continue;
+          for (let at = starts[cell]!; at < starts[cell + 1]!; at++) {
+            const index = held[at]!;
             if (met[index] === call) continue;
             met[index] = call;
             visit(index);
@@ -182,6 +215,8 @@ export interface ReadoutData {
   heightsFt: Float32Array;
   /** The highest of them, at most SIGHT_TOP_FT */
   topFt: number;
+  /** Whether that is the ground the build sampled, where it did */
+  sampled: boolean;
 }
 
 /** What is kept for a dataset: its seconds, heights and grids */
@@ -241,13 +276,13 @@ export function readoutData(
     heights = { heightsFt, topFt: Math.min(topFt, SIGHT_TOP_FT) };
     entry.heights.set(key, heights);
   }
-  return { segments, seconds, ...heights };
+  return { segments, seconds, ...heights, sampled };
 }
 
 /**
  * How many grids are kept per dataset, those of the radii asked for last.
- * The finer the grid, the more cells a segment is in: for 130,000
- * segments the one of 100 m took 13 MB, the one of 1 km 2.3 MB, and a
+ * The finer the grid, the more cells a segment is in: for 145,000
+ * segments the one of 100 m takes 5 MB, the one of 1 km 1.5 MB, and a
  * zoom from a region to a field would have kept all of them.
  */
 const GRIDS_KEPT = 3;
@@ -412,6 +447,8 @@ export interface CloudReadout {
    * that hold the most of the time, and the part of it they hold (0 to 1)
    */
   band: { fromFt: number; toFt: number; share: number };
+  /** Whether all of it is above the terrain (see heightsAboveGround) */
+  fromTerrain: boolean;
 }
 
 /**
@@ -422,7 +459,7 @@ export interface CloudReadout {
  * one of no heat counts for nothing, as the cloud draws nothing of it.
  */
 export function readoutAt(
-  { segments, seconds, heightsFt }: ReadoutData,
+  { segments, seconds, heightsFt, sampled }: ReadoutData,
   grid: SegmentGrid,
   sight: SightLine,
   radiusM: number,
@@ -431,6 +468,7 @@ export function readoutAt(
   const flights = new Set<number>();
   const bins = new Float64Array(BAND_BINS);
   let total = 0;
+  let fromTerrain = sampled;
   // A place between two samples is at most half their distance from one,
   // and those are SIGHT_MAX_GAP_RADII apart at most (see sightLine)
   let widest = 0;
@@ -459,6 +497,7 @@ export function readoutAt(
     );
     const spent = seconds[index]! * part;
     if (!(spent > 0)) return;
+    if (segment.ground_ft === undefined) fromTerrain = false;
     flights.add(segment.path_id);
     total += spent;
     bins[Math.min(Math.floor(heightFt / BAND_BIN_FT), BAND_BINS - 1)]! += spent;
@@ -488,6 +527,7 @@ export function readoutAt(
       toFt: (bestFrom + BAND_WIDTH_BINS) * BAND_BIN_FT,
       share: Math.min(bestSum / total, 1),
     },
+    fromTerrain,
   };
 }
 
@@ -513,6 +553,7 @@ export function readoutText({
   seconds,
   flights,
   band,
+  fromTerrain,
 }: CloudReadout): { time: string; detail: string } {
   const radius =
     radiusM < 1000 ? `${radiusM} m` : `${formatNumber(radiusM / 1000)} km`;
@@ -520,6 +561,6 @@ export function readoutText({
     time: `${formatTimeSpent(seconds)} within ${radius}`,
     detail:
       `${pluralFlights(flights)} · ${band.share < 0.5 ? "most often" : "mostly"} ` +
-      `${formatNumber(band.fromFt)} to ${formatNumber(band.toFt)} ft AGL`,
+      `${formatNumber(band.fromFt)} to ${formatNumber(band.toFt)} ${fromTerrain ? "ft AGL" : "ft above field"}`,
   };
 }

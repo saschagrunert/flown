@@ -459,18 +459,23 @@ class TestRenderImages:
 
         assert len(list(preview_cache.iterdir())) == 3
 
-    def test_a_broken_cache_entry_is_drawn_again(self, tmp_path, preview_cache):
+    @pytest.mark.parametrize(
+        "damage",
+        [lambda _: b"not a png", lambda png: png[: len(png) // 2]],
+        ids=["another file", "cut short"],
+    )
+    def test_a_broken_cache_entry_is_drawn_again(self, tmp_path, preview_cache, damage):
         job = PreviewJob("a.png", (DrawnPath(_circuit()),))
         render_images([job], tmp_path / "first")
         (entry,) = preview_cache.iterdir()
-        entry.write_bytes(b"not a png")
+        entry.write_bytes(damage(entry.read_bytes()))
 
         render_images([job], tmp_path / "second")
 
         assert (tmp_path / "second" / "a.png").read_bytes() == render_preview(
             job.tracks
         )
-        assert entry.read_bytes().startswith(b"\x89PNG")
+        assert entry.read_bytes() == render_preview(job.tracks)
 
     def test_a_failed_write_leaves_no_temp_file(self, tmp_path, monkeypatch):
         def fail(source, target):
@@ -889,6 +894,8 @@ class TestWritePreviews:
         [
             (_path((51.0, 12.0), (52.0, 12.0), step=3900.0), "60 nm"),
             (_path((51.0, 12.0), (52.0, 12.0), step=600.0), "60 nm in 10 min"),
+            # Whose difference as floats falls short of the minute
+            (_path((51.0, 12.0), (52.0, 12.0), start=4.1, step=60.0), "60 nm in 1 min"),
             (
                 _path((51.0, 12.0), (52.0, 12.0), (53.0, 12.0), step=600.0),
                 "120 nm in 20 min",

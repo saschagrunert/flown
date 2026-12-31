@@ -7,11 +7,13 @@ messages (a check mark, a warning sign) are written as they are to a
 terminal and in plain ASCII to anything else, such as a CI log or a file.
 """
 
+import io
 import logging
 import sys
 from typing import Any
 
 __all__ = [
+    "escape_unencodable",
     "logger",
     "set_debug_mode",
     "set_info_stream",
@@ -21,6 +23,18 @@ __all__ = [
 
 # What the symbols of the messages become where the stream is no terminal
 _ASCII_SYMBOLS = str.maketrans({"✓": "[ok]", "⚠": "[!]", "✗": "[x]", "📥": ">>"})
+
+
+def escape_unencodable() -> None:
+    """Write what the standard streams cannot encode as an escape.
+
+    A file name that is not UTF-8 (one unzipped from a Windows archive) holds
+    characters no stream can encode, which ended a command that lists it with
+    a traceback.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
 
 
 class _BelowLevelFilter(logging.Filter):
@@ -49,6 +63,14 @@ class _SysStreamHandler(logging.StreamHandler):  # type: ignore[type-arg]
     def stream(self, _value: Any) -> None:
         # The stream is always resolved dynamically; ignore assignments.
         return
+
+    def handleError(self, record: logging.LogRecord) -> None:  # noqa: N802
+        """Drop the line without a word where nobody reads on (``| head``).
+
+        The traceback logging prints of every one looked like a crash.
+        """
+        if not isinstance(sys.exception(), BrokenPipeError):
+            super().handleError(record)
 
     def format(self, record: logging.LogRecord) -> str:
         """The record as text, its symbols in ASCII unless on a terminal."""

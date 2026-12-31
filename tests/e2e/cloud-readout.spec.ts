@@ -177,7 +177,7 @@ test.describe("the readout of the heat cloud", HEAVY, () => {
       /^(Under a minute|About [\d,]+ (min|h)( \d+ min)?) within [\d,]+ k?m$/,
     );
     await reliefExpect(readout.locator("div")).toHaveText(
-      /^[\d,]+ flights? · (mostly|most often) [\d,]+ to [\d,]+ ft AGL$/,
+      /^[\d,]+ flights? · (mostly|most often) [\d,]+ to [\d,]+ ft (AGL|above field)$/,
     );
     // Beside the pointer, not over what it points at
     const box = (await readout.boundingBox())!;

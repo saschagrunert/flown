@@ -28,8 +28,10 @@
     380px,
     calc(100vw - var(--edge-gap) * 2 - var(--safe-left) - var(--safe-right))
   );
+  /* Clear of the map's credit, which is drawn over every panel */
   max-height: calc(
-    100dvh - var(--edge-gap) * 2 - var(--safe-top) - var(--safe-bottom)
+    100dvh - var(--edge-gap) * 2 - var(--safe-top) - var(--safe-bottom) -
+      var(--attribution-h)
   );
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -40,6 +42,15 @@
   box-shadow: var(--shadow-panel);
   color: var(--color-text);
   font-size: var(--text-md);
+}
+/* The credit stands on the bar of a phone, which stays in reach below */
+@media (max-width: 767.98px), (max-height: 480px) {
+  .local-flights {
+    max-height: calc(
+      100dvh - var(--edge-gap) * 2 - var(--safe-top) - var(--safe-bottom) -
+        var(--attribution-h) - var(--mobile-bar-h)
+    );
+  }
 }
 /* The panel scrolls as a whole where it is short. Shrinking its parts
    instead took all the room from the list of files, the one part that can
@@ -63,7 +74,8 @@
     100vw - var(--local-left) - var(--edge-gap) - var(--safe-right)
   );
   max-height: calc(
-    100dvh - var(--local-y) - var(--edge-gap) - var(--safe-bottom)
+    100dvh - var(--local-y) - var(--edge-gap) - var(--safe-bottom) -
+      var(--attribution-h)
   );
 }
 
@@ -264,6 +276,20 @@
   color: var(--color-text-secondary);
   font-size: var(--text-sm);
   cursor: pointer;
+}
+/* As the empty boxes of the flight list (.pick-box, styles.css) */
+.local-flights-terrain input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--color-accent-blue);
+}
+.local-flights-terrain input:not(:checked) {
+  appearance: none;
+  border: 1px solid var(--color-text-dim);
+  border-radius: var(--radius-bar);
+  background-color: var(--color-bg-primary);
 }
 
 .local-flights-actions {

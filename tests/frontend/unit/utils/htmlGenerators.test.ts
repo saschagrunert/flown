@@ -154,7 +154,7 @@ describe("htmlGenerators", () => {
       lon: 8.67,
       latDms: "50°6'0.0\"N",
       lonDms: "8°40'12.0\"E",
-      flightCount: 20,
+      flightCount: 1234,
       isHomeBase: false,
     };
 
@@ -170,7 +170,7 @@ describe("htmlGenerators", () => {
       expect(html).toContain('class="popup-link"');
       expect(html).toContain(params.latDms);
       expect(html).toContain('class="popup-metric-label">Flights<');
-      expect(html).toContain('class="popup-metric-value popup-accent">20');
+      expect(html).toContain('class="popup-metric-value popup-accent">1,234');
       expect(html).not.toContain("style=");
       expect(html).not.toContain("HOME");
     });
@@ -298,7 +298,9 @@ describe("htmlGenerators", () => {
     it("computes track from segment coordinates", () => {
       const html = generateSegmentPopupHtml(fullParams);
 
-      expect(html).toContain('<span class="popup-track">Track: 033°</span>');
+      expect(html).toContain(
+        '<span class="popup-track">Track: 033° true</span>',
+      );
       expect(html).not.toContain("N/A");
     });
 
@@ -315,7 +317,7 @@ describe("htmlGenerators", () => {
         },
       });
 
-      expect(html).toContain("Track: 000°");
+      expect(html).toContain("Track: 000° true");
       expect(html).not.toContain("360°");
     });
 

@@ -20,12 +20,12 @@ from flown.duplicates import (
     _clock_known,
     _clock_shifts,
     _clocks_may_line_up,
-    _names,
     _one_flight,
     _Timed,
     drop_overlapping_paths,
     same_flight,
 )
+from flown.path_content import file_names
 from flown.types import PathMetadata, TrackPoint
 from tests.conftest import WITHOUT_EFFECT_MODULES, package_imports
 
@@ -205,11 +205,12 @@ class TestDropOverlappingPaths:
         two = _circuit(JUNE_2025 + 36000.0 + 3620.0, laps=2, wide_m=60.0, seed=2)
         assert _drop([one, two]) == {2025: [0, 1]}
 
-    def test_the_circuits_of_a_session_are_as_many_flights(self):
+    @pytest.mark.parametrize("day", [JUNE_2025 + 36000.0, JANUARY_2025])
+    def test_the_circuits_of_a_session_are_as_many_flights(self, day):
         """A logger that ends a flight at each landing: the circuits are
         alike and close to a half hour apart, two or four of them on."""
         laps = []
-        start = JUNE_2025 + 36000.0
+        start = day
         for k, wide in enumerate([0.0, 40.0, 70.0, 20.0, 50.0, 10.0]):
             lap = _circuit(start, laps=1, wide_m=wide, seed=10 + k)[12:-12]
             laps.append(lap)
@@ -217,8 +218,9 @@ class TestDropOverlappingPaths:
         everything = {2025: list(range(6))}
         # One file, one clock
         assert _drop(laps, ["session.kml"] * 6) == everything
-        # A file each
-        assert _drop(laps) == everything
+        # A file each, which an obfuscated clock cannot tell from copies
+        if day != JANUARY_2025:
+            assert _drop(laps) == everything
 
     def test_files_of_one_name_in_two_folders_are_two_clocks(self):
         """Two loggers, their files named alike in folders of their own, one
@@ -1023,7 +1025,7 @@ class TestNames:
             {"filename": "1_DEAGJ_DA20.kml", "source": "a/1_DEAGJ_DA20.kml"},
             {"filename": "2_DEAGJ_DA20.kml", "source": "a/2_DEAGJ_DA20.kml"},
         )
-        assert _names(metadata, 1, 0) == ["2_DEAGJ_DA20.kml", "1_DEAGJ_DA20.kml"]
+        assert file_names(metadata, 1, 0) == ["2_DEAGJ_DA20.kml", "1_DEAGJ_DA20.kml"]
 
     def test_by_path_where_the_names_are_the_same(self):
         """Two folders with files of one name."""
@@ -1031,4 +1033,7 @@ class TestNames:
             {"filename": "1_DEAGJ_DA20.kml", "source": "a/1_DEAGJ_DA20.kml"},
             {"filename": "1_DEAGJ_DA20.kml", "source": "b/1_DEAGJ_DA20.kml"},
         )
-        assert _names(metadata, 1, 0) == ["b/1_DEAGJ_DA20.kml", "a/1_DEAGJ_DA20.kml"]
+        assert file_names(metadata, 1, 0) == [
+            "b/1_DEAGJ_DA20.kml",
+            "a/1_DEAGJ_DA20.kml",
+        ]

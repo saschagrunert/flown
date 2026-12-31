@@ -21,7 +21,7 @@ import type { AircraftModels, Airport, PathInfo } from "../types";
 import { datasetIndex, type FilterView } from "../calculations/datasetIndex";
 import { flightTotals, type FlightTotals } from "../calculations/flightTotals";
 import { NAUTICAL_MILES_TO_KM } from "../utils/constants";
-import { domCache } from "../utils/domCache";
+import { domCache, isComposing } from "../utils/domCache";
 import { formatNumber } from "../utils/formatters";
 import { formatFlightTime } from "../utils/statsFormat";
 import { escapeHtml } from "../utils/escape";
@@ -162,6 +162,10 @@ export interface ListSort {
   descending: boolean;
 }
 
+/** Lower case and without accents, so "stefanik" finds "Štefánik" */
+const folded = (text: string): string =>
+  text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+
 /** The rows of a filter's flights, in file order */
 export function flightRows(
   paths: readonly PathInfo[],
@@ -174,26 +178,27 @@ export function flightRows(
       path,
       route,
       totals: totals.get(path.id),
-      searchText: [
-        route,
-        path.start_airport,
-        path.end_airport,
-        path.aircraft_registration,
-        path.aircraft_type,
-        aircraftModel(models, path.aircraft_registration),
-      ]
-        .join(" ")
-        .toLowerCase(),
+      searchText: folded(
+        [
+          route,
+          path.start_airport,
+          path.end_airport,
+          path.aircraft_registration,
+          path.aircraft_type,
+          aircraftModel(models, path.aircraft_registration),
+          path.year,
+        ].join(" "),
+      ),
     };
   });
 }
 
 /**
  * The rows a search keeps: every word of it has to appear in the flight's
- * airports (code or name), registration, type or model
+ * airports (code or name), registration, type, model or year
  */
 export function searchRows(rows: FlightRow[], query: string): FlightRow[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = folded(query).split(/\s+/).filter(Boolean);
   if (words.length === 0) return rows;
   return rows.filter((row) =>
     words.every((word) => row.searchText.includes(word)),
@@ -338,7 +343,7 @@ export class FlightList {
       this.panel.innerHTML = trustedHtml(
         '<div class="flights-bar">' +
           '<input type="search" class="flights-search" ' +
-          'placeholder="Airport, registration or type" ' +
+          'placeholder="Airport, aircraft or year" ' +
           'aria-label="Search flights" autocomplete="off" spellcheck="false">' +
           '<span class="flights-count" role="status"></span>' +
           "</div>" +
@@ -364,7 +369,7 @@ export class FlightList {
       this.search?.addEventListener(
         "keydown",
         (event) => {
-          if (event.key !== "Escape" || event.isComposing) return;
+          if (event.key !== "Escape" || isComposing(event)) return;
           if (this.search?.value) {
             this.search.value = "";
             this.writeRows();
@@ -602,7 +607,7 @@ export class FlightList {
    */
   private onArrow(event: KeyboardEvent): void {
     // The arrow keys of an input method pick among its candidates
-    if (event.isComposing) return;
+    if (isComposing(event)) return;
     const from = event.target as Element;
     const row = from.closest("tbody tr");
     const next =

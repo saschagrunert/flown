@@ -270,7 +270,7 @@ describe("FlightList", () => {
     expect(header("route").getAttribute("aria-sort")).toBe("ascending");
   });
 
-  it("searches codes, airport names, registrations and types", () => {
+  it("searches codes, airport names, registrations, types and years, accents or not", () => {
     search("edaq");
     expect(routes()).toEqual(["EDAQ → EDDP", "EDDP → EDAQ"]);
     expect(count()).toBe("2 of 3 flights");
@@ -279,6 +279,12 @@ describe("FlightList", () => {
     expect(routes()).toEqual(["EDDP → EDAQ"]);
 
     search("leipzig d-eagj");
+    expect(routes()).toEqual(["EDAQ → EDDP"]);
+
+    search("léipzig d-eagj");
+    expect(routes()).toEqual(["EDAQ → EDDP"]);
+
+    search("2025 edaq");
     expect(routes()).toEqual(["EDAQ → EDDP"]);
 
     search("LZIB");
@@ -324,11 +330,11 @@ describe("FlightList", () => {
         isVisible: () => phone,
       } as unknown as MockApp["mobileBar"];
       const input = panel().querySelector("input")!;
-      const escape = (isComposing: boolean): KeyboardEvent => {
+      const escape = (init: KeyboardEventInit): KeyboardEvent => {
         const event = new KeyboardEvent("keydown", {
           key: "Escape",
           cancelable: true,
-          isComposing,
+          ...init,
         });
         input.dispatchEvent(event);
         return event;
@@ -336,11 +342,13 @@ describe("FlightList", () => {
       search("zz");
       expect(count()).toBe("0 of 3 flights");
 
-      // That one belongs to the input method
-      expect(escape(true).defaultPrevented).toBe(false);
-      expect(input.value).toBe("zz");
+      // Those belong to the input method, the second one in Safari
+      for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+        expect(escape(init).defaultPrevented).toBe(false);
+        expect(input.value).toBe("zz");
+      }
 
-      expect(escape(false).defaultPrevented).toBe(phone);
+      expect(escape({}).defaultPrevented).toBe(phone);
       expect(input.value).toBe("");
       expect(rows()).toHaveLength(3);
       expect(count()).toBe("3 flights");

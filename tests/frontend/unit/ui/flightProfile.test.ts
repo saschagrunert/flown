@@ -595,6 +595,27 @@ describe("flight profile", () => {
       }
     });
 
+    it("reads out an altitude below the sea", () => {
+      // The Dead Sea: 2,100 ft up in the test above
+      const { app, root, plot } = setup([], {
+        currentData: createDataset(
+          [{ id: 7 }],
+          flight(7).map((segment) => ({
+            ...segment,
+            altitude_ft: segment.altitude_ft - 3000,
+            ground_ft: segment.ground_ft! - 3000,
+          })),
+        ),
+      });
+      app.selectedPathIds = new Set([7]);
+
+      plot.dispatchEvent(pointer("pointermove", 0.5));
+
+      expect(text(root, ".profile-readout")).toBe(
+        "-900 ft · 1,800 ft AGL · 90 kt · 4:30",
+      );
+    });
+
     it("leaves the groundspeed out where there is none", () => {
       const { root, plot } = setup();
 

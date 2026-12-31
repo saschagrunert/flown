@@ -42,8 +42,9 @@ test.describe("Replay", () => {
         "Pick flights with timing data to replay, under Flights in the statistics",
       ),
     ).toBeVisible();
-    // Screen readers hear it through the persistent status region
-    await expect(page.locator("#toast-status")).toHaveText(
+    // Screen readers hear it through the persistent status region, after
+    // "Loading Replay…" where the bundle took a moment to come
+    await expect(page.locator("#toast-status")).toContainText(
       "Pick flights with timing data to replay, under Flights in the statistics",
     );
     await expect(page.locator("#replay-controls")).toBeHidden();

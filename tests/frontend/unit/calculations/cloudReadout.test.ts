@@ -329,6 +329,26 @@ describe("readoutAt", () => {
     expect(onlyOne.flights).toBe(1);
   });
 
+  it("measures from the terrain only where all of its flights know theirs", () => {
+    const known = flight(1).map((s) => ({ ...s, ground_ft: 0 }));
+    const segments = [...known, ...flight(2)];
+    const read = (
+      sampled: boolean,
+      keep: (pathId: number) => boolean = everyone,
+    ) =>
+      readoutAt(
+        readoutData(segments, sampled, 11),
+        segmentGrid(segments, R),
+        down([LAT, LNG]),
+        R,
+        keep,
+      )!.fromTerrain;
+    expect(read(true)).toBe(false);
+    expect(read(true, (pathId) => pathId === 1)).toBe(true);
+    // The globe stands every flight on the line between its fields
+    expect(read(false, (pathId) => pathId === 1)).toBe(false);
+  });
+
   it("is null where no flight comes within the radius", () => {
     const segments = flight(1);
     expect(
@@ -666,6 +686,7 @@ describe("the words of a readout", () => {
     seconds: 42 * 60,
     flights: 17,
     band: { fromFt: 800, toFt: 1200, share: 0.6 },
+    fromTerrain: true,
   };
 
   it("says the time within the radius, the flights and the band", () => {
@@ -673,6 +694,10 @@ describe("the words of a readout", () => {
       time: "About 42 min within 1 km",
       detail: "17 flights · mostly 800 to 1,200 ft AGL",
     });
+    // As the profile and the cross-section say it without the terrain
+    expect(readoutText({ ...readout, fromTerrain: false }).detail).toBe(
+      "17 flights · mostly 800 to 1,200 ft above field",
+    );
   });
 
   it("says a band that holds less than half the time is the most frequent", () => {

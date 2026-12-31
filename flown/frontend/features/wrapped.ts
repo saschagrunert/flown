@@ -5,7 +5,7 @@
 
 import { NAUTICAL_MILES_TO_KM } from "../utils/constants";
 import { formatNumber } from "../utils/formatters";
-import { pluralize } from "../utils/htmlGenerators";
+import { pluralFlights, pluralize } from "../utils/htmlGenerators";
 import { formatFlightTime } from "../utils/statsFormat";
 import { markup } from "../utils/markup";
 import { countCountries } from "./countries";
@@ -229,7 +229,7 @@ export function generateFunFacts(
     const model = onlyAircraft.model || onlyAircraft.type;
     const registration = onlyAircraft.registration;
     const flights = onlyAircraft.flights;
-    const plural = flights !== 1 ? "s" : "";
+    const counted = pluralFlights(flights);
     // Without a model or a type, the registration in its place read "in
     // this D-EABC"
     const inModel = model ? markup` in this ${model}` : "";
@@ -242,14 +242,14 @@ export function generateFunFacts(
     ) {
       facts.push({
         icon: "aircraft",
-        text: markup`Loyal to <strong>${registration}</strong>, all ${flights} flight${plural}${inModel}!`,
+        text: markup`Loyal to <strong>${registration}</strong>, all ${counted}${inModel}!`,
         category: "aircraft",
         priority: 9,
       });
     } else {
       facts.push({
         icon: "aircraft",
-        text: markup`<strong>${registration}</strong>: ${flights} flight${plural}${inModel}.`,
+        text: markup`<strong>${registration}</strong>: ${counted}${inModel}.`,
         category: "aircraft",
         priority: 7,
       });

@@ -346,6 +346,27 @@ class TestParseGxTrack:
         assert len(path) == 1
 
 
+class TestLostPoints:
+    @pytest.mark.parametrize("bad", ["8,50,300", "8.5 50.1", "8.5 150 300"])
+    def test_a_track_that_loses_many_of_its_points_says_so(self, bad, capsys):
+        coords = [f"8.5 50.{i:02} 300" for i in range(8)] + [bad] * 2
+        track = _track(
+            _document(), coords, [f"2025-03-15T10:00:{i:02}Z" for i in range(10)]
+        )
+        path, _ = parse_gx_tracks([track], "a.kml", [])
+        assert len(path) == 8
+        assert "a.kml: 2 of 10 points left out" in capsys.readouterr().err
+
+    def test_an_empty_coordinate_is_a_gap(self, capsys):
+        coords = [f"8.5 50.{i:02} 300" for i in range(4)] + [""] * 4
+        track = _track(
+            _document(), coords, [f"2025-03-15T10:00:{i:02}Z" for i in range(8)]
+        )
+        path, _ = parse_gx_tracks([track], "a.kml", [])
+        assert len(path) == 4
+        assert capsys.readouterr().err == ""
+
+
 class TestProcessGxTrack:
     def test_no_tracks(self):
         assert _run([]) == ([], [], [])

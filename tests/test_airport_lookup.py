@@ -43,6 +43,7 @@ from flown.airport_lookup import (
 from flown.cache import REGULAR_FILE_MODE, encode_entry
 from flown.exceptions import AirportDatabaseError
 from flown.geometry import planar_km
+from flown.landings import field_index
 from tests.conftest import (
     LINEAR_GROWTH,
     WITHOUT_EFFECT_MODULES,
@@ -99,8 +100,37 @@ class TestAirportRows:
             "EDUS": False,
         }
 
+    def test_an_airport_goes_by_its_code_where_the_list_has_another_ident(self):
+        """Eutingen was unknown, and had no landings."""
+        rows = _airport_rows(
+            io.StringIO(
+                '"ident","type","name","latitude_deg","longitude_deg","icao_code"\n'
+                '"DE-0202","small_airport","Eutingen",48.4854,8.778,"EDTE"\n'
+                '"EGDX","medium_airport","St Athan",51.4048,-3.4358,"EGSY"\n'
+                '"DE-0001","small_airport","Taken",50.0,8.0,"EDAQ"\n'
+                '"EDAQ","small_airport","Halle-Oppin",51.55,12.05,"EDAQ"\n'
+                '"DE-0002","small_airport","No code",50.0,9.0,""\n'
+                # Beside Marseille, whose landings it took
+                '"FR-0182","seaplane_base","Marignane",43.4422,5.1839,"LFTB"\n'
+            )
+        )
+        assert {
+            code: (record.name, record.field, record.ident)
+            for code, record in rows.items()
+        } == {
+            "EDAQ": ("Halle-Oppin", True, None),
+            "EDTE": ("Eutingen", True, "DE-0202"),
+            # One code for an airport, or its flights had two markers
+            "EGDX": ("St Athan", True, None),
+            "LFTB": ("Marignane", False, "FR-0182"),
+        }
+        ends = (RunwayEnd("07", 70.0), RunwayEnd("25", 250.0))
+        fields = field_index(rows, {"DE-0202": ends, "EGDX": ends, "EDAQ": ends})
+        assert [field.ident for field, _ in fields.within(48.4854, 8.778)] == ["EDTE"]
+        assert [field.ident for field, _ in fields.within(51.4048, -3.4358)] == ["EGDX"]
+
     def test_a_kept_database_keeps_them(self):
-        record = AirportRecord(38.7, -77.2, "Heliport", "US", 30.0, False)
+        record = AirportRecord(38.7, -77.2, "Heliport", "US", 30.0, False, "US-1")
         stored = lookup_module._STORED_AIRPORTS
         assert stored.from_json(stored.to_json({"KZ19": record})) == {"KZ19": record}
 
@@ -1396,3 +1426,9 @@ class TestRefreshAirportDatabases:
             lookup_module.refresh_airport_databases()
 
         assert "Cannot mark the airport database for download" in caplog.text
+
+    def test_a_marker_it_cannot_remove_ends_no_run(self, cache):
+        cache["airports.download-failed"].write_text("")
+        with patch("pathlib.Path.unlink", side_effect=PermissionError("ro")):
+            lookup_module.refresh_airport_databases()
+        assert lookup_module.databases.airports is None

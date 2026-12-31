@@ -888,7 +888,8 @@ still came every 16.7 ms.
 
 Pointing at the cloud (a resting mouse, or a tap) shows a box beside the pointer
 with the time spent around the place, the flights that were there and the 400 ft
-band of height above the ground most of it was in. `ui/cloudReadout.ts` (feature
+band of height above the ground most of it was in (above the field on the globe
+and where a flight counted has no sampled ground). `ui/cloudReadout.ts` (feature
 bundle, started by `followHeatCloud`) listens to the map's pointer events only
 while the 3D view draws the cloud (`threeDVisible` and `heatCloud`, the Heatmap
 switch on, no replay, not in Wrapped or its intro's `forcedHeatCloud`, nor while
@@ -942,13 +943,13 @@ is the maths:
   most half a cell apart, so a query looks in the cells within its reach and one
   more, and visits each segment once (a stamp per segment). The grids of the
   three radii asked for last are kept: the finer the grid, the more cells a
-  segment is in, and for 130,000 segments the one of 100 m took 13 MB and the
-  one of 1 km 2.3 MB. The seconds and the heights are kept alike, the seconds
-  per weighing (`heatWeight`, or one a test asks for), the heights per relief
-  level. On 100,000 synthetic segments around one field, the grid took 12 to 16
-  ms to make and a readout 0.5 ms at 500 m and 1.6 ms at 5 km (Node, desktop
-  CPU); the 49 `unproject` calls of a line of sight took 0.3 ms over the relief
-  in Chrome.
+  segment is in, and for 145,000 segments the one of 100 m takes 5 MB and the
+  one of 1 km 1.5 MB, in typed arrays (a list for each cell took 18 MB). The
+  seconds and the heights are kept alike, the seconds per weighing
+  (`heatWeight`, or one a test asks for), the heights per relief level. On
+  100,000 synthetic segments around one field, the grid took 12 to 16 ms to make
+  and a readout 0.5 ms at 500 m and 1.6 ms at 5 km (Node, desktop CPU); the 49
+  `unproject` calls of a line of sight took 0.3 ms over the relief in Chrome.
 
 ### Keeping the pointer cheap
 

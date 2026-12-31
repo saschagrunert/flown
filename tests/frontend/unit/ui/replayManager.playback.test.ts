@@ -6,6 +6,7 @@ import {
   MAX_FRAME_DELTA_MS,
   type ReplayManager,
 } from "../../../../flown/frontend/ui/replayManager";
+import { keepAwake } from "../../../../flown/frontend/ui/wakeLock";
 import { SPOKEN_GAP_MS } from "../../../../flown/frontend/ui/spokenValue";
 import * as mapHelpers from "../../../../flown/frontend/utils/mapHelpers";
 import { AUTO_ZOOM_FOLLOW } from "../../../../flown/frontend/utils/constants";
@@ -97,6 +98,24 @@ describe("ReplayManager playback", () => {
       expect(el("replay-play-btn").hidden).toBe(true);
       expect(el("replay-pause-btn").hidden).toBe(false);
       expect(liveRegionText()).toBe("Replay playing");
+    });
+
+    it("keeps the screen on from Play to Pause", async () => {
+      const release = vi.fn(() => Promise.resolve());
+      const request = vi.fn(() => Promise.resolve({ release }));
+      Object.assign(navigator, { wakeLock: { request } });
+      // Left playing by the tests before
+      keepAwake(false);
+      try {
+        replayManager.playReplay();
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(release).not.toHaveBeenCalled();
+        replayManager.pauseReplay();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(release).toHaveBeenCalledTimes(1);
+      } finally {
+        Reflect.deleteProperty(navigator, "wakeLock");
+      }
     });
 
     it("starts a single animation frame loop", () => {

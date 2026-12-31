@@ -217,17 +217,18 @@ class TestCoordinateExtent:
         extent = CoordinateExtent.of([TrackPoint(50.0, 8.0), TrackPoint(52.0, 7.0)])
         assert extent == CoordinateExtent(50.0, 52.0, 7.0, 8.0)
 
-    def test_across_the_antimeridian_keeps_every_flight_in_view(self):
-        """Fiji: the map draws 179°W at -179, so the box has to reach it.
-
-        A box that wrapped around 180 (178.5 to 181) would open the map on
-        the flights east of the antimeridian and leave the others 358° away.
-        """
+    def test_across_the_antimeridian_takes_the_short_way(self):
+        """Fiji: from -179 to 179 the map opened on the whole world."""
         extent = CoordinateExtent.of(
             [TrackPoint(-17.0, 178.5), TrackPoint(-16.0, -179.0), TrackPoint(-18, 179)]
         )
-        assert extent == CoordinateExtent(-18.0, -16.0, -179.0, 179.0)
-        assert -180 <= extent.min_lon < extent.max_lon <= 180
+        assert extent == CoordinateExtent(-18.0, -16.0, 178.5, 181.0)
+        assert extent.bounds(5) == [[-18.0, 178.5], [-16.0, 181.0]]
+
+    def test_around_the_world_the_shorter_way(self):
+        points = [TrackPoint(0, -118), TrackPoint(0, 13), TrackPoint(0, 151)]
+        extent = CoordinateExtent.of(points)
+        assert extent == CoordinateExtent(0, 0, 13, 242)
 
 
 class TestMapExtent:

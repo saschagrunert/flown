@@ -256,6 +256,15 @@ describe("clearDataset", () => {
     });
     await removeFile("a.kml");
 
+    // Asked with what the dataset says of itself, as another tab may have
+    // built it anew
+    const asked = vi.fn(() => true);
+    await expect(clearDataset(asked)).resolves.toBe(false);
+    expect(asked).toHaveBeenCalledWith(
+      [expect.objectContaining({ name: "aircraft.json" })],
+      expect.objectContaining({ stamp: fileStamp(kept) }),
+    );
+
     await expect(clearDataset(holdsKml)).resolves.toBe(true);
 
     expect((await listFiles()).map(({ name }) => name)).toEqual([

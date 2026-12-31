@@ -1280,7 +1280,7 @@ class TestRunwayDatabase:
             # A pad and a closed runway are no runways
             "EEEE,0,H1,,,,,,,",
             "FFFF,1,09,,,90,27,,,270",
-            # A code of another length is no ICAO code
+            # Of an airport whose code airports.csv has (AirportRecord.ident)
             "DE-0001,0,09,,,90,27,,,270",
             # A true heading, gliders and ultralights, arrivals and departures
             "HHHH,0,16T,,,,34T,,,",
@@ -1322,6 +1322,7 @@ class TestRunwayDatabase:
             "KKKK",
             "LLLL",
             "MMMM",
+            "DE-0001",
         }
 
     def test_a_strip_beside_a_runway_is_left_out(self, tmp_path):
@@ -1463,3 +1464,18 @@ class TestFieldsOfThisProcess:
 
         assert after is not before
         assert len(after) == 1
+
+
+class TestApproachTrack:
+    @pytest.mark.parametrize(("metres", "told"), [(190, False), (210, True)])
+    def test_a_heading_takes_200_metres(self, metres, told):
+        """The last half minute of a hover taxi has no heading to go by."""
+        fixes = [
+            landings_module._Fix(50.0, 8.0 + i / 6 * metres / 71_555, 400.0, 5.0 * i)
+            for i in range(7)
+        ]
+
+        track = landings_module._approach_track(fixes, [fix.t for fix in fixes], 6)
+
+        assert (track is not None) == told
+        assert track is None or track == pytest.approx(90, abs=0.1)

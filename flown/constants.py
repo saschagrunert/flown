@@ -104,3 +104,10 @@ ICAO_REGION_PREFIXES = "ABCDEFGHKLMNOPRSTUVWYZ"
 # Where the caches go (see flown.cache), read once when that module is
 # first imported: the command line sets it from --cache-dir before
 CACHE_DIR_ENV = "FLOWN_CACHE_DIR"
+
+# === Site ===
+# The Python of this package, zipped, which the page fetches when a visitor
+# drops flights on it and runs with Pyodide in a worker (see browser.py and
+# frontend/services/localWorker.ts): the build of their flights in their
+# browser is the one the site was built with
+PYTHON_SOURCES_FILE = "flown-src.zip"

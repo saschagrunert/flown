@@ -866,6 +866,32 @@ test.describe("State Persistence", () => {
     expect(await reset()).toBeCloseTo(expanded, 4);
   });
 
+  for (const reducedMotion of ["reduce", "no-preference"] as const) {
+    test(`Reset view closes the statistics and lands on the start view (${reducedMotion}) @desktop`, async ({
+      page,
+    }) => {
+      // Fitted while the rail slid shut, it was a view for half the map,
+      // or none that fits
+      await page.emulateMedia({ reducedMotion });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await gotoApp(page);
+      const start = [await getZoom(page), await getCenter(page)] as const;
+      await toggleStatsPanel(page);
+      await page.locator("#flights-tab").click();
+      await page.locator("#flight-list-panel .flight-btn").first().click();
+      await expect.poll(() => getZoom(page)).not.toBeCloseTo(start[0], 1);
+      await waitForMapReady(page);
+
+      await page.locator("#reset-view-btn").click();
+
+      await expect(page.locator("#stats-rail")).toBeHidden();
+      await expect.poll(() => getZoom(page)).toBeCloseTo(start[0], 3);
+      await expect
+        .poll(async () => (await getCenter(page)).lng)
+        .toBeCloseTo(start[1].lng, 3);
+    });
+  }
+
   test("Reset view goes back to a first visit, saved and linked @heavy", async ({
     page,
   }) => {

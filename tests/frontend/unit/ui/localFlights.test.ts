@@ -584,6 +584,18 @@ describe("the panel", () => {
     expect(local.panel.classList.contains("is-anchored")).toBe(true);
   });
 
+  it("follows its button as the column scrolls", () => {
+    const column = document.createElement("div");
+    column.id = "left-buttons";
+    document.body.append(column);
+    const local = makePanel();
+    local.open();
+    const measured = vi.spyOn(button, "getBoundingClientRect");
+    column.dispatchEvent(new Event("scroll"));
+    expect(measured).toHaveBeenCalled();
+    column.remove();
+  });
+
   it("is placed again as the statistics panel comes and goes", () => {
     const frames = stubAnimationFrames();
     const local = makePanel();
@@ -718,6 +730,19 @@ describe("adding files", () => {
     expect(alert().textContent).not.toBe("");
     expect(store.putFiles).not.toHaveBeenCalled();
     expect(fake.build).not.toHaveBeenCalled();
+  });
+
+  it("still names a file left out once the build of the others fails", async () => {
+    store.listFiles.mockResolvedValue([stored("a.kml", 6)]);
+    const local = await openPanel();
+    const adding = local.add([file("notes.txt"), file("a.kml")]);
+    await settle();
+    fake.settlers[0]!.reject(new Error("offline!"));
+    await adding;
+
+    expect(alert().textContent).toBe(
+      "offline. " + unsupportedMessage(["notes.txt"]),
+    );
   });
 
   it("names the way to a KML for a log in another format and an archive", () => {
@@ -1861,6 +1886,24 @@ describe("adding files", () => {
       expect(sessionStorage.getItem(SAID_KEY)).toBe("");
     });
 
+    it("says after a failed build and the next one which file of the drop was left out", async () => {
+      vi.stubGlobal("innerWidth", 412);
+      store.listFiles.mockResolvedValue([stored("a.kml", 6)]);
+      const local = await openPanel();
+      const adding = local.add([file("a.kml")]);
+      await settle();
+      const second = local.add([file("b.kml"), file("notes.txt")]);
+      await settle();
+      fake.settlers[0]!.reject(new Error("offline"));
+      await settle();
+      const leftOut = unsupportedMessage(["notes.txt"]);
+      expect(alert().textContent).toBe("offline. " + leftOut);
+      fake.settlers[1]!.resolve(OUTCOME);
+      await Promise.all([adding, second]);
+
+      expect(sessionStorage.getItem(SAID_KEY)).toBe(leftOut);
+    });
+
     it("does not say again what a build before the one shown failed with", async () => {
       vi.stubGlobal("innerWidth", 412);
       store.listFiles.mockResolvedValue([stored("a.kml", 6)]);
@@ -2566,6 +2609,89 @@ describe("removing a file", () => {
   });
 });
 
+describe("a build of the files left that ends without flights", () => {
+  /** a.kml removed from a dataset of it and b.kml, and the rest building */
+  async function removeOne(info: LocalInfo | null = INFO): Promise<void> {
+    store.listFiles.mockResolvedValue([stored("a.kml"), stored("b.kml")]);
+    store.readInfo.mockResolvedValue(info);
+    const local = makePanel();
+    local.open();
+    await settle();
+    store.listFiles.mockResolvedValue([stored("b.kml")]);
+    panel().querySelector<HTMLElement>('[data-remove="a.kml"]')!.click();
+    await settle();
+    expect(fake.build).toHaveBeenCalledTimes(1);
+    expect(store.deleteCache).not.toHaveBeenCalled();
+  }
+
+  for (const [end, stop] of [
+    ["fails", () => fake.settlers[0]!.reject(new Error("offline"))],
+    ["is stopped", () => action("cancel").click()],
+  ] as const) {
+    it(`lets go of the flights and the times of the file gone as it ${end}`, async () => {
+      await removeOne();
+
+      stop();
+      await settle();
+
+      expect(fake.builder.destroy).toHaveBeenCalledBefore(store.deleteCache);
+      expect(store.deleteCache).toHaveBeenCalledTimes(1);
+      expect(store.clearDataset).toHaveBeenCalledTimes(1);
+      // Not a dataset another tab built meanwhile of the files kept
+      const needed = store.clearDataset.mock.calls[0]![0] as (
+        files: StoredFile[],
+        info?: LocalInfo,
+      ) => boolean;
+      expect(needed([stored("b.kml")])).toBe(false);
+      expect(needed([stored("a.kml"), stored("b.kml")])).toBe(true);
+      expect(needed([stored("b.kml")], { ...INFO, files: ["b.kml"] })).toBe(
+        true,
+      );
+      expect(action("show").hidden).toBe(false);
+      const said = end === "fails" ? alert() : status();
+      expect(said.textContent).toBe(
+        end === "fails" ? "offline" : CANCELLED_MESSAGE,
+      );
+    });
+  }
+
+  it("lets go of the times alone where no dataset was built yet", async () => {
+    await removeOne(null);
+    action("cancel").click();
+    await settle();
+    expect(store.deleteCache).toHaveBeenCalledTimes(1);
+    expect(store.clearDataset).not.toHaveBeenCalled();
+  });
+
+  it("leaves the dataset to a page that shows it", async () => {
+    // It has years yet to read from it: gone, the page left for the site's
+    store.listFiles.mockResolvedValue([stored("a.kml"), stored("b.kml")]);
+    store.readInfo.mockResolvedValue(INFO);
+    const local = makePanel({
+      config: { localFlights: INFO },
+    });
+    local.open();
+    await settle();
+    store.listFiles.mockResolvedValue([stored("b.kml")]);
+    panel().querySelector<HTMLElement>('[data-remove="a.kml"]')!.click();
+    await settle();
+    action("cancel").click();
+    await settle();
+    expect(store.deleteCache).toHaveBeenCalledTimes(1);
+    expect(store.clearDataset).not.toHaveBeenCalled();
+  });
+
+  it("lets go of the flights where another tab holds the cache, with a log", async () => {
+    await removeOne();
+    store.deleteCache.mockRejectedValueOnce(new Error(CACHE_BUSY_MESSAGE));
+    action("cancel").click();
+    await settle();
+    expect(logError).toHaveBeenCalled();
+    expect(store.clearDataset).toHaveBeenCalledTimes(1);
+    expect(status().textContent).toBe(CANCELLED_MESSAGE);
+  });
+});
+
 describe("a build of a file added that fails", () => {
   const BOTH = [stored("a.kml"), stored("b.kml")];
   const ADDED = [...BOTH, stored("c.kml", 6)];
@@ -2836,6 +2962,66 @@ describe("a build of a file added that fails", () => {
     await settle();
     expect(fake.build).toHaveBeenCalledTimes(2);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("builds a drop still being read as the build before it ends, rather than reload", async () => {
+    store.listFiles.mockResolvedValue([]);
+    const local = await openPanel();
+    store.listFiles.mockResolvedValue(BOTH);
+    const first = local.add([file("a.kml")]);
+    await settle();
+    const slow = file("d.kml");
+    // Taking longer to read than the build takes
+    let read!: (bytes: ArrayBuffer) => void;
+    vi.spyOn(slow, "arrayBuffer").mockReturnValue(
+      new Promise((resolve) => (read = resolve)),
+    );
+    const adding = Promise.all([first, local.add([slow])]);
+    await settle();
+    fake.settlers[0]!.resolve(OUTCOME);
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+    store.putFiles.mockImplementationOnce(() => {
+      store.listFiles.mockResolvedValue([...BOTH, stored("d.kml", 7)]);
+      return Promise.resolve();
+    });
+    read(new ArrayBuffer(7));
+    await settle();
+    expect(fake.build).toHaveBeenCalledTimes(2);
+    fake.settlers[1]!.resolve(OUTCOME);
+    await adding;
+    await settle();
+    expect(fake.build).toHaveBeenCalledTimes(2);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a drop read after Stop, and builds nothing", async () => {
+    store.listFiles.mockResolvedValue([]);
+    const local = await openPanel();
+    store.listFiles.mockResolvedValue(BOTH);
+    const first = local.add([file("a.kml")]);
+    await settle();
+    const slow = file("d.kml");
+    let read!: (bytes: ArrayBuffer) => void;
+    vi.spyOn(slow, "arrayBuffer").mockReturnValue(
+      new Promise((resolve) => (read = resolve)),
+    );
+    const adding = Promise.all([first, local.add([slow])]);
+    await settle();
+    fake.settlers[0]!.resolve(OUTCOME);
+    await settle();
+    // Built, and waiting on the drop, which the panel says
+    expect(status().textContent).toBe("Reading the files…");
+    expect(action("cancel").hidden).toBe(false);
+    action("cancel").click();
+    store.putFiles.mockClear();
+    read(new ArrayBuffer(7));
+    await adding;
+    await settle();
+    expect(store.putFiles).toHaveBeenCalledTimes(1);
+    expect(fake.build).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+    expect(status().textContent).toBe(CANCELLED_MESSAGE);
   });
 
   it("shows the flights built before once the drop being read came to nothing", async () => {
@@ -3996,6 +4182,32 @@ describe("localStartConfig", () => {
 
     expect(localStorage.getItem(LOCAL_FLIGHTS_KEY)).toBeNull();
     expect(localStorage.getItem(LOCAL_STATE_KEY)).toBeNull();
+  });
+
+  it("builds the files again whose dataset went with one of them", async () => {
+    // One was removed, and the build of the rest failed or was stopped: a
+    // reload went to the site's flights without a word
+    localStorage.setItem(LOCAL_FLIGHTS_KEY, "1");
+    store.listFiles.mockResolvedValue([stored("a.kml")]);
+    // A worker that never answers: the build stays on its way
+    vi.stubGlobal(
+      "Worker",
+      class {
+        onmessage = null;
+        onerror = null;
+        postMessage(): void {}
+        terminate(): void {}
+      },
+    );
+
+    await expect(localStartConfig(config)).resolves.toBeNull();
+    expect(localStorage.getItem(LOCAL_FLIGHTS_KEY)).toBe("1");
+
+    reopenAfterSwitch(asMapApp(createMockApp()));
+    await settle();
+    expect(panel().hidden).toBe(false);
+    expect(status().textContent).toBe(BUILDING_MESSAGE);
+    expect(store.readFileBytes).toHaveBeenCalledWith("a.kml");
   });
 
   it("is null with an aircraft file alone, and clears the flag", async () => {

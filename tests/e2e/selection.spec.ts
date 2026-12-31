@@ -28,6 +28,9 @@ import {
   segmentDetails,
   selectionHighlightOnMap,
   setZoom,
+  busiestAirport,
+  mapPopupContent,
+  openAirportPopup,
 } from "./map";
 
 /** Select a path and return the share mode button locator */
@@ -145,25 +148,33 @@ test.describe("Path Selection", () => {
   async function expectChipClear(page: Page, label: string): Promise<void> {
     const chip = page.locator("#selection-chip");
     await expect(chip).toBeVisible();
-    const box = (await chip.boundingBox())!;
-    const others = page.locator(
-      "#stats-rail, #left-buttons .control-group, #right-buttons .control-group",
-    );
-    for (const other of await others.all()) {
-      if (!(await other.isVisible())) continue;
-      const near = (await other.boundingBox())!;
-      const apart =
-        box.x >= near.x + near.width ||
-        near.x >= box.x + box.width ||
-        box.y >= near.y + near.height ||
-        near.y >= box.y + box.height;
-      expect(
-        apart,
-        label +
-          ": " +
-          (await other.evaluate((el) => el.outerHTML.slice(0, 80))),
-      ).toBe(true);
-    }
+    // All in one go: a call for each took the slow runner past the timeout
+    const { compared, over } = await chip.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const near = [
+        ...document.querySelectorAll(
+          "#stats-rail, #left-buttons .control-group, #right-buttons .control-group",
+        ),
+      ].filter((other) => other.checkVisibility({ visibilityProperty: true }));
+      return {
+        compared: near.length,
+        over: near
+          .filter((other) => {
+            const r = other.getBoundingClientRect();
+            return (
+              r.width > 0 &&
+              r.height > 0 &&
+              box.left < r.right &&
+              r.left < box.right &&
+              box.top < r.bottom &&
+              r.top < box.bottom
+            );
+          })
+          .map((other) => other.outerHTML.slice(0, 80)),
+      };
+    });
+    expect(compared, label).toBeGreaterThan(0);
+    expect(over, label).toEqual([]);
   }
 
   /** Share three flights and hide one with the filter: the longest count */
@@ -598,6 +609,13 @@ test.describe("Path Selection", () => {
       undefined,
       { timeout: 15000 },
     );
+
+    // One popup at a time: an airport's takes the place of the flight's
+    await openAirportPopup(page, await busiestAirport(page));
+    await expect(mapPopupContent(page)).toHaveCount(1);
+    await expect(
+      mapPopupContent(page).locator(".popup-flight").first(),
+    ).toBeVisible();
   });
 });
 

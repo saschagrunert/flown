@@ -459,7 +459,8 @@ describe("airports feature", () => {
     });
 
     it("draws the dot and its code, and marks the home base", () => {
-      const element = mod.createAirportElement("Frankfurt EDDF", "EDDF", true);
+      const element = mod.createAirportElement("Frankfurt EDDF", "EDDF");
+      mod.setAirportElementHome(element, true);
       const [container, arm] = element.children;
 
       expect(element.children).toHaveLength(2);

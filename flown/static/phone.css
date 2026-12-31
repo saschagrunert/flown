@@ -243,7 +243,8 @@
     inset: var(--space-xs) var(--space-sm);
     border-radius: var(--radius-panel);
     background-color: rgba(var(--color-accent-blue-rgb), 0.14);
-    box-shadow: inset 2px 0 0 0 var(--color-accent-blue);
+    /* All the way round: a bar down the left bends into the corners */
+    box-shadow: inset 0 0 0 1px rgba(var(--color-accent-blue-rgb), 0.5);
     pointer-events: none;
     opacity: 0;
     transition: opacity var(--duration-fast) ease;
@@ -288,7 +289,7 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: var(--space-sm);
+    gap: 2px var(--space-sm);
     min-width: 0;
     padding: var(--space-sm) 0;
   }
@@ -351,7 +352,7 @@
     background-color: var(--color-accent-blue);
   }
   .sheet-row.active .sheet-switch-thumb {
-    background-color: var(--color-text);
+    background-color: var(--color-bg-primary);
     transform: translateX(18px);
   }
 
@@ -551,9 +552,11 @@
     );
     left: 50%;
     transform: translateX(-50%);
-    white-space: nowrap;
+    /* On one line where it fits. An aircraft of the visitor's own flights
+       can have a longer name, and a reader set the letters wider: the
+       counts then take another line, rather than end at the edge */
+    width: max-content;
     max-width: 95%;
-    /* An aircraft of the visitor's own flights can have a longer name */
     overflow: hidden;
     font-size: var(--text-sm);
   }
@@ -572,6 +575,10 @@
     color: var(--color-accent-blue);
     padding-right: var(--space-sm);
     border-right: 1px solid var(--color-border);
+    white-space: nowrap;
+  }
+  #phone-summary .overview-counts {
+    text-wrap: balance;
   }
   #phone-summary:has([hidden]),
   body:has(.toast-visible) #phone-summary {

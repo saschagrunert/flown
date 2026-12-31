@@ -56,6 +56,7 @@ site
 e2e-sites
 visual-site
 data
+flights
 kml_test_*
 
 # Build and CI files not needed inside the image

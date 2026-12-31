@@ -88,7 +88,7 @@ export function generateAirportPopupHtml(params: AirportPopupParams): string {
         </div>
         <div class="popup-metric popup-metric-flights">
             <span class="popup-metric-label">Flights</span>
-            <span class="popup-metric-value popup-accent">${params.flightCount}</span>
+            <span class="popup-metric-value popup-accent">${formatNumber(params.flightCount)}</span>
         </div>
     </div>`;
 }
@@ -136,7 +136,7 @@ export function generateSegmentPopupHtml(params: SegmentPopupParams): string {
             <span>${escapeHtml(title)}</span>
         </div>
         <div class="popup-coords popup-block">
-            ${lat} ${lon}<br><span class="popup-track">Track: ${trackStr}</span>
+            ${lat} ${lon}<br><span class="popup-track">Track: ${trackStr} true</span>
         </div>
         <div class="popup-block">
             <div class="popup-section-label">Altitude above sea level</div>

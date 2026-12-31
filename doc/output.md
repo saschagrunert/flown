@@ -50,6 +50,7 @@ output-dir/
 ├── favicon.ico
 ├── favicon-192.png
 ├── favicon-512.png
+├── favicon-maskable.png
 ├── apple-touch-icon.png
 ├── vendor/                # The fonts, MapLibre GL JS, html-to-image and the licenses
 │   ├── inter.woff2              # Inter, Latin subset
@@ -140,9 +141,10 @@ from the year files for the active year, aircraft and selection. Flights without
 a recognizable year are skipped instead of being grouped under an "unknown"
 year, and the map bounds in `map_config.js` cover only the exported flights.
 `airports.json` lists every airport marker with its name, position, the ICAO
-code in its name (`code`, left out for a name without one) and its country where
-the airport database knows it. Airport entries carry no flight count: the
-frontend derives one per airport from the active year and aircraft filter.
+code in its name (`code`, left out for a name without one), and its country and
+its elevation in feet (`elevation_ft`) where the airport database knows them.
+Airport entries carry no flight count: the frontend derives one per airport from
+the active year and aircraft filter.
 
 The data is plain JSON, organized by year and fetched on demand. The page asks
 for the two index files and the file of the year it opens on early, ahead of the
@@ -235,7 +237,11 @@ other aviation apps.
 
 Airport names and coordinates come from the
 [OurAirports](https://ourairports.com/) CSV, which is downloaded on the first
-run and kept in the [cache directory](#cache-directory) for 30 days.
+run and kept in the [cache directory](#cache-directory) for 30 days. Only
+airports with a four-character code are read from it. Strips without one, among
+them many small fields in the US, Brazil and France, have no landings of their
+own, and a touchdown there counts for a listed field within 5 km, if there is
+one.
 
 The runways of the same database (`runways.csv`, cached the same way) name the
 runway of every touchdown. The build reads the landings from the logs at their

@@ -625,11 +625,12 @@ export class WrappedManager {
   }
 
   private async savePoster(button: HTMLButtonElement): Promise<void> {
-    if (button.disabled) return;
+    if (this.posterAbort) return;
     const tapped = Date.now();
     const controller = new AbortController();
     this.posterAbort = controller;
-    button.disabled = true;
+    // Not `disabled`, which let the focus fall out of the dialog
+    button.setAttribute("aria-disabled", "true");
     const saving = setTimeout(() => showToast(SAVING_MESSAGE), SAVING_AFTER_MS);
     try {
       const extras = await loadExtras();
@@ -644,7 +645,7 @@ export class WrappedManager {
       clearTimeout(saving);
       dismissToast(SAVING_MESSAGE);
       this.posterAbort = null;
-      button.disabled = false;
+      button.removeAttribute("aria-disabled");
     }
   }
 

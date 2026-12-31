@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from .cache import atomic_bytes_write, atomic_text_write
+from .constants import PYTHON_SOURCES_FILE
 from .exceptions import FlownError
 from .logger import logger
 from .previews import (
@@ -50,7 +51,6 @@ __all__ = [
     "LOCAL_BUNDLE_FILE",
     "LOCAL_WORKER_BUNDLE_FILE",
     "PHONE_BUNDLE_FILE",
-    "PYTHON_SOURCES_FILE",
     "SEARCH_BUNDLE_FILE",
     "SHARED_BUNDLE_FILE",
     "SITE_FILES",
@@ -154,6 +154,7 @@ FAVICON_FILES = (
     "favicon.ico",
     "favicon-192.png",
     "favicon-512.png",
+    "favicon-maskable.png",
     "apple-touch-icon.png",
     "manifest.json",
 )
@@ -199,11 +200,6 @@ CSS_FILES = (
     "phone.css",
     "extras.css",
 )
-# The Python of this package, zipped, which the page fetches when a visitor
-# drops flights on it and runs with Pyodide in a worker (see browser.py and
-# frontend/services/localWorker.ts): the build of their flights in their
-# browser is the one the site was built with
-PYTHON_SOURCES_FILE = "flown-src.zip"
 # The modules of the command line, which the build in the page never imports:
 # left out of PYTHON_SOURCES_FILE, which every visitor who builds their own
 # flights downloads (obfuscate alone takes 18 KB of it). Every other module

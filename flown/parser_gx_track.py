@@ -29,6 +29,7 @@ from .parser_common import (
     extract_year_from_timestamp,
     local_name,
     validate_and_normalize_coordinate,
+    warn_of_lost_points,
 )
 from .parser_standard import JOIN_DISTANCE_KM, join_split_lines
 from .spikes import distance_spikes, run_spikes
@@ -272,6 +273,7 @@ def parse_gx_tracks(
     points: list[tuple[float, float, float | None, str]] = []
     timestamps: list[float | None] = []
     ignored_mode: str | None = None
+    lost = total = 0
     for track in tracks:
         whens, coord_texts = _collect_track_children(track)
         # See NON_MSL_ALTITUDE_MODES: such a track has no usable altitudes
@@ -290,15 +292,23 @@ def parse_gx_tracks(
             )
 
         for idx, coord_text in enumerate(coord_texts):
+            # An empty one is a gap in the recording, as KML has it
+            if not coord_text or not coord_text.strip():
+                continue
+            total += 1
             parsed = _parse_gx_coord(coord_text)
             if parsed is None:
+                lost += 1
                 continue
             lat, lon, alt = parsed
             validated = validate_and_normalize_coordinate(
                 lat, lon, alt if msl_altitudes else None, source
             )
             if validated is None:
+                lost += 1
                 continue
+            if msl_altitudes and validated[2] is None:
+                lost += 1
 
             when = whens[idx] if idx < len(whens) else ""
             ts = None
@@ -318,7 +328,10 @@ def parse_gx_tracks(
             ignored_mode,
         )
 
-    return timed_path(points, timestamps, source, coordinates)
+    path, path_whens = timed_path(points, timestamps, source, coordinates)
+    if len(path) > 1:
+        warn_of_lost_points(filename, lost, total)
+    return path, path_whens
 
 
 def timed_path(

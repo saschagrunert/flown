@@ -295,8 +295,8 @@ body:has(#wrapped-modal:not([hidden]))
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* Three of the four cards start below the fold, so the column fades out at
-     its bottom edge to say that there is more, and keeps a visible scrollbar
+  /* Most cards start below the fold, so the column fades out at its
+     bottom edge to say that there is more, and keeps a visible scrollbar
      rather than the overlay one the platform would hide. */
   scrollbar-width: thin;
   scrollbar-color: var(--color-bg-active) transparent;
@@ -361,13 +361,6 @@ body:has(#wrapped-modal:not([hidden]))
   outline: var(--focus-ring);
   outline-offset: 2px;
   border-radius: var(--radius-control);
-}
-#wrapped-cards-column::-webkit-scrollbar {
-  width: 6px;
-}
-#wrapped-cards-column::-webkit-scrollbar-thumb {
-  background-color: var(--color-bg-active);
-  border-radius: var(--radius-pill);
 }
 
 /* Square card base styles */
@@ -471,7 +464,8 @@ body:has(#wrapped-modal:not([hidden]))
 
 .wrapped-square-card .stat-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  /* No wider than its card, whatever spacing a reader gives the text */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-lg);
   margin: var(--space-lg) 0;
 }
@@ -506,6 +500,7 @@ body:has(#wrapped-modal:not([hidden]))
   font-size: var(--wrapped-stat);
   font-weight: 550;
   letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
   margin-bottom: var(--space-xs);
   animation: countUp 0.8s ease-out;
 }
@@ -525,6 +520,10 @@ body:has(#wrapped-modal:not([hidden]))
 #wrapped-poster {
   cursor: pointer;
   margin-right: auto;
+}
+#wrapped-poster[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: progress;
 }
 #wrapped-poster[hidden],
 #wrapped-modal.is-intro #wrapped-poster {
@@ -642,7 +641,7 @@ body:has(#wrapped-modal:not([hidden]))
   line-height: 1.6;
   border-radius: var(--radius-panel);
   background: rgba(var(--color-text-rgb), 0.05);
-  border-left: 3px solid;
+  border-left: 3px solid var(--color-accent-cyan);
   display: flex;
   gap: var(--space-sm);
   animation: fadeInUp 0.5s ease-out forwards;
@@ -667,6 +666,7 @@ body:has(#wrapped-modal:not([hidden]))
 }
 .wrapped-square-card .fun-fact-icon {
   flex-shrink: 0;
+  color: var(--color-accent-cyan);
 }
 .wrapped-square-card .fun-fact-text {
   flex: 1;
@@ -675,16 +675,7 @@ body:has(#wrapped-modal:not([hidden]))
   color: var(--color-accent-cyan);
   font-weight: 600;
 }
-/* Category-specific colors */
-/* Every fact carries the same accent. Its category is drawn beside it now,
-   where it used to be spelled a second time in one of six bar colours that
-   no legend explained. An achievement is the one fact meant to stand out. */
-.wrapped-square-card .fun-fact {
-  border-left-color: var(--color-accent-cyan);
-}
-.wrapped-square-card .fun-fact-icon {
-  color: var(--color-accent-cyan);
-}
+/* The one fact meant to stand out */
 .wrapped-square-card .fun-fact[data-category="achievement"] {
   border-left-color: var(--color-accent-orange);
   background: linear-gradient(
@@ -1224,7 +1215,6 @@ body:has(#wrapped-modal:not([hidden]))
   padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-control);
   background-color: rgba(var(--color-accent-blue-rgb), 0.12);
-  border-left: 2px solid var(--color-accent-blue);
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }

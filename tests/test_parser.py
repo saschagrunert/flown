@@ -1,6 +1,7 @@
 """Tests for the parser module (end-to-end KML parsing)."""
 
 import logging
+import math
 import os
 import re
 import zipfile
@@ -172,6 +173,13 @@ class TestParseKmlCoordinates:
         gpx = '<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk/></gpx>'
         with pytest.raises(KMLParseError, match="root element is <gpx>"):
             parse_kml_coordinates(_write(tmp_path, "track.kml", gpx))
+
+    def test_an_archive_named_as_a_kml_is_said_to_be_one(self, tmp_path):
+        track = tmp_path / "track.kml"
+        with zipfile.ZipFile(track, "w") as archive:
+            archive.writestr("doc.kml", "<kml/>")
+        with pytest.raises(KMLParseError, match=r"rename it to \.kmz"):
+            parse_kml_coordinates(str(track))
 
     def test_unprefixed_track_next_to_namespaced_point(self, tmp_path):
         """The namespace fallback is decided per element kind."""
@@ -457,6 +465,49 @@ class TestParseKmlCoordinates:
         # Its points still count, as those of the markers do
         assert len(coords) == 6
         assert "1 line(s) without times next to a timed track ignored" in caplog.text
+
+    @pytest.mark.parametrize(
+        ("around", "own", "paths"),
+        [
+            # The time of a folder that holds the recording is the recording's
+            ("<TimeStamp><when>2025-03-15</when></TimeStamp>", "", 1),
+            (
+                (
+                    "<TimeSpan><begin>2025-03-15T10:00:00Z</begin>"
+                    "<end>2025-03-15T10:10:00Z</end></TimeSpan>"
+                ),
+                "",
+                1,
+            ),
+            # That of the placemark, or in its name, is the line's
+            ("", "<TimeStamp><when>2025-03-15</when></TimeStamp>", 2),
+            ("", "<name>Log Start: 15 Mar 2025 10:35 Z</name>", 2),
+        ],
+    )
+    def test_a_line_next_to_a_timed_track_needs_a_time_of_its_own(
+        self, tmp_path, around, own, paths
+    ):
+        kml = f"""{KML_HEADER}<Document>{around}<Placemark><gx:Track>
+          <when>2025-03-15T10:00:00Z</when><gx:coord>12.05 51.55 110</gx:coord>
+          <when>2025-03-15T10:10:00Z</when><gx:coord>12.5 51.4 800</gx:coord>
+        </gx:Track></Placemark><Folder><Placemark>{own}<LineString>
+          <coordinates>12.05,51.55,300 12.2,51.5,900 12.24,51.42,300</coordinates>
+        </LineString></Placemark></Folder></Document></kml>"""
+        _, groups, metadata = parse_kml_coordinates(_write(tmp_path, "t.kml", kml))
+        assert len(groups) == paths
+        assert not any("time_beside_track" in entry for entry in metadata)
+
+    def test_a_line_keeps_the_time_of_a_folder_without_a_track(self, tmp_path):
+        """Two flights of one file, each in a folder of its own."""
+        kml = f"""{KML_HEADER}<Document><Folder><Placemark><gx:Track>
+          <when>2025-03-15T10:00:00Z</when><gx:coord>12.05 51.55 110</gx:coord>
+          <when>2025-03-15T10:10:00Z</when><gx:coord>12.5 51.4 800</gx:coord>
+        </gx:Track></Placemark></Folder>
+        <Folder><TimeStamp><when>2025-04-01</when></TimeStamp><Placemark><LineString>
+          <coordinates>12.05,51.55,300 12.2,51.5,900 12.24,51.42,300</coordinates>
+        </LineString></Placemark></Folder></Document></kml>"""
+        _, groups, _ = parse_kml_coordinates(_write(tmp_path, "two.kml", kml))
+        assert len(groups) == 2
 
     def test_lines_without_times_stay_in_a_file_without_a_timed_track(self, tmp_path):
         kml = f"""{KML_HEADER}<Document><Placemark><name>A</name><LineString>
@@ -1461,6 +1512,34 @@ class TestLinesTimedByPoints:
         seconds, _ = self._seconds(tmp_path, kml)
 
         assert seconds == [30 * i for i in range(40)]
+
+    def test_the_touch_and_goes_of_a_line_for_every_two_positions(self, tmp_path):
+        """Each ended the flight, as the lines had no times yet."""
+        laps = [
+            (
+                8 + 0.075 * math.cos(2 * math.pi * i / 20),
+                48.5 + 0.05 * math.sin(2 * math.pi * i / 20),
+                500 + 300 * min(1, abs(math.sin(math.pi * i / 20)) * 1.5),
+            )
+            for i in range(61)
+        ]
+        # Off the last lap by a little, or a place has two times
+        places = [
+            f"{lon + 1e-4 * (i // 20):.5f},{lat:.5f},{alt:.0f}"
+            for i, (lon, lat, alt) in enumerate(laps)
+        ]
+        kml = self._kml(self._times(61), places, places)
+        lines = "".join(
+            f"<Placemark>{_line_string(f'{a} {b}')}</Placemark>"
+            for a, b in pairwise(places)
+        )
+        kml = kml.replace("</Document>", f"</Document><Folder>{lines}</Folder>")
+        kml = re.sub("<Placemark><name>Path.*?</Placemark>", "", kml)
+
+        seconds, metadata = self._seconds(tmp_path, kml)
+
+        assert seconds == [30 * i for i in range(61)]
+        assert metadata["end_timestamp"] == self._times(61)[-1]
 
     def test_the_start_is_the_first_point_left(self, tmp_path):
         """A stale first fix goes, and the airport is not placed at it."""

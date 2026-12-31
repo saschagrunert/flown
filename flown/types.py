@@ -57,6 +57,9 @@ class PlacemarkMetadata(TypedDict):
     # The year of a date in the name that only counts when the file has no
     # other for the path (see parser._date_paths_by_name). Only while parsing.
     name_year: NotRequired[int]
+    # Set for a time that is the one of a Folder or Document which holds a
+    # timed track as well (see parser._drop_untimed_lines). Only while parsing.
+    time_beside_track: NotRequired[bool]
     # The shared XML element, only while parsing. It never enters the cache.
     time_span: NotRequired[etree._Element]
 
@@ -74,6 +77,7 @@ class PathMetadata(TypedDict):
     year: NotRequired[int | None]
     # As in PlacemarkMetadata, never cached
     name_year: NotRequired[int]
+    time_beside_track: NotRequired[bool]
     aircraft_registration: NotRequired[str | None]
     aircraft_type: NotRequired[str | None]
     start_airport: NotRequired[str | None]
@@ -146,6 +150,7 @@ class AirportMarker(TypedDict):
     # The ICAO code of the name (airport_lookup.airport_icao_code)
     code: NotRequired[str]
     country: NotRequired[str]
+    elevation_ft: NotRequired[int]
 
 
 __all__ = [

@@ -214,7 +214,7 @@ export type IconVariant = "outline" | "solid";
  * shrinks and the same stroke would start to look faint. They were a step
  * heavier, which read as solid rather than drawn beside 13px text.
  */
-const STROKE_FOR_SIZE: Record<number, string> = {
+const STROKE_FOR_SIZE: Record<IconSize, string> = {
   16: "1.6",
   20: "1.5",
   24: "1.45",
@@ -251,7 +251,7 @@ function drawIcon(
   title: string | undefined,
   variant: IconVariant,
 ): string {
-  const stroke = STROKE_FOR_SIZE[size] ?? "1.8";
+  const stroke = STROKE_FOR_SIZE[size];
   const label = title
     ? ' role="img" aria-label="' + escapeHtml(title) + '"'
     : ' aria-hidden="true" focusable="false"';

@@ -49,3 +49,21 @@ export class DOMCache {
 
 // Export singleton instance for global use
 export const domCache = new DOMCache();
+
+/**
+ * Whether a key is an input method's, which picks or drops the word it
+ * composes; Safari tells the one that ends it by its key code alone
+ */
+export function isComposing(event: KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === 229;
+}
+
+/**
+ * Whether an element is rendered, and so can take focus. Taken for rendered
+ * where the browser cannot tell (checkVisibility is recent).
+ */
+export function isRendered(element: HTMLElement): boolean {
+  return (
+    typeof element.checkVisibility !== "function" || element.checkVisibility()
+  );
+}

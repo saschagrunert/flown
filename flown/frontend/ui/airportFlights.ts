@@ -24,8 +24,15 @@ import type { MapApp } from "../mapApp";
 import type { KMLDataset, PathInfo } from "../types";
 import { datasetIndex } from "../calculations/datasetIndex";
 import type { FlightTotals } from "../calculations/flightTotals";
+import { FEET_TO_METERS } from "../utils/constants";
+import { formatNumber } from "../utils/formatters";
 import { escapeHtml } from "../utils/escape";
-import { airportCode, flightLabel, pickBox } from "../features/airports";
+import {
+  airportCode,
+  flightLabel,
+  getAirportsByName,
+  pickBox,
+} from "../features/airports";
 import { watchScrollEnd, type ScrollEndWatcher } from "../utils/scrollFade";
 import type { PickList } from "./pathSelection";
 import { trustedHtml } from "../utils/trustedHtml";
@@ -95,6 +102,14 @@ export function listFlights(
       "</button></div>";
   }
   if (!html) return;
+
+  const feet = getAirportsByName().get(name)?.elevation_ft;
+  if (feet !== undefined) {
+    const line = document.createElement("div");
+    line.className = "popup-runways popup-flights-label";
+    line.textContent = `Elevation ${formatNumber(feet)} ft (${formatNumber(feet * FEET_TO_METERS)} m)`;
+    host.append(line);
+  }
 
   const use = runwayUse(
     datasetIndex(data).filter(app.selectedYear, app.selectedAircraft).paths,
@@ -170,10 +185,15 @@ export function runwayUse(paths: PathInfo[], code?: string): string {
   }
   return Object.entries(counts)
     .sort((a, b) => b[1] - a[1])
-    .map(
-      ([runway, count]) =>
-        `RWY ${runway} · ${Math.round((count * 100) / total)}%`,
-    )
+    .map(([runway, count]) => {
+      const percent = Math.round((count * 100) / total);
+      // One used once in hundreds is not one that was not, nor the other
+      // the only one
+      const share = percent
+        ? `${Math.min(percent, count < total ? 99 : 100)}%`
+        : "under 1%";
+      return `RWY ${runway} · ${share}`;
+    })
     .join(", ");
 }
 

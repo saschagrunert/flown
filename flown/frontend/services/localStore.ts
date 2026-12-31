@@ -326,16 +326,19 @@ export function clearAll(): Promise<void> {
 }
 
 /**
- * Let go of the dataset once no file kept holds flights (`holdsFlights`),
- * and leave the files kept, the aircraft files among them. False, and
- * nothing done, where one does: a new drop came meanwhile.
+ * Let go of the dataset, and leave the files kept, the aircraft files among
+ * them. False, and nothing done, where those are ones to keep it for
+ * (`needed`, asked with what the dataset says of itself as well): a new
+ * drop came meanwhile, or another tab built it anew.
  */
 export function clearDataset(
-  holdsFlights: (files: StoredFile[]) => boolean,
+  needed: (files: StoredFile[], info: LocalInfo | undefined) => boolean,
 ): Promise<boolean> {
   return withStores([FILES, DATASET, INFO], "readwrite", async (t) => {
     const kept = (await settle(t.objectStore(FILES).getAll())) as StoredFile[];
-    if (holdsFlights(kept)) return false;
+    const info = (await settle(t.objectStore(INFO).get(INFO_KEY))) as
+      LocalInfo | undefined;
+    if (needed(kept, info)) return false;
     t.objectStore(DATASET).clear();
     t.objectStore(INFO).delete(INFO_KEY);
     return true;

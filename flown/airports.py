@@ -255,7 +255,7 @@ def extract_airport_name(full_name: str, is_at_path_end: bool = False) -> str | 
     Dates and times of day are taken out of the name (see
     ``date_tokens.strip_dates``).
     """
-    if not full_name or full_name in ["Airport", "Unknown", ""]:
+    if not full_name or full_name in ("Airport", "Unknown"):
         return None
 
     # Check if it's a marker prefix that shouldn't have made it here
@@ -642,6 +642,8 @@ def _add_arrivals(
         reference = reference_altitude(path, elevation)
         if (
             is_valid_landing(path, end.alt, reference)
+            # A last fix whose altitude is a glitch of the logger
+            or is_valid_landing(path, without_altitude_spikes(path)[-1].alt, reference)
             or (elevation is None and _level_and_slow(path, True))
         ) and not misplaced.left_out(idx, path, metadata, end_airport, True):
             entries.append(_Entry(end.lat, end.lon, end_airport, idx, True))

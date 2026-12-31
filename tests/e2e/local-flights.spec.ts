@@ -26,6 +26,7 @@ import {
   usesMobileBar,
   waitForAppReady,
 } from "./helpers";
+import { attributionControl } from "./map";
 
 const FIXTURE = "tests/fixtures/visual/1_DEAGJ_DA20.kml";
 const BUTTON = "#local-flights-btn";
@@ -334,6 +335,16 @@ test.describe("Your flights", () => {
     await expect
       .poll(async () => (await list.boundingBox())!.height)
       .toBeGreaterThan(100);
+  });
+
+  test("stands clear of the tile credit in a low window", async ({ page }) => {
+    // The credit is drawn over every panel. A desktop at 200% zoom
+    await page.setViewportSize({ width: 640, height: 400 });
+    await gotoApp(page);
+    await openPanel(page);
+    const credit = (await attributionControl(page).boundingBox())!;
+    const box = (await panel(page).boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(credit.y);
   });
 
   test("refuses a file that is no KML", async ({ page }) => {

@@ -218,6 +218,9 @@ files still contain:
 - The durations between points, counted from midnight
 - Full precision coordinates and altitudes
 - The order of the flights (from the file numbering)
+- Names and other text without a date: a pilot's name, a registration or notes
+  an app wrote into the file, and the names and descriptions of places. The site
+  publishes none of the fields of `<ExtendedData>`, but the file does
 
 `python -m flown.obfuscate <dir> --check` verifies a directory: every flight
 must start at 00:00:00 on January 1st (a fraction of a second may follow), with
@@ -242,36 +245,36 @@ well, `16 out 2026` or `16 set 2026`, only with a day and a year of four digits,
 so `3 out of 5` stays), with a space after the dots as DIN 5008 writes them
 (`16. 8. 26`), in one with the time (`161430ZAUG26`), or with the month in Roman
 numerals such as `16.VII.2026` or `2026. VII. 16.`), except the two days after
-January 1st that a flight past midnight runs into. The text of an element and
-the name of the file hold no part of a date either, which the year of the flight
-completes (`16 Aug`, `16.08.`, `16. 8.`, `16 lug`, `augusztus 16.`, `agosto 16`,
-`Okt 3`, `16/08`, `16-8`, `16 8 26`, `8月16日`, `2026年8月`, `16.VII.`, `KW33`,
-`KW-33`, `KW33/26`, `KW 33-34`, `CW33`, `33. KW`, `Woche 33`, `semaine 33`,
-`33. týden`, `33. hét`, `vecka 33`, `33. uge`, `260816`, `log_260816`,
-`03/2026`, `08-2026`, `2026.08`, `2026.228`, `2026228`, `VII/2026`,
-`Summer 2026`, `Summer '26`, `Sommer26`, `Spätsommer 2026`, `été 2026`,
-`2026 Sommer`, `sommar 2026`, `2026 nyarán`, `лето 2026`, `Q3 2026`, `Q3/26`,
-`3Q26`, `H2/26`, `3rd quarter 2026`, a month in one word with a flight
-(`Augusttour`, `Septemberflug`), a season with such a word and a year
-(`Sommertour 2026`, the `Summer` of `Summer tour 2026`), four digits after an
-aircraft type that are a day and a month as in `DA20-2608` or `DA20-16-08`,
-`Sat` with a day of the month (`Sa 16`, `Sat. 16th`) and next to a date, also
-stuck to it as in `Sat16Aug`, or `sáb`, `lun.` or `za` of the other languages
-next to one), also with a time or a word joined to it (`260816_14-30`,
-`16-08-EDDS`, `KW33_EDDS`, `EDDS-08-2026`). January alone passes with its year
-(`January 2026`, `01-2026`), as the check cannot tell it from the date of a
-flight that was moved there, and so does the first week (`KW01`). A number alone
-outside a name or a description is a number (`<value>16.8</value>`, the
-`<heading>` of a view), and the rewrite only takes a part of a date out of the
-elements of free text, so one anywhere else has to go by hand. Nor may a weekday
-named in full, in those languages (`Saturday`, `Samstag`, `sonntags`, `samedi`,
-`sobota`, `lördag`, `lördagen`, `lauantaina`, `суббота`): the timestamps no
-longer fall on it; the places named after one keep it (`Friday Harbor`,
-`Murska Sobota`, `Santo Domingo`, `Dunajská Streda`). Nor may a holiday, in
-English or German and a few of the other languages (`Christmas Eve`,
-`Easter Monday`, `Thanksgiving`, `Columbus Day`, `May Day`, `July Fourth`,
-`Groundhog Day`, `Bastille Day`, `Heiligabend`, `Ostermontag`, `Pfingsten`,
-`Pfingstsamstag`, `Nikolaustag`, `Walpurgisnacht`, `3. Advent`,
+January 1st that a flight past midnight runs into. The text of an element, a
+comment, the name of a field (a Data, say) and the name of the file hold no part
+of a date either, which the year of the flight completes (`16 Aug`, `16.08.`,
+`16. 8.`, `16 lug`, `augusztus 16.`, `agosto 16`, `Okt 3`, `16/08`, `16-8`,
+`16 8 26`, `8月16日`, `2026年8月`, `16.VII.`, `KW33`, `KW-33`, `KW33/26`,
+`KW 33-34`, `CW33`, `33. KW`, `Woche 33`, `semaine 33`, `33. týden`, `33. hét`,
+`vecka 33`, `33. uge`, `260816`, `log_260816`, `03/2026`, `08-2026`, `2026.08`,
+`2026.228`, `2026/228`, `2026228`, `VII/2026`, `Summer 2026`, `Summer '26`,
+`Sommer26`, `Spätsommer 2026`, `été 2026`, `2026 Sommer`, `sommar 2026`,
+`2026 nyarán`, `лето 2026`, `Q3 2026`, `Q3/26`, `3Q26`, `H2/26`,
+`3rd quarter 2026`, a month in one word with a flight (`Augusttour`,
+`Septemberflug`), a season with such a word and a year (`Sommertour 2026`, the
+`Summer` of `Summer tour 2026`), four digits after an aircraft type that are a
+day and a month as in `DA20-2608` or `DA20-16-08`, `Sat` with a day of the month
+(`Sa 16`, `Sat. 16th`) and next to a date, also stuck to it as in `Sat16Aug`, or
+`sáb`, `lun.` or `za` of the other languages next to one), also with a time or a
+word joined to it (`260816_14-30`, `16-08-EDDS`, `KW33_EDDS`, `EDDS-08-2026`).
+January alone passes with its year (`January 2026`, `01-2026`), as the check
+cannot tell it from the date of a flight that was moved there, and so does the
+first week (`KW01`). A number alone outside a name or a description is a number
+(`<value>16.8</value>`, the `<heading>` of a view), and the rewrite only takes a
+part of a date out of the elements of free text, so one anywhere else has to go
+by hand. Nor may a weekday named in full, in those languages (`Saturday`,
+`Samstag`, `sonntags`, `samedi`, `sobota`, `lördag`, `lördagen`, `lauantaina`,
+`суббота`): the timestamps no longer fall on it; the places named after one keep
+it (`Friday Harbor`, `Murska Sobota`, `Santo Domingo`, `Dunajská Streda`). Nor
+may a holiday, in English or German and a few of the other languages
+(`Christmas Eve`, `Easter Monday`, `Thanksgiving`, `Columbus Day`, `May Day`,
+`July Fourth`, `Groundhog Day`, `Bastille Day`, `Heiligabend`, `Ostermontag`,
+`Pfingsten`, `Pfingstsamstag`, `Nikolaustag`, `Walpurgisnacht`, `3. Advent`,
 `Tag der Deutschen Einheit`, `Nationalfeiertag`, `Ferragosto`, `Wigilia`,
 `Osterfliegen`, `Christmasflight`), which names the day as well; the places
 named after one keep it (`Christmas Island`, `Easter Island`,
@@ -291,16 +294,17 @@ nationality mark of a glider: `OE-1608-2026` may be Austria on August 16th as
 well as the glider OE-1608, so every `D-1012 2026` is printed. The rewrite
 leaves a possible date as it is, so one that is a date has to go by hand, and
 the build names the airport names it publishes that hold one. A number that only
-its name makes a part of a date is printed as well, in English or German: a Data
-or SimpleData called `Day`, `Month`, `Hour`, `Minute`, `Date` or
-`DepartureTime`, and two of them together in a link or a table
-(`?y=2026&m=08&d=16`, `Day 16 Month 8`). The words of a log that stand there as
-often (`1 flight 2026`, `2 Platzrunden 2026`), an airport code (`3 EDNY 2025`)
-and a height (`1950 ft`) are not even printed. A name like those a glider's
-flight recorder gives its files (`68GV0FS1`, August 16th 2026) is printed as
-well. The name of a file carries no time of day either (`1513h`, `1513H`,
-`15h13`, `15H13`, `9h30`, `14h30m`, `14h`, `14 h`, `0930Z`, `0930z`, `0930UTC`,
-`15:13`, `3pm`, `930am`, `0930a`, `10 AM`, `1430 GMT`, `1430 Zulu`, `14:30 EST`,
+its name makes a part of a date is printed as well, in English or German: a
+Data, SimpleData or `gx:SimpleArrayData` (the values of a track's points) called
+`Day`, `Month`, `Hour`, `Minute`, `Date`, `UTC` or `DepartureTime`, and two of
+them together in a link or a table (`?y=2026&m=08&d=16`, `Day 16 Month 8`). The
+words of a log that stand there as often (`1 flight 2026`,
+`2 Platzrunden 2026`), an airport code (`3 EDNY 2025`) and a height (`1950 ft`)
+are not even printed. A name like those a glider's flight recorder gives its
+files (`68GV0FS1`, August 16th 2026) is printed as well. The name of a file
+carries no time of day either (`1513h`, `1513H`, `15h13`, `15H13`, `9h30`,
+`14h30m`, `14h`, `14 h`, `14Z`, `14 UTC`, `0930Z`, `0930z`, `0930UTC`, `15:13`,
+`3pm`, `930am`, `0930a`, `10 AM`, `1430 GMT`, `1430 Zulu`, `14:30 EST`,
 `1430 local`, `0930 hours`, `14.30Z`, `0930Z-1045Z`, `14.30-15.45 Uhr`,
 `14.30 bis 15.45 Uhr`, `kl. 1430`, `um 14.30`, `14:30 +02:00`, `1430+0200`,
 `14h30m00s`, `14 Uhr 30`, the `1612/1718` and `FM161400` of a TAF, and four
@@ -382,9 +386,10 @@ Kept in the site:
   repository on GitHub are as public as the site (see
   [Hosting](hosting.md#your-own-site-on-github-pages)), and an obfuscated file
   keeps every point of the taxiing at full precision, so the parking spot can be
-  read off the repository whatever the site leaves out. The deploy job of the
-  `test` workflow builds without it as well. To keep the ends private, build the
-  site with it from files that are not committed
+  read off the repository whatever the site leaves out. The `site` job of the
+  `test` workflow builds without it as well, unless the repository variable
+  `FLOWN_ARGS` names it. To keep the ends private, build the site with it from
+  files that are not committed
 - Airport visit counts
 - Per flight, the number of full-stop landings, touch-and-goes and go-arounds,
   and the field and runway of each touchdown, without a time
@@ -441,9 +446,9 @@ Removed from the site:
   `log_260816`, `260816-1430`, `03/2026`, `2026/8/16`, `KW33 2026`, `KW33`,
   `CW33`, `Week 33`, `Wk 33`, `33. KW`, `Woche 33`, `semana 33`, `KW-33`,
   `KW33/26`, `KW 33-34`, `33. týden`, `hét 33`, `vecka 33`, `v. 33 2026`,
-  `uge 33`, `viikko 33`, `2026W33`, `2026/W33`, `2026.228`, `2026228`,
-  `08-2026`, `2026_08`, `2026.08`, `2026-0816`, `1608 2026`, `Aug '26`,
-  `16 Aug. '26`, `08/16/'26`, `August the 16th`, `Jul/Aug 2026`,
+  `uge 33`, `viikko 33`, `2026W33`, `2026/W33`, `2026.228`, `2026/228`,
+  `2026228`, `08-2026`, `2026_08`, `2026.08`, `2026-0816`, `1608 2026`,
+  `Aug '26`, `16 Aug. '26`, `08/16/'26`, `August the 16th`, `Jul/Aug 2026`,
   `16-18 Aug 2026`, `16.-18.08.2026`, `16./17.08.2026`, `16. - 18. 8. 2026`,
   `16. u. 17. 8.`, `16,08,2026`, `16|08|2026`, `2026:08:16`, `16-8`, `25_7`,
   `16 8 26`, `2026年8月16日`, `8月16日`, `2026년 8월 16일`, `DA20-2608`,
@@ -454,8 +459,8 @@ Removed from the site:
   `3Q26`, `H2 2026`, `H2/26`, `1H 2026`, `3rd quarter 2026`, `Augusttour`,
   `Sommertour 2026`, `2026-08-16T14Z`, `14:30`, `1430Z`, `0930z`, `1430 UTC`,
   `1430L`, `1513h`, `1513H`, `1430hrs`, `14h30`, `14H30`, `9h30`, `14h30m`,
-  `14h`, `15.13h`, `14.30 Uhr`, `3pm`, `930am`, `0930a`, `10 AM`, `0930Z-1045Z`,
-  `2026-08-16_1430`, `2026-08-16-14-30`, `2026-08-16 14-30`,
+  `14h`, `14Z`, `15.13h`, `14.30 Uhr`, `3pm`, `930am`, `0930a`, `10 AM`,
+  `0930Z-1045Z`, `2026-08-16_1430`, `2026-08-16-14-30`, `2026-08-16 14-30`,
   `2026-08-16 14-30h`, `2026-08-16 14-30 h`, `2026-08-16T14-30-00Z`,
   `14.30-15.45 Uhr`, `14.30 to 15.45Z`, `202608161430`, `161430ZAUG26`,
   `FM161400`, the `1430` of `Takeoff 1430` and `ETD 1430`; a range with a unit

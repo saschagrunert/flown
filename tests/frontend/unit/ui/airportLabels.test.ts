@@ -133,6 +133,7 @@ describe("airport labels", () => {
     let markers: CodeMarker[];
     let overview: boolean;
     let moved: ReturnType<typeof vi.fn<(name: string) => void>>;
+    let panelsSettled: ReturnType<typeof vi.fn<() => void>>;
     let stop: AbortController;
 
     /** An airport `east` and `south` pixels from the map's middle */
@@ -153,6 +154,7 @@ describe("airport labels", () => {
         ranked: () => markers,
         overview: () => overview,
         moved,
+        panelsSettled,
       };
       return new AirportCodes(host, stop.signal);
     }
@@ -177,6 +179,7 @@ describe("airport labels", () => {
       markers = [marker("EDDF Frankfurt", 300, 300)];
       overview = false;
       moved = vi.fn<(name: string) => void>();
+      panelsSettled = vi.fn<() => void>();
       stop = new AbortController();
     });
 
@@ -507,6 +510,10 @@ describe("airport labels", () => {
         vi.advanceTimersToNextFrame();
 
         expect(placer.placeOf("EDDF Frankfurt")!.angle).not.toBe(-90);
+        // An open popup is told once the panel stands
+        expect(panelsSettled).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(400);
+        expect(panelsSettled).toHaveBeenCalledTimes(1);
       } finally {
         panel.remove();
       }

@@ -17,6 +17,7 @@ import pytest
 from flown import workers
 from flown.aircraft import merge_aircraft_data
 from flown.cli import format_listing, main
+from flown.constants import PYTHON_SOURCES_FILE
 from flown.data_exporter import ExportSelection
 from flown.exceptions import (
     ExportError,
@@ -360,6 +361,11 @@ class TestFileCollection:
         nested.mkdir()
         for name in ("track.gpx", "2025/track.GPX", "2025/track.igc", "notes.txt"):
             (input_dir / name).write_text("x")
+
+        # The Python of a site built below the directory is no log
+        site = input_dir / "docs"
+        site.mkdir()
+        (site / PYTHON_SOURCES_FILE).write_text("x")
 
         _run([str(input_dir), "--output-dir", str(output_dir)])
 
@@ -1128,6 +1134,42 @@ class TestJobs:
             main()
         assert exc_info.value.code == 2
         assert "--jobs" in capsys.readouterr().err
+
+
+class TestUndecodableFileNames:
+    def test_a_name_that_is_not_utf_8_is_printed(self, tmp_path):
+        """--list ended with a traceback, and the log had one for each line."""
+        kml = tmp_path / os.fsdecode(b"Flug_M\xfcnchen.kml")
+        try:
+            kml.write_text(
+                '<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><TimeStamp>'
+                "<when>2025-08-16</when></TimeStamp><LineString><coordinates>"
+                "8.5,50.0,300 9.0,51.0,400</coordinates></LineString></Placemark></kml>"
+            )
+        except OSError:
+            pytest.skip("the file system takes UTF-8 names only")
+        result = subprocess.run(  # noqa: S603
+            [sys.executable, "-m", "flown", str(kml), "--list"],
+            env={**os.environ, "PYTHONIOENCODING": "utf-8:strict"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        assert "Flug_M\\udcfcnchen.kml" in result.stdout
+        assert "Flug_M\\udcfcnchen.kml" in result.stderr
+        assert "Logging error" not in result.stderr
+
+        check = subprocess.run(  # noqa: S603
+            [sys.executable, "-m", "flown.obfuscate", str(tmp_path), "--check"],
+            env={**os.environ, "PYTHONIOENCODING": "utf-8:strict"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert check.returncode == 1
+        assert "Flug_M\\udcfcnchen.kml: " in check.stdout
+        assert "Run `python -m flown.obfuscate" in check.stdout
 
 
 class TestCacheDir:

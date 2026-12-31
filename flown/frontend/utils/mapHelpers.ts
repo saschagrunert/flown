@@ -8,7 +8,6 @@ import type {
   Map as MapLibreMap,
   MapMouseEvent,
   MapTouchEvent,
-  Point,
   Popup,
 } from "maplibre-gl";
 import { ZOOM_OFFSET } from "./constants";
@@ -340,9 +339,7 @@ export function isPageEscape(event: KeyboardEvent, besides = ""): boolean {
 
 /**
  * Keep a double click and a double tap on a marker from zooming the map,
- * for every marker there is or will be, and on whatever else `isTarget`
- * finds at the point of the map (a label that opens a popup like its
- * marker does). Returns what takes it back.
+ * for every marker there is or will be. Returns what takes it back.
  *
  * A `dblclick` of the map can be prevented, which skips the zoom. A double
  * tap has no event to prevent: the zoom is recognised from `touchstart` and
@@ -375,22 +372,17 @@ export function isPageEscape(event: KeyboardEvent, besides = ""): boolean {
  * well, and a pinch with a finger on a marker has to go on working. The
  * gesture is a deliberate one and zooms where the marker is.
  */
-export function keepMarkerTapsFromZoom(
-  map: MapLibreMap,
-  isTarget: (point: Point) => boolean = () => false,
-): () => void {
+export function keepMarkerTapsFromZoom(map: MapLibreMap): () => void {
   let switchedOff = false;
-  /** When the last touch on a target began */
+  /** When the last touch on a marker began */
   let touchedAt = -Infinity;
   /**
-   * Whether the last touch was on a target, or within a double tap of one,
+   * Whether the last touch was on a marker, or within a double tap of one,
    * or the last first press of a mouse
    */
-  let onTargetLast = false;
-  const onTarget = (e: MapMouseEvent | MapTouchEvent): boolean =>
-    isOnMarker(e) || isTarget(e.point);
+  let onMarkerLast = false;
   const onDoubleClick = (e: MapMouseEvent): void => {
-    if (onTarget(e) || onTargetLast) e.preventDefault();
+    if (isOnMarker(e) || onMarkerLast) e.preventDefault();
   };
   /** Whether the last press was a mouse's or a pen's, by its pointer event */
   let mouse = false;
@@ -398,13 +390,13 @@ export function keepMarkerTapsFromZoom(
     mouse = e.pointerType !== "touch";
   };
   const onMouseDown = (e: MapMouseEvent): void => {
-    if (mouse && e.originalEvent.detail < 2) onTargetLast = onTarget(e);
+    if (mouse && e.originalEvent.detail < 2) onMarkerLast = isOnMarker(e);
   };
   const onTouchStart = (e: MapTouchEvent): void => {
     const at = e.originalEvent.timeStamp;
-    if (onTarget(e)) touchedAt = at;
-    onTargetLast = at - touchedAt < DOUBLE_TAP_MS;
-    if (!onTargetLast || !map.doubleClickZoom.isEnabled()) return;
+    if (isOnMarker(e)) touchedAt = at;
+    onMarkerLast = at - touchedAt < DOUBLE_TAP_MS;
+    if (!onMarkerLast || !map.doubleClickZoom.isEnabled()) return;
     map.doubleClickZoom.disable();
     switchedOff = true;
   };
@@ -535,6 +527,20 @@ export function slideMapBesideRail(
 }
 
 /**
+ * Bring the map and the column beside the rail to where a slide under way
+ * ends, for a camera move that is measured against them: a view fitted as
+ * the rail closed was one for the map half its width, or none that fits.
+ */
+export function endRailSlide(map: MapLibreMap): void {
+  const container = map.getContainer();
+  railSlides.get(container)?.();
+  // The transitions run on without the class that started them
+  for (const element of [container, document.getElementById("left-buttons")])
+    for (const move of element?.getAnimations?.() ?? []) move.finish();
+  map.resize();
+}
+
+/**
  * End what the user's hand is doing to the map, before a camera move a
  * control asks for. MapLibre lets a gesture go on under a camera move of
  * the app (since 6.17) and ends the move for it in the next frame, and the
@@ -560,6 +566,27 @@ function popupSide(popup: Popup): string | undefined {
 }
 
 /**
+ * The top of what lies over the bottom of the map under or over `box`: the
+ * phone's bar, a flight profile, the cross-section. Infinity for nothing.
+ */
+export function panelTop(box: DOMRect): number {
+  let top = Infinity;
+  for (const id of [
+    "mobile-bar",
+    // With the profile of its flight in it
+    "replay-controls",
+    "flight-profile",
+    "cross-section",
+  ]) {
+    const panel = document.getElementById(id)?.getBoundingClientRect();
+    // Without a box while hidden, and the bar in the wide layout
+    if (panel?.height && panel.left < box.right && panel.right > box.left)
+      top = Math.min(top, panel.top);
+  }
+  return top;
+}
+
+/**
  * Pan the map just far enough that an open popup is inside it, `padding`
  * pixels clear of every edge. Leaflet did this by itself (autoPan); MapLibre
  * opens a popup wherever its anchor is, half outside the map if need be.
@@ -570,7 +597,8 @@ function popupSide(popup: Popup): string | undefined {
  * A popup larger than the map is aligned at its top left, where it starts
  * to read. Where the map fills the screen, the edges are those of the safe
  * area, clear of the status bar and the home indicator, and the bottom is
- * the top of the phone's bar while that is there. A column of controls
+ * the top of what lies over the map there (panelTop), as the top is the
+ * bottom of the selection's chip. A column of controls
  * beside the popup is an edge too, not the bar that the search alone makes
  * of the left one. `pressed` when the user has just opened it (see
  * endGesture), not as its content changes.
@@ -596,11 +624,19 @@ export function panPopupIntoView(
   once = false,
   hangOver?: () => void,
 ): void {
-  if (!popup.isOpen()) return;
+  // Without its context the map has no projection to ask, and draws nothing
+  if (!popup.isOpen() || hasLostContext(map)) return;
   const box = popup.getElement().getBoundingClientRect();
   const frame = map.getContainer().getBoundingClientRect();
   const safe = safeAreaInsets();
-  const top = Math.max(frame.top, safe.top);
+  let top = Math.max(frame.top, safe.top);
+  // The selection's chip lies over the top of the map, and over the close
+  // button of a tall popup on a small phone
+  const chip = document
+    .getElementById("selection-chip")
+    ?.getBoundingClientRect();
+  if (chip?.height && chip.left < box.right && chip.right > box.left)
+    top = Math.max(top, chip.bottom);
   let left = Math.max(frame.left, safe.left);
   let right = Math.min(frame.right, window.innerWidth - safe.right);
   for (const column of document.querySelectorAll(".control-column")) {
@@ -610,12 +646,10 @@ export function panPopupIntoView(
       else right = r.left;
     }
   }
-  // The bar leaves the page with a replay, and has no box in the wide layout
-  const bar = document.getElementById("mobile-bar")?.getBoundingClientRect();
   const bottom = Math.min(
     frame.bottom,
     window.innerHeight - safe.bottom,
-    bar?.height ? bar.top : Infinity,
+    panelTop(box),
   );
 
   const overflow = (

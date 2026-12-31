@@ -191,7 +191,7 @@ export const BUILD_AGAIN_LABEL = "Build again";
 export const NO_FILES_MESSAGE =
   "No KML or KMZ files were found in what was dropped";
 /** Said while the folders of a drop are read */
-export const READING_MESSAGE = "Reading the folders…";
+export const READING_MESSAGE = "Reading the files…";
 
 /** Said of files the browser would not read (one moved since it was picked) */
 export function unreadableMessage(names: readonly string[]): string {

@@ -88,21 +88,26 @@ const FRAME_MARGIN_PX = 24;
 type Edge = "top" | "right" | "bottom" | "left";
 
 /**
- * Resolves after the next layout and the ResizeObservers that follow it,
- * which run after a frame's callbacks: two frames on
+ * Resolves once the next layout has settled. The ResizeObservers run after
+ * a frame's callbacks, and what follows a height with them writes it in the
+ * frame after (afterResize in utils/followHeight.ts), behind a callback asked
+ * for before: three frames on. A frame earlier, the summary of a phone had yet
+ * to move onto the profile that a first pick opens.
  */
-function afterLayout(): Promise<void> {
-  return new Promise((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-  });
+async function afterLayout(): Promise<void> {
+  for (let frame = 0; frame < 3; frame++) {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
 }
 
 /**
  * The padding a fit of the map needs to keep what it frames clear of the
  * panels over it: the control columns at the sides, the selection chip at
  * the top, the legend, the phone's bar and its summary at the bottom. Each panel counts
- * at the edge it stands at from which it reaches in least, and no edge
- * takes more than a third of the map. Where the map fills the screen the
+ * at the edge it stands at from which it reaches in least. No side takes
+ * more than a third of the map, and the top and the bottom together no more
+ * than two: the profile of a flight alone covers half of a phone held
+ * sideways, and the flight was framed under it. Where the map fills the screen the
  * safe area is the least at each edge: the status bar, the island and the
  * home indicator, which a panel placed clear of them already takes in.
  * `margin` is the room left beyond, and `chrome` the panels that count.
@@ -144,6 +149,12 @@ export function mapChromePadding(
       padding.right = Math.max(padding.right, box.right - r.left);
       continue;
     }
+    // In a short window it stands below the filters, further down than
+    // EDGE_REACH_PX, and counted at no edge
+    if (element.id === "selection-chip") {
+      padding.top = Math.max(padding.top, r.bottom - box.top);
+      continue;
+    }
     // Above the profile it is further up than EDGE_REACH_PX, and counted
     // at a side
     if (element.id === "phone-summary") {
@@ -179,11 +190,14 @@ export function mapChromePadding(
     padding.right,
     safe.right && box.right - window.innerWidth + safe.right,
   );
-  const limit = (edge: Edge, size: number): number =>
-    Math.min(padding[edge], size / 3) + margin;
+  // An edge gets its third, and what the other one of the two leaves of the
+  // two thirds they share
+  const limit = (edge: Edge, size: number, other = Infinity): number =>
+    Math.min(padding[edge], Math.max(size / 3, (size * 2) / 3 - other)) +
+    margin;
   return {
-    top: limit("top", box.height),
-    bottom: limit("bottom", box.height),
+    top: limit("top", box.height, padding.bottom),
+    bottom: limit("bottom", box.height, padding.top),
     left: limit("left", box.width),
     right: limit("right", box.width),
   };

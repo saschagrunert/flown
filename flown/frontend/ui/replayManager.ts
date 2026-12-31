@@ -54,6 +54,7 @@ import { flightRoute } from "../features/airports";
 import { followPanelHeight } from "./panelHeight";
 import { isPlayKey } from "./playKey";
 import { AirplaneMarker, ReplayRenderer } from "./replayRenderer";
+import { keepAwake } from "./wakeLock";
 import { appendTrailSegment, speedColouredTrail } from "./replayTrail";
 import { userView, type ReplayState, type ViewCamera } from "./replayState";
 import type { SavedCamera } from "./chaseCamera";
@@ -1396,6 +1397,9 @@ export class ReplayManager {
   }
 
   updateReplayDisplay(isManualSeek: boolean = false): void {
+    // Reduced motion asked for ends a chase (see chaseAirplane), and with it
+    // what says that one is on, and its speed
+    if (this.state.chase && prefersReducedMotion()) this.toggleChase();
     this.renderer.updateDisplay(this.state, isManualSeek);
   }
 }
@@ -1414,6 +1418,7 @@ export class ReplayManager {
  * to <body>, where the next Space did nothing.
  */
 function setTransportState(playing: boolean): void {
+  keepAwake(playing);
   const playBtn = domCache.get("replay-play-btn");
   const pauseBtn = domCache.get("replay-pause-btn");
   const hiding = playing ? playBtn : pauseBtn;

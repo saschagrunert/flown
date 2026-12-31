@@ -316,7 +316,14 @@ def test_top_level_data_files(golden_output):
     assert set(airports) == {"airports"}
     assert airports["airports"]
     for airport in airports["airports"]:
-        assert set(airport) <= {"name", "lat", "lon", "code", "country"}
+        assert set(airport) <= {
+            "name",
+            "lat",
+            "lon",
+            "code",
+            "country",
+            "elevation_ft",
+        }
         assert {"name", "lat", "lon"} <= set(airport)
         # The code the page shows, the one the airports were merged by
         assert airport.get("code") == airport_icao_code(airport["name"])

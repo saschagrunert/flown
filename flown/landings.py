@@ -314,7 +314,7 @@ def field_index(
     return FieldIndex(
         Field(ident, record.lat, record.lon, _feet(record.elevation_m), ends)
         for ident, record in airports.items()
-        if record.field and (ends := runways.get(ident))
+        if record.field and (ends := runways.get(record.ident or ident))
     )
 
 

@@ -189,6 +189,12 @@ describe("AirportManager", () => {
       expect(airportManager.isPopupOpen()).toBe(true);
     });
 
+    it("puts away the values of a flight tapped before", () => {
+      markers["EDDF"]!.openPopup();
+
+      expect(mockApp.layerManager.closeSegmentPopup).toHaveBeenCalled();
+    });
+
     it("closes once the globe has turned its airport away", () => {
       mockApp.map!.setProjection({ type: "globe" });
       markers["EDDF"]!.openPopup();
@@ -367,6 +373,76 @@ describe("AirportManager", () => {
 
       await Promise.resolve();
       expect(listFlights).not.toHaveBeenCalled();
+    });
+
+    it("takes the second click of a double one on the marker for none on the link the pan put there", () => {
+      markers["EDDF"]!.openPopup();
+      const link = document.createElement("a");
+      popup.getElement().append(link);
+      const taken = (
+        detail: number,
+        pointerType: string,
+        later: number,
+      ): boolean => {
+        const click = new MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          detail,
+        });
+        Object.defineProperty(click, "timeStamp", {
+          value: performance.now() + later,
+        });
+        Object.assign(click, { pointerType });
+        return !link.dispatchEvent(click);
+      };
+      expect(taken(2, "mouse", 100)).toBe(true);
+      expect(taken(1, "touch", 100)).toBe(true);
+      // A click of its own, however quick, a key's, and a tap after a while
+      expect(taken(1, "mouse", 100)).toBe(false);
+      expect(taken(0, "", 100)).toBe(false);
+      expect(taken(1, "touch", 1000)).toBe(false);
+    });
+
+    it("pans only once a panel has come up over it", () => {
+      const { panelsSettled } = (
+        airportManager as unknown as {
+          codes: { host: { panelsSettled(): void } };
+        }
+      ).codes.host;
+      const box = (top: number, bottom: number): DOMRect =>
+        ({ top, bottom, left: 0, right: 300, height: bottom - top }) as DOMRect;
+      const panel = document.createElement("div");
+      panel.id = "flight-profile";
+      document.body.append(panel);
+      const top = vi.spyOn(panel, "getBoundingClientRect");
+      top.mockReturnValue(box(700, 800));
+      vi.spyOn(mapContainer, "getBoundingClientRect").mockReturnValue(
+        box(0, 800),
+      );
+      vi.spyOn(popup.getElement(), "getBoundingClientRect").mockReturnValue(
+        box(400, 600),
+      );
+      const contains = vi.fn(() => true);
+      mockApp.map!.getBounds = vi.fn(() => ({ contains })) as never;
+      panelsSettled();
+      markers["EDDF"]!.openPopup();
+      vi.mocked(panPopupIntoView).mockClear();
+      panelsSettled();
+      expect(panPopupIntoView).not.toHaveBeenCalled();
+
+      top.mockReturnValue(box(500, 800));
+      panelsSettled();
+      expect(panPopupIntoView).toHaveBeenCalledTimes(1);
+
+      // The visitor moved the map since: what else changes leaves it there
+      panelsSettled();
+      expect(panPopupIntoView).toHaveBeenCalledTimes(1);
+
+      // Nor does one whose airport they have moved off the map
+      contains.mockReturnValue(false);
+      top.mockReturnValue(box(450, 800));
+      panelsSettled();
+      expect(panPopupIntoView).toHaveBeenCalledTimes(1);
     });
 
     it("lists them again whenever the content is rewritten", () => {

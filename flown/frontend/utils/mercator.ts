@@ -1,7 +1,7 @@
 /**
  * Web Mercator, as MapLibre draws the flat map: x and y from 0 to 1 across
- * the world. Apart from utils/geometry.ts, which the first visit loads:
- * only the 3D view, the replays and their camera draw in it.
+ * the world. The start view is held to it (ui/startView.ts), and the 3D view,
+ * the replays and their camera draw in it.
  */
 import { DEGREES_TO_RADIANS, type Coordinate } from "./geometry";
 

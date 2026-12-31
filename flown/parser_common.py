@@ -26,9 +26,13 @@ if TYPE_CHECKING:
 
 # The begin and end of a KML time, and the <TimeSpan> they come from, if any
 type TimeRange = tuple[str | None, str | None, etree._Element | None]
-# The time of each Folder and Document seen in a parse, by the element itself:
-# an id could be reused, as lxml makes its elements anew once they are freed
-type ContainerTimes = dict[etree._Element, TimeRange]
+# The time of each Folder and Document seen in a parse, and whether it holds a
+# timed track, by the element itself: an id could be reused, as lxml makes its
+# elements anew once they are freed
+type ContainerTimes = dict[etree._Element, tuple[TimeRange, bool]]
+
+# The share of a flight's points that may be left out without a warning
+LOST_POINTS_SHARE = 0.1
 
 # Pre-compiled regex patterns for performance
 YEAR_PATTERN = re.compile(r"\b((?:19|20)\d{2})\b")
@@ -204,6 +208,22 @@ def parse_coordinate_point(
     return validate_and_normalize_coordinate(lat, lon, alt, filename)
 
 
+def warn_of_lost_points(filename: str, lost: int, total: int) -> None:
+    """Say that a flight misses many of the points its file has for it.
+
+    Left out without a word they made a shorter flight of a damaged file. A
+    few are none to speak of: a receiver writes some before it has a fix.
+    """
+    if lost > total * LOST_POINTS_SHARE:
+        logger.warning(
+            "%s: %d of %d points left out, as they are damaged or have no usable "
+            "position or altitude",
+            filename,
+            lost,
+            total,
+        )
+
+
 def find_xml_element(
     parent: etree._Element,
     namespaced_path: str,
@@ -346,18 +366,23 @@ def _extract_time_range(
     return _element_text(elems[first]), end, None
 
 
-def _container_time(container: etree._Element) -> TimeRange:
+def _container_time(container: etree._Element) -> tuple[TimeRange, bool]:
+    """The own time of a Folder or Document, and whether it holds a timed track."""
     # A container can use a different KML namespace than its placemarks.
     when = _usable_time(_element_text(container.find("{*}TimeStamp/{*}when")))
-    if when is not None:
-        return when, None, None
-    return _time_span(container, "")
+    time_range = (when, None, None) if when is not None else _time_span(container, "")
+    has_track = (
+        time_range[0] is not None and container.find(".//{*}Track/{*}when") is not None
+    )
+    return time_range, has_track
 
 
 def _inherited_time_range(
     placemark: etree._Element, container_times: ContainerTimes
-) -> TimeRange:
+) -> tuple[TimeRange, bool]:
     """The time of the nearest Folder or Document around a placemark.
+
+    With it, whether that container holds a track with times as well.
 
     In KML a feature without a time of its own takes the one of its
     container. Only a container's own ``<TimeStamp>`` or ``<TimeSpan>``
@@ -367,12 +392,12 @@ def _inherited_time_range(
     took 8 s for a file of 20,000 waypoints.
     """
     for ancestor in placemark.iterancestors():
-        time_range = container_times.get(ancestor)
-        if time_range is None:
-            time_range = container_times[ancestor] = _container_time(ancestor)
-        if time_range[0] is not None:
-            return time_range
-    return None, None, None
+        found = container_times.get(ancestor)
+        if found is None:
+            found = container_times[ancestor] = _container_time(ancestor)
+        if found[0][0] is not None:
+            return found
+    return (None, None, None), False
 
 
 def extract_placemark_metadata(
@@ -413,8 +438,9 @@ def extract_placemark_metadata(
         timestamp = extract_charterware_timestamp(_element_text(desc_elem))
 
     # Last, the time of the Folder or Document the placemark is in
+    beside_track = False
     if timestamp is None:
-        timestamp, end_timestamp, span = _inherited_time_range(
+        (timestamp, end_timestamp, span), beside_track = _inherited_time_range(
             placemark, {} if container_times is None else container_times
         )
 
@@ -434,6 +460,8 @@ def extract_placemark_metadata(
         and (dated := dated_name(kml_name) or glider_year(kml_name))
     ):
         metadata["name_year"] = dated[2]
+    if beside_track:
+        metadata["time_beside_track"] = True
     if span is not None and end_timestamp is not None:
         metadata["time_span"] = span
     return metadata
@@ -490,6 +518,8 @@ def build_path_metadata_dict(
     }
     if "name_year" in placemark_meta:
         meta["name_year"] = placemark_meta["name_year"]
+    if "time_beside_track" in placemark_meta:
+        meta["time_beside_track"] = placemark_meta["time_beside_track"]
 
     if aircraft_info is not None:
         meta["aircraft_registration"] = aircraft_info.registration

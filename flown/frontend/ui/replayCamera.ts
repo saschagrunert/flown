@@ -807,7 +807,7 @@ export class ReplayCamera {
       // camera half way there; a move without motion is there already
       if (animate) returnToView(this.app, camera);
     }
-    this.turnIcon();
+    if (!hasLostContext(map)) this.turnIcon();
     return saved;
   }
 

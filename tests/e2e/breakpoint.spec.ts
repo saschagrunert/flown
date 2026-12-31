@@ -229,6 +229,21 @@ test.describe("Mobile breakpoint", () => {
     // Actionability: visible, stable and not covered by anything
     await last.click();
   });
+
+  test("a control beside the open statistics takes a click up to its edge", async ({
+    page,
+  }) => {
+    // The buttons are narrow there, and the row around them was not
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await gotoApp(page);
+    await page.locator("#stats-btn").click();
+    await expect(page.locator("#stats-rail")).toBeVisible();
+    const globe = page.locator("#globe-btn");
+    await expect(globe).toHaveAttribute("aria-pressed", "false");
+    const row = page.locator(".control-row", { has: globe });
+    await row.click({ position: { x: 4, y: 10 } });
+    await expect(globe).toHaveAttribute("aria-pressed", "true");
+  });
 });
 
 test.describe("A control column shorter than its folded groups", () => {

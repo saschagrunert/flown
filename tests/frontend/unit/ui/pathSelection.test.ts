@@ -564,6 +564,41 @@ describe("PathSelection", () => {
       profile.remove();
     });
 
+    it("gives the top and the bottom two thirds of a low map together", () => {
+      // A phone held sideways: the profile alone covers half of it, and the
+      // flight framed above a third of the map stood under it
+      const map = mockApp.map!;
+      vi.spyOn(map.getContainer(), "getBoundingClientRect").mockReturnValue(
+        rect(0, 0, 844, 390),
+      );
+      const profile = document.createElement("div");
+      profile.id = "flight-profile";
+      const box = vi
+        .spyOn(profile, "getBoundingClientRect")
+        .mockReturnValue(rect(8, 190, 828, 128));
+      document.body.append(profile);
+
+      expect(mapChromePadding(map).bottom).toBe(200 + 24);
+
+      box.mockReturnValue(rect(8, 90, 828, 228));
+      expect(mapChromePadding(map).bottom).toBe(260 + 24);
+      profile.remove();
+    });
+
+    it("counts the selection chip at the top below two rows of filters", () => {
+      const map = mockApp.map!;
+      vi.spyOn(map.getContainer(), "getBoundingClientRect").mockReturnValue(
+        rect(0, 0, 900, 700),
+      );
+      vi.spyOn(chip, "getBoundingClientRect").mockReturnValue(
+        rect(420, 132, 180, 46),
+      );
+      chip.hidden = false;
+
+      expect(mapChromePadding(map).top).toBe(178 + 24);
+      expect(mapChromePadding(map).left).toBe(24);
+    });
+
     it("counts the summary over a phone's profile at the bottom, not at a side", () => {
       // 217 px up, further than what stands at an edge reaches
       const map = mockApp.map!;

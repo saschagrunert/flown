@@ -50,7 +50,7 @@ from .constants import MAX_KM_PER_SECOND, METERS_TO_FEET
 from .date_tokens import near_jan_first
 from .geometry import KM_PER_DEGREE, gains_quickly, haversine_distance
 from .logger import logger
-from .path_content import aircraft_known, without_paths
+from .path_content import aircraft_known, file_names, without_paths
 from .spikes import altitude_spikes, smoothed_altitudes
 
 if TYPE_CHECKING:
@@ -713,6 +713,12 @@ def _one_flight(
     """
     if two_aircraft:
         return None
+    # One logger records one flight at a time, whenever its clock has it: the
+    # circuits of a session, which an obfuscated file has on January 1st too
+    if one_clock and (
+        first.times[-1] <= second.times[0] or second.times[-1] <= first.times[0]
+    ):
+        return None
     real_clocks = first.clock_known and second.clock_known
     if real_clocks:
         if _apart_in_time(first, second):
@@ -764,25 +770,6 @@ def _two_aircraft(first: PathMetadata, second: PathMetadata) -> bool:
     one = (first.get("aircraft_registration") or "").upper()
     other = (second.get("aircraft_registration") or "").upper()
     return bool(one) and bool(other) and one != other
-
-
-def _name(metadata: Sequence[PathMetadata], index: int) -> str:
-    return metadata[index].get("filename") or f"path {index}"
-
-
-def _names(metadata: Sequence[PathMetadata], *indices: int) -> list[str]:
-    """The file names of paths, by their paths where two names are the same.
-
-    Two folders may hold files of one name ("the same flight as in
-    1_DEAGJ_DA20.kml" in 1_DEAGJ_DA20.kml said nothing).
-    """
-    names = [_name(metadata, index) for index in indices]
-    if len(set(names)) < len(names):
-        return [
-            str(metadata[index].get("source") or name)
-            for index, name in zip(indices, names, strict=True)
-        ]
-    return names
 
 
 def drop_overlapping_paths(
@@ -867,7 +854,7 @@ def drop_overlapping_paths(
     for drop, keep in pairs:
         kept_for.setdefault(drop, []).append(keep)
     for drop, keeps in kept_for.items():
-        skipped, *stay = _names(all_path_metadata, drop, *keeps)
+        skipped, *stay = file_names(all_path_metadata, drop, *keeps)
         logger.warning(
             "Skipping a flight in %s: the same flight as in %s, recorded twice",
             skipped,

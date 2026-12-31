@@ -242,6 +242,46 @@ test.describe("Filters and Statistics", () => {
     await expectInPlace(/^flight time, selected$/i);
   });
 
+  test("the filter and the flight time show their words in full in a wide window @desktop", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.locator("#year-select").selectOption("all");
+    await page.locator("#aircraft-select").selectOption({ index: 1 });
+    await expect(page.locator(".flight-overview .overview-label")).toHaveText(
+      /all years · /i,
+    );
+    const room = await page.evaluate(() => {
+      const range = document.createRange();
+      const right = (selector: string): number => {
+        range.selectNodeContents(document.querySelector(selector)!);
+        return range.getBoundingClientRect().right;
+      };
+      const select = document.querySelector<HTMLSelectElement>("#year-select")!;
+      const text = document.createElement("span");
+      text.style.cssText = "position: absolute; white-space: nowrap";
+      text.style.font = getComputedStyle(select).font;
+      text.textContent = select.selectedOptions[0]!.text;
+      document.body.append(text);
+      const width = text.getBoundingClientRect().width;
+      text.remove();
+      const style = getComputedStyle(select);
+      const box =
+        select.clientWidth -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight);
+      range.selectNodeContents(document.querySelector("#stats-btn")!);
+      return {
+        year: box - width,
+        label:
+          range.getBoundingClientRect().left -
+          right(".flight-overview .overview-label"),
+      };
+    });
+    expect(room.year).toBeGreaterThanOrEqual(0);
+    expect(room.label).toBeGreaterThan(0);
+  });
+
   for (const reducedMotion of ["reduce", "no-preference"] as const) {
     test(`the airport popup stays clear of the left column as the statistics open (${reducedMotion})`, async ({
       page,

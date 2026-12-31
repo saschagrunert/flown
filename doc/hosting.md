@@ -61,7 +61,11 @@ To publish your own flights from a copy of the repository:
 6. Optionally add a CARTO tile API key as the repository secret `CARTO_API_KEY`
    (same page, Secrets). The base map loads without one (see
    [With an API key](usage.md#with-an-api-key-optional)).
-7. Push to `main`. Once the run is green the site is at
+7. Optionally name the site with the repository variable `FLOWN_SITE_TITLE`
+   (same page, Variables), which the browser tab, the link previews and the home
+   screen of a phone show in place of "Flown" (see `--site-title` in
+   [Usage](usage.md)). It is public, as the site is.
+8. Push to `main`. Once the run is green the site is at
    `https://<owner>.github.io/<repository>/`; the deploy job's summary names the
    address.
 

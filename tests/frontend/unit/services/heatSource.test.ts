@@ -96,11 +96,11 @@ describe("drawHeat", () => {
 
   it("merges the fixes of one pixel of the heatmap's last zoom into one point of their heat, where they weigh", async () => {
     // A pixel at 12.75 is about 7 m at 51.5 degrees north; the first three
-    // lie within a metre of each other, the last 20 m away
+    // lie a few metres from each other, the last 20 m away
     const points: [number, number][] = [
-      [51.500001, 12.000001],
-      [51.500003, 12.000005],
-      [51.500005, 12.000002],
+      [51.50002, 12.00003],
+      [51.50003, 12.00009],
+      [51.50006, 12.00004],
       [51.5002, 12.0001],
     ];
     const weights = [1, 2, 5, 3];

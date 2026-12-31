@@ -42,7 +42,7 @@ from .parser_common import (
     start_point,
 )
 from .parser_gx_track import process_gx_track, timed_path, timestamps_in_order
-from .parser_standard import process_standard_coordinates
+from .parser_standard import join_split_lines, process_standard_coordinates
 from .validation import MAX_KML_FILE_SIZE
 
 if TYPE_CHECKING:
@@ -359,6 +359,10 @@ def _parse_kml_tree(kml_file: str) -> tuple[etree._Element, KMLParseError | None
             # copied off an old FAT drive) holds surrogates.
             with open(os.fsencode(kml_file), "rb") as file:
                 data = file.read()
+            if data.startswith(b"PK\x03\x04"):
+                raise KMLParseError(
+                    "a KMZ archive named .kml, rename it to .kmz", file_path=kml_file
+                )
         tree = etree.fromstring(data, _xml_parser()).getroottree()
     except etree.ParseError as e:
         # The message of lxml without the file it appends (see KMLParseError)
@@ -691,6 +695,12 @@ def _time_lines_by_points(
         path_metadata[index].pop("span_share", None)
         logger.debug("Gave a line the times of %d Points in %s", len(whens), filename)
 
+    # The lines were joined while they had no times, which ends a flight at
+    # every touch-and-go of one drawn a line for every two positions
+    if first:
+        joined = join_split_lines(path_groups, path_metadata, timed=True)
+        path_groups[:], path_metadata[:] = joined
+
 
 def _date_lines_by_points(
     path_metadata: list[PathMetadata],
@@ -761,8 +771,10 @@ def _drop_untimed_lines(
     route ("EDAQ - EDDP" as a few points), which otherwise became a flight
     of its own, with its own airports, in the year of the file's markers
     (see ``_date_lines_by_points``). A line whose placemark has a time
-    stays.
+    stays, and so does one with the time of the Folder it is in, unless a
+    timed track is in there too: that time is the track's then.
     """
+    inherited = [metadata.pop("time_beside_track", False) for metadata in path_metadata]
     if not any(point.ts is not None for path in track_paths for point in path):
         return
     kept = [
@@ -770,7 +782,7 @@ def _drop_untimed_lines(
         for index, (path, metadata) in enumerate(
             zip(path_groups, path_metadata, strict=True)
         )
-        if metadata.get("timestamp") is not None
+        if (metadata.get("timestamp") is not None and not inherited[index])
         or any(point.ts is not None for point in path)
     ]
     dropped = len(path_groups) - len(kept)
@@ -906,9 +918,8 @@ def _parse_kml(kml_file: str) -> ParseResult:
         aircraft_info,
         unknown_altitude,
     )
-    if track_paths:
-        _drop_untimed_lines(path_groups, path_metadata, track_paths, kml_file)
-    else:
+    _drop_untimed_lines(path_groups, path_metadata, track_paths, kml_file)
+    if not track_paths:
         _time_lines_by_points(
             path_groups, path_metadata, coord_elements, coord_to_metadata, kml_file
         )
@@ -917,6 +928,8 @@ def _parse_kml(kml_file: str) -> ParseResult:
     coordinates.extend(track_coordinates)
     path_groups.extend(track_paths)
     path_metadata.extend(track_metadata)
+    for metadata in track_metadata:
+        metadata.pop("time_beside_track", None)
     _date_paths_by_name(path_metadata)
 
     if damage is not None:

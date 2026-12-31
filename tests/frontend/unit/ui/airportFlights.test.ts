@@ -182,6 +182,10 @@ describe("listFlights", () => {
     expect(flightLabel(path, 1.9)).toBe("EDAQ → EDAQ · D-EAGJ · 2025 · 1 nm");
   });
 
+  it("groups the digits of a long distance as the rest of the page does", () => {
+    expect(flightLabel({ id: 1 }, 1944.6)).toMatch(/1,050 nm$/);
+  });
+
   it("lists only the flights the filter keeps", () => {
     mockApp.selectedYear = "2024";
     const { popup, container } = openPopup();
@@ -316,6 +320,23 @@ describe("listFlights", () => {
     );
   });
 
+  it("gives the field's elevation where the database has one", () => {
+    const line = (): string | undefined => {
+      const { popup, container } = openPopup();
+      listFlights(asMapApp(mockApp), popup, "EDDP Leipzig", flightTotals);
+      return container.querySelector(".popup-flights-label")!.textContent;
+    };
+    const airport = { name: "EDDP Leipzig", lat: 51.42, lon: 12.24 };
+    siteData.airports = [{ ...airport, elevation_ft: 465 }];
+    expect(line()).toBe("Elevation 465 ft (142 m)");
+    // At sea level is one as well
+    siteData.airports = [{ ...airport, elevation_ft: 0 }];
+    expect(line()).toBe("Elevation 0 ft (0 m)");
+    siteData.airports = [airport];
+    expect(line()).toBe("Flights");
+    resetSiteData();
+  });
+
   it("shows the runways the flights of the filter touched down on", () => {
     mockApp.currentData = createDataset([
       { ...pathInfo[0]!, touchdowns: [["EDDP", "26R"]] },
@@ -397,6 +418,14 @@ describe("runwayUse", () => {
   it("names the runways of one airport, the most used first", () => {
     expect(runwayUse(flights, "EDAQ")).toBe("RWY 29 · 67%, RWY 11 · 33%");
     expect(runwayUse(flights, "EDDP")).toBe("RWY 26R · 100%");
+  });
+
+  it("does not say 0% of a runway used, nor 100% of one beside it", () => {
+    const touchdowns = Array.from({ length: 240 }, () => ["EDAQ", "29"]);
+    const many = [
+      { id: 1, touchdowns: [...touchdowns, ["EDAQ", "11"]] },
+    ] as PathInfo[];
+    expect(runwayUse(many, "EDAQ")).toBe("RWY 29 · 99%, RWY 11 · under 1%");
   });
 
   it("is empty without a code or without touchdowns there", () => {

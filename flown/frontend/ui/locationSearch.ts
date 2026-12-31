@@ -61,6 +61,7 @@ import {
 } from "../services/photon";
 import { siteData } from "../state/siteData";
 import { MAP_MAX_ZOOM } from "../utils/constants";
+import { isComposing, isRendered } from "../utils/domCache";
 import { escapeHtml } from "../utils/escape";
 import { countryDisplayName } from "../utils/formatters";
 import { icon } from "../utils/icons";
@@ -209,8 +210,6 @@ class LocationSearch {
   /** The last count that was announced, so the same is not said twice */
   private announced = "";
   private readonly lifetime = new AbortController();
-  /** What listens only while the panel is open */
-  private whileOpen: AbortController | null = null;
 
   constructor(
     readonly app: MapApp,
@@ -315,12 +314,18 @@ class LocationSearch {
       listen,
     );
     window.addEventListener("resize", () => this.place(), listen);
-    // The left column moves beside the statistics rail as it opens; not the
+    const column = document.getElementById("left-buttons");
+    // The column scrolls under a button it may have taken out of view
+    column?.addEventListener("scroll", () => this.place(), {
+      passive: true,
+      signal,
+    });
+    // It moves beside the statistics rail as that opens; not the
     // transitions of its buttons, which bubble up to it
-    document.getElementById("left-buttons")?.addEventListener(
+    column?.addEventListener(
       "transitionend",
       (event) => {
-        if (event.target === event.currentTarget) this.place();
+        if (event.target === column) this.place();
       },
       listen,
     );
@@ -373,14 +378,6 @@ class LocationSearch {
     this.announced = "";
     this.setButtonExpanded(true);
     this.place();
-    // The column scrolls under a button it may have taken out of view
-    this.whileOpen = new AbortController();
-    document
-      .getElementById("left-buttons")
-      ?.addEventListener("scroll", () => this.place(), {
-        passive: true,
-        signal: this.whileOpen.signal,
-      });
     this.input.focus();
     // The words of the last search, selected, go with the first key. A
     // field just made has none: it takes what was typed before it was
@@ -400,7 +397,6 @@ class LocationSearch {
     // Asked before the panel hides, which may take the focus with it
     const focused = this.panel.contains(document.activeElement);
     this.cancelPlaces();
-    this.whileOpen?.abort();
     this.panel.hidden = true;
     this.setButtonExpanded(false);
     if (restoreFocus && focused) {
@@ -411,7 +407,7 @@ class LocationSearch {
         document.getElementById(SEARCH_BUTTON_ID),
         this.app.map?.getCanvas(),
       ]
-        .find((element) => element?.isConnected && shown(element))
+        .find((element) => element?.isConnected && isRendered(element))
         ?.focus();
     }
   }
@@ -424,7 +420,6 @@ class LocationSearch {
 
   destroy(): void {
     this.lifetime.abort();
-    this.whileOpen?.abort();
     this.cancelPlaces();
     this.cancelArrival();
     this.removePin();
@@ -840,24 +835,6 @@ class LocationSearch {
     this.pin?.remove();
     this.pin = null;
   }
-}
-
-/**
- * Whether a key is an input method's, which picks or drops the word it
- * composes; Safari tells them apart by their key code alone
- */
-function isComposing(event: KeyboardEvent): boolean {
-  return event.isComposing || event.keyCode === 229;
-}
-
-/**
- * Whether an element is rendered, and so can take focus. Taken for shown
- * where the browser cannot tell (checkVisibility is recent).
- */
-function shown(element: HTMLElement): boolean {
-  return (
-    typeof element.checkVisibility !== "function" || element.checkVisibility()
-  );
 }
 
 /** The search of the app that opened it last */

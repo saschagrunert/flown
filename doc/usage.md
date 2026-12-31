@@ -453,7 +453,8 @@ Privacy:
   keeps its drive but for the `METRES` around where it starts or ends. Switch
   the logger on and off at the field to keep a drive out. The KML files keep
   their ends, so this hides nothing while they are public, as those in `data/`
-  of a repository on GitHub are, and the deploy job is not set to use it. See
+  of a repository on GitHub are, and the `site` job of the workflow builds
+  without it unless the repository variable `FLOWN_ARGS` names it. See
   [Privacy](privacy.md#what-reaches-the-site).
 
 Network and cache:
@@ -628,7 +629,12 @@ One broken file stops the whole run, so a site never silently misses a flight:
 - `<file>: <n> line(s) without times next to a timed track ignored`: the file
   holds a recording with times and, in another placemark, a `LineString` without
   any (the planned route some apps add). Such a line is no flight. A line whose
-  placemark has a `TimeStamp` or `TimeSpan` stays.
+  placemark has a `TimeStamp` or `TimeSpan` stays, but one of a folder that
+  holds the recording as well is none of the line.
+- `<file>: <n> of <m> points left out`: more than a tenth of the points of the
+  flight are damaged (`8.5;50.0` in place of `8.5,50.0`, say) or have no usable
+  position or altitude. The flight is shown without them; export the file again
+  if it was not meant to be so.
 - `<file>: <reason>`, followed by `<n> of <m> file(s) hold no flight to export`:
   the file parsed, but nothing of it would reach the site. A file whose flight
   is only skipped as a copy of one in another file (see below) does not stop the
@@ -642,7 +648,8 @@ One broken file stops the whole run, so a site never silently misses a flight:
   - `no track of two or more points with altitudes above sea level`: it holds
     lines without altitudes (a route plan), or tracks clamped to or relative to
     the ground
-  - `no track with a determinable year`: see above for where the year comes from
+  - `no track with a determinable year`: see above for where the year comes
+    from; a planned route has none, so export the track log instead
   - `every track with a year stays on one spot`: a recording that never moved
 - `<file>: no track is left once --trim-ends takes out its ends`, followed by
   `<n> file(s) hold no flight once --trim-ends takes out their ends`: every
@@ -755,7 +762,10 @@ midnight on New Year may start in two years on two such clocks: the recordings
 around it are compared across the years as well. Two recordings that name two
 registrations are never one flight: two aircraft flying in formation are as
 close as one flight on two loggers, and two flying one circuit an hour apart
-would line up as well.
+would line up as well. Nor are two flights of one file, of which one ends before
+the other begins. Circuits flown alike and saved in a file each can still be
+taken for copies once obfuscated, as every file starts at midnight then: keep
+the circuits of a session in one file.
 
 The recording that holds more of the flight stays, so a log of a part of it, or
 of one of two flights a phone recorded in one go, does not replace the whole.
@@ -861,16 +871,19 @@ named after a weekday other than `Friday Harbor`, `Thursday Island` and
 `Airport` or `Airstrip` (or their plurals), needs another name as well. That
 takes the Scottish `Easter` (eastern) of `Easter Nether Cabra Farm Airstrip` and
 the first name `Silvester` (`Silvester Meier`) along, and `SAT` (San Antonio)
-right before a time goes as a weekday (`KAUS to SAT 14:30` becomes `KAUS to`).
+right before a time goes as a weekday (`KAUS to SAT 14:30` becomes `KAUS to`). A
+code of the US of two digits and a `Z` up to 23 goes as an hour in UTC (`15Z`,
+McCarthy in Alaska).
 
-A number of ten or thirteen digits in the text of an element (not in an
+A number of 10, 13, 16 or 19 digits in the text of an element (not in an
 attribute, and not the id after the `#` of a reference such as
 `<styleUrl>#1712345678901</styleUrl>`) that reads as a Unix time between 2000
-and today, in seconds or milliseconds, fails the check unless it is midnight on
-January 1st: `Unix time not at midnight on Jan 1, remove it: 1710406320`. The
-rewrite takes it out of names and descriptions, and out of the other elements of
-free text (a `<Snippet>`, the `<value>` of a Data) where other text stands with
-it; alone in a value, or anywhere else, it cannot tell whether it is a time or
-some other number, so it leaves it alone: remove or change it by hand. Numbers
-that would be a time after today, such as most phone numbers, pass, and so do
-the distances and angles of a view (`<range>`, `<altitude>`, `<heading>`).
+and today, in seconds, milliseconds, microseconds or nanoseconds, fails the
+check unless it is midnight on January 1st:
+`Unix time not at midnight on Jan 1, remove it: 1710406320`. The rewrite takes
+it out of names and descriptions, and out of the other elements of free text (a
+`<Snippet>`, the `<value>` of a Data) where other text stands with it; alone in
+a value, or anywhere else, it cannot tell whether it is a time or some other
+number, so it leaves it alone: remove or change it by hand. Numbers that would
+be a time after today, such as most phone numbers, pass, and so do the distances
+and angles of a view (`<range>`, `<altitude>`, `<heading>`).

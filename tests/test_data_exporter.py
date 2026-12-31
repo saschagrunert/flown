@@ -452,6 +452,20 @@ class TestDropDuplicatePaths:
         assert "copy of 1_DEAGJ_DA20.kml" in err
         assert "same flight as in 1_DEAGJ_DA20.kml" in err
 
+    def test_copies_of_one_name_are_told_apart_by_their_paths(self, caplog):
+        name = "1_DEAGJ_DA20.kml"
+        metadata = _metadata(
+            [
+                {"year": 2025, "filename": name, "source": f"{folder}/{name}"}
+                for folder in ("in", "in/copy")
+            ]
+        )
+        _drop({2025: [0, 1]}, [_timed_path(), _timed_path()], metadata)
+        assert (
+            "in in/copy/1_DEAGJ_DA20.kml: the same flight as in in/1_DEAGJ_DA20.kml"
+            in caplog.text
+        )
+
     def test_content_is_packed_once_per_path(self, tmp_path, monkeypatch):
         packed = []
         real_content = path_content_module._path_content

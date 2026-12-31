@@ -699,6 +699,23 @@ describe("FilterManager", () => {
       );
     });
 
+    it("counts in share mode the flights shared, not all of the filter", () => {
+      mockApp.currentData = allYearsData();
+      mockApp.selectedYear = "all";
+      mockApp.selectedPathIds = new Set([1]);
+      mockApp.isolateSelection = true;
+      const select = document.getElementById(
+        "aircraft-select",
+      ) as HTMLSelectElement;
+
+      select.value = "all";
+      filterManager.filterByAircraft();
+
+      expect(toastMock.announceStatus).toHaveBeenLastCalledWith(
+        "Showing all years: 1 flight",
+      );
+    });
+
     it("keeps the toast of a failed switch whose Retry is pressed during a replay", async () => {
       addYearOption("2024");
       mockApp.dataManager.loadData.mockResolvedValue(null);

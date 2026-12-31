@@ -1980,6 +1980,12 @@ class TestCheckObfuscated:
             ("<value>12345</value> 1710406320", ["1710406320"]),
             ("<name>Flight 1710406320</name>", ["1710406320"]),
             ("<description>at 1710406320123 ms</description>", ["1710406320123"]),
+            # In microseconds and in nanoseconds
+            ("<value>1710406320123456</value>", ["1710406320123456"]),
+            ("<value>1710406320123456789</value>", ["1710406320123456789"]),
+            # January 1st at midnight, and a microsecond after it
+            ("<value>1735689600000000</value>", []),
+            ("<value>1735689600000001</value>", ["1735689600000001"]),
             # Part of a longer number, which is none
             ("<value>17104063201</value>", []),
             # The fraction of a decimal number is none either
@@ -2443,6 +2449,25 @@ class TestCheckObfuscated:
                     "<k:value><![CDATA[160826]]></k:value></k:Data>"
                 ),
                 "Date 160826",
+            ),
+            # The first point is at midnight, as every obfuscated flight is;
+            # one of the others says it for all
+            (
+                (
+                    '<gx:SimpleArrayData name="time"><gx:value>0000</gx:value>'
+                    "<gx:value>1430</gx:value><gx:value>1431</gx:value>"
+                    "</gx:SimpleArrayData>"
+                ),
+                "time 1430",
+            ),
+            # An empty one before it is none of its name
+            (
+                (
+                    '<gx:SimpleArrayData name="speed"/>'
+                    '<gx:SimpleArrayData name="time"><gx:value>1430</gx:value>'
+                    "</gx:SimpleArrayData>"
+                ),
+                "time 1430",
             ),
             (
                 (
@@ -3908,6 +3933,31 @@ class TestPartsOfDatesInEveryElement:
                 "<Placemark>Flown 16 Aug<name>EDDS</name></Placemark>",
                 "Text contains part of a date, remove it: 16 Aug",
             ),
+            (
+                "<!-- Flight 16 Aug -->",
+                "Comment contains part of a date, remove it: 16 Aug",
+            ),
+            (
+                "<!-- a <name>EDDS</name> 16.08. -->",
+                "Comment contains part of a date, remove it: 16.08.",
+            ),
+            # The hyphens of its marks are none of the date's
+            (
+                "<!--16-08-->",
+                "Comment contains part of a date, remove it: 16-08",
+            ),
+            (
+                "<?log 16 August?>",
+                "Comment contains part of a date, remove it: 16 August",
+            ),
+            (
+                '<Data name="Flight 16 Aug"><value>1</value></Data>',
+                "Name of a field contains part of a date, remove it: 16 Aug",
+            ),
+            (
+                "<gx:SimpleArrayData name='16.08.'/>",
+                "Name of a field contains part of a date, remove it: 16.08.",
+            ),
             # The value of a point of a track is no free text: the rewrite
             # leaves it alone, but text in it is reported all the same
             (
@@ -3935,6 +3985,7 @@ class TestPartsOfDatesInEveryElement:
             "<LookAt><longitude>11.16082025</longitude></LookAt>",
             # The id after the "#" of a reference, which an attribute declares
             "<styleUrl>#style_16Aug</styleUrl>",
+            "<Style id='16Aug'/><!-- 16 circuits --><?log 1.0?>",
             # What a SkyDemon log holds
             "<Style id='a'/><styleUrl>#downArrowIcon</styleUrl>",
             "<altitudeMode>relativeToGround</altitudeMode><extrude>1</extrude>",

@@ -479,6 +479,9 @@ body.replay-all-active #github-footer {
 }
 .profile-ground {
   fill: rgba(var(--color-text-rgb), 0.14);
+  /* Its edge: the fill alone hardly stands out from the strip (1.5 to 1) */
+  stroke: var(--color-text-muted);
+  stroke-width: 1;
 }
 .profile-line {
   fill: none;
@@ -577,6 +580,13 @@ body.profile-open .toast-stack {
 @media (max-height: 287.98px) {
   .profile-leg:only-child {
     display: none;
+  }
+  /* And three lines of figures leave the chip no room to spare */
+  #flight-profile {
+    padding-block: var(--space-xs);
+  }
+  .profile-plot {
+    margin-top: 0;
   }
 }
 /* The slider stays for the keyboard, drawn by the chart and its focus */
@@ -703,7 +713,8 @@ body.profile-open .toast-stack {
   margin-top: var(--space-xs);
   overflow: hidden;
   border-radius: var(--radius-control);
-  background-color: rgba(var(--color-text-rgb), 0.04);
+  /* As dark as the map, whose heat it draws */
+  background-color: var(--color-bg-primary);
   /* A finger on it reads the chart rather than scrolling the page */
   touch-action: none;
   cursor: crosshair;
@@ -855,6 +866,12 @@ body.cross-section-open .toast-stack {
     /* Lower on a phone held sideways, where the panel left a strip of 90px
        of map, but with room for the five heights of its scale */
     height: clamp(64px, 100dvh - 320px, 96px);
+  }
+}
+/* At 400% zoom the panel takes all of the map, and the chip its controls */
+@media (max-height: 320px) {
+  body.cross-section-open #selection-chip {
+    visibility: hidden;
   }
 }
 
@@ -1408,5 +1425,9 @@ body.hotspot-tour-active .toast-stack {
     --color-text: CanvasText;
     --color-text-muted: CanvasText;
     --color-accent-blue: CanvasText;
+  }
+  /* The heat of a section is a picture, painted for a dark ground */
+  .section-plot {
+    forced-color-adjust: none;
   }
 }

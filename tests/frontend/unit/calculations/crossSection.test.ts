@@ -18,6 +18,7 @@ import {
   type SectionRequest,
 } from "../../../../flown/frontend/calculations/crossSection";
 import { heatWeight } from "../../../../flown/frontend/calculations/heatLines";
+import { lineLabel } from "../../../../flown/frontend/ui/crossSectionText";
 import type { PathSegment } from "../../../../flown/frontend/types";
 import type { Coordinate } from "../../../../flown/frontend/utils/geometry";
 
@@ -388,6 +389,30 @@ describe("crossSection", () => {
     );
     expect(section.totalSeconds).toBeGreaterThan(0);
   });
+
+  it("puts the flights beyond the antimeridian where the corridor has them", () => {
+    // Only on the far side, along the last fifth of the corridor
+    const beyond: PathSegment[] = crossing({ lon: -179.98 });
+    const section = crossSection(
+      request(beyond, { start: [50, 179.97], end: [50, -179.97] }),
+    );
+
+    const [column] = fullest(section);
+    expect(section.totalSeconds).toBeGreaterThan(0);
+    expect(column / section.columns).toBeCloseTo(5 / 6, 1);
+  });
+
+  it.each([
+    ["north", [50, 8], [50.5, 8], "30 nm · 000° true"],
+    ["south", [50.5, 8], [50, 8], "30 nm · 180° true"],
+    ["over the antimeridian", [0, 179.95], [0, -179.95], "6.0 nm · 090° true"],
+    ["and back", [0, -179.95], [0, 179.95], "6.0 nm · 270° true"],
+  ] as [string, Coordinate, Coordinate, string][])(
+    "measures a line %s as a ruler does",
+    (_, start, end, label) => {
+      expect(lineLabel(crossSection(request([], { start, end })))).toBe(label);
+    },
+  );
 
   it("draws above sea level over the ground under the flights", () => {
     const section = crossSection(request(crossing(), { reference: "msl" }));
