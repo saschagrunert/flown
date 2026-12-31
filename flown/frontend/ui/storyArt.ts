@@ -257,16 +257,24 @@ function caption(ctx: Ctx, text: string | undefined, draw = true): number {
   if (!text) return 0;
   const lines = wrap(ctx, text, SMALL);
   if (draw) {
+    // A name is not broken (see whole in features/story.ts), however long
     lines.forEach((line, index) =>
-      put(ctx, line, M, ROW - (lines.length - 1 - index) * 46, SMALL, MUTED),
+      put(
+        ctx,
+        line,
+        M,
+        ROW - (lines.length - 1 - index) * 46,
+        inColumn(ctx, line, SMALL),
+        MUTED,
+      ),
     );
   }
   return lines.length;
 }
 
-/** `type` as large as lets `text` fit into the column */
-function inColumn(ctx: Ctx, text: string, type: Type): Type {
-  const part = (W - 2 * M) / widthOf(ctx, text, type);
+/** `type` as large as lets `text` fit into `width`, the column's by default */
+function inColumn(ctx: Ctx, text: string, type: Type, width = W - 2 * M): Type {
+  const part = width / widthOf(ctx, text, type);
   const { size, spacing = 0 } = type;
   return part < 1
     ? { ...type, size: size * part, spacing: spacing * part }
@@ -409,6 +417,14 @@ function fitted(
   );
 }
 
+/**
+ * Whether a step of a track goes off one side of the map and on at the
+ * other: it is drawn the other way than it was flown, across the slide.
+ * Flights around the world do, whatever the middle of the map.
+ */
+const wraps = (lon0: number, lon1: number, x0: number, x1: number): boolean =>
+  Math.abs(x1 - x0) > W / 2 && turned(lon1 - lon0) * (x1 - x0) < 0;
+
 /** A track as one path; fixes within a pixel of the last one are left out */
 function trace(
   ctx: Ctx,
@@ -419,15 +435,18 @@ function trace(
   ctx.beginPath();
   let lastX = NaN;
   let lastY = NaN;
+  let lastLon = NaN;
   const end = track.lat.length - 1;
   track.lat.forEach((lat, index) => {
-    const [x, y] = at ? at(index) : project(lat, track.lon[index] ?? 0);
-    if (index === 0) ctx.moveTo(x, y);
+    const lon = track.lon[index] ?? 0;
+    const [x, y] = at ? at(index) : project(lat, lon);
+    if (index === 0 || wraps(lastLon, lon, lastX, x)) ctx.moveTo(x, y);
     else if (index < end && Math.abs(x - lastX) + Math.abs(y - lastY) < 1)
       return;
     else ctx.lineTo(x, y);
     lastX = x;
     lastY = y;
+    lastLon = lon;
   });
   ctx.stroke();
 }
@@ -437,7 +456,8 @@ function trace(
  * down: what is further north is further away and smaller, and what is
  * `km` up stands that much over its place on the ground. `scale` is the
  * pixels to a kilometre at (lat, lon), which is drawn at (x, y), and `eye`
- * how far the eye is from there in pixels.
+ * how far the eye is from there in pixels. `turn` takes a longitude the
+ * shorter way round from there.
  */
 function tilted(
   lat: number,
@@ -447,6 +467,7 @@ function tilted(
   scale: number,
   pitch: number,
   eye = 2600,
+  turn = turned,
 ): Projection3 {
   const east = Math.cos(lat * DEGREES_TO_RADIANS) * KM_PER_DEGREE * scale;
   const north = KM_PER_DEGREE * scale;
@@ -456,10 +477,7 @@ function tilted(
     const n = (la - lat) * north;
     const up = km * scale;
     const size = eye / (eye + n * sin - up * cos);
-    return [
-      x + turned(lo - lon) * east * size,
-      y - (n * cos + up * sin) * size,
-    ];
+    return [x + turn(lo - lon) * east * size, y - (n * cos + up * sin) * size];
   };
 }
 
@@ -524,11 +542,14 @@ function ground(
         track.lon[at],
         track.up[at],
       ];
+      const from = project(lat0, lon0);
+      const to = project(lat1, lon1);
+      if (wraps(lon0, lon1, from[0], to[0])) continue;
       ctx.beginPath();
-      ctx.moveTo(...project(lat0, lon0));
+      ctx.moveTo(...from);
       ctx.lineTo(...project(lat0, lon0, up0 * lift));
       ctx.lineTo(...project(lat1, lon1, up1 * lift));
-      ctx.lineTo(...project(lat1, lon1));
+      ctx.lineTo(...to);
       ctx.fill();
     }
   }
@@ -596,6 +617,15 @@ function heat(
   }
   scratch.putImageData(image, 0, 0);
   ctx.drawImage(canvas, 0, 0);
+  letGo(canvas);
+}
+
+/**
+ * Give the memory of a canvas back, 8 MB at the size of a slide: a phone
+ * has it for a few of them, and Safari frees them late
+ */
+function letGo(canvas: HTMLCanvasElement): void {
+  canvas.width = canvas.height = 0;
 }
 
 const tracks =
@@ -606,6 +636,30 @@ const tracks =
 
 const CITY: Type = { weight: 550, size: 38 };
 
+/** A label in a box keeps this far from the sides of the slide */
+const CHIP_EDGE = 24;
+/** What the box of a label adds to its width */
+const CHIP_PAD = 30;
+
+/**
+ * The box of a label in `type` whose middle is at (x, y), or as near to it
+ * as the slide has room: what it names may be at the side of the picture
+ */
+function chipBox(
+  ctx: Ctx,
+  text: string,
+  x: number,
+  y: number,
+  type: Type,
+): Box {
+  const half =
+    (Math.min(widthOf(ctx, text, type), W - 2 * CHIP_EDGE - CHIP_PAD) +
+      CHIP_PAD) /
+    2;
+  const middle = Math.max(CHIP_EDGE + half, Math.min(W - CHIP_EDGE - half, x));
+  return [middle - half, y - 29, middle + half, y + 29];
+}
+
 /** A label in a box: the home base's blue, the one a note speaks of white */
 function chip(
   ctx: Ctx,
@@ -615,23 +669,31 @@ function chip(
   kind: "home" | "noted",
   type: Type = CODE,
 ): void {
-  const width = widthOf(ctx, text, type) + 30;
+  const [left, upper, right, lower] = chipBox(ctx, text, x, y, type);
   ctx.beginPath();
-  ctx.roundRect(x - width / 2, y - 29, width, 58, 11);
+  ctx.roundRect(left, upper, right - left, lower - upper, 11);
   ctx.fillStyle = kind === "home" ? BLUE : "#fff";
   ctx.fill();
-  put(ctx, text, x, y + 13, type, NAVY, "center");
+  put(
+    ctx,
+    text,
+    (left + right) / 2,
+    y + 13,
+    inColumn(ctx, text, type, right - left - CHIP_PAD),
+    NAVY,
+    "center",
+  );
 }
 
 /** How far under the dot of the home base the middle of its box is */
 const CHIP_UNDER = 64;
 
 /** The room the box of the home base's code takes under its dot at `at` */
-function chipBox(ctx: Ctx, code: string, at: readonly [number, number]): Box {
-  const half = widthOf(ctx, code, CODE) / 2 + 15;
-  const y = at[1] + CHIP_UNDER;
-  return [at[0] - half, y - 29, at[0] + half, y + 29];
-}
+const homeChipBox = (
+  ctx: Ctx,
+  code: string,
+  at: readonly [number, number],
+): Box => chipBox(ctx, code, at[0], at[1] + CHIP_UNDER, CODE);
 
 function dot(ctx: Ctx, x: number, y: number, radius = 10): void {
   ctx.beginPath();
@@ -683,7 +745,7 @@ function airportCodes(
 ): void {
   const { home } = story;
   const homeAt = home && project(home.lat, home.lon);
-  const homeBox = home && homeAt && chipBox(ctx, codeOf(home), homeAt);
+  const homeBox = home && homeAt && homeChipBox(ctx, codeOf(home), homeAt);
   const shown = story.airports
     .filter((airport) => airport !== home)
     .map((airport) => ({ airport, at: project(airport.lat, airport.lon) }))
@@ -1134,7 +1196,7 @@ const COVER_LOW = 1760;
 const COVER_FIXES = 200;
 /** The cover asks for no more tiles than this, at a zoom between these */
 const COVER_TILES = 48;
-const TILE_ZOOMS = [3, 11] as const;
+const TILE_ZOOMS = [1, 11] as const;
 /** Mercator's tiles end at this latitude */
 const TILE_LATITUDE = 85;
 /** The strips a tile is drawn in, of this many of its rows each */
@@ -1171,8 +1233,10 @@ interface CoverView {
   lifted: Lifted[];
 }
 
-const coverProjection = ({ lat, lon, x, y, scale }: CoverView): Projection3 =>
-  tilted(lat, lon, x, y, scale, COVER_PITCH, COVER_EYE);
+const coverProjection = (
+  { lat, lon, x, y, scale }: CoverView,
+  turn = turned,
+): Projection3 => tilted(lat, lon, x, y, scale, COVER_PITCH, COVER_EYE, turn);
 
 /**
  * The view of the cover: every flight in full, from the side, as large as
@@ -1429,8 +1493,9 @@ export function relief(
  * relief over it; false where none of either has arrived. Under a
  * projection that keeps east to the right, as `tilted` does, a row of a
  * tile is a row of the slide, so a tile is drawn in strips, each a
- * rectangle. They go on a canvas of their own first: drawn through, the
- * seams between them would show.
+ * rectangle. They go on a canvas of their own first, for the colour that
+ * is laid over them. `project` is to count the longitudes on past 180
+ * degrees, as the columns of the tiles are.
  */
 function imagery(
   ctx: Ctx,
@@ -1468,17 +1533,20 @@ function imagery(
       const [, y1] = project(south, west);
       const [x0] = project((north + south) / 2, west);
       const [x1] = project((north + south) / 2, east);
-      // A little over its own, which closes the gaps rounding leaves
+      // From one whole pixel to another, the next one's first: with a gap
+      // or an overlap the relief, which is seen through, showed every seam
+      const [left0, right0] = [Math.round(x0), Math.round(x1)];
+      const [upper0, lower0] = [Math.round(y0), Math.round(y1)];
       scratch.drawImage(
         image,
         left,
         upper + y,
         size,
         TILE_STRIP,
-        x0,
-        y0,
-        x1 - x0 + 0.7,
-        y1 - y0 + 0.7,
+        left0,
+        upper0,
+        right0 - left0,
+        lower0 - upper0,
       );
     }
   };
@@ -1517,6 +1585,8 @@ function imagery(
   ctx.globalAlpha = 0.5;
   ctx.drawImage(canvas, 0, 0);
   ctx.restore();
+  letGo(canvas);
+  if (shade) letGo(shade.canvas);
   return true;
 }
 
@@ -1559,7 +1629,7 @@ function flagPins(
   const pins: Pin[] = [];
   const boxes: Box[] = [];
   if (home) {
-    boxes.push(chipBox(ctx, codeOf(home), project(home.lat, home.lon)));
+    boxes.push(homeChipBox(ctx, codeOf(home), project(home.lat, home.lon)));
   }
   for (const country of story.countries) {
     if (!flags.has(country)) continue;
@@ -1754,7 +1824,13 @@ const ART: Record<
   cover(ctx, story, _slide, top, assets) {
     const view = coverView(story, top + COVER_GAP);
     const project = coverProjection(view);
-    const lit = imagery(ctx, project, tilesOf(view), assets, view.top - 40);
+    const lit = imagery(
+      ctx,
+      coverProjection(view, (degrees) => degrees),
+      tilesOf(view),
+      assets,
+      view.top - 40,
+    );
     ground(ctx, view.lifted, project, view.lift, "rgba(60,170,255,.06)");
     if (lit) {
       // Darker towards the sides, which keeps the eye on the flights
@@ -2170,17 +2246,22 @@ const ART: Record<
     };
     const from = codeAt(flight.info.start_airport);
     const to = codeAt(flight.info.end_airport);
-    const ends: Type = { ...CODE, size: 34 };
-    if (from) put(ctx, from, M, ROW, ends, TEXT);
+    // An airport without a code has its name there, which may be long
+    const [fromType, toType] = [from, to].map((end) =>
+      inColumn(ctx, end || " ", { ...CODE, size: 34 }, 0.4 * (W - 2 * M)),
+    ) as [Type, Type];
+    const clear = (end: string, type: Type): number =>
+      Math.max(170, widthOf(ctx, end, type) + 80);
+    if (from) put(ctx, from, M, ROW, fromType, TEXT);
     else put(ctx, "Take-off", M, ROW, SMALL, MUTED);
-    if (to) put(ctx, to, W - M, ROW, ends, TEXT, "right");
+    if (to) put(ctx, to, W - M, ROW, toType, TEXT, "right");
     else put(ctx, "Landing", W - M, ROW, SMALL, MUTED, "right");
     const nm = total / NAUTICAL_MILES_TO_KM;
     const step = axisStep(nm);
     for (let mark = step; mark < nm; mark += step) {
       const at = M + ((W - 2 * M) * mark) / nm;
       // Clear of the names at the two ends
-      if (at > M + 170 && at < W - M - 170) {
+      if (at > M + clear(from, fromType) && at < W - M - clear(to, toType)) {
         put(ctx, formatNumber(mark) + " nm", at, ROW, SMALL, MUTED, "center");
       }
     }

@@ -10,6 +10,7 @@ import {
 } from "../calculations/filmShot";
 import {
   eastings,
+  FILM_POINT,
   filmPlane,
   smoothTrack,
   type FilmFix,
@@ -95,7 +96,8 @@ function homeHeight(
     const km = Math.hypot(plane.x(fix.lng), plane.y(fix.lat));
     if (km < nearest) [nearest, feet] = [km, fix.groundFt ?? fix.ft];
   }
-  return (feet * FEET_TO_METERS) / 1000;
+  // Not under the sea, which the ground of a film ends at
+  return (Math.max(0, feet) * FEET_TO_METERS) / 1000;
 }
 
 /** How many times `step` it takes for `tracks` to keep to MOST_POINTS */
@@ -204,11 +206,16 @@ function momentOf({ clock, seconds }: FilmShot, second: number): number {
   return to;
 }
 
-/** The kilometres the ground is above the sea at a point of the plane */
+/**
+ * The kilometres the ground is above the sea at a point of the plane, and
+ * at the side of the ground for one beyond it
+ */
 function groundAt({ box, heights, size }: FilmGround, x: number, y: number) {
   const [west, north, east, south] = box;
-  const column = Math.floor(((x - west) / (east - west)) * size);
-  const row = Math.floor(((y - north) / (south - north)) * size);
+  const cell = (part: number) =>
+    Math.max(0, Math.min(size - 1, Math.floor(part * size)));
+  const column = cell((x - west) / (east - west));
+  const row = cell((y - north) / (south - north));
   return heights[row * size + column] ?? 0;
 }
 
@@ -226,6 +233,17 @@ export async function makeStoryFilm(
   const map = film.id === "home" ? groundMap(tiles, film.home) : [];
   const assets = await load(tilesIn(tiles), groundElevation(tiles), map);
   const ground = filmGround(tiles, assets, plane, film.home, up);
+  // A build without the ground knows none under the flights, but the film
+  // has it: a log some metres too low would be drawn under it
+  if (assets.elevation.size) {
+    film.tracks.forEach((track, index) => {
+      if (track.some(({ groundFt }) => groundFt !== undefined)) return;
+      const points = tracks[index]!;
+      for (let at = 0; at < points.length; at += FILM_POINT) {
+        points[at + 4] = groundAt(ground, points[at]!, points[at + 1]!);
+      }
+    });
+  }
   // Only the flights of the year begin on the globe, whose tiles come after
   // the ground, for that one is seen for longer
   const far =

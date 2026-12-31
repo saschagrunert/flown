@@ -258,8 +258,9 @@ does not work is a login form inside the page or in a frame of it: the page's
 CSP has `form-action 'none'`, so a form in it submits nowhere. The login has to
 live on a page of its own, before the site is served. The site itself can be
 framed (see [SECURITY.md](../SECURITY.md#content-security-policy)), and it
-fetches its tiles from CARTO, AWS, EOX and open flightmaps whatever the login,
-so a network that blocks those hosts shows the flights over a black map (see
+fetches its tiles from CARTO, AWS, EOX, OpenFreeMap and open flightmaps whatever
+the login, so a network that blocks those hosts shows the flights over a black
+map (see
 [Troubleshooting](usage.md#the-flights-show-but-the-map-behind-them-is-black)).
 
 ## Keeping it out of search engines

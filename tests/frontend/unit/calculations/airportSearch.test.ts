@@ -6,9 +6,9 @@
 import { describe, it, expect } from "vitest";
 import {
   AIRPORT_RESULTS,
-  foldText,
   matchAirports,
 } from "../../../../flown/frontend/calculations/airportSearch";
+import { foldText } from "../../../../flown/frontend/utils/formatters";
 import type { Airport } from "../../../../flown/frontend/types";
 
 function airport(name: string, code?: string, country?: string): Airport {

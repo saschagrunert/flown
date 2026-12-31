@@ -824,22 +824,31 @@ _SPACED_SHORT_YEAR = re.compile(
     r"(?!\s*(?i:kts?|kn|km|nm|mi|mph|ft|m|kg|lbs?|%|mins?|hrs?|h)(?![^\W\d_]))"
 )
 # Six digits that are a date with a two-digit year, the year first as in the
-# DOF/260816 of an ICAO flight plan or last as in 160826. Only taken out of
-# names: a number of six digits is rarely anything else there. An underscore,
-# a hyphen or a slash may stand around them, as in a file name or the name of
-# a branch ("log_260816", "1_DEHYL_DA40_260816", "flights-260816",
-# "refs/heads/260816"), but no digit before the hyphen or the slash (the
-# "0345-120816" of a phone number) and no dot (a decimal, a version). The
-# time of day may follow, with a hyphen or an underscore ("260816-1430",
-# "260816_14:30", "260816_14-30") or right after the year first ("2608161430"; see
-# _six_digit_spans), and a zone after it ("260816-1430Z"): only a digit
-# more ends it being one.
+# DOF/260816 of an ICAO flight plan or last as in 160826 and, the month first,
+# 081626 (to 2039: a time with its seconds reads as one, "101545"). Only taken
+# out of names and descriptions: a number of six digits is rarely anything else
+# there, but the colour of a style is. An underscore, a hyphen or a slash may
+# stand around them, as in a file name or the name of a branch ("log_260816",
+# "1_DEHYL_DA40_260816", "flights-260816", "refs/heads/260816"), and after one
+# of them the number of the flight on that day ("260816_2", "260816-02"). No
+# digit may stand before the hyphen or the slash (the "0345-120816" of a phone
+# number), and no dot (a decimal, a version). The time of day may follow, with
+# a hyphen or an underscore ("260816-1430", "260816_14:30", "260816_14-30") or
+# right after the year first ("2608161430"; see _six_digit_spans), and a zone
+# after it ("260816-1430Z"): only a digit more ends it being one.
 _YYMMDD = rf"\d{{2}}{_MONTH_2}{_DAY_2}"
+# "#102030" after "color:", "color=" (with a quote or not) and "background:"
+_NO_COLOR_BEFORE = (
+    r"(?<!olor:#)(?<!olor: #)(?<!olor=#)(?<!olor=[\"']#)(?<!ound:#)(?<!ound: #)"
+)
+_DAY_COUNTER = r"[/_-]0?\d(?!\d)"
+_DAY_COUNTER_PATTERN = re.compile(_DAY_COUNTER)
+_SIX_DIGITS = re.compile(r"\d{6}")
 _SIX_DIGIT_DATE = re.compile(
-    r"(?<![^\W_]|\.)(?<!\d[/-])"
+    rf"(?<![^\W_]|\.)(?<!\d[/-]){_NO_COLOR_BEFORE}"
     rf"(?:(?P<with_time>{_YYMMDD})(?=(?:[01]\d|2[0-3])[0-5]\d(?!\d))|"
-    rf"(?:{_YYMMDD}|{_DAY_2}{_MONTH_2}\d{{2}})"
-    rf"(?:(?=[-_]{_CLOCK})|(?![^\W_]|[/_-]\d|\.\d)))"
+    rf"(?:{_YYMMDD}|{_DAY_2}{_MONTH_2}\d{{2}}|{_MONTH_2}{_DAY_2}[0-3]\d)"
+    rf"(?:(?=[-_]{_CLOCK})|(?![^\W_]|(?!{_DAY_COUNTER})[/_-]\d|\.\d)))"
 )
 # The date of flight of an ICAO flight plan, which the obfuscator's check
 # reports in any document: "DOF/260816", YYMMDD
@@ -2771,6 +2780,15 @@ def _stripped_once(text: str | None) -> str | None:
     ) + epoch_spans(plain)
     rest = _blank(plain, dates)
     parts = _with_time_after(rest, _partial_date_spans(rest, skip_near_jan_first=False))
+    # And the number of the flight on that day: the second one from a field is
+    # from the same field
+    parts = [
+        (start, counter.end())
+        if _SIX_DIGITS.fullmatch(rest, start, end)
+        and (counter := _DAY_COUNTER_PATTERN.match(rest, end))
+        else (start, end)
+        for start, end in parts
+    ]
     found = _with_weekday_around(rest, parts + _time_spans(rest)) + [
         match.span()
         for pattern in (_WEEKDAY, _HOLIDAY)

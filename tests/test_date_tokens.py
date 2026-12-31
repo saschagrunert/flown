@@ -1576,6 +1576,22 @@ class TestCompactDatesAndSeparators:
             ("log_250816_1430L.kml", ["250816"]),
             ("2508161430Z", ["250816"]),
             ("250816-14:30", ["250816"]),
+            # And the number of the flight of that day
+            ("260816_2", ["260816"]),
+            ("160826-2", ["160826"]),
+            ("160826/2", ["160826"]),
+            ("1_DEAGJ_DA20_260816_2", ["260816"]),
+            # The month first
+            ("260816_02", ["260816"]),
+            ("260816_021", []),
+            ("081626", ["081626"]),
+            # A time with its seconds, and the colours of a style
+            ("121545", []),
+            ('<font color="#111827">', []),
+            ("style='color: #102030'", []),
+            ("background:#121212", []),
+            ("Flight #260816", ["260816"]),
+            ("1_DEHYL_DA40_081626", ["081626"]),
             # A day and a month with a hyphen after a word
             ("refs/heads/flight-16-08", ["16-08"]),
             ("flights/16-08", ["16-08"]),
@@ -1618,6 +1634,11 @@ class TestCompactDatesAndSeparators:
             ("1_DEAGJ_DA20_250816", "1_DEAGJ_DA20"),
             ("flight 250816-1430", "flight"),
             ("Log 2508161430 EDDS", "Log EDDS"),
+            ("Home strip 081626 - Aunt farm", "Home strip - Aunt farm"),
+            # With the number of the flight on that day
+            ("Home strip 260816_2 - Aunt farm", "Home strip - Aunt farm"),
+            ("EDAQ 260816-02 - EDDC", "EDAQ - EDDC"),
+            ("Lesson 260816/2", "Lesson"),
             ("flights-16-08", "flights"),
         ],
     )

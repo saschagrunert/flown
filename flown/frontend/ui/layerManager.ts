@@ -900,8 +900,12 @@ export class LayerManager implements PathHitTester {
     for (const mode of MODES) {
       if (hiddenOnly && this.drawsNow(mode)) continue;
       const ribbons = Object.values(CONFIGS[mode].ribbons);
-      for (const { written } of Object.values(this.state[mode].tables)) {
+      for (const table of Object.values(this.state[mode].tables)) {
+        const { written } = table;
         if (written && ribbons.includes(written)) {
+          // Cut for no level, or recutForZoom would take the empty source for
+          // the cut of the level the map came from, once it is back there
+          table.widthZoom = -1;
           void map
             ?.getSource<GeoJSONSource>(written)
             ?.setData({ type: "FeatureCollection", features: [] });

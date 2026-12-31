@@ -178,6 +178,13 @@ describe("Wrapped's map", () => {
       expect(map().flyTo).toHaveBeenCalledTimes(2);
     });
 
+    it("does not fly to a row the pointer has left before it rested", async () => {
+      await hover("LOWW", "mouse", 100);
+      await leave();
+      await vi.runAllTimersAsync();
+      expect(map().flyTo).not.toHaveBeenCalled();
+    });
+
     it("drops the wait for a row once the pointer rests on a country's heading", async () => {
       await hover("LOWW", "mouse", 100);
       const heading = el("wrapped-airports-grid").querySelector(

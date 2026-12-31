@@ -300,10 +300,10 @@ describe("buildStory", () => {
       const fleet = [{ registration: "D-EAAA", type: "DA20", flights: 3 }];
 
       expect(slideOf(inputOf({ stats, fleet }), "cover").notes).toEqual([
-        "Flown in the DA20, at up to 172 kt (319 km/h) over the ground.",
+        "Flown in the DA20, at up to 172\u00a0kt (319\u00a0km/h) over the ground.",
       ]);
       expect(slideOf(inputOf({ stats }), "cover").notes).toEqual([
-        "At up to 172 kt (319 km/h) over the ground.",
+        "At up to 172\u00a0kt (319\u00a0km/h) over the ground.",
       ]);
     });
 

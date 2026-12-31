@@ -31,6 +31,7 @@ import { datasetIndex, type FilterView } from "../calculations/datasetIndex";
 import { knownNewAreaKm2, yearNewAreaKm2 } from "../calculations/newAreas";
 import { whenIdle } from "../utils/whenIdle";
 import { loadExtras, loadStory } from "../services/featureLoader";
+import { reportUnavailable } from "./lazyBundles";
 import type { StoryInput } from "../features/story";
 import { dismissToast, showToast } from "../utils/toast";
 import { logError } from "../utils/logger";
@@ -66,6 +67,10 @@ const NON_INERT_IDS = new Set([
   TOAST_STATUS_ID,
   TOAST_ALERT_ID,
 ]);
+
+/** An error stays until it is dismissed, or until a later try has worked */
+const POSTER_FAILED_MESSAGE = "Could not save the poster. Try again.";
+const STORY_UNOPENED_MESSAGE = "Could not open the story. Try again.";
 
 /** Said while a poster takes longer than SAVING_AFTER_MS to save */
 const SAVING_MESSAGE = "Saving the poster…";
@@ -546,12 +551,13 @@ export class WrappedManager {
     try {
       const extras = await loadExtras();
       if (controller.signal.aborted) return;
-      if (!extras) throw new Error("Export unavailable");
+      if (!extras) return reportUnavailable(POSTER_FAILED_MESSAGE);
+      dismissToast(POSTER_FAILED_MESSAGE);
       await extras.exportPoster(this.app, tapped, controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return;
       logError(error);
-      showToast("Could not save the poster. Try again.", "error");
+      showToast(POSTER_FAILED_MESSAGE, "error");
     } finally {
       clearTimeout(saving);
       dismissToast(SAVING_MESSAGE);
@@ -575,17 +581,29 @@ export class WrappedManager {
     try {
       const story = await loadStory();
       if (controller.signal.aborted) return;
-      if (!story) throw new Error("Story unavailable");
+      if (!story) return reportUnavailable(STORY_UNOPENED_MESSAGE);
+      dismissToast(STORY_UNOPENED_MESSAGE);
+      // Named and titled as the poster is (exportPoster of ui/mapExport.ts):
+      // by the flights it is of, and not as the page, which names a flight
+      // that is still selected under Wrapped
+      const aircraft = input.aircraft === "all" ? "" : input.aircraft;
       await story.showStory(input, {
-        fileStem: "flown_" + input.year,
-        title: document.title,
+        fileStem:
+          "flown_" +
+          input.year +
+          (aircraft && "_" + aircraft.replace(/[^A-Za-z0-9-]+/g, "-")),
+        title:
+          (input.year === "all" ? "All years" : input.year) +
+          (aircraft && " · " + aircraft) +
+          " · " +
+          this.app.pathSelection.siteTitle,
         signal: controller.signal,
         flagSrc: countryFlagSrc,
       });
     } catch (error) {
       if (controller.signal.aborted) return;
       logError(error);
-      showToast("Could not open the story. Try again.", "error");
+      showToast(STORY_UNOPENED_MESSAGE, "error");
     } finally {
       if (this.storyAbort === controller) this.storyAbort = null;
     }

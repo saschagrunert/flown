@@ -12,7 +12,7 @@
 import type { StoryFilm } from "../features/storyFilms";
 import { logError } from "../utils/logger";
 import { prefersReducedMotion } from "../utils/motion";
-import { showToast } from "../utils/toast";
+import { dismissToast, showToast } from "../utils/toast";
 import { recordFilm } from "./filmRecorder";
 import { makeStoryFilm, type LoadGround } from "./storyFilm";
 
@@ -96,6 +96,7 @@ export function filmTiles(
 
     const make = async (): Promise<void> => {
       const { signal } = options;
+      dismissToast(FILM_FAILED_MESSAGE);
       hold(true);
       button.textContent = "Making video…";
       const letSleep = await stayAwake();

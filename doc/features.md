@@ -245,17 +245,18 @@ toast says what the flights lack as the page starts on them, once a tab; that
 build fetches what the last could not (another build waits an hour after a
 download of the airport names failed, so a slow line does not wait for it at
 every file added). **Without the ground under the flights** builds them without
-the elevation tiles, so AWS is not asked for the tiles along them, and the panel
-keeps the choice, for every tab of the page: a build on its way, in this tab or
-another, stops as the box is ticked and starts again without the tiles, and a
-build started after takes the choice too. A file that makes no flight (a route
-plan without altitudes, a track without a date) is left out rather than failing
-the build: the others are shown, and the list marks that file with the reason. A
-file kept that the browser's storage can no longer read fails the build, which
-names it to be removed and added again. The panel says the steps of the build as
-it goes, and lists the warnings of the build once it is done (a file that names
-no aircraft, say), the first ten and what the build went without, and says how
-many more there were. A build that is done while the panel is closed, or while a
+the elevation tiles, so AWS is not asked for the tiles along them (the 3D view
+and a story of Wrapped still ask it for theirs), and the panel keeps the choice,
+for every tab of the page: a build on its way, in this tab or another, stops as
+the box is ticked and starts again without the tiles, and a build started after
+takes the choice too. A file that makes no flight (a route plan without
+altitudes, a track without a date) is left out rather than failing the build:
+the others are shown, and the list marks that file with the reason. A file kept
+that the browser's storage can no longer read fails the build, which names it to
+be removed and added again. The panel says the steps of the build as it goes,
+and lists the warnings of the build once it is done (a file that names no
+aircraft, say), the first ten and what the build went without, and says how many
+more there were. A build that is done while the panel is closed, or while a
 replay, the tour or Wrapped has the map, does not reload the page under you: a
 toast says your flights are ready, with a Show to switch to them; one that fails
 then says why in a toast too, with a Show that opens the panel once the map is

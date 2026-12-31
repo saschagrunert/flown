@@ -37,7 +37,7 @@ import { storyFilms } from "../features/storyFilms";
 import { domCache } from "../utils/domCache";
 import { isSmallDevice } from "../utils/device";
 import { logError } from "../utils/logger";
-import { showToast } from "../utils/toast";
+import { dismissToast, showToast } from "../utils/toast";
 import { zip } from "../utils/zip";
 import type { GroundAssets } from "./filmGround";
 import { filmEncoding } from "./filmRecorder";
@@ -70,6 +70,13 @@ export const STORY_GROUND_WAIT_MS = 6000;
 
 /** The size a flag is drawn from: four to three, as the site has them */
 const FLAG_SIZE = 'width="640" height="480"';
+
+/**
+ * The picture of a slide until it is drawn, an empty one: an image without
+ * any shows the icon of a broken one and its words over the frame
+ */
+const NO_PICTURE =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E";
 
 /** What the dialog tells the view beside the year itself */
 export interface StoryOptions {
@@ -378,12 +385,15 @@ async function handOver(
   what: "Story" | "Video",
   options: StoryOptions,
 ): Promise<void> {
+  const failed = `Could not save the ${what.toLowerCase()}. Try again.`;
+  // An earlier try said so, and stays until this one puts it right
+  dismissToast(failed);
   try {
     const outcome = await deliver(files, options);
     if (outcome !== "cancelled") showToast(`${what} ${outcome}`);
   } catch (error) {
     logError(error);
-    showToast(`Could not save the ${what.toLowerCase()}. Try again.`, "error");
+    showToast(failed, "error");
   }
 }
 
@@ -424,6 +434,8 @@ export async function showStory(
     showToast(STORY_HIDDEN_MESSAGE, "error");
     return false;
   }
+  dismissToast(STORY_HIDDEN_MESSAGE);
+  dismissToast(STORY_FAILED_MESSAGE);
   const story = buildStory(input);
   const total = story.slides.length;
   const names = story.airports.map((airport) => airport.name).join("");
@@ -433,6 +445,7 @@ export async function showStory(
     image.width = STORY_WIDTH;
     image.height = STORY_HEIGHT;
     image.alt = describe(slide, index, total);
+    image.src = NO_PICTURE;
     return image;
   });
   strip.replaceChildren(...images);
@@ -509,72 +522,81 @@ export async function showStory(
     );
   });
 
-  let assets: StoryAssets | undefined;
-  try {
-    // The slides are set in the page's two typefaces, which a page that
-    // showed no figure in the mono one has not fetched yet
-    await Promise.all([
-      document.fonts.load("760 20px Inter"),
-      document.fonts.load('500 20px "IBM Plex Mono"'),
-      // And the letters of a name from further east, which come in a file
-      // of their own (wrapped.css)
-      document.fonts.load("550 32px Inter", names),
-    ]).catch(() => undefined);
-    const flags = new Map<string, string>();
-    for (const country of story.countries) {
-      const src = options.flagSrc(country);
-      if (src) flags.set(country, src);
-    }
-    assets = await loadAssets(coverTiles(story), flags, listening.signal);
-    for (const [index, slide] of story.slides.entries()) {
-      await breathe();
-      if (listening.signal.aborted) break;
-      const canvas = paintSlide(story, slide, assets);
-      const blob = canvas && (await jpegOf(canvas));
-      // The canvas is done with: a phone has memory for a few of them
-      if (canvas) canvas.width = canvas.height = 0;
-      if (!blob) throw new Error("No picture of slide " + slide.id);
-      if (listening.signal.aborted) break;
-      const number = String(index + 1).padStart(2, "0");
-      files.push(
-        new File([blob], `${options.fileStem}_story_${number}.jpg`, {
-          type: blob.type,
-        }),
-      );
-      const url = URL.createObjectURL(blob);
-      urls.push(url);
-      const image = images[index];
-      if (image) image.src = url;
-    }
-    if (!listening.signal.aborted) {
-      share.disabled = false;
-      const films = await addFilms(
-        strip,
-        input,
-        story,
-        assets.flags,
-        options,
-        listening.signal,
-      );
-      if (count && films) {
-        count.textContent += films === 1 ? ", 1 video" : `, ${films} videos`;
+  const draw = async (): Promise<void> => {
+    let assets: StoryAssets | undefined;
+    try {
+      // The slides are set in the page's two typefaces, which a page that
+      // showed no figure in the mono one has not fetched yet
+      await Promise.all([
+        document.fonts.load("760 20px Inter"),
+        document.fonts.load('500 20px "IBM Plex Mono"'),
+        // And the letters of a name from further east, which come in a file
+        // of their own (wrapped.css)
+        document.fonts.load("550 32px Inter", names),
+      ]).catch(() => undefined);
+      // Closed while they came: the ground of nothing is not asked for
+      if (listening.signal.aborted) return;
+      const flags = new Map<string, string>();
+      for (const country of story.countries) {
+        const src = options.flagSrc(country);
+        if (src) flags.set(country, src);
+      }
+      assets = await loadAssets(coverTiles(story), flags, listening.signal);
+      for (const [index, slide] of story.slides.entries()) {
+        await breathe();
+        if (listening.signal.aborted) break;
+        const canvas = paintSlide(story, slide, assets);
+        const blob = canvas && (await jpegOf(canvas));
+        // The canvas is done with: a phone has memory for a few of them
+        if (canvas) canvas.width = canvas.height = 0;
+        if (!blob) throw new Error("No picture of slide " + slide.id);
+        if (listening.signal.aborted) break;
+        const number = String(index + 1).padStart(2, "0");
+        files.push(
+          new File([blob], `${options.fileStem}_story_${number}.jpg`, {
+            type: blob.type,
+          }),
+        );
+        const url = URL.createObjectURL(blob);
+        urls.push(url);
+        const image = images[index];
+        if (image) image.src = url;
+      }
+      if (!listening.signal.aborted) {
+        share.disabled = false;
+        const films = await addFilms(
+          strip,
+          input,
+          story,
+          assets.flags,
+          options,
+          listening.signal,
+        );
+        if (count && films) {
+          count.textContent += films === 1 ? ", 1 video" : `, ${films} videos`;
+        }
+      }
+    } catch (error) {
+      // Closed meanwhile: nobody waits for the slide that failed
+      if (listening.signal.aborted) return;
+      // Not a view of empty frames: the dialog under it is where to try again
+      logError(error);
+      showToast(STORY_FAILED_MESSAGE, "error");
+      close();
+    } finally {
+      // The ground of the cover is some megabytes, and nothing else is drawn
+      // on it
+      for (const tile of [
+        ...(assets?.tiles.values() ?? []),
+        ...(assets?.elevation.values() ?? []),
+      ]) {
+        tile.close();
       }
     }
-  } catch (error) {
-    // Not a view of empty frames: the dialog under it is where to try again
-    logError(error);
-    showToast(STORY_FAILED_MESSAGE, "error");
-    close();
-  } finally {
-    // The ground of the cover is some megabytes, and nothing else is drawn
-    // on it
-    for (const tile of [
-      ...(assets?.tiles.values() ?? []),
-      ...(assets?.elevation.values() ?? []),
-    ]) {
-      tile.close();
-    }
-  }
+  };
+  // Not waited for: closed while a slide is drawn, the story is over, and
+  // the button of the next one works at once
+  void draw();
   await closed;
   return true;
 }

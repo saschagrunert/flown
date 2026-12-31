@@ -1028,6 +1028,39 @@ describe("the replay of all flights", () => {
       app.threeDVisible = true;
       controls.close();
       expect(map().getPitch()).toBe(50);
+      // And until then: the 3D view lays it back to where both found it
+      expect(app.mapOrientation.tookTilt).toHaveBeenCalledExactlyOnceWith(0);
+    });
+
+    it("leaves the 3D view its tilt to lay back once the replay is closed", () => {
+      const orientation = new MapOrientation(asMapApp(app));
+      asMapApp(app).mapOrientation = orientation;
+      map().jumpTo({ pitch: 0 });
+      controls.show();
+      orientation.toggleThreeD();
+      controls.close();
+      map().emit("moveend");
+      expect(map().getPitch()).toBe(50);
+
+      orientation.toggleThreeD();
+      expect(map().getPitch()).toBe(0);
+      orientation.destroy();
+    });
+
+    it("leaves a map the compass laid flat meanwhile flat with 3D off", () => {
+      const orientation = new MapOrientation(asMapApp(app));
+      asMapApp(app).mapOrientation = orientation;
+      map().jumpTo({ pitch: 15 });
+      controls.show();
+      orientation.toggleThreeD();
+      orientation.resetNorth();
+      controls.close();
+      map().emit("moveend");
+      expect(map().getPitch()).toBe(0);
+
+      orientation.toggleThreeD();
+      expect(map().getPitch()).toBe(0);
+      orientation.destroy();
     });
 
     it("lays the map back once the 3D view is switched off again meanwhile", () => {

@@ -970,14 +970,19 @@ def name_airports(metadata: PathMetadata, landings: FlightLandings | None) -> No
     flight, though it took off and landed at fields the database knows. Its
     departure becomes the field of its first takeoff and its arrival that
     of its last full-stop landing (see ``FlightLandings``), as the parser
-    names a route's airports (``start_airport`` and ``end_airport``). The
-    name itself stays.
+    names a route's airports (``start_airport`` and ``end_airport``). So does
+    a name with the codes of both and more around them ("Lesson 5 - EDAQ to
+    EDAC"), which is no route the parser reads: as a whole it was published
+    as one airport. The name itself stays, and one with any other code keeps
+    its own airports.
     """
     if landings is None or (landings.departure is None and landings.arrival is None):
         return
     if metadata.get("start_airport") is not None or metadata.get("end_airport"):
         return
-    if known_icao_codes(strip_dates(metadata.get("airport_name"))):
+    codes = known_icao_codes(strip_dates(metadata.get("airport_name")))
+    ends = {code for code in (landings.departure, landings.arrival) if code}
+    if codes and not (len(codes) > 1 and landings.departure and ends <= set(codes)):
         return
     if landings.departure is not None:
         metadata["start_airport"] = (

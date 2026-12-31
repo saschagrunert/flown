@@ -50,6 +50,16 @@ describe("wrappedHtml", () => {
       total_flight_time_seconds: 445500,
     };
 
+    it("says of how many flights the time is where some have none", () => {
+      const timeOf = (timed_paths: number): string =>
+        generateStatsHtml(mockYearStats, { ...mockFilteredStats, timed_paths });
+
+      expect(timeOf(12)).toContain(
+        '<div class="stat-label">Flight time</div><div class="stat-alt">12 of 42 flights</div>',
+      );
+      expect(timeOf(42)).not.toContain("of 42 flights");
+    });
+
     it("generates stats HTML without timing data", () => {
       const html = generateStatsHtml(mockYearStats, {
         ...mockFilteredStats,

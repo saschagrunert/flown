@@ -25,7 +25,10 @@ import {
   filmPoints,
   filmRamp,
 } from "../../../../flown/frontend/ui/filmRenderer";
-import { FILM_GLOBE_FRAGMENT } from "../../../../flown/frontend/ui/filmShaders";
+import {
+  FILM_GLOBE_FRAGMENT,
+  FILM_GROUND_FRAGMENT,
+} from "../../../../flown/frontend/ui/filmShaders";
 import {
   filmGlobe,
   globeImagery,
@@ -137,10 +140,13 @@ function mockGl(answers: Record<string, unknown> = {}): Gl {
 }
 const loseContext = vi.fn();
 
-/** Canvases with a recorded 2D context, and `gl` for the one of the film */
-function stubCanvas(gl: Gl | null) {
+/**
+ * Canvases with a recorded 2D context, whose pixels all are `shade`, and
+ * `gl` for the one of the film
+ */
+function stubCanvas(gl: Gl | null, shade = 120) {
   const recorder = recordCanvas({
-    pixels: (data) => data.fill(120),
+    pixels: (data) => data.fill(shade),
   });
   const spy = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
   const flat = spy.getMockImplementation()!;
@@ -376,6 +382,7 @@ describe("a film", () => {
     expect(end).toContain("3 out, 1 in, 3 rounds");
     // Whose pictures the ground is made of
     expect(end).toContain("EOX");
+    expect(end).toContain("Elevation: Terrain Tiles");
     expect(end).toContain("OpenFreeMap");
   });
 
@@ -418,6 +425,38 @@ describe("a film", () => {
     };
     expect(await aimOf(undefined)).toBeCloseTo(await aimOf(HOME_FT), 1);
     expect(await aimOf(undefined)).toBeGreaterThan(0.2);
+  });
+
+  it("has the ground of its tiles under a flight the build knows none of", async () => {
+    const gl = mockGl();
+    // As elevation (Terrarium) some 385 m above the sea
+    stubCanvas(gl, 129);
+    /** The last number of each point, in kilometres (filmPoints) */
+    const groundsOf = async (
+      groundFt: number | undefined,
+      load: LoadGround,
+    ) => {
+      (gl["bufferData"] as ReturnType<typeof vi.fn>).mockClear();
+      const bare = (track: (typeof TRAFFIC.tracks)[number]) =>
+        track.map((fix) => ({ ...fix, groundFt }));
+      await makeStoryFilm(
+        { ...TRAFFIC, tracks: TRAFFIC.tracks.map(bare), rounds: [] },
+        FLAGS,
+        load,
+      );
+      const uploads = (gl["bufferData"] as ReturnType<typeof vi.fn>).mock.calls
+        .map(([, data]) => data as Float32Array)
+        // Not the corners of the ground, which are whole numbers
+        .filter((data) => data.some((value) => value % 1));
+      const points = uploads.reduce((a, b) => (b.length > a.length ? b : a));
+      return Array.from(points).filter((_, at) => at % (FILM_POINT + 1) === 4);
+    };
+    const known = await groundsOf(1000, everything);
+    expect(known[0]).toBeCloseTo(0.3048, 3);
+    const filled = await groundsOf(undefined, everything);
+    for (const km of filled) expect(km).toBeCloseTo(0.385, 2);
+    // Nor do the tiles that would say
+    expect(new Set(await groundsOf(undefined, nothing))).toEqual(new Set([0]));
   });
 
   it("names places, home from the start and others as they are reached", async () => {
@@ -483,6 +522,15 @@ describe("a film", () => {
     const fragments = (gl["shaderSource"] as ReturnType<typeof vi.fn>).mock
       .calls;
     expect(fragments.flat()).not.toContain(FILM_GLOBE_FRAGMENT);
+  });
+
+  it("draws one of each place on the ball, however wide its ground is", async () => {
+    const gl = mockGl();
+    stubCanvas(gl);
+    await makeStoryFilm(REPLAY, FLAGS, everything);
+    const sources = (gl["shaderSource"] as ReturnType<typeof vi.fn>).mock.calls;
+    expect(sources.flat()).toContain(FILM_GROUND_FRAGMENT);
+    expect(FILM_GROUND_FRAGMENT).toMatch(/u_bend > 0\.0 && .*u_wide\) discard/);
   });
 
   it("claims no credit for a ground that did not arrive", async () => {

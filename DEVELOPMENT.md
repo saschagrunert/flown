@@ -69,11 +69,13 @@ make check-obfuscation                  # data/ and visual fixtures obfuscated
     [Stylesheets](doc/development/frontend.md#stylesheets),
     [Build output](doc/development/frontend.md#build-output)
 - [Rendering](doc/development/rendering.md): the replay camera and its chase
-  view, the relief of the 3D view and its ribbons, the satellite imagery
+  view, the relief of the 3D view and its ribbons, the satellite imagery, the
+  videos of the story
   - [Replay camera](doc/development/rendering.md#replay-camera),
     [The relief of the 3D view](doc/development/rendering.md#the-relief-of-the-3d-view),
     [Selection ribbons](doc/development/rendering.md#selection-ribbons),
-    [Satellite imagery](doc/development/rendering.md#satellite-imagery)
+    [Satellite imagery](doc/development/rendering.md#satellite-imagery),
+    [The videos of the story](doc/development/rendering.md#the-videos-of-the-story)
 - [Heat](doc/development/heat.md): the flat heatmap and its heat lines, the heat
   sources, the legend, the heat cloud of the 3D view, the replay of all flights
   and the readout of the cloud

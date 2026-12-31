@@ -480,6 +480,10 @@ body:has(#wrapped-modal:not([hidden]))
   outline: var(--focus-ring);
   outline-offset: 2px;
 }
+/* Inside: the strip is as wide as the view, which cut the ring off */
+#wrapped-story-slides:focus-visible {
+  outline-offset: -2px;
+}
 #wrapped-story-slides {
   flex: 1;
   min-height: 0;

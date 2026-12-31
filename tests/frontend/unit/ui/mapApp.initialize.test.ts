@@ -741,6 +741,18 @@ describe("MapApp.initialize", () => {
       expect(mockFilterManagerInstance.filterByAircraft).not.toHaveBeenCalled();
     });
 
+    it("keeps the aircraft of a link over a failed first load", async () => {
+      mockStateManagerInstance.loadState.mockReturnValueOnce({
+        selectedYear: "2025",
+        selectedAircraft: "D-ABCD",
+      });
+      await initializeApp(app, undefined, undefined, null);
+
+      expect(app.currentData).toBeNull();
+      expect(mockFilterManagerInstance.filterByAircraft).not.toHaveBeenCalled();
+      expect(app.selectedAircraft).toBe("D-ABCD");
+    });
+
     it("applies an aircraft change made through the select during initialization", async () => {
       const aircraftSelect = document.getElementById(
         "aircraft-select",

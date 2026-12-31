@@ -59,9 +59,10 @@ scripts or styles. Only `connect-src` names foreign hosts: CARTO
 glyphs and sprite of the base map), the open flightmaps tile server
 (`nwy-tiles-api.prod.newaydata.com`), the elevation tiles on AWS (the
 `elevation-tiles-prod` bucket on `s3.amazonaws.com`, not the whole host) the 3D
-view draws its relief from, EOX's satellite imagery (`tiles.maps.eox.at`), which
-the browser asks for only while the Satellite switch is on, and which then sees
-the visitor's address and the area in view, OpenFreeMap's vector tiles
+view and the story of Wrapped draw their relief from, EOX's satellite imagery
+(`tiles.maps.eox.at`), which the browser asks for only while the Satellite
+switch is on and for a story of Wrapped and its videos, and which then sees the
+visitor's address and the area in view or flown over, OpenFreeMap's vector tiles
 (`tiles.openfreemap.org`), which only the video of the home base's traffic asks
 for, and Photon (`photon.komoot.io`), which the search asks for the places a
 visitor types (see [Privacy](doc/privacy.md#requests-to-other-servers)). Besides

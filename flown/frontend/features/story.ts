@@ -202,7 +202,7 @@ export function placeOf(airport: Airport): string {
 
 /**
  * A name as a note has it: in one piece, so a line never ends within
- * "Buenos Aires"
+ * "Buenos Aires", nor between a figure and its unit
  */
 const whole = (name: string): string => name.replaceAll(" ", "\u00a0");
 
@@ -385,7 +385,7 @@ export function buildStory(input: StoryInput): Story {
   // What was flown and how fast it went, in one sentence where both are
   // known. Over the ground: the wind had its part in it.
   const speed = maxKnots
-    ? `up to ${formatNumber(maxKnots)} kt (${formatNumber(maxKnots * NAUTICAL_MILES_TO_KM)} km/h) over the ground`
+    ? `up to ${whole(`${formatNumber(maxKnots)} kt`)} ${whole(`(${formatNumber(maxKnots * NAUTICAL_MILES_TO_KM)} km/h)`)} over the ground`
     : "";
   const flownIn = named.length ? `Flown in the ${listed(named)}` : "";
   slides.push({

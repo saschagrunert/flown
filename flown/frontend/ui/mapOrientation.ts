@@ -493,6 +493,15 @@ export class MapOrientation {
     this.layBack(false);
   }
 
+  /**
+   * A replay of every flight that closes leaves the tilt it gave the map
+   * to the 3D view, which was switched on meanwhile: `pitch` is the one the
+   * map had before both
+   */
+  tookTilt(pitch: number): void {
+    this.threeDTiltedFrom = pitch;
+  }
+
   /** The user tilted the map since: 3D switched off leaves it so */
   keepTilt(): void {
     this.threeDTiltedFrom = null;

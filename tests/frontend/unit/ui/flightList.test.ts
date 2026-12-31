@@ -803,6 +803,20 @@ describe("the list's rows", () => {
     expect(searchRows(all, "   ")).toBe(all);
   });
 
+  it("find a place as the search of the map does, whatever its letters", () => {
+    const rows = flightRows(
+      [
+        { id: 1, start_airport: "EDAK Großenhain" },
+        { id: 2, start_airport: "EKHK Holbæk" },
+      ],
+      new Map(),
+      {},
+    );
+    expect(ids(searchRows(rows, "grossenhain"))).toEqual([1]);
+    expect(ids(searchRows(rows, "GROẞENHAIN"))).toEqual([1]);
+    expect(ids(searchRows(rows, "holbaek"))).toEqual([2]);
+  });
+
   it("sort up, then down, then in file order again", () => {
     const up = nextSort(null, "year");
     expect(up).toEqual({ key: "year", descending: false });

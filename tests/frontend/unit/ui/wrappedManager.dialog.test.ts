@@ -51,6 +51,12 @@ describe("WrappedManager dialog", () => {
     resetSiteData();
   });
 
+  /** The toasts that show, without those on their way out */
+  const toastTexts = (): string[] =>
+    [...document.querySelectorAll(".toast-visible")].map(
+      (toast) => toast.textContent ?? "",
+    );
+
   function openWrapped(): void {
     wrappedManager.showWrapped();
     vi.advanceTimersByTime(50);
@@ -123,9 +129,17 @@ describe("WrappedManager dialog", () => {
     const button = el("wrapped-poster") as HTMLButtonElement;
     button.click();
     await vi.advanceTimersByTimeAsync(0);
-    expect(logged).toHaveBeenCalledWith(new Error("Export unavailable"));
     expect(document.body.textContent).toContain("Could not save the poster");
     expect(button.hasAttribute("aria-disabled")).toBe(false);
+
+    // The failure of the first try goes with the one that works
+    vi.spyOn(loader, "loadExtras").mockResolvedValue({
+      exportPoster: vi.fn(() => Promise.resolve()),
+    } as unknown as Awaited<ReturnType<typeof loader.loadExtras>>);
+    button.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(toastTexts()).toEqual([]);
+    expect(logged).not.toHaveBeenCalled();
   });
 
   describe("Story", () => {
@@ -157,7 +171,9 @@ describe("WrappedManager dialog", () => {
       expect(button().hidden).toBe(true);
       openWrapped();
       expect(button().hidden).toBe(false);
-      document.title = "Flown";
+      // The flight that is selected under Wrapped names the page, and a
+      // story is of every flight of the cards
+      document.title = "EDDF → EDDM · Flown";
 
       button().click();
       await vi.advanceTimersByTimeAsync(0);
@@ -176,7 +192,7 @@ describe("WrappedManager dialog", () => {
       expect(input.airports.get("EDDF Frankfurt")?.country).toBe("DE");
       expect(input.stats.airport_names).toContain(input.homeBase);
       expect(options.fileStem).toBe("flown_" + mockApp.selectedYear);
-      expect(options.title).toBe("Flown");
+      expect(options.title).toBe(mockApp.selectedYear + " · Flown");
       expect(options.signal.aborted).toBe(false);
       // The site says which flags it has; this one has none
       expect(options.flagSrc("DE")).toBeNull();
@@ -187,6 +203,20 @@ describe("WrappedManager dialog", () => {
       button().click();
       await vi.advanceTimersByTimeAsync(0);
       expect(showStory).toHaveBeenCalledTimes(2);
+    });
+
+    it("is named by the aircraft it is of, and by all the years", async () => {
+      const { showStory } = stubStory();
+      mockApp.selectedYear = "all";
+      mockApp.selectedAircraft = "D-EAGJ";
+      openWrapped();
+
+      button().click();
+      await vi.advanceTimersByTimeAsync(0);
+
+      const [, options] = showStory.mock.calls[0]!;
+      expect(options.fileStem).toBe("flown_all_D-EAGJ");
+      expect(options.title).toBe("All years · D-EAGJ · Flown");
     });
 
     it("closes with the dialog", async () => {
@@ -241,17 +271,32 @@ describe("WrappedManager dialog", () => {
       openWrapped();
 
       button().click();
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(50);
 
-      expect(logged).toHaveBeenCalledWith(new Error("Story unavailable"));
-      expect(document.body.textContent).toContain(
-        "Could not open the story. Try again.",
-      );
+      expect(toastTexts()).toEqual([
+        expect.stringContaining("Could not open the story. Try again."),
+      ]);
 
-      stubStory();
+      const { showStory } = stubStory();
       button().click();
       await vi.advanceTimersByTimeAsync(0);
-      expect(logged).toHaveBeenCalledTimes(1);
+      expect(showStory).toHaveBeenCalledOnce();
+      // The failure of the first try does not stand over the story
+      expect(toastTexts()).toEqual([]);
+      expect(logged).not.toHaveBeenCalled();
+    });
+
+    it("offers the reload alone where the site was updated meanwhile", async () => {
+      vi.spyOn(loader, "loadStory").mockResolvedValue(null);
+      vi.spyOn(loader, "wasSiteUpdated").mockReturnValue(true);
+      const notice = vi.spyOn(loader, "noticeSiteUpdate").mockReturnValue(null);
+      openWrapped();
+
+      button().click();
+      await vi.advanceTimersByTimeAsync(50);
+
+      expect(notice).toHaveBeenCalled();
+      expect(toastTexts()).toEqual([]);
     });
 
     it("is not offered while the cards are prepared, or of no flights", () => {
