@@ -7,19 +7,44 @@
  * together with the words on top.
  */
 
+/** Kilometres from the middle of the Earth, and a turn around it */
+const RADIUS = "6371.0";
+const TURN = "6.2831853";
+
+/**
+ * Where a point of the plane is, `height` kilometres above the sea: as
+ * lifted as the terrain has risen to, and on the ball of
+ * FILM_GLOBE_FRAGMENT while that is still seen
+ */
+const PLACED = `
+uniform float u_lift, u_base, u_rise, u_bend, u_lat, u_wide;
+vec3 placed(vec2 at, float height) {
+  float z = mix(u_base, height * u_lift, u_rise);
+  vec3 level = vec3(at, z);
+  if (u_bend <= 0.0) return level;
+  vec2 turn = at / u_wide * ${TURN};
+  float up = turn.y + atanh(sin(u_lat));
+  float ring = cos(turn.x) / cosh(up);
+  vec3 way = vec3(
+    sin(turn.x) / cosh(up),
+    tanh(up) * cos(u_lat) - ring * sin(u_lat),
+    tanh(up) * sin(u_lat) + ring * cos(u_lat));
+  vec3 ball = way * (${RADIUS} + z - u_base) + vec3(0.0, 0.0, u_base - ${RADIUS});
+  return mix(level, ball, u_bend);
+}`;
+
 /** Of the ground, as FILM_GROUND_FRAGMENT fogs it */
 export const FILM_GROUND_VERTEX = `#version 300 es
 in vec2 a_cell;
 uniform mat4 u_matrix;
 uniform highp sampler2D u_heights;
 uniform vec4 u_box;
-uniform float u_lift, u_cells;
+uniform float u_cells;
 out vec2 v_uv;
-out vec3 v_at;
+out vec3 v_at;${PLACED}
 void main() {
-  float height = texelFetch(u_heights, ivec2(a_cell), 0).r * u_lift;
   v_uv = (a_cell + 0.5) / u_cells;
-  v_at = vec3(mix(u_box.x, u_box.z, v_uv.x), mix(u_box.y, u_box.w, v_uv.y), height);
+  v_at = placed(mix(u_box.xy, u_box.zw, v_uv), texelFetch(u_heights, ivec2(a_cell), 0).r);
   gl_Position = u_matrix * vec4(v_at, 1.0);
 }`;
 
@@ -52,6 +77,67 @@ void main() {
   o_color = vec4(mix(color, u_night, fog), 1.0);
 }`;
 
+/**
+ * The Earth as a ball that touches the plane of the film at the home base,
+ * and its air. What a pixel sees of it is looked up in the pictures of the
+ * map, the finest that has it, by where that is on the plane.
+ */
+export const FILM_GLOBE_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform vec3 u_eye, u_middle, u_right, u_up, u_night;
+uniform float u_lat, u_base, u_wide, u_gain, u_shown, u_far;
+uniform vec4 u_box0, u_box1, u_box2, u_box3;
+uniform sampler2D u_square0, u_square1, u_square2, u_square3;
+out vec4 o_color;
+const float RADIUS = ${RADIUS};
+const float TURN = ${TURN};
+vec2 within(vec4 box, vec2 at) { return (at - box.xy) / (box.zw - box.xy); }
+float inside(vec2 uv) {
+  vec2 edge = min(uv, 1.0 - uv);
+  return smoothstep(0.0, 0.14, min(edge.x, edge.y));
+}
+vec3 over(vec3 color, sampler2D square, vec4 box, vec2 at) {
+  vec2 uv = within(box, at);
+  return mix(color, texture(square, uv).rgb, inside(uv));
+}
+void main() {
+  vec2 off = v_uv * 2.0 - 1.0;
+  vec3 way = normalize(u_middle + u_right * off.x + u_up * off.y);
+  // From the middle of the Earth, which is right under the home base
+  vec3 eye = u_eye + vec3(0.0, 0.0, RADIUS - u_base);
+  float ahead = -dot(eye, way);
+  float past = length(eye + way * ahead);
+  float ball = clamp((RADIUS - past) / max(fwidth(past), 1e-3) + 0.5, 0.0, 1.0) * step(0.0, ahead);
+  vec3 up = normalize(eye + way * (ahead - sqrt(max(RADIUS * RADIUS - past * past, 0.0))));
+  // To the east of the home base, and up its meridian to the pole
+  float east = atan(up.x, up.z * cos(u_lat) - up.y * sin(u_lat)) / TURN;
+  float pole = clamp(up.z * sin(u_lat) + up.y * cos(u_lat), -0.9962, 0.9962);
+  float north = (atanh(pole) - atanh(sin(u_lat))) / TURN;
+  vec2 at = vec2(east, north) * u_wide;
+  vec2 uv = within(u_box0, at);
+  // Opposite the home base east becomes west, which is no step of the picture
+  vec2 across = dFdx(uv), down = dFdy(uv);
+  across.x -= round(across.x);
+  down.x -= round(down.x);
+  vec3 color = textureGrad(u_square0, uv, across, down).rgb;
+  color = over(color, u_square1, u_box1, at);
+  color = over(color, u_square2, u_box2, at);
+  color = over(color, u_square3, u_box3, at) * u_gain * vec3(0.85, 1.0, 1.25);
+  // Lit from the upper left, and blue where the air is seen through longest
+  float away = smoothstep(1500.0, 9000.0, u_far);
+  vec3 sun = normalize(-0.55 * normalize(u_right) + 0.6 * normalize(u_up) - 0.6 * normalize(u_middle));
+  float day = smoothstep(-0.35, 0.75, dot(up, sun));
+  color *= mix(1.0, 0.12 + 1.15 * day, away);
+  float rim = pow(1.0 - clamp(-dot(up, way), 0.0, 1.0), 3.0);
+  color += vec3(0.16, 0.5, 0.9) * rim * (0.25 + 0.6 * day);
+  float high = max(past / RADIUS - 1.0, 0.0);
+  vec3 air = vec3(0.13, 0.45, 0.85) * exp(-high * 22.0) * 0.62 * (0.3 + 0.7 * day);
+  // Last where there is no ground to take its place
+  float shown = mix(smoothstep(0.0, 0.6, u_shown), u_shown, inside(within(u_box3, at)));
+  o_color = vec4(mix(u_night + air * step(0.0, ahead), color, ball), shown);
+}`;
+
 /** What FILM_LINE_VERTEX draws of each stretch of a flight, as u_mode */
 export const FILM_LINES = 0;
 export const FILM_SHADOWS = 1;
@@ -71,14 +157,14 @@ in vec4 a_before, a_from, a_to, a_after;
 in vec2 a_ground, a_groundTo;
 uniform mat4 u_matrix;
 uniform vec2 u_size;
-uniform float u_now, u_width, u_lift, u_above;
+uniform float u_now, u_width, u_above;
 uniform highp int u_mode;
 out float v_side, v_time, v_strength;
-out vec2 v_head;
+out vec2 v_head;${PLACED}
 vec2 pixel(vec4 at) { return at.xy / at.w * u_size * 0.5; }
 vec4 place(vec4 at, float ground) {
   float height = u_mode == ${FILM_SHADOWS} ? ground : max(at.z, ground);
-  return u_matrix * vec4(at.xy, height * u_lift + u_above, 1.0);
+  return u_matrix * vec4(placed(at.xy, height) + vec3(0.0, 0.0, u_above), 1.0);
 }
 void main() {
   gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
@@ -103,8 +189,8 @@ void main() {
   }
   if (u_mode == ${FILM_CURTAINS}) {
     vec4 foot = a_corner.x < 0.5
-      ? u_matrix * vec4(a_from.xy, a_ground.x * u_lift, 1.0)
-      : u_matrix * vec4(end.xy, ground * u_lift, 1.0);
+      ? u_matrix * vec4(placed(a_from.xy, a_ground.x), 1.0)
+      : u_matrix * vec4(placed(end.xy, ground), 1.0);
     gl_Position = a_corner.y > 0.0 ? (a_corner.x < 0.5 ? from : to) : foot;
     v_side = a_corner.y * 0.5 + 0.5;
     return;

@@ -3,6 +3,8 @@ import {
   ease,
   FILM_HEIGHT,
   FILM_SECONDS,
+  fromGlobe,
+  OPENING_SECONDS,
   FILM_WIDTH,
   filmCamera,
   fitView,
@@ -145,6 +147,27 @@ describe("the camera of a film", () => {
     expect(onFilm(filmCamera(VIEW, 34), 0, -500, 0)).toBeNull();
   });
 
+  it("looks through a pixel along the way that ends on it", () => {
+    const camera = filmCamera(
+      { ...VIEW, pitch: 40, bearing: 70, shift: -0.3 },
+      34,
+    );
+    const { eye, ray } = camera;
+    for (const [right, up] of [
+      [0, 0],
+      [0.6, -0.8],
+      [-1, 1],
+    ] as const) {
+      const [x, y, z] = [0, 1, 2].map(
+        (i) =>
+          eye[i]! + 90 * (ray[0][i]! + right * ray[1][i]! + up * ray[2][i]!),
+      );
+      const spot = onFilm(camera, x!, y!, z!)!;
+      expect(spot[0]).toBeCloseTo(((1 + right) * FILM_WIDTH) / 2, 1);
+      expect(spot[1]).toBeCloseTo(((1 - up) * FILM_HEIGHT) / 2, 1);
+    }
+  });
+
   it("eases without leaving its ends", () => {
     expect([0, 1, 1.5, 2, 9].map((t) => ease(1, 2, t))).toEqual([
       0, 0, 0.5, 1, 1,
@@ -218,6 +241,47 @@ describe("the replay", () => {
     expect(right).toBeLessThan(FILM_WIDTH - 20);
     expect(top).toBeGreaterThan(880);
     expect(bottom).toBeLessThan(1810);
+  });
+
+  it("falls from the whole Earth onto the same film", () => {
+    // Across an ocean, a continent, and hops around the field
+    for (const [east, north] of [
+      [9000, 3000],
+      [400, 700],
+      [6, 4],
+    ] as const) {
+      const { shot } = shotOf(line(1, east, north), line(2, -east, 9));
+      const whole = fromGlobe(shot);
+      expect(whole.seconds).toBe(shot.seconds + OPENING_SECONDS);
+      const falling = SECONDS.filter((t) => t <= OPENING_SECONDS);
+      const distances = falling.map((t) => whole.view(t).distance);
+      expect(distances[0]).toBeGreaterThan(30000);
+      expect(distances).toEqual([...distances].sort((a, b) => b - a));
+      // The globe gives way before anything flies, and the ground is flat
+      // until it does
+      expect([whole.globe(0), whole.rise(0)]).toEqual([1, 0]);
+      expect(whole.globe(OPENING_SECONDS - 1e-6)).toBe(0);
+      expect(whole.clock(OPENING_SECONDS - 0.3)).toBeLessThan(0);
+      const setOff = whole.clock(OPENING_SECONDS - 1e-6);
+      expect(setOff).toBeCloseTo(shot.clock(0), 3);
+      // The ground lies on the globe for as long as that is seen
+      expect(
+        falling.filter((t) => whole.globe(t) > 0 && whole.bend(t) < 1),
+      ).toEqual([]);
+      // No words on the first picture
+      expect(ease(...whole.opens, 0)).toBe(0);
+      expect(whole.opens[1]).toBeLessThan(whole.title[0]);
+      for (const t of [1, 5, 12, 19]) {
+        const later = t + OPENING_SECONDS;
+        expect(whole.view(later)).toEqual(shot.view(t));
+        expect(whole.clock(later)).toBe(shot.clock(t));
+        expect([
+          whole.globe(later),
+          whole.rise(later),
+          whole.bend(later),
+        ]).toEqual([0, 1, 0]);
+      }
+    }
   });
 
   it("makes a film of a single hop", () => {

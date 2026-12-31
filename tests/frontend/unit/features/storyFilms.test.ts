@@ -79,7 +79,7 @@ describe("the films of the story", () => {
   it("are the replay of the selection and the traffic at its home base", () => {
     const films = filmsOf(inputOf([OUT, PATTERN, BACK]));
     expect(films.map(({ id, name, about }) => [id, name, about])).toEqual([
-      ["replay", "Replay of 2026", "3 flights, all at once"],
+      ["replay", "Replay of 2026", "3 flights"],
       ["home", "Traffic at EDAQ", "1 departure, 1 arrival, 2 rounds"],
     ]);
   });

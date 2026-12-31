@@ -106,11 +106,11 @@ function replayFilm(
   return {
     id: "replay",
     name: `Replay of ${period === "All years" ? "all years" : period}`,
-    about: `${flights}, all at once`,
+    about: flights,
     title: {
       label,
       figure: period,
-      unit: `${flights}, all at once`,
+      unit: flights,
       notes: [],
     },
     card: {

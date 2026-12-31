@@ -71,7 +71,11 @@ class MockEncoder {
 }
 
 const closed = vi.fn();
-const film = { canvas: document.createElement("canvas"), draw: vi.fn() };
+const film = {
+  canvas: document.createElement("canvas"),
+  draw: vi.fn(),
+  seconds: FILM_SECONDS,
+};
 const ENCODING = { codec: "avc1.640028", width: 1080, height: 1920 };
 
 beforeEach(() => {

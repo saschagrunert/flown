@@ -17,12 +17,15 @@ import {
   type FilmCamera,
   type FilmShot,
 } from "../calculations/filmShot";
+import { DEGREES_TO_RADIANS } from "../utils/geometry";
 import { FILM_POINT } from "../calculations/filmTracks";
+import type { FilmGlobe } from "./filmGlobe";
 import type { FilmGround } from "./filmGround";
 import {
   FILM_BLUR_FRAGMENT,
   FILM_CURTAINS,
   FILM_FINISH_FRAGMENT,
+  FILM_GLOBE_FRAGMENT,
   FILM_GROUND_FRAGMENT,
   FILM_GROUND_VERTEX,
   FILM_HEADS,
@@ -57,6 +60,8 @@ export interface FilmScene {
   /** The flights as smoothTrack gives them, in the order of shot.starts */
   tracks: readonly Float32Array[];
   ground: FilmGround;
+  /** The Earth it begins on, if it does */
+  globe?: FilmGlobe;
   title: FilmCard;
   card: FilmCard;
   /** The names on the picture, if it has any */
@@ -65,6 +70,8 @@ export interface FilmScene {
 
 export interface FilmRenderer {
   canvas: HTMLCanvasElement;
+  /** How long the film is */
+  seconds: number;
   /** Draw the picture at the second `t` of the film */
   draw: (t: number) => void;
   /** Give the memory of the graphics card back */
@@ -342,6 +349,28 @@ export function createFilmRenderer(scene: FilmScene): FilmRenderer {
   const imagery = laid(ground.picture);
   const map = laid(ground.map);
   const field = laid(ground.field);
+  /** What the globe is drawn with: its pictures, from coarse to fine */
+  const globe = scene.globe && {
+    ...link(FILM_PICTURE_VERTEX, FILM_GLOBE_FRAGMENT, ["a_corner"]),
+    lat: scene.globe.lat * DEGREES_TO_RADIANS,
+    wide: scene.globe.world.box[2] - scene.globe.world.box[0],
+    boxes: [
+      scene.globe.world,
+      ...scene.globe.between,
+      { box: scene.globe.ground },
+    ].map(({ box }) => box),
+    textures: {
+      u_square0: laid(scene.globe.world.picture),
+      u_square1: laid(scene.globe.between[0].picture),
+      u_square2: laid(scene.globe.between[1].picture),
+      u_square3: imagery,
+    },
+  };
+  if (globe) {
+    // The world goes on beyond its edge, opposite the home base
+    gl.bindTexture(gl.TEXTURE_2D, globe.textures.u_square0);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  }
   const ramp = texture(gl.LINEAR);
   gl.texImage2D(
     gl.TEXTURE_2D,
@@ -422,11 +451,11 @@ export function createFilmRenderer(scene: FilmScene): FilmRenderer {
 
   /** The words of this moment; how much of the start's or the end's shows */
   const write = (t: number, camera: FilmCamera): number => {
-    const { title, card } = shot;
+    const { opens, title, card } = shot;
     const ending = t >= card[0];
     const shown = ending
       ? ease(card[0], card[1], t)
-      : 1 - ease(title[0], title[1], t);
+      : ease(...opens, t) * (1 - ease(...title, t));
     ctx.clearRect(0, 0, W, H);
     scene.names?.(ctx, t, camera);
     if (shown > 0) {
@@ -442,7 +471,19 @@ export function createFilmRenderer(scene: FilmScene): FilmRenderer {
     return shown;
   };
 
-  const drawGround = (camera: FilmCamera): void => {
+  /** What the shaders place the ground and the flights by at a second */
+  const placed = (at: Program["at"], t: number): void => {
+    gl.uniform1f(at("u_lift"), shot.lift);
+    gl.uniform1f(at("u_base"), shot.base);
+    gl.uniform1f(at("u_rise"), shot.rise(t));
+    if (globe) {
+      gl.uniform1f(at("u_bend"), shot.bend(t));
+      gl.uniform1f(at("u_lat"), globe.lat);
+      gl.uniform1f(at("u_wide"), globe.wide);
+    }
+  };
+
+  const drawGround = (camera: FilmCamera, t: number): void => {
     into(groundTarget);
     gl.disable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);
@@ -453,7 +494,7 @@ export function createFilmRenderer(scene: FilmScene): FilmRenderer {
     gl.useProgram(program);
     gl.uniformMatrix4fv(at("u_matrix"), false, camera.matrix);
     gl.uniform4fv(at("u_box"), ground.box);
-    gl.uniform1f(at("u_lift"), shot.lift);
+    placed(at, t);
     gl.uniform1f(at("u_cells"), ground.size);
     gl.uniform1f(at("u_far"), camera.distance);
     gl.uniform1f(at("u_gain"), ground.gain);
@@ -471,7 +512,38 @@ export function createFilmRenderer(scene: FilmScene): FilmRenderer {
     gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
   };
 
-  const drawFlights = (camera: FilmCamera, now: number): void => {
+  /** The globe over the ground, as much as shows of it */
+  const drawGlobe = (camera: FilmCamera, t: number): void => {
+    const shown = shot.globe(t);
+    if (!globe || shown <= 0) return;
+    const { program, at } = globe;
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(program);
+    gl.uniform3fv(at("u_eye"), camera.eye);
+    for (const [index, name] of ["u_middle", "u_right", "u_up"].entries()) {
+      gl.uniform3fv(at(name), camera.ray[index]!);
+    }
+    gl.uniform1f(at("u_base"), shot.base);
+    gl.uniform1f(at("u_lat"), globe.lat);
+    gl.uniform1f(at("u_wide"), globe.wide);
+    gl.uniform1f(at("u_gain"), ground.gain);
+    gl.uniform1f(at("u_shown"), shown);
+    gl.uniform1f(at("u_far"), camera.distance);
+    gl.uniform3fv(at("u_night"), FILM_NIGHT);
+    globe.boxes.forEach((box, index) =>
+      gl.uniform4fv(at(`u_box${index}`), box),
+    );
+    reads(globe, globe.textures);
+    gl.bindVertexArray(pictureVertices);
+    picture();
+    gl.disable(gl.BLEND);
+    // The flights are hidden behind the ground
+    gl.enable(gl.DEPTH_TEST);
+  };
+
+  const drawFlights = (camera: FilmCamera, t: number): void => {
     into(flightsTarget);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -482,8 +554,8 @@ export function createFilmRenderer(scene: FilmScene): FilmRenderer {
     gl.useProgram(program);
     gl.uniformMatrix4fv(at("u_matrix"), false, camera.matrix);
     gl.uniform2f(at("u_size"), W, H);
-    gl.uniform1f(at("u_now"), now);
-    gl.uniform1f(at("u_lift"), shot.lift);
+    gl.uniform1f(at("u_now"), shot.clock(t));
+    placed(at, t);
     // Off the ground by a hair, which it would show through otherwise
     gl.uniform1f(at("u_above"), camera.distance * 0.0004);
     gl.uniform1f(at("u_fade"), shot.fade);
@@ -540,13 +612,15 @@ export function createFilmRenderer(scene: FilmScene): FilmRenderer {
 
   return {
     canvas,
+    seconds: shot.seconds,
     destroy,
     draw(t) {
       if (gl.isContextLost()) throw new Error("The film lost its canvas");
       const camera = filmCamera(shot.view(t), shot.fov);
       const shown = write(t, camera);
-      drawGround(camera);
-      drawFlights(camera, shot.clock(t));
+      drawGround(camera, t);
+      drawGlobe(camera, t);
+      drawFlights(camera, t);
       drawLight();
       into(null);
       gl.useProgram(finishProgram.program);

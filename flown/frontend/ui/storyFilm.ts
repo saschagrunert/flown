@@ -3,7 +3,7 @@
  * its ground out, and hands its words over to the renderer.
  */
 import {
-  FILM_SECONDS,
+  fromGlobe,
   homeShot,
   yearShot,
   type FilmShot,
@@ -22,12 +22,13 @@ import { formatNumber } from "../utils/formatters";
 import {
   filmGround,
   groundElevation,
-  groundImagery,
+  tilesIn,
   groundMap,
   groundTiles,
   type FilmGround,
   type GroundAssets,
 } from "./filmGround";
+import { filmGlobe, globeImagery } from "./filmGlobe";
 import { drawFlag, filmNames } from "./filmNames";
 import {
   createFilmRenderer,
@@ -42,6 +43,7 @@ import {
   NOTE_Y,
   put,
   RELIEF_CREDIT,
+  tileKey,
   words,
   type StoryTile,
 } from "./storyArt";
@@ -160,10 +162,22 @@ function lay(
   return { tracks, shot: yearShot(tracks, durations, up) };
 }
 
-/** How far around the end of its view a film needs ground (km) */
-function groundReach({ view, end }: FilmShot): number {
+/**
+ * The middle of the ground a film needs, and how far it goes to each side
+ * (km): it lies around the end of its view as around the home base
+ */
+function groundOf({ view, end }: FilmShot): [number, number, number] {
   // The nearer the camera, the flatter it looks to the horizon
-  return Math.max(end.distance * 0.32, view(0).distance * 1.8, 15);
+  const home = view(0).distance * 1.8;
+  const all = end.distance * 0.32;
+  const around = (at: number): [middle: number, reach: number] => {
+    const from = Math.min(-home, at - all);
+    const to = Math.max(home, at + all);
+    return [(from + to) / 2, (to - from) / 2];
+  };
+  const [x, east] = around(end.at[0]);
+  const [y, north] = around(end.at[1]);
+  return [x, y, Math.max(east, north, 15)];
 }
 
 /** The words of a card, its figure counted as far as `counted` */
@@ -180,8 +194,8 @@ function cardOf(
 }
 
 /** The first second of the film at which its clock has come to `second` */
-function momentOf({ clock }: FilmShot, second: number): number {
-  let [from, to] = [0, FILM_SECONDS];
+function momentOf({ clock, seconds }: FilmShot, second: number): number {
+  let [from, to] = [0, seconds];
   for (let round = 0; round < 24; round++) {
     const middle = (from + to) / 2;
     if (clock(middle) < second) from = middle;
@@ -206,14 +220,38 @@ export async function makeStoryFilm(
 ): Promise<FilmRenderer> {
   const plane = filmPlane(film.home);
   const up = homeHeight(film.tracks, plane);
-  const { tracks, shot } = lay(film, plane, up);
-  const [x, y] = shot.end.at;
-  const tiles = groundTiles(plane, film.home, x, y, groundReach(shot));
+  const { tracks, shot: grounded } = lay(film, plane, up);
+  const tiles = groundTiles(plane, film.home, ...groundOf(grounded));
   // Only the traffic at the home base is seen from near enough for it
   const map = film.id === "home" ? groundMap(tiles, film.home) : [];
-  const assets = await load(groundImagery(tiles), groundElevation(tiles), map);
+  const assets = await load(tilesIn(tiles), groundElevation(tiles), map);
   const ground = filmGround(tiles, assets, plane, film.home, up);
-  for (const tile of [...assets.tiles.values(), ...assets.elevation.values()]) {
+  // Only the flights of the year begin on the globe, whose tiles come after
+  // the ground, for that one is seen for longer
+  const far =
+    film.id === "replay" && assets.tiles.size
+      ? await load(
+          globeImagery(tiles, film.home).filter(
+            (tile) => !assets.tiles.has(tileKey(tile)),
+          ),
+          [],
+          [],
+        )
+      : null;
+  const globe =
+    far &&
+    filmGlobe(
+      tiles,
+      new Map([...assets.tiles, ...far.tiles]),
+      plane,
+      film.home,
+    );
+  const shot = globe ? fromGlobe(grounded) : grounded;
+  for (const tile of [
+    ...assets.tiles.values(),
+    ...assets.elevation.values(),
+    ...(far?.tiles.values() ?? []),
+  ]) {
     tile.close();
   }
   // The licences of what the ground is made of ask for it
@@ -246,6 +284,7 @@ export async function makeStoryFilm(
     shot,
     tracks,
     ground,
+    ...(globe ? { globe } : {}),
     title: cardOf(film.title),
     card: cardOf(film.card, (ctx) => {
       film.countries
