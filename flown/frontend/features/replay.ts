@@ -97,6 +97,75 @@ const LAST_SEGMENT_MAX_S = 120;
 const TIME_WINDOW = 2;
 
 /**
+ * A segment of this many metres or more, flown at more than this many times
+ * its groundspeed, is a logger that catches up on what it missed
+ */
+const CATCH_UP_M = 100;
+const CATCH_UP_RATE = 2;
+/** The longest stretch a catch-up is spread over (s) */
+const STALL_MAX_S = 180;
+/**
+ * How much faster than its groundspeed a flight may come out over it: a
+ * jump without a stall before it needs more, and keeps its times
+ */
+const STALL_RATE = 1.08;
+
+/**
+ * Spread each catch-up of the flight at `first` to `last` over the stall
+ * before it, in `times`. A logger that loses its fix in flight repeats its
+ * last position for up to two minutes and then writes the kilometres it
+ * missed in no time. The build gives the stall its groundspeed (see
+ * segment_calculator.py), at which the airplane would crawl and then leap.
+ * So the fixes from the start of the stall to the end of the catch-up get
+ * the times at which the flight reaches them at that groundspeed. A jump
+ * without a stall before it is a position error, and keeps its times.
+ * `lengths` are the metres of each segment, and `finish` the time the last
+ * one ends.
+ */
+function spreadCatchUps(
+  segments: readonly PathSegment[],
+  lengths: Float64Array,
+  times: Float64Array,
+  first: number,
+  last: number,
+  finish: number,
+): void {
+  const endOf = (i: number): number => (i < last ? times[i + 1]! : finish);
+  const rate = (i: number): number =>
+    segments[i]!.groundspeed_knots * KNOTS_TO_METRES_PER_SECOND;
+  // What a segment takes at its groundspeed, and one without any no time
+  const takes = (i: number): number =>
+    rate(i) > 0 ? lengths[i]! / rate(i) : 0;
+  const catchesUp = (i: number): boolean =>
+    lengths[i]! >= CATCH_UP_M &&
+    takes(i) > CATCH_UP_RATE * (endOf(i) - times[i]!);
+  for (let i = first; i <= last; i++) {
+    if (!catchesUp(i)) continue;
+    let end = i;
+    let needed = 0;
+    while (end <= last && catchesUp(end)) needed += takes(end++);
+    const until = endOf(end - 1);
+    let start = i;
+    while (
+      start > first &&
+      until - times[start]! < needed &&
+      until - times[start - 1]! <= STALL_MAX_S
+    ) {
+      needed += takes(--start);
+    }
+    const seconds = until - times[start]!;
+    if (seconds * STALL_RATE >= needed) {
+      let at = times[start]!;
+      for (let k = start; k < end; k++) {
+        times[k] = at;
+        at += (takes(k) / needed) * seconds;
+      }
+    }
+    i = end - 1;
+  }
+}
+
+/**
  * The flight of `segments`, at the feet above ground `heightOf` gives, or
  * with `groundOf` at the altitudes it gives over that ground, and the
  * ground of the levels around its one as `offsets` (see smoothFlights),
@@ -119,7 +188,9 @@ const TIME_WINDOW = 2;
  * straight line of time over the distance flown gives it, fitted to
  * TIME_WINDOW fixes on either side, but never before the one of the fix
  * before, nor past the logged ones of its neighbours. The first and the
- * last fix keep theirs, and so does one where the flight stands.
+ * last fix keep theirs, and so does one where the flight stands. What a
+ * logger caught up on after a stall is spread over it before that (see
+ * spreadCatchUps).
  *
  * `segments` may hold several flights, each after the one before (the
  * replay of a selection): each is timed on its own, as it would be alone,
@@ -159,6 +230,18 @@ export function replayCurve(
   const flownTo = (i: number): number =>
     along[curves.chainOf[i]!]?.[curves.from[i]!] ?? 0;
   const logged = Float64Array.from(segments, (segment) => segment.time ?? 0);
+  // Metres of each segment along the curve
+  const length = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    const chain = along[curves.chainOf[i]!];
+    if (chain) length[i] = chain[curves.to[i]!]! - chain[curves.from[i]!]!;
+  }
+  for (let first = 0, last = 0; last < count; last++) {
+    if (!lastOfFlight(last)) continue;
+    const finish = segments[last]!.end_time ?? Infinity;
+    spreadCatchUps(segments, length, logged, first, last, finish);
+    first = last + 1;
+  }
   const times = logged.slice();
   for (let i = 1; i + 1 < count; i++) {
     // The first and the last fix of each flight keep their times
@@ -190,13 +273,10 @@ export function replayCurve(
       logged[i + 1]!,
     );
   }
-  // Per segment: its length along the curve, and its time
-  const length = new Float64Array(count);
+  // The time of each segment
   const seconds = new Float64Array(count);
   for (let i = 0; i < count; i++) {
-    const chain = along[curves.chainOf[i]!];
-    if (!chain) continue;
-    length[i] = chain[curves.to[i]!]! - chain[curves.from[i]!]!;
+    if (!along[curves.chainOf[i]!]) continue;
     seconds[i] = lastOfFlight(i) ? 0 : Math.max(times[i + 1]! - times[i]!, 0);
   }
   // The speed of a segment, or null without a time to tell

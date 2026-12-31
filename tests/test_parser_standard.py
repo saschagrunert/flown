@@ -1,5 +1,6 @@
 """Tests for parser_standard module."""
 
+import itertools
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
@@ -7,7 +8,11 @@ import pytest
 
 from flown.aircraft import AircraftInfo
 from flown.parser_common import empty_placemark_metadata
-from flown.parser_standard import join_split_lines, process_standard_coordinates
+from flown.parser_standard import (
+    _seconds_on,
+    join_split_lines,
+    process_standard_coordinates,
+)
 from flown.types import FlightPath, FlightPathGroup, PathMetadata, TrackPoint
 
 
@@ -164,6 +169,25 @@ class TestProcessStandardCoordinates:
         # One usable altitude is no path, and the line is reported as ignored
         assert path_groups == []
         assert "1 line(s) without usable altitudes" in capsys.readouterr().err
+
+    def test_damaged_lines_of_two_points_say_so(self, capsys):
+        """Dropped whole, they were counted nowhere."""
+        points = [
+            f"8.5;50.{i:02}" if i % 4 == 3 else f"8.5,50.{i:02},150" for i in range(12)
+        ]
+        _run([_elem(f"{a} {b}") for a, b in itertools.pairwise(points)])
+        assert ": 5 of 22 points left out" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("bad", ["8.6;50.1;150", "8.6,50.1", "8.6,150.1,150"])
+    def test_a_line_that_loses_many_of_its_points_says_so(self, bad, capsys):
+        good = " ".join(f"8.5,50.{i:02},150" for i in range(8))
+        _, path_groups, _ = _run([_elem(f"{good} {bad} {bad}")])
+        assert len(path_groups[0]) == 8
+        assert ": 2 of 10 points left out" in capsys.readouterr().err
+
+        # A few are none to speak of
+        _run([_elem(f"{good} 8.5,50.08,150 {bad}")])
+        assert capsys.readouterr().err == ""
 
     def test_negative_altitude_kept(self):
         _, path_groups, _ = _run([_elem("8.5,50.0,-50 8.6,50.1,150.0")])
@@ -467,3 +491,11 @@ class TestTimedTracksCutInFlight:
         )
 
         assert len(joined) == 2
+
+    @pytest.mark.parametrize(("every", "seconds"), [(5, 10), (4, 12), (1, 10)])
+    def test_a_speed_is_measured_over_ten_seconds(self, every, seconds):
+        points = [TrackPoint(48.0, 8.0, 0.0, _NOON + every * i) for i in range(20)]
+
+        assert _seconds_on(points).ts == _NOON + seconds
+        assert _seconds_on(reversed(points)).ts == points[-1].ts - seconds
+        assert _seconds_on(points[:2]) == points[1]

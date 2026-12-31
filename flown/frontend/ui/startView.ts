@@ -7,7 +7,7 @@
  * and the control has to say from the first paint whether it does anything.
  */
 import type {
-  LngLat,
+  JumpToOptions,
   LngLatBoundsLike,
   Map as MapLibreMap,
   PaddingOptions,
@@ -18,8 +18,17 @@ import { TOGGLE_KEYS } from "../state/toggles";
 import type { CameraView } from "../types";
 import { setUnavailableFor } from "../utils/buttonState";
 import { isPhoneLayout } from "../utils/device";
+import { MAP_MIN_ZOOM } from "../utils/constants";
 import { domCache } from "../utils/domCache";
-import { cssVar, endGesture, toBounds } from "../utils/mapHelpers";
+import { TILE_SIZE_PX, turnOf } from "../utils/geometry";
+import {
+  cssVar,
+  endGesture,
+  endRailSlide,
+  toBounds,
+} from "../utils/mapHelpers";
+import { LngLat } from "../utils/maplibre";
+import { lngLatOfMercator, mercatorX, mercatorY } from "../utils/mercator";
 import { showToast } from "../utils/toast";
 import { startFailure, STILL_LOADING_MESSAGE } from "./actions";
 import { featurePart } from "./lazyBundles";
@@ -76,6 +85,28 @@ export function startViewPadding(
  */
 const REFIT_MIN_HEIGHT_PX = 240;
 
+/**
+ * Where the flat map holds a camera asked for at `center` and `zoom`: at
+ * least the zoom at which the world fills its height, and no further north or
+ * south than leaves the world's edge at the map's (what MapLibre calls its
+ * constrain, which cameraForBounds leaves out). The start view of flights
+ * around the world is one it moves.
+ */
+function heldCamera(map: MapLibreMap, camera: JumpToOptions): JumpToOptions {
+  const { lng, lat } = camera.center as LngLat;
+  const height = map.getContainer().clientHeight / TILE_SIZE_PX;
+  const zoom = Math.max(camera.zoom!, MAP_MIN_ZOOM, Math.log2(height));
+  // Half of the map, in the heights of the world
+  const half = height / 2 ** zoom / 2;
+  const y = mercatorY(lat);
+  const held = Math.min(Math.max(y, half), 1 - half);
+  const center =
+    held === y
+      ? camera.center!
+      : new LngLat(...lngLatOfMercator(mercatorX(lng), held));
+  return { ...camera, center, zoom };
+}
+
 /** The size of the window, to tell whether it has changed */
 export const windowSize = (): string => `${innerWidth}x${innerHeight}`;
 
@@ -86,7 +117,7 @@ export class StartView {
    * first visit, measured as the map opens, then that of every Reset view.
    * Undefined for a map that has no room to fit anything into.
    */
-  private camera: ReturnType<MapLibreMap["cameraForBounds"]>;
+  private camera: JumpToOptions | undefined;
   /** The size of the window at that fit (windowSize) */
   private fittedTo = "";
 
@@ -144,6 +175,8 @@ export class StartView {
     // Also where only the camera had left the start view
     app.stateManager.unread = false;
     endGesture(map);
+    // The statistics have closed with the rest
+    endRailSlide(map);
     map.fitBounds(this.measure(map), {
       padding: startViewPadding(map.getContainer()),
       pitch: 0,
@@ -154,9 +187,10 @@ export class StartView {
   measure(map: MapLibreMap, size = windowSize()): LngLatBoundsLike {
     const bounds = toBounds(this.app.config.bounds);
     this.fittedTo = size;
-    this.camera = map.cameraForBounds(bounds, {
+    const camera = map.cameraForBounds(bounds, {
       padding: startViewPadding(map.getContainer()),
     });
+    this.camera = camera && heldCamera(map, camera);
     return bounds;
   }
 
@@ -211,7 +245,8 @@ export class StartView {
   /**
    * Whether `view` is where the last fit to the start view took the camera,
    * north up and flat. Compared within what a link rounds it to
-   * (state/urlState.ts), so a link to the start view, or a reload of it,
+   * (state/urlState.ts) and what the edge of the world in MapLibre is off
+   * by from ours (heldCamera), so a link to the start view, or a reload of it,
    * still opens on it; a pan, a zoom, a turn or a tilt leaves it, and
    * Wrapped's round trip does not, nor a window of another size, to which
    * it is fitted again (refit).
@@ -222,8 +257,11 @@ export class StartView {
     const { center, zoom, bearing, pitch } = view;
     const target = start.center as LngLat;
     return (
-      Math.abs(center.lng - target.lng) + Math.abs(center.lat - target.lat) <
-        2e-6 &&
+      // The short way round: the map keeps its centre within 180 degrees,
+      // where the middle of flights on both sides of there may lie beyond
+      Math.abs(turnOf(center.lng, target.lng)) +
+        Math.abs(center.lat - target.lat) <
+        4e-6 &&
       Math.abs(zoom - start.zoom!) < 0.01 &&
       Math.abs(bearing) + Math.abs(pitch) < 0.2
     );

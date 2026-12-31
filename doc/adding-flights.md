@@ -20,7 +20,10 @@ with the form for `flights/` next to them.
 
 - **SkyDemon**: export the flight's track log as a KML file (the Google Earth
   format). SkyDemon writes the track as a `gx:Track` with a time for every
-  point, so the speed layer, the flight time and the replay work.
+  point, so the speed layer, the flight time and the replay work. Not the route:
+  SkyDemon saves that as KML too, and a plan without times is no flight.
+- **ForeFlight**: export the track log as a KML file, and rename it: its name
+  holds no registration.
 - **Charterware**: download the flight's KML file and keep the name it comes
   with (`YYYY-MM-DD_HHMMh_REGISTRATION_ROUTE.kml`). Charterware tracks carry no
   time per point, so the speed layer, the flight time and the replay are not

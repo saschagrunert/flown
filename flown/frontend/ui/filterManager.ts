@@ -4,7 +4,11 @@
 import type { MapApp } from "../mapApp";
 import type { KMLDataset } from "../types";
 import { aggregateAircraft, filterPaths } from "../calculations/statistics";
-import { datasetIndex, shownPathIds } from "../calculations/datasetIndex";
+import {
+  datasetIndex,
+  shownPathIds,
+  shownSelection,
+} from "../calculations/datasetIndex";
 import { calculateAirspeedRange } from "../features/layers";
 import { domCache } from "../utils/domCache";
 import { pluralFlights } from "../utils/htmlGenerators";
@@ -472,6 +476,9 @@ function announceShown(app: MapApp): void {
       (year === "all" ? "all years" : year) +
       (aircraft === "all" ? "" : ", " + aircraft) +
       ": " +
-      pluralFlights(paths.length),
+      // Share mode shows no other flights than the selected ones
+      pluralFlights(
+        app.isolateSelection ? shownSelection(app).size : paths.length,
+      ),
   );
 }

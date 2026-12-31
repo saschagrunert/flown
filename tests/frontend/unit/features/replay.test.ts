@@ -133,6 +133,73 @@ describe("replay feature", () => {
       [50.005, 8.011],
     ];
 
+    /** One path flown east at `knots`, a segment per `[seconds, metres]` */
+    function logged(steps: [number, number][], knots: number): PathSegment[] {
+      let time = 0;
+      let lng = 8;
+      const segments = steps.map(([seconds, length]): PathSegment => {
+        const from = lng;
+        lng += length / (111195 * Math.cos((50 * Math.PI) / 180));
+        const segment: PathSegment = {
+          path_id: 1,
+          time,
+          coords: [
+            [50, from],
+            [50, lng],
+          ],
+          altitude_ft: 0,
+          groundspeed_knots: knots,
+        };
+        time += seconds;
+        return segment;
+      });
+      segments.at(-1)!.end_time = time;
+      return segments;
+    }
+    const cruise = Array.from({ length: 20 }, (): [number, number] => [5, 250]);
+    const speeds = (curve: ReturnType<typeof replayCurve>): number[] =>
+      Array.from(
+        curve.spent,
+        (seconds, i) =>
+          (curve.along[0]![curve.to[i]!]! - curve.along[0]![curve.from[i]!]!) /
+          Math.max(seconds, 0.01),
+      );
+
+    it("spreads what a logger caught up on over its stall", () => {
+      // 100 s at the same position, and the 5 km flown meanwhile in none
+      const stall: [number, number][] = [
+        [50, 1],
+        [50, 1],
+        [0, 3000],
+        [0, 2000],
+      ];
+      const segments = logged([...cruise, ...stall, ...cruise], 97.2);
+
+      const curve = replayCurve(segments, () => 0);
+
+      for (const metresPerSecond of speeds(curve)) {
+        expect(metresPerSecond).toBeGreaterThan(45);
+        expect(metresPerSecond).toBeLessThan(55);
+      }
+      expect(curve.end).toBe(300);
+      // The clock of the fixes around it is the logged one
+      expect(curve.times[10]).toBeCloseTo(50, 1);
+      expect(curve.times[34]).toBeCloseTo(250, 1);
+    });
+
+    it.each([30000, 3000, 500])(
+      "leaves a jump of %i m without a stall before it at its times",
+      (metres) => {
+        const segments = logged([...cruise, [0, metres], ...cruise], 97.2);
+
+        const curve = replayCurve(segments, () => 0);
+
+        // Spread, none is flown at more than 60 m/s
+        expect(Math.max(...speeds(curve))).toBeGreaterThan(80);
+        expect(curve.times[5]).toBeCloseTo(25, 1);
+      },
+    );
+
     it("puts the airplane on its fixes at their times, and nowhere else", () => {
       const segments = flight(turn, [2, 2, 2, 2, 2, 2]);
       const curve = replayCurve(segments, () => 0);

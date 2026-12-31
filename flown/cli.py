@@ -19,13 +19,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
 from . import __version__
-from .constants import CACHE_DIR_ENV
+from .constants import CACHE_DIR_ENV, PYTHON_SOURCES_FILE
 from .exceptions import (
     FlownError,
     InvalidInputError,
     OutputRefusedError,
 )
-from .logger import logger, set_debug_mode, set_info_stream, set_log_level
+from .logger import (
+    escape_unencodable,
+    logger,
+    set_debug_mode,
+    set_info_stream,
+    set_log_level,
+)
 from .validation import list_kml_files, validate_kml_file
 
 if TYPE_CHECKING:
@@ -112,12 +118,15 @@ def _warn_of_other_logs(directory: Path) -> None:
 
     Their flights would be missing without a word. Counted and not named:
     nothing checks their names for dates, and anyone can read the log of a
-    public repository's build.
+    public repository's build. The Python of a site built below the directory
+    is none of them.
     """
     counts = Counter(
         suffix
         for path in directory.rglob("*")
-        if (suffix := path.suffix.lower()) in OTHER_LOG_SUFFIXES and path.is_file()
+        if (suffix := path.suffix.lower()) in OTHER_LOG_SUFFIXES
+        and path.name != PYTHON_SOURCES_FILE
+        and path.is_file()
     )
     if counts:
         logger.warning(
@@ -701,6 +710,7 @@ when terminated.
 
 def main() -> None:
     """Main CLI entry point; exits with the status the module describes."""
+    escape_unencodable()
     # argparse exits with 2 on a usage error by itself
     parser = build_parser()
     args = parser.parse_args()

@@ -394,10 +394,10 @@ export function followFlightProfile(app: MapApp): HTMLElement {
     const speed = segment.groundspeed_knots;
     // Between two fixes the values are the line's, to the nearest 10 ft
     const tens = (feet: number): string =>
-      formatNumber(Math.round(Math.max(0, feet) / 10) * 10);
+      formatNumber(Math.round(feet / 10) * 10);
     readout.textContent = [
       `${tens(altitude)} ft`,
-      tens(heightFt) + " " + heightUnit(shown),
+      tens(Math.max(0, heightFt)) + " " + heightUnit(shown),
       ...(speed > 0 ? [formatSpeed(speed)] : []),
       // Of several flights, the time or the distance into the one there
       formatX(shown, x - shown.x[legOf(point.index).first]!),

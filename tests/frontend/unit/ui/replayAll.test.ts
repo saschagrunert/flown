@@ -12,6 +12,7 @@ import {
   replayAllClock,
   toggleReplayAll,
 } from "../../../../flown/frontend/ui/replayAll";
+import { keepAwake } from "../../../../flown/frontend/ui/wakeLock";
 import { featurePart } from "../../../../flown/frontend/ui/lazyBundles";
 import { flightClock } from "../../../../flown/frontend/calculations/flightClock";
 import {
@@ -951,6 +952,22 @@ describe("the replay of all flights", () => {
       });
     });
 
+    it("keeps the screen on until it closes", async () => {
+      const release = vi.fn(() => Promise.resolve());
+      const request = vi.fn(() => Promise.resolve({ release }));
+      Object.assign(navigator, { wakeLock: { request } });
+      keepAwake(false);
+      try {
+        controls.show();
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(release).not.toHaveBeenCalled();
+        controls.close();
+        await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+      } finally {
+        Reflect.deleteProperty(navigator, "wakeLock");
+      }
+    });
+
     it("fits the flights themselves on the tilted map, clear of the panel under them", () => {
       const width = 1200;
       const height = 800;
@@ -1419,7 +1436,11 @@ describe("the replay of all flights", () => {
         "replay-all-time",
       ) as HTMLInputElement;
 
-      slider.dispatchEvent(new Event("pointerdown"));
+      // Its menu swallows the release on some systems
+      slider.dispatchEvent(new MouseEvent("pointerdown", { button: 2 }));
+      expect(controls.player.playing).toBe(true);
+
+      slider.dispatchEvent(new MouseEvent("pointerdown"));
       expect(controls.player.playing).toBe(false);
       slider.value = "60";
       slider.dispatchEvent(new Event("input"));
@@ -1431,7 +1452,7 @@ describe("the replay of all flights", () => {
 
       // A paused replay stays paused
       controls.player.pause();
-      slider.dispatchEvent(new Event("pointerdown"));
+      slider.dispatchEvent(new MouseEvent("pointerdown"));
       window.dispatchEvent(new Event("pointerup"));
       expect(controls.player.playing).toBe(false);
     });

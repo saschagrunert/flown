@@ -237,24 +237,6 @@
   scrollbar-color: var(--color-bg-hover) var(--color-bg-primary);
 }
 
-/* Custom scrollbar styling */
-*::-webkit-scrollbar {
-  width: var(--space-md);
-  height: var(--space-md);
-}
-*::-webkit-scrollbar-track {
-  background: var(--color-bg-primary);
-  border-radius: var(--radius-bar);
-}
-*::-webkit-scrollbar-thumb {
-  background: var(--color-bg-hover);
-  border-radius: var(--radius-bar);
-  border: 2px solid var(--color-bg-primary);
-}
-*::-webkit-scrollbar-thumb:hover {
-  background: var(--color-bg-active);
-}
-
 html {
   width: 100%;
   height: 100%;
@@ -1209,7 +1191,7 @@ body.stats-open #left-buttons {
     flex-direction: column;
     justify-content: center;
     gap: var(--space-xs);
-    padding: var(--space-xs) var(--space-sm);
+    padding: var(--space-xs) 0;
   }
   /* As wide as the icon it underlines: a wider chip made its group wider
      than the others, which moved the group's icons 2px off theirs */
@@ -1217,8 +1199,13 @@ body.stats-open #left-buttons {
     width: var(--icon-sm);
     height: 3px;
   }
+  /* The room beside the icon is the button's: as the row's it was lit under
+     the pointer and took no press, and a finger had 16 px to hit */
   body.stats-open .control-column .control-btn {
     flex: 0 0 auto;
+    align-self: stretch;
+    justify-content: center;
+    padding: 0 var(--space-sm);
   }
   /* A group is one stack of icon rows, so it no longer needs the padding a
      title left behind */
@@ -1943,6 +1930,8 @@ main > #map .maplibregl-ctrl-bottom-right {
   padding: var(--space-md) var(--space-lg);
   font-size: var(--text-base);
   opacity: 0;
+  /* The kind of message, at a glance and before the text is read */
+  border-left: 3px solid var(--color-accent-blue);
   box-shadow: var(--shadow-panel);
   transition:
     opacity var(--duration-base) ease,
@@ -1954,10 +1943,6 @@ main > #map .maplibregl-ctrl-bottom-right {
 .toast-notification.toast-visible {
   opacity: 1;
   transform: translateY(0);
-}
-/* The kind of message, at a glance and before the text is read */
-.toast-notification {
-  border-left: 3px solid var(--color-accent-blue);
 }
 .toast-notification.toast-error {
   border-color: var(--color-error);
@@ -2354,6 +2339,13 @@ main > #map .maplibregl-ctrl-bottom-right {
   accent-color: var(--color-accent-blue);
   cursor: pointer;
 }
+/* In the panel's own blue: the browser's empty box is a warm grey */
+.pick-box:not(:checked) {
+  appearance: none;
+  border: 1px solid var(--color-text-dim);
+  border-radius: var(--radius-bar);
+  background-color: var(--color-bg-primary);
+}
 /* Its label (pickBox) is no box for a mouse. A finger missed the 16 px by
    a few pixels onto the rest of the row, which picks the flight alone and
    dropped the selection made so far: there the label makes it about 44 px
@@ -2604,6 +2596,7 @@ main > #map .maplibregl-ctrl-bottom-right {
      too, and two rows that are on keep a line of the page colour between
      them rather than running together. */
   .btn-surface.active,
+  .btn-surface.active:hover,
   .control-row:has(> .control-btn.active),
   .control-row:hover:has(> .control-btn.active) {
     forced-color-adjust: none;
@@ -2826,7 +2819,7 @@ main > #map .maplibregl-ctrl-bottom-right {
       padding: 2px 6px;
     }
     & #right-buttons {
-      width: 278px;
+      width: 300px;
       align-items: flex-end;
       gap: var(--space-md);
     }
@@ -2835,7 +2828,8 @@ main > #map .maplibregl-ctrl-bottom-right {
       width: 100%;
     }
     & .control-row:has(#year-filter) {
-      width: 40%;
+      /* For "All years" to fit */
+      width: 43%;
       flex-shrink: 0;
       border-right: 1px solid var(--color-border);
     }
@@ -2918,7 +2912,7 @@ main > #map .maplibregl-ctrl-bottom-right {
       );
     }
     & .flight-overview {
-      width: 276px;
+      width: 300px;
       display: grid;
       grid-template-columns: 1fr 1fr;
       padding: var(--space-base);
@@ -2967,6 +2961,8 @@ main > #map .maplibregl-ctrl-bottom-right {
     }
     & .overview-label {
       line-height: 24px;
+      /* For "Flight time, all years" and an aircraft to end before the link */
+      letter-spacing: 0.04em;
     }
     & .overview-time {
       font-size: 36px;
@@ -3086,6 +3082,13 @@ main > #map .maplibregl-ctrl-bottom-right {
     }
     & #quick-tools .control-row > button .icon {
       margin: auto;
+    }
+    /* All the way round where the buttons stand apart, as on a phone */
+    & #quick-tools .control-row:has(> .control-btn.active),
+    &
+      .control-group[aria-labelledby="map-group-title"]
+      .control-row:has(> .control-btn.active) {
+      box-shadow: inset 0 0 0 1px rgba(var(--color-accent-blue-rgb), 0.5);
     }
     & .flight-overview .overview-data[hidden] + .control-row {
       grid-column: span 2;

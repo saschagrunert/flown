@@ -98,8 +98,10 @@ export function markFlightTimeUnits(
  * @returns Formatted flight time
  */
 export function formatFlightTime(seconds: number): string {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
+  // The times are tenths, whose difference as floats falls short of a minute
+  const whole = Math.floor(Math.round(seconds * 10) / 600);
+  const hours = Math.floor(whole / 60);
+  const minutes = whole % 60;
   return hours
     ? `${hours} h ${String(minutes).padStart(2, "0")} min`
     : `${minutes} min`;

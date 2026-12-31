@@ -114,11 +114,8 @@ describe("color utilities", () => {
       }
     });
 
-    it("stays clear of the basemap at its darkest end", () => {
-      const background = 0.0144;
-      expect(luminance(getColorForAirspeed(0, 0, 200))).toBeGreaterThan(
-        background * 3,
-      );
+    it("keeps 3:1 against the basemap at its darkest end", () => {
+      expect(contrastOnMap(getColorForAirspeed(0, 0, 200))).toBeGreaterThan(3);
     });
 
     it("shares no hue with the altitude ramp", () => {
@@ -202,7 +199,7 @@ describe("color utilities", () => {
       // First and last stop of each ramp, at the ends of the scale
       expect(altitude).toContain("rgb(137,68,254) 0%");
       expect(altitude).toContain("rgb(250,184,84) 100%");
-      expect(speed).toContain("rgb(56,88,140) 0%");
+      expect(speed).toContain("rgb(62,104,164) 0%");
       expect(speed).toContain("rgb(253,231,37) 100%");
     });
 

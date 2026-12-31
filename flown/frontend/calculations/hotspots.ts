@@ -19,13 +19,12 @@ import type { Airport, PathSegment } from "../types";
 import {
   calculateBearing,
   calculateDistance,
-  METRES_PER_DEGREE,
   planarMetres,
   turnOf,
   type Coordinate,
 } from "../utils/geometry";
 import { formatDuration } from "../utils/duration";
-import { cellKey, columnWidth } from "./grid";
+import { cellKey, columnWidth, rowDegrees } from "./grid";
 import { heatWeight, type SegmentWeight } from "./heatLines";
 
 /** Edge of a cell of the grid the heat is added up in, in metres */
@@ -89,7 +88,7 @@ interface Cell {
 const SEED_CELLS = 2;
 
 /** Degrees of latitude a row of cells spans */
-const ROW_DEGREES = HOTSPOT_CELL_M / METRES_PER_DEGREE;
+const ROW_DEGREES = rowDegrees(HOTSPOT_CELL_M);
 
 /** The row and the column of the cell a `[lat, lng]` point lies in */
 function cellOf([lat, lng]: Readonly<Coordinate>): [number, number] {

@@ -213,6 +213,8 @@ export interface Airport {
    */
   code?: string;
   country?: string;
+  /** Field elevation of the airport database, in feet; left out for none */
+  elevation_ft?: number;
 }
 
 /** Full aircraft model names by registration, from aircraft.json */

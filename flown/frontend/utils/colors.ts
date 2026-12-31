@@ -63,7 +63,10 @@ const ALTITUDE_STOPS: [
 ];
 
 /**
- * Groundspeed: viridis, from 0.25 to the top of the ramp.
+ * Groundspeed: viridis, from 0.25 to the top of the ramp, with its dark end
+ * lifted to 3:1 on the base map, as altitude's is, and the step below the
+ * top one greener: coloured by rank, a fifth of all segments lies above it,
+ * and the two yellows were too close to tell their speeds apart.
  *
  * A second ramp has a second job beyond ordering its own values: it has to
  * say which quantity the map is drawing. The two ramps used to differ only
@@ -83,11 +86,11 @@ const AIRSPEED_STOPS: [
   ColorStop,
   ColorStop,
 ] = [
-  { r: 56, g: 88, b: 140 },
-  { r: 38, g: 130, b: 142 },
+  { r: 62, g: 104, b: 164 },
+  { r: 36, g: 136, b: 146 },
   { r: 42, g: 170, b: 129 },
-  { r: 110, g: 206, b: 88 },
-  { r: 202, g: 224, b: 34 },
+  { r: 104, g: 202, b: 90 },
+  { r: 182, g: 222, b: 60 },
   { r: 253, g: 231, b: 37 },
 ];
 

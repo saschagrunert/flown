@@ -262,6 +262,11 @@ REWORDED: dict[str, str] = {
     "%s: %d line(s) without usable altitudes were ignored": (
         "{0}: a line without heights, such as a planned route, was left out"
     ),
+    "%s: %d of %d points left out, as they are damaged or have no usable "
+    "position or altitude": (
+        "{0}: {1} of its {2} points were left out, as they are damaged or have no "
+        "height"
+    ),
     "%s: %d line(s) without times next to a timed track ignored (a "
     "planned route, not a recording)": (
         "{0}: a line without times next to the recorded track was left out, as "
@@ -292,8 +297,14 @@ REASONS: dict[str, str] = {
     "relativeToGround track have none)": (
         "its line has no heights above sea level, as in a route plan"
     ),
-    "no track with a determinable year": "it holds no date, so its year is unknown",
+    "no track with a determinable year": (
+        "it holds no date, so its year is unknown (a planned route has none: "
+        "export the track log)"
+    ),
     "every track with a year stays on one spot": "its track stays on one spot",
+    "a KMZ archive named .kml, rename it to .kmz": (
+        "it is a KMZ archive named .kml: rename it to .kmz"
+    ),
     "XML parsing error: %s": "it is no KML file, or a damaged one",
     "not a KML file: its root element is <%s>": "it is a {0} file named as a KML file",
     "KMZ archive holds another archive (%s); unzip it and pass the KML file "

@@ -648,6 +648,21 @@ function createTool(app: MapApp): CrossSectionTool {
     event.preventDefault();
   };
 
+  /**
+   * The panel grows as B is set, and the click a browser makes of the tap,
+   * once the finger is up, went to what stood under it by then: the button
+   * that closes the tool, or the one that draws a new line
+   */
+  const onTouchEnd = (event: TouchEvent): void => {
+    if (!swallowClick || !event.cancelable) return;
+    if (
+      map()
+        ?.getCanvasContainer()
+        .contains(event.target as Node)
+    )
+      event.preventDefault();
+  };
+
   const onKeyDown = (event: KeyboardEvent): void => {
     if (
       phase !== "closed" &&
@@ -752,6 +767,10 @@ function createTool(app: MapApp): CrossSectionTool {
     // the second of two quick clicks
     container.addEventListener("click", onClick, capture);
     container.addEventListener("dblclick", onClick, capture);
+    container.addEventListener("touchend", onTouchEnd, {
+      ...capture,
+      passive: false,
+    });
     // Last of all, on the window: what is open over the tool (the phone's
     // sheet) takes its Escape on the document and prevents it
     window.addEventListener("keydown", onKeyDown, { signal });

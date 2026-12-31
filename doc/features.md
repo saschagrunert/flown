@@ -294,26 +294,27 @@ them; if that tab's Remove all removed nothing after all, the build starts
 again. If a tab does not let go in time (one still on an older deploy of the
 site), Remove all says so and removes nothing. Another tab that shows the
 flights removed goes to the site's, and lets the view it saved of them go. A
-build also lets go of what the cache holds of files removed: their parses, and,
-once it gets through, the tiles no flight left needs (all of them without the
-ground). Each set of flights keeps a view, year, aircraft and selection of its
-own; the switch opens the page afresh. Nothing leaves the browser: the files and
-the data built from them stay in its storage (IndexedDB), which goes with the
-site's data when the browser clears it; Safari lets go of the storage of a site
-not used for a week unless the page is on the home screen. Copy link is dimmed
-while they are shown, and the statistics say they were built in this browser
-rather than when the site was. Copy link's title says that a link cannot carry
-flights that are only in this browser, which a press says as well. A link opened
-on a page that shows your flights, someone else's long link or one from before
-the short links, opens on the site's flights it is to, also when that tab is
-reloaded, and a toast says so, with a **Show my flights** that switches back.
-While your flights are shown the page keeps no state in its address (their
-registrations and flight ids would stay in the history and a browser's sync); a
-reload opens on them with the view saved in the browser. Replay, Replay all and
-the hotspot tour hold Your flights while they run, as they hold the search.
-Escape closes the panel, wherever the focus is, but in a text field or a
-dropdown outside it (the search of the flights, the year), whose Escape is its
-own.
+build lets go of what the cache holds of files removed: their parses, and the
+tiles no flight left needs (all of them without the ground). One that fails or
+is stopped after a file was removed lets go of the whole cache, and of the
+flights built before unless the page shows them. Each set of flights keeps a
+view, year, aircraft and selection of its own; the switch opens the page afresh.
+Nothing leaves the browser: the files and the data built from them stay in its
+storage (IndexedDB), which goes with the site's data when the browser clears it;
+Safari lets go of the storage of a site not used for a week unless the page is
+on the home screen. Copy link is dimmed while they are shown, and the statistics
+say they were built in this browser rather than when the site was. Copy link's
+title says that a link cannot carry flights that are only in this browser, which
+a press says as well. A link opened on a page that shows your flights, someone
+else's long link or one from before the short links, opens on the site's flights
+it is to, also when that tab is reloaded, and a toast says so, with a **Show my
+flights** that switches back. While your flights are shown the page keeps no
+state in its address (their registrations and flight ids would stay in the
+history and a browser's sync); a reload opens on them with the view saved in the
+browser. Replay, Replay all and the hotspot tour hold Your flights while they
+run, as they hold the search. Escape closes the panel, wherever the focus is,
+but in a text field or a dropdown outside it (the search of the flights, the
+year), whose Escape is its own.
 
 Removing the last KML or KMZ file lets the build and its cache go too and goes
 back to the site's flights, but keeps an `aircraft.json`: with that alone
@@ -360,19 +361,19 @@ well when the pointer rests on it, and flights without timestamps have no
 landings. As the tab opens, the first selected flight is scrolled into view, and
 while it is open a flight picked on the map. The rows start in the order of the
 flight files; a column header sorts by it, up, down and back. The search keeps
-the flights whose airports (code or name), registration, type or model name
-match every word typed. A click on a row selects that flight alone; its
-checkbox, or a click with Ctrl or Cmd held, adds it to the selection or takes it
-out, which is also how a phone puts several flights together. Shift sets every
-flight from the row clicked last in that list to this one, in the order the list
-shows, to what this row's checkbox goes to: in, or out where it was ticked. A
-sort, a search or a closed list starts the range afresh. In share mode only the
-checkbox adds or removes a flight (with Shift for a range): a click on the rest
-of a row brings a shared flight into view, and says how to add one that is not
-shared. During a replay or the hotspot tour the selection stays as it is. A
-flight picked alone, here or from an airport's popup, is brought into view clear
-of the panels and of its altitude profile, and so are the flights of a link that
-names no view, as the page of each flight (see
+the flights whose airports (code or name), registration, type, model name or
+year match every word typed, with or without accents. A click on a row selects
+that flight alone; its checkbox, or a click with Ctrl or Cmd held, adds it to
+the selection or takes it out, which is also how a phone puts several flights
+together. Shift sets every flight from the row clicked last in that list to this
+one, in the order the list shows, to what this row's checkbox goes to: in, or
+out where it was ticked. A sort, a search or a closed list starts the range
+afresh. In share mode only the checkbox adds or removes a flight (with Shift for
+a range): a click on the rest of a row brings a shared flight into view, and
+says how to add one that is not shared. During a replay or the hotspot tour the
+selection stays as it is. A flight picked alone, here or from an airport's
+popup, is brought into view clear of the panels and of its altitude profile, and
+so are the flights of a link that names no view, as the page of each flight (see
 [Link previews](output.md#link-previews)) opens on, unless all of it is in view
 already, the map was moved meanwhile, or the hotspot tour or Wrapped has it; a
 flight in view that spans less than a quarter of the map between the panels
@@ -461,7 +462,8 @@ The trail is brightest just behind the aircraft. A replay that plays waits while
 you hold its timeline, and plays on from there as you let go. A screen reader
 says the time, the altitude and the groundspeed at the timeline's slider: at
 once as it is moved, the replay pauses or Play starts it over, and every 15
-seconds while it plays.
+seconds while it plays. The screen stays on while it plays, where the browser
+can keep it on, as it does for Replay all.
 
 Animate the selected flights with adjustable speed (1x to 1000x, default 50x)
 and an auto-zoom button that follows the airplane; Escape closes it. The whole
@@ -634,14 +636,15 @@ that line; the width of the corridor and the choice of AGL or MSL are in
 neither, so the tool picks the width for the zoom again and starts with heights
 above the ground.
 
-The figures give the time, the number of flights and the band of height the most
-time in the air was spent in; pointing at the chart (or a finger on it) reads
-out the distance, the band of height and the time of the cells there, and marks
-the place on the line on the map. The chart's summary is its accessible name and
-is announced as the line comes to rest; no date or time of day is shown. It
-takes the place of the altitude profile at the bottom of the map while it is
-open, and replay, Replay all, Wrapped and the hotspot tour close it. On a phone
-it is in the More sheet.
+The figures give the time, the number of flights, the band of height the most
+time in the air was spent in, and the line as a ruler gives it, in nautical
+miles with its true track from A to B; pointing at the chart (or a finger on it)
+reads out the distance, the band of height and the time of the cells there, and
+marks the place on the line on the map. The chart's summary is its accessible
+name and is announced as the line comes to rest; no date or time of day is
+shown. It takes the place of the altitude profile at the bottom of the map while
+it is open, and replay, Replay all, Wrapped and the hotspot tour close it. On a
+phone it is in the More sheet.
 
 ### North up
 
@@ -740,11 +743,12 @@ shows a small box beside it with what the cloud there is made of: the time spent
 within a round radius about as wide as the glow (from 100 m to 50 km, by zoom),
 the number of flights that came that close, and the 400 ft band of height above
 the ground most of it was in, for example "About 42 min within 1 km" over "17
-flights · mostly 800 to 1,200 ft AGL". It is counted as the cloud counts it (the
-seconds between the logged positions, at most two minutes each; a track without
-times at a cruise), and never from the brightness, which the cloud scales to its
-busiest places; it follows the filters and share mode, and says no date or time
-of day.
+flights · mostly 800 to 1,200 ft AGL" ("ft above field" on the globe, and where
+a flight there has no terrain under it). It is counted as the cloud counts it
+(the seconds between the logged positions, at most two minutes each; a track
+without times at a cruise), and never from the brightness, which the cloud
+scales to its busiest places; it follows the filters and share mode, and says no
+date or time of day.
 
 There is none over the sky of a steeply tilted map, or beside the globe. In a
 tilted view it counts every flight the line of sight through the pointer passes
@@ -887,11 +891,11 @@ statistics lists the distance in nautical miles and the highest altitude in feet
 MSL, without the metric value. Distances on the ground are metric: a hotspot is
 "18 km south-east of" its airport, the profile of a flight without times runs
 over the kilometres flown, and the cross-section measures its corridor in metres
-or kilometres either side and the distance along its line in kilometres, with
-its heights in feet (AGL, MSL or above the field). Numbers are written the
-American way on purpose, with a comma between the thousands ("264,400") and a
-point before the decimals, whatever the browser's language, so every surface of
-the page groups the digits the same way.
+or kilometres either side and the distance along its line in kilometres (its
+length in nautical miles as well), with its heights in feet (AGL, MSL or above
+the field). Numbers are written the American way on purpose, with a comma
+between the thousands ("264,400") and a point before the decimals, whatever the
+browser's language, so every surface of the page groups the digits the same way.
 
 ### Keyboard
 
@@ -962,15 +966,16 @@ except while it covers all of it: then Tab passes over the map nobody can see.
 - **Airport selection** - With nothing selected, click an airport marker to
   select all flights that visited it; with a selection, in share mode, or with a
   tap, the click only opens its popup, whose checkboxes select (a tap never
-  changes the selection). The airport popup shows how the flights of the filter
-  used its runways ("RWY 29 · 65%, RWY 11 · 35%") and lists those flights
-  (route, aircraft, year and distance), each a button that selects that one
-  flight and a checkbox that adds it to the selection or takes it out, with
-  Shift, Ctrl and share mode as in the flight list (the rows are marked as
-  selected once the selection is not all of them, and a lone flight always), so
-  a single flight and Replay are reachable from the keyboard: Tab to a marker,
-  Enter opens the popup and moves focus into it, Escape closes it and returns
-  focus to the marker
+  changes the selection). The airport popup shows the elevation of the field,
+  where the airport database has it, and how the flights of the filter used its
+  runways ("RWY 29 · 65%, RWY 11 · 35%") and lists those flights (route,
+  aircraft, year and distance), each a button that selects that one flight and a
+  checkbox that adds it to the selection or takes it out, with Shift, Ctrl and
+  share mode as in the flight list (the rows are marked as selected once the
+  selection is not all of them, and a lone flight always), so a single flight
+  and Replay are reachable from the keyboard: Tab to a marker, Enter opens the
+  popup and moves focus into it, Escape closes it and returns focus to the
+  marker
 - **Year and aircraft filter with a selection** - A change of the filter keeps
   the selected flights it still shows and deselects the others, which a toast
   says: "1 selected flight is hidden by the filter and was deselected" for one

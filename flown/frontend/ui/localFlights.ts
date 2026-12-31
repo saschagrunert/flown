@@ -44,6 +44,7 @@ import {
 } from "../services/localStore";
 import { setUnavailable } from "../utils/buttonState";
 import { isPhoneLayout } from "../utils/device";
+import { isRendered } from "../utils/domCache";
 import { escapeHtml } from "../utils/escape";
 import { formatFileSize } from "../utils/formatters";
 import { icon } from "../utils/icons";
@@ -134,16 +135,6 @@ export const CONFIRM_CLEAR_MS = 15_000;
 const DOUBLE_CLICK_MS = 500;
 
 /**
- * Whether an element is rendered, and so can take focus; taken for shown
- * where the browser cannot tell (checkVisibility is recent)
- */
-function rendered(element: HTMLElement): boolean {
-  return (
-    typeof element.checkVisibility !== "function" || element.checkVisibility()
-  );
-}
-
-/**
  * The panel's actions, by their data-local, with their labels; which are
  * shown the panel decides as it draws (draw), from the start
  */
@@ -223,6 +214,10 @@ export class LocalFlights {
   private readonly firstNote: HTMLElement;
   /** The name of the button while nothing builds (setBuilding) */
   private idleLabel = "";
+  /** Which files of the last drop were left out, and why (keep) */
+  private leftOut = "";
+  /** A file went since the last dataset was kept (forgetRemoved) */
+  private removed = false;
   /** What a build or a switch failed with last (sayFailed) */
   private failure = "";
   private files: StoredFile[] = [];
@@ -254,13 +249,16 @@ export class LocalFlights {
    */
   private run = 0;
   /**
-   * The Remove all on its way, settled either way: what it clears takes
-   * a while (the cache waits on another tab), and files kept or built
-   * meanwhile would go with it, or come back as the flights it removed
+   * The Remove all on its way (or forgetRemoved), settled either way: what
+   * it clears takes a while (the cache waits on another tab), and files
+   * kept or built meanwhile would go with it, or come back as the flights
+   * it removed
    */
   private clearing: Promise<unknown> = Promise.resolve();
   private dropEpoch = 0;
   private pendingDrops = 0;
+  /** How often a build was stopped (cancel) */
+  private stops = 0;
 
   /** Whether files dropped here are being kept or built */
   get busy(): boolean {
@@ -451,12 +449,18 @@ export class LocalFlights {
       { capture: true, signal },
     );
     window.addEventListener("resize", () => this.place(), listen);
-    // The left column slides beside the statistics rail as it opens: placed
-    // again at the end of that, as the search is (see locationSearch.ts)
-    document.getElementById("left-buttons")?.addEventListener(
+    const column = document.getElementById("left-buttons");
+    // The column scrolls under a button it may have taken out of view
+    column?.addEventListener("scroll", () => this.place(), {
+      passive: true,
+      signal,
+    });
+    // It slides beside the statistics rail as that opens: placed again at
+    // the end of that, as the search is (see locationSearch.ts)
+    column?.addEventListener(
       "transitionend",
       (event) => {
-        if (event.target === event.currentTarget) this.place();
+        if (event.target === column) this.place();
       },
       listen,
     );
@@ -514,7 +518,7 @@ export class LocalFlights {
         document.getElementById(MORE_TAB_ID),
         this.app.map?.getCanvas(),
       ]
-        .find((element) => element?.isConnected && rendered(element))
+        .find((element) => element?.isConnected && isRendered(element))
         ?.focus();
     }
   }
@@ -759,9 +763,11 @@ export class LocalFlights {
   private cancel(): void {
     if (!this.building || this.keeping) return;
     this.letGo();
+    this.stops++;
     this.buildAgain = false;
     this.reveal = false;
     storeFlag(STOPPED_KEY, true);
+    this.forgetRemoved();
     this.render();
     this.say(CANCELLED_MESSAGE);
   }
@@ -774,6 +780,42 @@ export class LocalFlights {
     this.builder.destroy();
     this.run++;
     this.setBuilding(false);
+  }
+
+  /**
+   * A build that failed or was stopped leaves what the ones before it made:
+   * where a file went since, its flights in the dataset, which no start
+   * shows any more (showable), and its track with its real times in the
+   * worker's cache. Both go, ahead of the next build (clearing), but for
+   * the dataset under a page that shows it and has years yet to read: that
+   * one goes with the next build or start.
+   */
+  private forgetRemoved(): void {
+    const { info } = this;
+    const lacksNone = (files: StoredFile[], built = info): boolean =>
+      !built ||
+      built.files.every((name) => files.some((file) => file.name === name));
+    const stale = !lacksNone(this.files);
+    if (!stale && !this.removed) return;
+    this.removed = false;
+    if (stale) this.info = null;
+    this.builder.destroy();
+    const dataset = stale && !this.app.config.localFlights;
+    const previous = this.clearing;
+    this.clearing = (async () => {
+      await previous;
+      for (const clear of [
+        () => dataset && clearDataset(lacksNone),
+        // Another tab may hold the cache: it goes once that tab closes
+        deleteCache,
+      ]) {
+        try {
+          await clear();
+        } catch (error) {
+          logError("Could not remove what was built of the files gone:", error);
+        }
+      }
+    })();
   }
 
   /**
@@ -819,8 +861,12 @@ export class LocalFlights {
    * stays while the map is held, which holds the panel inert
    */
   private sayFailed(message: string): void {
-    this.failure = message;
-    this.say(message, true);
+    // And after it which files of the drop that started the build were left
+    // out, which its own words would take away
+    this.failure = this.leftOut
+      ? message.replace(/[.!]?$/, ". ") + this.leftOut
+      : message;
+    this.say(this.failure, true);
     if (!this.isOpen() || this.app.mapHeld) {
       showToast(message, "error", {
         label: "Show",
@@ -831,6 +877,7 @@ export class LocalFlights {
 
   private clearAlert(): void {
     this.alert.textContent = "";
+    this.leftOut = "";
   }
 
   /**
@@ -839,7 +886,7 @@ export class LocalFlights {
    */
   private get saidOfDrop(): string {
     const said = this.alert.textContent;
-    return said === this.failure ? "" : said;
+    return said === this.failure ? this.leftOut : said;
   }
 
   /**
@@ -849,21 +896,33 @@ export class LocalFlights {
   async add(dropped: Dropped): Promise<void> {
     // Capture this before joining the queue. Remove all cancels older
     // drops, even one still reading a folder or waiting behind another.
-    const epoch = this.dropEpoch;
+    const { dropEpoch: epoch, stops } = this;
     const cancelled = (): boolean =>
       epoch !== this.dropEpoch || this.lifetime.signal.aborted;
     this.pendingDrops++;
     const kept = this.adding
       .then(() => this.keep(dropped, cancelled))
+      .then((outcome) => {
+        if (outcome !== "changed" || !this.building || cancelled())
+          return outcome;
+        // A drop while a build runs is kept, and built next: taken up here,
+        // before that build can end (build)
+        this.buildAgain = true;
+        this.reveal = true;
+        return false;
+      })
       .finally(() => {
         if (epoch === this.dropEpoch) this.pendingDrops--;
       });
     this.adding = kept.catch(() => undefined);
-    // Outside the queue: a drop while a build runs is kept, and built next
+    // Outside the queue, which the build waits on before it ends
     const outcome = await kept;
     if (cancelled()) return;
-    if (outcome === "changed") await this.build();
-    else if (outcome === "unchanged" && !this.showsKept()) {
+    if (outcome === "changed") {
+      // Stopped as it was read, a drop is kept like the files before it
+      if (stops === this.stops) await this.build();
+      else this.say(CANCELLED_MESSAGE);
+    } else if (outcome === "unchanged" && !this.showsKept()) {
       // A build on its way has them already, and shows them once done
       if (this.building) this.reveal = true;
       else await this.show(false);
@@ -981,6 +1040,7 @@ export class LocalFlights {
     }
     if (cancelled()) return false;
     if (unreadable.length) problems.push(unreadableMessage(unreadable));
+    this.leftOut = problems.join(". ");
     if (replaced.length) problems.push(replacedMessage(replaced));
     if (!files.length && !unchanged && !problems.length)
       problems.push(NO_FILES_MESSAGE);
@@ -1025,6 +1085,7 @@ export class LocalFlights {
       }
       return;
     }
+    this.removed = true;
     await this.refresh();
     if (!holdsFlights(this.files)) await this.clear("last");
     else if (!this.building && upToDate(this.info, this.files)) {
@@ -1049,6 +1110,7 @@ export class LocalFlights {
     // out. All of the cache goes, as the page cannot tell its entries apart,
     // and ahead of the reload below, which ends what this page can do.
     this.builder.destroy();
+    this.removed = false;
     try {
       await deleteCache();
     } catch (error) {
@@ -1392,6 +1454,16 @@ export class LocalFlights {
       // A Remove all while it was kept said what it left
       if (run !== this.run) return;
       this.info = info;
+      this.removed = false;
+      // The reload would lose a drop still being read, which is built next
+      // once it is kept (add)
+      while (this.pendingDrops) {
+        // With Stop back, which the keeping of the flights hid
+        this.render();
+        this.say(READING_MESSAGE);
+        await this.adding;
+        if (run !== this.run) return;
+      }
       // And a file removed meanwhile builds again (buildAgain)
       if (this.buildAgain || generation !== this.generation) {
         this.settle(generation !== this.generation);
@@ -1434,6 +1506,8 @@ export class LocalFlights {
       }
       // As a stop does: the flights built before stay within reach
       storeFlag(STOPPED_KEY, true);
+      if (!this.buildAgain && generation === this.generation)
+        this.forgetRemoved();
       this.settle(generation !== this.generation);
       // Of files since removed: what it failed with is not of those kept
       if (

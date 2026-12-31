@@ -169,11 +169,17 @@ export async function localStartConfig(
     logError("Could not read the flights kept in this browser:", error);
     return giveUp();
   }
-  if (!info || !holdsFlights(files)) {
+  if (!holdsFlights(files)) {
     // Removed in another tab, which may have shown them on and saved its
     // view of them again
     forgetLocalState();
     return giveUp();
+  }
+  if (!info) {
+    // The dataset went with a file removed, and the build of the rest
+    // failed or was stopped: built again as the panel opens
+    staleAtStart = BUILDING_MESSAGE;
+    return null;
   }
   // Of other files than the ones kept (a file removed while the rebuild
   // failed) as well: built again as the panel opens. Unless the build of

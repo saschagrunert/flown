@@ -168,18 +168,16 @@ def gains_quickly(heights: Sequence[tuple[float, float]]) -> bool:
     return False
 
 
-def _level(heights: Sequence[float]) -> float | None:
-    """The height ``heights`` keep (their median) when all but a tenth at
-    either end lie within ``TRIM_CLIMB_M`` of each other: the ground of a
-    field, where taxiing never climbs. None when they climb or sink, as a
-    thermal or a slow climb out does, or for none."""
+def _is_level(heights: Sequence[float]) -> bool:
+    """Whether all of ``heights`` but a tenth at either end lie within
+    ``TRIM_CLIMB_M`` of each other: the ground of a field, where taxiing
+    never climbs. Not when they climb or sink, as a thermal or a slow climb
+    out does, nor for none."""
     if not heights:
-        return None
+        return False
     ordered = sorted(heights)
     cut = len(ordered) // 10
-    if ordered[-1 - cut] - ordered[cut] >= TRIM_CLIMB_M:
-        return None
-    return ordered[len(ordered) // 2]
+    return ordered[-1 - cut] - ordered[cut] < TRIM_CLIMB_M
 
 
 def _takeoff(
@@ -226,7 +224,7 @@ def _takeoff(
                 return None
             waited = position
             continue
-        ground = _level(heights[waited:start])
+        on_ground = _is_level(heights[waited:start])
         long_enough = times[start - 1] - times[waited] >= TRIM_MOVING_SECONDS
         stretch = heights[start : last + 1]
         if max(stretch) - heights[start] < TRIM_CLIMB_M or not gains_quickly(
@@ -241,7 +239,7 @@ def _takeoff(
         before = sorted(heights[:start])
         low = before[int(len(before) * TRIM_LOW_SHARE)]
         if (
-            ground is None
+            not on_ground
             or not long_enough
             or heights[start] - low >= TRIM_FIELD_M
             or before[-1] - heights[start] >= TRIM_CLIMB_M
@@ -408,11 +406,11 @@ def web_mercator(lat: float, lon: float) -> tuple[float, float]:
 class CoordinateExtent:
     """Bounding box of a set of coordinates.
 
-    Plain minimum and maximum, also for data on both sides of the
-    antimeridian: the map draws every path, marker and heat point at its own
-    longitude, not where it would be nearest to the others, so a box that
-    wrapped around 180 (179 to 181) would open the map on half of the
-    flights.
+    The narrower of the two ways around the world: for flights on both sides
+    of the antimeridian ``max_lon`` counts on past 180 (178.5 to 181), as
+    ``segmentBounds`` of the frontend has it. The map draws the paths, the
+    markers and the heat in every copy of the world in view, so all of them
+    stand together there.
     """
 
     min_lat: float
@@ -426,11 +424,18 @@ class CoordinateExtent:
         points = list(coordinates)
         if not points:
             return None
+        west = min(point.lon for point in points)
+        east = max(point.lon for point in points)
+        if east - west > 180:
+            # Or from the westernmost of the east to the easternmost of the west
+            past = [point.lon + 360 if point.lon < 0 else point.lon for point in points]
+            if max(past) - min(past) < east - west:
+                west, east = min(past), max(past)
         return cls(
             min(point.lat for point in points),
             max(point.lat for point in points),
-            min(point.lon for point in points),
-            max(point.lon for point in points),
+            west,
+            east,
         )
 
     def bounds(self, decimals: int) -> list[list[float]]:

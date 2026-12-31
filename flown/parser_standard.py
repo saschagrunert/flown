@@ -21,6 +21,7 @@ from .parser_common import (
     build_path_metadata_dict,
     empty_placemark_metadata,
     parse_coordinate_point,
+    warn_of_lost_points,
 )
 from .spikes import distance_spikes
 from .types import TrackPoint
@@ -82,6 +83,7 @@ def process_standard_coordinates(
     be ignored (the caller has said why); they form no path either.
     """
     lines_without_altitude = 0
+    lost_points = total_points = 0
     # Once per file: parse_coordinate_point runs once per coordinate
     filename = Path(kml_file).name
     first_path = len(path_groups)
@@ -111,9 +113,10 @@ def process_standard_coordinates(
         element_coords = 0
         altitude_known = id(coord_elem) not in unknown_altitude
 
+        point_texts = coord_text.split()
         parsed_points = [
             parsed
-            for point_text in coord_text.split()
+            for point_text in point_texts
             if (parsed := parse_coordinate_point(point_text, filename)) is not None
         ]
         # The points far off the line go entirely, from the path and from
@@ -139,6 +142,15 @@ def process_standard_coordinates(
 
             element_coords += 1
 
+        # Of a line for each pair of positions, a damaged one leaves no path
+        damaged = (
+            altitude_known
+            and element_coords < 2 <= len(point_texts)
+            and len(parsed_points) < len(point_texts)
+        )
+        if len(current_path) > 1 or damaged:
+            total_points += len(point_texts)
+            lost_points += len(point_texts) - len(spikes) - len(current_path)
         if len(current_path) > 1:
             path_groups.append(current_path)
             path_metadata.append(
@@ -164,6 +176,7 @@ def process_standard_coordinates(
     path_metadata[first_path:] = joined_metadata
     _share_time_spans(joined_paths, joined_metadata, spans)
 
+    warn_of_lost_points(filename, lost_points, total_points)
     if lines_without_altitude:
         # Only the file's point count would show it otherwise, and that is
         # not zero, so the missing flight would go unnoticed

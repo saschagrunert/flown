@@ -66,7 +66,7 @@ const buildBanner = makeBanner(sourceHash);
  * Leave MapLibre out of the bundles and import the vendored module instead,
  * and html-to-image with it.
  *
- * It is three quarters of a megabyte that changes only when the dependency
+ * It is over a megabyte that changes only when the dependency
  * is bumped, so it stays a file of its own that the browser caches apart
  * from the app. It also has to: MapLibre finds its worker relative to its
  * own URL (see scripts/vendor.js), which a copy inside the bundle would not
@@ -462,15 +462,15 @@ function compareBundles(before, after, names) {
 // the chunk, so the sum is what counts). What the map draws cannot move to a
 // lazy bundle, since a link may open turned, as a globe or in 3D; what only
 // a panel or a mode shows can. The reading of a shared link's token stays
-// here too: it is resolved before anything reads the state. 187.25 KB and
-// 66.26 KB gzipped.
-const BUDGET_APP = { raw: 188 * 1024, gzip: 66.75 * 1024 };
+// here too: it is resolved before anything reads the state. 189.7 KB and
+// 67.16 KB gzipped.
+const BUDGET_APP = { raw: 190.5 * 1024, gzip: 67.75 * 1024 };
 // The feature bundle: replay and Replay all, the 3D view (relief, ribbons,
 // heat cloud), the imagery, the flight profile, the cross-section, the
 // hotspot tour and the intro of a link to shared flights. Fetched only when
 // one of them is first used (or ahead of a press that needs it), so no part
-// of a first visit. 166.6 KB and 63.94 KB gzipped.
-const BUDGET_FEATURES = { raw: 168 * 1024, gzip: 64.75 * 1024 };
+// of a first visit. 168.49 KB and 64.8 KB gzipped.
+const BUDGET_FEATURES = { raw: 169.5 * 1024, gzip: 65.25 * 1024 };
 // The Wrapped bundle: the Wrapped dialog with its intro, and the statistics
 // rail, fetched the first time either opens. It shares nothing with the
 // feature bundle that the app does not have as well. 47.49 KB and 16.38 KB
@@ -492,9 +492,10 @@ const BUDGET_PHONE = { raw: 16.75 * 1024, gzip: 5.625 * 1024 };
 // store in the browser and the page's side of the build worker, fetched
 // the first time the panel opens or a file is dragged over the page, and at
 // start by a page that shows those flights. Includes the checks that keep
-// Remove all and browser writes consistent across tabs. 31.59 KB and
-// 11.26 KB gzipped.
-const BUDGET_LOCAL = { raw: 32 * 1024, gzip: 11.5 * 1024 };
+// Remove all and browser writes consistent across tabs, and what keeps
+// files dropped or removed during a build from being lost to it. 32.5 KB
+// and 11.52 KB gzipped.
+const BUDGET_LOCAL = { raw: 33 * 1024, gzip: 11.75 * 1024 };
 // The worker of Your flights, which runs the site's Python in Pyodide and
 // fetches and decodes the elevation tiles for it (services/localTiles.ts);
 // the runtime itself comes from its CDN and is no part of this. 10.22 KB

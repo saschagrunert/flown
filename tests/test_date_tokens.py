@@ -1940,6 +1940,8 @@ class TestPossibleDates:
             ("takeOff", "14.30"),
             ("Date", "16.08"),
             ("flightDate", "46250"),
+            # The zone alone names a time
+            ("utc", "143000"),
         ],
     )
     def test_a_field_named_after_a_part_of_a_date(self, name, value):
@@ -1950,6 +1952,7 @@ class TestPossibleDates:
         [
             # As they are after the obfuscation, or by hand
             ("Day", "1"),
+            ("utc", "000000"),
             ("Month", "January"),
             ("Time", "0000"),
             ("Date", "260101"),
@@ -1964,6 +1967,7 @@ class TestPossibleDates:
             ("Day", "45"),
             ("Month", "Stuttgart"),
             ("", "16"),
+            ("z", "512"),
         ],
     )
     def test_a_field_of_another_kind(self, name, value):
@@ -2288,7 +2292,24 @@ class TestDatesThatPassedTheCheck:
     def test_no_weekday_before_a_day(self, text):
         assert strip_dates(text) == text
 
-    @pytest.mark.parametrize("hour", ["14h", "14 h", "09h"])
+    @pytest.mark.parametrize(
+        "hours",
+        [
+            "12Z-14Z",
+            "12-14Z",
+            "12Z - 14Z",
+            "12 UTC-14 UTC",
+            "12Z to 14Z",
+            "1230-14Z",
+            "12:30-14Z",
+        ],
+    )
+    def test_a_range_of_bare_hours(self, hours):
+        """The end stayed: "Flight -14Z"."""
+        assert find_time_tokens(f"Flight {hours}") == [hours]
+        assert strip_dates(f"Flight {hours}") == "Flight"
+
+    @pytest.mark.parametrize("hour", ["14h", "14 h", "09h", "14Z", "14UTC", "14 UTC"])
     def test_bare_hours(self, hour):
         assert find_time_tokens(f"Oma {hour}") == [hour]
         assert strip_dates(f"1_DEHYL_{hour}") == "1_DEHYL"
@@ -2487,6 +2508,7 @@ class TestShapesThatStillPassed:
             "Trip 33. týden",
             "Trip 2026.228",
             "Trip 2026228",
+            "Trip 2026/228",
             "Trip August the 16th",
             "Trip August the 16th, 2026",
             "Trip 08/16/'26",

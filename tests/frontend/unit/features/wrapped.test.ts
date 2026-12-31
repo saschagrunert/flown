@@ -735,6 +735,19 @@ describe("wrapped feature", () => {
       );
     });
 
+    it("groups the digits of its flights", () => {
+      const facts = generateFunFacts({
+        ...yearStats,
+        total_flights: 1234,
+        aircraft_list: [
+          { registration: "D-EAGJ", type: "DA40", flights: 1234 },
+        ],
+      });
+      expect(facts.find((f) => f.category === "aircraft")?.text.html).toContain(
+        "all 1,234 flights",
+      );
+    });
+
     it("claims no loyalty for the one aircraft a filter picked", () => {
       const singleAircraftStats: YearStats = {
         ...yearStats,
@@ -1007,7 +1020,8 @@ describe("wrapped feature", () => {
     it("limits facts per category to 3", () => {
       const manyDistance: FunFact[] = [
         ...allFacts,
-        { category: "distance", priority: 6, text: markup`Fact 8` },
+        // Among the first six by priority alone
+        { category: "distance", priority: 9, text: markup`Fact 8` },
       ];
 
       const selected = selectDiverseFacts(manyDistance);

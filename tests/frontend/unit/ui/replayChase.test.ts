@@ -257,12 +257,18 @@ describe("ReplayManager chase view", () => {
     vi.mocked(map.jumpTo).mockClear();
 
     map.emit("webglcontextlost");
+    // As a map without a style does
+    vi.mocked(map.getProjection).mockImplementation(() => {
+      throw new TypeError("no style");
+    });
     replayManager.toggleReplay();
+    expect(mockApp.replayActive).toBe(false);
     settle();
     expect(ends).toEqual([]);
     expect(map.easeTo).not.toHaveBeenCalled();
     expect(map.jumpTo).not.toHaveBeenCalled();
 
+    vi.mocked(map.getProjection).mockReset();
     map.emit("webglcontextrestored");
     map.emit("style.load");
     settle(1);
@@ -553,5 +559,8 @@ describe("ReplayManager chase view", () => {
       }),
     );
     expect(camera()).toEqual({ zoom: 11, bearing: 20, pitch: 30 });
+    // And its button and the speed go back with it
+    expect(el("replay-chase-btn").getAttribute("aria-pressed")).toBe("false");
+    expect(replayManager.state.speed).toBe(50);
   });
 });

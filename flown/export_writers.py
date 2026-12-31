@@ -9,9 +9,11 @@ from .airport_lookup import (
     database_airport_name,
     load_airport_database,
     lookup_airport_country,
+    lookup_airport_elevation,
 )
 from .airports import extract_airport_name
 from .cache import atomic_data_write
+from .constants import FEET_TO_METERS
 from .logger import logger
 from .types import COORDINATE_DECIMALS
 
@@ -129,6 +131,9 @@ def export_airports_data(
             country = lookup_airport_country(icao_code)
             if country:
                 airport_data["country"] = country
+            elevation = lookup_airport_elevation(icao_code)
+            if elevation is not None:
+                airport_data["elevation_ft"] = round(elevation / FEET_TO_METERS)
 
         valid_airports.append(airport_data)
 

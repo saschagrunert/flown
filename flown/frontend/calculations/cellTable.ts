@@ -1,7 +1,8 @@
 /**
  * Cells of a grid found by their column and row, with `floats` sums each,
- * for the heat cloud's busiest cells (calculations/heatCloud.ts) and the
- * directions of its marks (calculations/cloudCells.ts). In a Map keyed by
+ * for the heat cloud's busiest cells (calculations/heatCloud.ts), the
+ * directions of its marks (calculations/cloudCells.ts) and the segments near
+ * a place (calculations/cloudReadout.ts). In a Map keyed by
  * a number made of the column and the row, the cells were a third of the
  * work of cloudPoints: this is a table of typed arrays kept at most half
  * full, where the cell found last is tried first, since the next place is
@@ -10,6 +11,8 @@
 export interface CellTable {
   /** Where the sums of the cell at `column` and `row` start, made if need be */
   at(column: number, row: number): number;
+  /** Where they start in a cell there is; negative where there is none */
+  find(column: number, row: number): number;
   /**
    * The sums, `floats` a cell in the order they were made; a new array
    * once the table has grown, so asked again after `at`
@@ -35,19 +38,26 @@ export function cellTable(floats: number): CellTable {
   let lastColumn = 0;
   let lastRow = 0;
   let last = -1;
+  /** The slot of a cell, or the free one it would take */
+  const slotFor = (column: number, row: number): number => {
+    const mask = slots.length - 1;
+    let slot = slotOf(column, row, mask);
+    let held = slots[slot]!;
+    while (
+      held !== 0 &&
+      (places[2 * held - 2] !== column || places[2 * held - 1] !== row)
+    ) {
+      slot = (slot + 1) & mask;
+      held = slots[slot]!;
+    }
+    return slot;
+  };
   return {
+    find: (column, row) => (slots[slotFor(column, row)]! - 1) * floats,
     at(column, row) {
       if (last >= 0 && column === lastColumn && row === lastRow) return last;
-      let mask = slots.length - 1;
-      let slot = slotOf(column, row, mask);
+      const slot = slotFor(column, row);
       let held = slots[slot]!;
-      while (
-        held !== 0 &&
-        (places[2 * held - 2] !== column || places[2 * held - 1] !== row)
-      ) {
-        slot = (slot + 1) & mask;
-        held = slots[slot]!;
-      }
       if (held === 0) {
         held = ++made;
         if (2 * held > slots.length) {
@@ -59,7 +69,7 @@ export function cellTable(floats: number): CellTable {
           larger.set(sums);
           sums = larger;
           slots = new Int32Array(slots.length * 2);
-          mask = slots.length - 1;
+          const mask = slots.length - 1;
           places[2 * held - 2] = column;
           places[2 * held - 1] = row;
           for (let other = 1; other <= held; other++) {

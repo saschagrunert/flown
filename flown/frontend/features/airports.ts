@@ -6,6 +6,7 @@
 import type { Airport, PathInfo } from "../types";
 import { siteData } from "../state/siteData";
 import { NAUTICAL_MILES_TO_KM } from "../utils/constants";
+import { formatNumber } from "../utils/formatters";
 
 /** Class of the element MapLibre positions */
 export const AIRPORT_MARKER_CLASS = "airport-marker-root";
@@ -27,13 +28,8 @@ const DOT_CONTROL_CLASS = "airport-marker-container";
  * places its code first keeps it, and the other's code takes its place.
  * @param name - Airport name
  * @param code - The code it shows
- * @param isHomeBase - Whether the airport is the current home base
  */
-export function createAirportElement(
-  name: string,
-  code: string,
-  isHomeBase = false,
-): HTMLElement {
+export function createAirportElement(name: string, code: string): HTMLElement {
   const root = document.createElement("div");
   root.className = AIRPORT_MARKER_CLASS;
   const button = document.createElement("button");
@@ -50,7 +46,6 @@ export function createAirportElement(
   button.append(dot);
   root.append(button, createCodeElement(code));
 
-  if (isHomeBase) setAirportElementHome(root, true);
   return root;
 }
 
@@ -329,7 +324,7 @@ export function flightLabel(path: PathInfo, km = 0): string {
     flightRoute(path),
     path.aircraft_registration,
     path.year,
-    nm && nm + " nm",
+    nm && formatNumber(nm) + " nm",
   ]
     .filter(Boolean)
     .join(" · ");

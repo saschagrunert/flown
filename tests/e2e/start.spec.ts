@@ -67,6 +67,42 @@ test("offers a reload when its configuration does not come", async ({
   await expect(page.locator(loading)).toBeHidden();
 });
 
+test("knows the start view of flights around the world for what it is", async ({
+  page,
+}) => {
+  // The map shows less than the bounds ask for where the world does not fill
+  // the window, and names a centre beyond 180 degrees from the other side
+  await page.setViewportSize({ width: 820, height: 1180 });
+  for (const bounds of [
+    [
+      [40.6, -73.8],
+      [52.4, 13.5],
+    ],
+    [
+      [-34, -118],
+      [53, 151],
+    ],
+    [
+      [-17.75, 177.44],
+      [-13.63, 187.94],
+    ],
+  ]) {
+    await page.route("**/map_config.js", async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(
+        /"bounds":\[\[.*?\]\]/,
+        `"bounds":${JSON.stringify(bounds)}`,
+      );
+      await route.fulfill({ response, body });
+    });
+    await gotoApp(page);
+    await expect
+      .poll(() => page.evaluate(() => window.mapApp!.isReset()))
+      .toBe(true);
+    await page.unroute("**/map_config.js");
+  }
+});
+
 test("offers a reload by its stylesheet alone when no script comes", async ({
   page,
 }) => {

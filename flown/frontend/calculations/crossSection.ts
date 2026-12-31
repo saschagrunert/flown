@@ -213,6 +213,8 @@ export interface SectionRequest {
 /** The time within a corridor along a line, by distance and height */
 export interface CrossSection {
   lengthM: number;
+  /** Its true track from A to B, in degrees */
+  trackDeg: number;
   halfWidthM: number;
   reference: HeightReference;
   columns: number;
@@ -590,6 +592,7 @@ export function crossSection(request: SectionRequest): CrossSection {
 
   return {
     lengthM,
+    trackDeg: Math.atan2(frame.ux, frame.uy) / DEGREES_TO_RADIANS,
     halfWidthM,
     reference,
     columns,

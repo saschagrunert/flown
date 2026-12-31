@@ -426,8 +426,11 @@ test.describe("Wrapped and Export", () => {
     await openWrapped(page);
     await waitForWrappedMap(page);
     const downloaded = page.waitForEvent("download");
-    await page.locator("#wrapped-poster").click();
+    const button = page.locator("#wrapped-poster");
+    await button.click();
     const poster = await downloaded;
+    // Focus left the dialog with a button disabled for the export
+    await expect(button).toBeFocused();
     expect(poster.suggestedFilename()).toMatch(/^flown_.*_poster\.jpg$/);
     const bytes = await readFile(await poster.path());
     expect(bytes.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));

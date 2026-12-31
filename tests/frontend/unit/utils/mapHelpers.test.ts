@@ -18,6 +18,7 @@ import {
   mapZoomToState,
   onMapReady,
   panPopupIntoView,
+  endRailSlide,
   slideMapBesideRail,
   stateZoomToMap,
   toBounds,
@@ -403,6 +404,19 @@ describe("mapHelpers", () => {
       expect(map.stop).not.toHaveBeenCalled();
     });
 
+    it("leaves a map without its WebGL context alone", () => {
+      const map = mapStub();
+      followContextLoss(map);
+      map.emit("webglcontextlost");
+      const popup = openPopup(map, rect(-20, 6, 180, 200));
+      map.getProjection.mockImplementation(() => {
+        throw new TypeError("no style");
+      });
+
+      expect(() => panPopupIntoView(map, popup, 16)).not.toThrow();
+      expect(map.panBy).not.toHaveBeenCalled();
+    });
+
     it("pans by what sticks out at the top left, plus the padding", () => {
       const map = mapStub();
       panPopupIntoView(map, openPopup(map, rect(-20, 6, 180, 200)), 16);
@@ -477,6 +491,55 @@ describe("mapHelpers", () => {
         bar.remove();
       }
     });
+
+    it("keeps a popup below the selection's chip, also one too tall for the rest", () => {
+      const chip = document.createElement("div");
+      chip.id = "selection-chip";
+      document.body.append(chip);
+      const box = vi.spyOn(chip, "getBoundingClientRect");
+      try {
+        const map = mapStub();
+        box.mockReturnValue(rect(80, 8, 320, 54));
+        panPopupIntoView(map, openPopup(map, rect(100, 26, 300, 590)), 16);
+        expect(map.panBy).toHaveBeenLastCalledWith([0, -44], { animate: true });
+
+        // Hidden without a selection, and one beside it
+        for (const away of [rect(0, 0, 0, 0), rect(400, 8, 600, 54)]) {
+          box.mockReturnValue(away);
+          map.panBy.mockClear();
+          panPopupIntoView(map, openPopup(map, rect(100, 26, 300, 290)), 16);
+          expect(map.panBy).not.toHaveBeenCalled();
+        }
+      } finally {
+        chip.remove();
+      }
+    });
+
+    it.each(["replay-controls", "flight-profile", "cross-section"])(
+      "keeps a popup above #%s at the bottom that would cover it",
+      (id) => {
+        const panel = document.createElement("section");
+        panel.id = id;
+        document.body.append(panel);
+        const box = vi.spyOn(panel, "getBoundingClientRect");
+        try {
+          const map = mapStub();
+          box.mockReturnValue(rect(0, 400, 800, 600));
+          panPopupIntoView(map, openPopup(map, rect(100, 200, 300, 460)), 16);
+          expect(map.panBy).toHaveBeenLastCalledWith([0, 76], {
+            animate: true,
+          });
+
+          // One beside it is in nobody's way
+          box.mockReturnValue(rect(400, 400, 800, 600));
+          map.panBy.mockClear();
+          panPopupIntoView(map, openPopup(map, rect(100, 200, 300, 460)), 16);
+          expect(map.panBy).not.toHaveBeenCalled();
+        } finally {
+          panel.remove();
+        }
+      },
+    );
 
     it("keeps a popup beside the columns of controls, not beside the search's bar", () => {
       const column = (id: string): HTMLElement => {
@@ -1271,6 +1334,35 @@ describe("mapHelpers", () => {
 
     it("runs on a map without a style", () => {
       expect(withoutValidation({} as MapLibreMap, () => "ran")).toBe("ran");
+    });
+  });
+
+  describe("endRailSlide", () => {
+    it("brings the map and the column to where the slide ends", () => {
+      const container = document.createElement("div");
+      const column = document.createElement("div");
+      column.id = "left-buttons";
+      document.body.append(container, column);
+      // The transitions go on once the class of the slide is gone
+      const finish = vi.fn();
+      for (const element of [container, column])
+        element.getAnimations = () => [{ finish } as unknown as Animation];
+      const resize = vi.fn(() => {
+        expect(document.body.classList).not.toContain("rail-sliding");
+        expect(finish).toHaveBeenCalledTimes(2);
+      });
+      document.body.classList.add("stats-open");
+      slideMapBesideRail(container, false, true);
+      expect(document.body.classList).toContain("rail-sliding");
+
+      endRailSlide({
+        getContainer: () => container,
+        resize,
+      } as unknown as MapLibreMap);
+
+      expect(resize).toHaveBeenCalledTimes(1);
+      container.remove();
+      column.remove();
     });
   });
 

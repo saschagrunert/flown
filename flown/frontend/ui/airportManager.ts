@@ -29,8 +29,10 @@ import {
 import {
   cameraDistanceRatio,
   closeWhenBehindGlobe,
+  DOUBLE_TAP_MS,
   hasLostContext,
   isReplayCameraMove,
+  panelTop,
   panPopupIntoView,
   onMapReady,
   whenContextRestored,
@@ -152,6 +154,8 @@ export class AirportManager {
   });
   /** The airport the popup is open for */
   private openAirport: string | null = null;
+  /** The top of the panels over the bottom of the map, as last settled */
+  private panelsTop = Infinity;
   /** The airports shown under the filter and selection, null for all */
   private visibleAirports: ReadonlySet<string> | null = null;
   /** The counts the labels were last written with */
@@ -217,6 +221,24 @@ export class AirportManager {
           overview: () => app.wrappedVisible,
           moved: (name) => {
             if (name === this.openAirport) this.placePopupTip();
+          },
+          panelsSettled: () => {
+            const { map } = app;
+            if (!map) return;
+            const top = panelTop(map.getContainer().getBoundingClientRect());
+            const risen = top < this.panelsTop;
+            this.panelsTop = top;
+            // The profile of a flight ticked in the popup came up over it;
+            // one the map was moved away from stays where it is
+            const box = this.popup.getElement()?.getBoundingClientRect();
+            if (
+              risen &&
+              box &&
+              box.bottom > panelTop(box) &&
+              map.getBounds().contains(this.popup.getLngLat())
+            ) {
+              this.panPopupAtRest();
+            }
           },
         },
         this.following.signal,
@@ -331,6 +353,8 @@ export class AirportManager {
     // asked for the new one, not to the marker that is left behind
     const previous = this.openAirport;
     if (previous !== null) this.setExpanded(previous, false);
+    // The values of a flight a finger tapped before would stand behind it
+    this.app.layerManager.closeSegmentPopup();
     this.openAirport = name;
     if (previous !== null && previous !== name) this.releaseKept(previous);
     this.setExpanded(name, true);
@@ -341,6 +365,18 @@ export class AirportManager {
     this.writePopupContent(name);
     if (!wasOpen) {
       this.popup.addTo(map);
+      // The pan that shows it in full can carry its link to another site
+      // under the second click of a double one on the marker
+      const openedAt = performance.now();
+      this.popup.getElement()?.addEventListener("click", (event) => {
+        const { detail, timeStamp } = event;
+        // A mouse says which click of how many it is; a key says 0
+        const second =
+          detail > 1 || (detail === 1 && event.pointerType !== "mouse");
+        const link = (event.target as Element).closest("a");
+        if (link && second && timeStamp - openedAt < DOUBLE_TAP_MS)
+          event.preventDefault();
+      });
       this.listPopupFlights(name, true);
     }
 

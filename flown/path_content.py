@@ -172,10 +172,24 @@ def drop_duplicate_paths(
     for index, keep in sorted(kept_for.items()):
         logger.warning(
             "Skipping a flight in %s: the same flight as in %s",
-            all_path_metadata[index].get("filename") or f"path {index}",
-            all_path_metadata[keep].get("filename") or f"path {keep}",
+            *file_names(all_path_metadata, index, keep),
         )
     return without_paths(paths_by_year, kept_for, contents)
+
+
+def file_names(metadata: Sequence[PathMetadata], *indices: int) -> list[str]:
+    """The file names of paths, by their paths where two names are the same.
+
+    Two folders may hold files of one name ("the same flight as in
+    1_DEAGJ_DA20.kml" in 1_DEAGJ_DA20.kml said nothing).
+    """
+    names = [metadata[index].get("filename") or f"path {index}" for index in indices]
+    if len(set(names)) < len(names):
+        return [
+            str(metadata[index].get("source") or name)
+            for index, name in zip(indices, names, strict=True)
+        ]
+    return names
 
 
 def without_paths(

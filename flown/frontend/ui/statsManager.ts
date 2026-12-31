@@ -192,7 +192,9 @@ function sectionTitle(
     "</span>" +
     (count === undefined
       ? ""
-      : '<span class="stats-section-count">' + count + "</span>") +
+      : '<span class="stats-section-count">' +
+        formatNumber(count) +
+        "</span>") +
     "</h3>"
   );
 }
@@ -301,7 +303,7 @@ function distanceBands(app: MapApp): string {
     ["Under 50", "50 to <100", "100 to <250", "250+"]
       .map(
         (label, i) =>
-          `<li><span>${escapeHtml(label)} nm</span>${usageBar(bins[i]!, ids.size)}<strong>${bins[i]}</strong></li>`,
+          `<li><span>${escapeHtml(label)} nm</span>${usageBar(bins[i]!, ids.size)}<strong>${formatNumber(bins[i]!)}</strong></li>`,
       )
       .join("") +
     "</ul>"

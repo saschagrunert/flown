@@ -71,8 +71,11 @@ describe("WrappedManager dialog", () => {
     const tapped = Date.now();
     button.click();
     await vi.advanceTimersByTimeAsync(0);
-    expect(button.disabled).toBe(true);
-    expect(exportPoster).toHaveBeenCalledWith(
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    // Or the focus would fall out of the dialog
+    expect(button.disabled).toBe(false);
+    button.click();
+    expect(exportPoster).toHaveBeenCalledExactlyOnceWith(
       mockApp,
       tapped,
       expect.any(AbortSignal),
@@ -80,7 +83,7 @@ describe("WrappedManager dialog", () => {
     wrappedManager.closeWrapped();
     await vi.advanceTimersByTimeAsync(0);
     expect(exportPoster.mock.calls[0]![2].aborted).toBe(true);
-    expect(button.disabled).toBe(false);
+    expect(button.hasAttribute("aria-disabled")).toBe(false);
   });
 
   it("says that a poster is being saved once it takes a while", async () => {
@@ -121,7 +124,7 @@ describe("WrappedManager dialog", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(logged).toHaveBeenCalledWith(new Error("Export unavailable"));
     expect(document.body.textContent).toContain("Could not save the poster");
-    expect(button.disabled).toBe(false);
+    expect(button.hasAttribute("aria-disabled")).toBe(false);
   });
 
   describe("More below", () => {

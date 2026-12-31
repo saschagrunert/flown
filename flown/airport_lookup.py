@@ -187,7 +187,8 @@ class AirportRecord(NamedTuple):
 
     ``field`` is False for a heliport and a closed airport: one to land a
     flight at for neither the landings nor anything else that looks for a
-    field (see ``landings.field_index``).
+    field (see ``landings.field_index``). ``ident`` is what the runway list
+    calls it where that is not its code.
     """
 
     lat: float
@@ -196,6 +197,7 @@ class AirportRecord(NamedTuple):
     country: str
     elevation_m: float | None = None
     field: bool = True
+    ident: str | None = None
 
 
 class RunwayLine(NamedTuple):
@@ -471,12 +473,22 @@ _NO_FIELD_TYPES = frozenset({"heliport", "closed"})
 
 
 def _airport_rows(text: IO[str]) -> dict[str, AirportRecord]:
-    """Parse the airports CSV into a mapping of ICAO code to record."""
+    """Parse the airports CSV into a mapping of ICAO code to record.
+
+    An airport goes by its ``ident``, and by its ``icao_code`` where that is
+    a number of the list's own (EDTE is DE-0202) and no other airport has the
+    code. A seaplane base among those is no field: that of Marignane took the
+    landings at Marseille beside it. One that got a new code (EGSY, once
+    EGDX) keeps the ident: under both, its flights would have two markers.
+    """
     airports: dict[str, AirportRecord] = {}
+    renamed: dict[str, AirportRecord] = {}
     for row in csv.DictReader(text):
-        icao = (row.get("ident") or "").strip().upper()
+        ident = (row.get("ident") or "").strip().upper()
+        code = (row.get("icao_code") or "").strip().upper()
+        numbered = len(ident) != 4
         # Only include airports with valid ICAO codes (4 characters)
-        if not icao or len(icao) != 4:
+        if numbered and len(code) != 4:
             continue
         try:
             lat = float(row.get("latitude_deg") or "")
@@ -492,9 +504,15 @@ def _airport_rows(text: IO[str]) -> dict[str, AirportRecord]:
         except ValueError:
             elevation_m = None
         field = (row.get("type") or "").strip() not in _NO_FIELD_TYPES
-        if name:
-            airports[icao] = AirportRecord(lat, lon, name, country, elevation_m, field)
-    return airports
+        if not name:
+            continue
+        record = AirportRecord(lat, lon, name, country, elevation_m, field)
+        if not numbered:
+            airports[ident] = record
+        else:
+            water = row.get("type") == "seaplane_base"
+            renamed[code] = record._replace(ident=ident, field=field and not water)
+    return renamed | airports
 
 
 class _StoredRows[T](NamedTuple):
@@ -506,7 +524,7 @@ class _StoredRows[T](NamedTuple):
 
 
 def _kept_airport(record: list[Any]) -> AirportRecord:
-    lat, lon, name, country, elevation_m, field = record
+    lat, lon, name, country, elevation_m, field, ident = record
     return AirportRecord(
         float(lat),
         float(lon),
@@ -514,6 +532,7 @@ def _kept_airport(record: list[Any]) -> AirportRecord:
         str(country),
         None if elevation_m is None else float(elevation_m),
         bool(field),
+        None if ident is None else str(ident),
     )
 
 
@@ -827,7 +846,7 @@ def _runway_rows(text: IO[str]) -> dict[str, tuple[RunwayEnd, ...]]:
     runways: dict[str, list[RunwayEnd]] = {}
     for row in csv.DictReader(text):
         ident = (row.get("airport_ident") or "").strip().upper()
-        if len(ident) != 4 or (row.get("closed") or "0").strip() == "1":
+        if (row.get("closed") or "0").strip() == "1":
             continue
         ends = _runway_ends(row)
         if ends:
@@ -1172,7 +1191,7 @@ def refresh_airport_databases() -> None:
             pass
         except OSError as e:
             logger.warning("✗ Cannot mark the %s for download: %s", database.name, e)
-        with contextlib.suppress(FileNotFoundError):
+        with contextlib.suppress(OSError):
             database.failed_marker.unlink()
     databases.reset()
 

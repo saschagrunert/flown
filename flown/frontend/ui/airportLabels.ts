@@ -226,6 +226,7 @@ const CHROME_SELECTOR = [
   "#selection-chip",
   "#flight-profile",
   "#cross-section",
+  "#local-flights",
   ".color-legend",
   ".maplibregl-ctrl-attrib",
 ].join(", ");
@@ -384,6 +385,8 @@ export interface CodeHost {
   overview(): boolean;
   /** Told when an airport's code has gone elsewhere, or out */
   moved(name: string): void;
+  /** Told once a panel over the map has come, gone or changed its size */
+  panelsSettled(): void;
 }
 
 /** A chip's size, and the layout it was measured in */
@@ -488,7 +491,10 @@ export class AirportCodes {
     const changed = (): void => {
       this.schedule(true);
       clearTimeout(this.panelTimer);
-      this.panelTimer = setTimeout(() => this.schedule(true), PANEL_SETTLE_MS);
+      this.panelTimer = setTimeout(() => {
+        this.schedule(true);
+        this.host.panelsSettled();
+      }, PANEL_SETTLE_MS);
     };
     const panels = new MutationObserver(changed);
     const followed = new WeakSet<Element>();

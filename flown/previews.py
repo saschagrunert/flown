@@ -578,7 +578,7 @@ def _cached(entry: Path) -> bytes | None:
 
     Only from a directory of this user's alone (see ``private_directory``):
     whoever else could write to it could put an image of their own into the
-    site.
+    site. None for one that is cut short.
     """
     if not private_directory(entry.parent):
         return None
@@ -588,7 +588,8 @@ def _cached(entry: Path) -> bytes | None:
         return None
     with contextlib.suppress(OSError):
         os.utime(entry)
-    return data if data.startswith(PNG_SIGNATURE) else None
+    whole = data.startswith(PNG_SIGNATURE) and data.endswith(chunk(b"IEND", b""))
+    return data if whole else None
 
 
 def _store(entry: Path, data: bytes) -> None:
@@ -881,7 +882,8 @@ def _figures(path: FlightPath) -> str:
                 end = p2.ts
     if end is not None:
         times.append(end)
-    minutes = int((max(times) - min(times)) / 60) if times else 0
+    # In tenths of a second, as the year file has the times
+    minutes = int(round(max(times) - min(times), 1) / 60) if times else 0
     hours, rest = divmod(minutes, 60)
     figures = []
     if nm := round(km * KM_TO_NAUTICAL_MILES):

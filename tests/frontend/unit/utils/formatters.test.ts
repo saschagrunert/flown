@@ -163,6 +163,13 @@ describe("formatter utilities", () => {
       expect(formatFlightTime(3600 + 33 * 60)).toBe("1 h 33 min");
       expect(formatFlightTime(123 * 3600 + 45 * 60)).toBe("123 h 45 min");
     });
+
+    it("loses no minute to the difference of two times in tenths", () => {
+      expect(64.1 - 4.1).toBeLessThan(60);
+      expect(formatFlightTime(64.1 - 4.1)).toBe("1 min");
+      expect(formatFlightTime(3664.1 - 64.1)).toBe("1 h 00 min");
+      expect(formatFlightTime(59.9)).toBe("0 min");
+    });
   });
 });
 

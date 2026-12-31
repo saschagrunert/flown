@@ -102,7 +102,7 @@ from .helpers import (
     parse_iso_timestamp,
     utc_offset_seconds,
 )
-from .logger import logger
+from .logger import escape_unencodable, logger
 from .parser_gx_track import consistent_timestamps
 from .validation import KmlListing, list_kml_files
 
@@ -232,6 +232,19 @@ _FIELD_PATTERN = re.compile(
     r"(?P<name>[^\"'<>]*)(?P=quote)[^<>]*>"
     r"(?:\s*<" + _PREFIX + r"displayName>[^<]*</" + _PREFIX + r"displayName>)?"
     r"(?:\s*<" + _PREFIX + r"value>)?(?:\s*<!\[CDATA\[)?(?P<value>[^<\]]*)"
+)
+# The values of a track's points, one for each (gx:SimpleArrayData): its name
+# and all of them
+_ARRAY_PATTERN = re.compile(
+    r"<(?P<tag>" + _PREFIX + r"SimpleArrayData)\b[^<>]*?\sname\s*=\s*(?P<quote>[\"'])"
+    r"(?P<name>[^\"'<>]*)(?P=quote)[^<>]*(?<!/)>(?P<values>(?s:.*?))</(?P=tag)\s*>"
+)
+_ARRAY_VALUE_PATTERN = re.compile(r"value>\s*([^<\s][^<]*)")
+# The name of a field, which is text for a reader as its value is. Not an id or
+# a reference (id, styleUrl, schemaUrl), which may look like a date.
+_FIELD_NAME_PATTERN = re.compile(
+    r"<" + _PREFIX + r"(?:Data|SimpleData|SimpleArrayData|SimpleField)\b[^<>]*?"
+    r"\sname\s*=\s*(?:\"([^\"<]*)\"|'([^'<]*)')"
 )
 # A number and nothing else: in an element other than a name or a
 # description, a decimal ("16.8", "12.10") is the speed of a point or the
@@ -1961,6 +1974,37 @@ def _split_date_tokens(texts: list[str]) -> list[str]:
     return [token for token in found if not any(other in token for other in known)]
 
 
+def _comment_texts(content: str) -> list[str]:
+    """The text of the comments and processing instructions of a document.
+
+    Without the elements in it, which are read as those of the document are,
+    and not that of the XML declaration.
+    """
+    # Without the marks around it, whose hyphens would join with a number
+    return [
+        _TAG_PATTERN.sub(
+            _NO_JOINT,
+            _LEAF_ELEMENT_PATTERN.sub(_NO_JOINT, match.group(0).strip("<!?->")),
+        )
+        for match in COMMENT_PATTERN.finditer(content)
+        if not match.group(0).startswith("<?xml ")
+    ]
+
+
+def _array_fields(content: str) -> Iterator[tuple[str, str]]:
+    """The name and the first telling value of every gx:SimpleArrayData.
+
+    One value for each: a track has one for every point.
+    """
+    for match in _ARRAY_PATTERN.finditer(content):
+        name = html.unescape(match["name"])
+        for value in _ARRAY_VALUE_PATTERN.finditer(match["values"]):
+            text = html.unescape(value.group(1)).strip()
+            if field_may_be_date(name, text):
+                yield name, text
+                break
+
+
 def _partial_date_violations(scanned: str) -> list[str]:
     """The parts of dates in the text of a document, which its year completes.
 
@@ -2015,6 +2059,21 @@ def _partial_date_violations(scanned: str) -> list[str]:
         f"Date split by HTML tags, remove it: {token}"
         for token in _split_date_tokens(with_tags)
     )
+    # What stands in no element, but in the file all the same
+    for label, texts in (
+        ("Comment", _comment_texts(scanned)),
+        (
+            "Name of a field",
+            ["".join(name) for name in _FIELD_NAME_PATTERN.findall(scanned)],
+        ),
+    ):
+        violations.extend(
+            f"{label} contains part of a date, remove it: {token}"
+            for text in texts
+            for token in find_partial_date_tokens(
+                _without_charterware_dates(html.unescape(text))
+            )
+        )
     # The text between the elements of one, which no reader shows as its own
     # but the file holds as well
     for match in _TEXT_BETWEEN_ELEMENTS.finditer(
@@ -2282,6 +2341,10 @@ def _check_content(content: str) -> tuple[list[str], list[str]]:
         if field_may_be_date(name, text)
     )
     warnings.extend(
+        f"Field may be part of a date, remove it if it is: {name} {text}"
+        for name, text in _array_fields(scanned)
+    )
+    warnings.extend(
         f"Name may be a flight recorder's, which starts with the date: {text}"
         for match in _LEAF_ELEMENT_PATTERN.finditer(scanned)
         if match["tag"].rpartition(":")[2] == "name"
@@ -2406,6 +2469,7 @@ def print_warnings(warnings: dict[str, list[str]], indent: str = "  ") -> None:
 
 def main() -> None:
     """CLI entry point for obfuscation."""
+    escape_unencodable()
     parser = argparse.ArgumentParser(
         description="Obfuscate (in place) or verify KML date obfuscation."
     )

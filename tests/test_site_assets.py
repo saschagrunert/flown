@@ -418,6 +418,15 @@ class TestPackageAssets:
             "short_name": "Flüge",
         }
 
+    def test_the_icons_of_the_manifest_are_published(self):
+        """One fills the shape Android gives an app's icon (maskable)."""
+        source = (assets_module.STATIC_DIR / "manifest.json").read_text("utf-8")
+        icons = json.loads(source)["icons"]
+        assert {icon["src"].removeprefix("./") for icon in icons} <= set(
+            assets_module.FAVICON_FILES
+        )
+        assert [icon.get("purpose") for icon in icons].count("maskable") == 1
+
     def test_generates_config_css_and_favicons(self, tmp_path, bundle):
         with patch.dict(os.environ, {"CARTO_API_KEY": "test-carto's"}):
             package_assets(tmp_path, BOUNDS, "data")

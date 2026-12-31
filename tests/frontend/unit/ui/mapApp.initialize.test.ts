@@ -1114,7 +1114,7 @@ describe("MapApp.initialize", () => {
       /** Where the start view of the window it is turned to is */
       const turned = {
         center: new LngLat(9, 50.8),
-        zoom: -1,
+        zoom: 1,
         bearing: 0,
       };
 
@@ -1138,6 +1138,42 @@ describe("MapApp.initialize", () => {
         // As it says, the map shows the start view
         expectAvailable(false);
         expect(mockAirportManagerInstance.panPopupAtRest).toHaveBeenCalled();
+      });
+
+      it("fits flights around the world where the map holds them", () => {
+        // At the zoom where the world is as high as the map it stands on
+        // the equator, and wraps the middle of what crosses 180 degrees
+        const container = mockMap(app).getContainer();
+        vi.spyOn(container, "clientHeight", "get").mockReturnValue(1024);
+        mockMap(app).cameraForBounds.mockReturnValue({
+          ...turned,
+          center: new LngLat(182, 16),
+          zoom: 0.4,
+        });
+        turn();
+
+        const held = mockMap(app).jumpTo.mock.calls[0]![0];
+        expect(held.zoom).toBeCloseTo(1, 6);
+        expect((held.center as LngLat).lat).toBeCloseTo(0, 6);
+        expectAvailable(false);
+        moveCamera({ center: [-178, 0] });
+        expectAvailable(false);
+      });
+
+      it("holds the edge of the world at that of the map", () => {
+        const container = mockMap(app).getContainer();
+        vi.spyOn(container, "clientHeight", "get").mockReturnValue(768);
+        mockMap(app).cameraForBounds.mockReturnValue({
+          ...turned,
+          center: new LngLat(9, 70),
+          zoom: 1,
+        });
+        turn();
+
+        // 384 px, three eighths of the world, below its edge
+        const held = mockMap(app).jumpTo.mock.calls[0]![0];
+        expect(held.zoom).toBe(1);
+        expect((held.center as LngLat).lat).toBeCloseTo(40.98, 2);
       });
 
       it("leaves a view the visitor moved to", () => {
@@ -1176,7 +1212,7 @@ describe("MapApp.initialize", () => {
 
       it.each([
         ["has no room for it", undefined, innerHeight],
-        ["is as low as over a keyboard", { ...turned, zoom: -1.8 }, 160],
+        ["is as low as over a keyboard", { ...turned, zoom: 0.2 }, 160],
       ])(
         "keeps the start view for the next size where one %s",
         (_, camera, height) => {

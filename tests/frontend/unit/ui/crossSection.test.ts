@@ -273,7 +273,7 @@ describe("cross-section", () => {
         "500",
       );
       expect(summary()).toMatch(
-        /^Cross-section: \d+ (s|min) from 1 flight within 500 m of a 5\.0 km line, most of it in the air between 1,000 and 1,125 ft AGL$/,
+        /^Cross-section: \d+ (s|min) from 1 flight within 500 m of a 5\.0 km line \(2\.7 nm · 090° true\), most of it in the air between 1,000 and 1,125 ft AGL$/,
       );
       expect(part(".visually-hidden").textContent).toBe(summary());
       const stats = part(".profile-stats").textContent;
@@ -458,6 +458,26 @@ describe("cross-section", () => {
       b.setLngLat([LON + 0.035, LAT - 0.01]);
       b.emit("drag");
       expect(frames.pending()).toBe(1);
+    });
+
+    it("keeps the click of the tap that set B from the panel that grew under it", async () => {
+      const { app, canvas } = await setup();
+      await open(app);
+      const touch = { pointerType: "touch" };
+      const lift = (): boolean =>
+        canvas.dispatchEvent(
+          new Event("touchend", { bubbles: true, cancelable: true }),
+        );
+      // The touch of a map that has its two points is the map's
+      for (const lon of [LON - 0.035, LON + 0.035]) {
+        canvas.dispatchEvent(pointer("pointerdown", screen(lon), touch));
+        window.dispatchEvent(pointer("pointerup", screen(lon), touch));
+        expect(lift()).toBe(false);
+      }
+      expect(summary()).toContain("of a 5.0 km line");
+      canvas.dispatchEvent(pointer("pointerdown", screen(LON), touch));
+      window.dispatchEvent(pointer("pointerup", screen(LON), touch));
+      expect(lift()).toBe(true);
     });
 
     it("gives the next click back to the map after a drag without one", async () => {
@@ -1054,6 +1074,37 @@ describe("cross-section", () => {
       expect(part(".profile-readout").textContent).toBe("");
     });
 
+    it("reads out altitudes below the sea", async () => {
+      const { app, canvas } = await setup({
+        currentData: createDataset(
+          [{ id: 1 }],
+          crossing(1).map((segment) => ({
+            ...segment,
+            altitude_ft: -500,
+            ground_ft: -1300,
+          })),
+        ),
+      });
+      await open(app);
+      drawLine(canvas);
+      const heights = root().querySelectorAll("select")[1]!;
+      heights.value = "msl";
+      heights.dispatchEvent(new Event("change"));
+      const plot = part(".section-plot");
+      vi.spyOn(plot, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        width: 200,
+        bottom: 64,
+        height: 64,
+      } as DOMRect);
+
+      plot.dispatchEvent(pointer("pointermove", { clientX: 100, clientY: 60 }));
+
+      expect(part(".profile-readout").textContent).toMatch(
+        /^2\.5 km · -1,\d+ to -1,\d+ ft MSL/,
+      );
+    });
+
     it("widens the corridor and switches to heights above sea level", async () => {
       const { app, canvas, map } = await setup();
       await open(app);
@@ -1087,7 +1138,7 @@ describe("cross-section", () => {
 
       app.selectedPathIds = new Set([2]);
       expect(summary()).toBe(
-        "Cross-section: no selected flight passes within 500 m of a 5.0 km line",
+        "Cross-section: no selected flight passes within 500 m of a 5.0 km line (2.7 nm · 090° true)",
       );
       expect(part(".profile-stats").textContent).toContain(
         "Selected flights 0",
@@ -1451,6 +1502,7 @@ describe("cross-section", () => {
 describe("the figures", () => {
   const section = (overrides: Partial<CrossSection> = {}): CrossSection => ({
     lengthM: 12_300,
+    trackDeg: 79.4,
     halfWidthM: 1000,
     reference: "agl",
     columns: 2,
@@ -1487,7 +1539,7 @@ describe("the figures", () => {
 
   it("sums the chart up", () => {
     expect(sectionSummary(section(), 0)).toBe(
-      "Cross-section: 1 h from 3 flights within 1 km of a 12 km line",
+      "Cross-section: 1 h from 3 flights within 1 km of a 12 km line (6.6 nm · 079° true)",
     );
   });
 

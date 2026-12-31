@@ -575,3 +575,11 @@ class TestCoordinateExtentBounds:
         """8.014 scaled is 801399.99..., which floor alone would move west."""
         extent = CoordinateExtent(50.0, 50.0, 8.014, 10.506)
         assert extent.bounds(5) == [[50.0, 8.014], [50.0, 10.506]]
+
+
+@pytest.mark.parametrize(("seconds", "climbs"), [(180, True), (181, False)])
+def test_a_takeoff_gains_its_height_within_three_minutes(seconds, climbs):
+    gain = geometry_module.TRIM_CLIMB_M
+
+    assert geometry_module.gains_quickly([(0, 100), (seconds, 100 + gain)]) is climbs
+    assert not geometry_module.gains_quickly([(0, 100), (seconds, 99 + gain)])

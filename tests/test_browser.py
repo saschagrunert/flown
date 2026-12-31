@@ -160,11 +160,18 @@ NO_FLIGHTS = {
     ),
     "undated.kml": (
         re.sub("<when>.*?</when>", "", KML),
-        "it holds no date, so its year is unknown",
+        (
+            "it holds no date, so its year is unknown (a planned route has none: "
+            "export the track log)"
+        ),
     ),
     "track.kml": (
         '<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk/></gpx>',
         "it is a gpx file named as a KML file",
+    ),
+    "archive.kml": (
+        "PK\x03\x04",
+        "it is a KMZ archive named .kml: rename it to .kmz",
     ),
     "notes.kml": ("not xml", "it is no KML file, or a damaged one"),
     "damaged.kmz": ("not a zip", "it is no KMZ file, or a damaged one"),

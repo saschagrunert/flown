@@ -538,6 +538,18 @@ class TestDeduplicateAirports:
             ("LSZS Samedan", True),
         ]
 
+    def test_a_glitch_of_the_last_altitude_keeps_the_arrival(self):
+        altitudes = [100.0, *range(200, 1000, 50), *range(1000, 100, -50), *[100.0] * 9]
+        path = _profile(*altitudes, 3000.0)
+        metadata: list[PathMetadata] = [
+            {
+                "start_point": [path[0].lat, path[0].lon, 100.0],
+                "airport_name": "Home Strip - Valley Field",
+            }
+        ]
+        result = deduplicate_airports(metadata, [path])
+        assert any(airport.is_at_path_end for airport in result)
+
     def test_route_airports_keep_their_own_names(self):
         """A " - " inside an airport name must not merge both names into one."""
         path = _path((51.55, 12.05, 100), (48.9, 6.0, 900), (46.31, -0.39, 60))

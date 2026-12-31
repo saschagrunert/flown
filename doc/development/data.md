@@ -96,18 +96,19 @@ a whole number of half hours apart, took off and landed together within 15 % of
 the shorter one's time in the air (30 s at least), and stayed within 150 m all
 the way. A shift of half hours lines up recordings of two files only: one file
 was written by one clock, so the circuits of a session in it never line up with
-each other. Two files are two by their paths, folders and all (`source`, set by
-the run): two folders may hold files of one name. No shift lines up two
-recordings that name two registrations (`_two_aircraft`), nor does any
-comparison: two aircraft flying in formation are as close as one flight on two
-loggers, and two flying one circuit an hour apart line up as well as one flight
-on two clocks. Two circuit flights of one aircraft, or of files that name none,
-flown an hour apart to within 25 s with as many laps at the same pace, would
-still count once. Only Nepal and the Chatham Islands keep a time zone off by a
-quarter hour; a logger there writing the local time as UTC counts its flight
-twice. Recordings on real clocks more than 15 hours apart are never compared:
-the earlier ones are gone through in the order they started, and one that ended
-that long before a recording started is passed over for it and every later one
+each other, nor in an obfuscated file, where one ends before the next begins.
+Two files are two by their paths, folders and all (`source`, set by the run):
+two folders may hold files of one name. No shift lines up two recordings that
+name two registrations (`_two_aircraft`), nor does any comparison: two aircraft
+flying in formation are as close as one flight on two loggers, and two flying
+one circuit an hour apart line up as well as one flight on two clocks. Two
+circuit flights of one aircraft, or of files that name none, flown an hour apart
+to within 25 s with as many laps at the same pace, would still count once. Only
+Nepal and the Chatham Islands keep a time zone off by a quarter hour; a logger
+there writing the local time as UTC counts its flight twice. Recordings on real
+clocks more than 15 hours apart are never compared: the earlier ones are gone
+through in the order they started, and one that ended that long before a
+recording started is passed over for it and every later one
 (`_MAX_CLOCK_OFFSET_S`). That took a year of 8,000 flights from one field from
 17.8 s to 1.5 s, where every recording was compared with every other before.
 
@@ -311,9 +312,9 @@ the proxy that `HTTPS_PROXY` names unless `NO_PROXY` exempts the host, and a
 redirect away from the host or from https is refused. Offline, or for a tile
 that cannot be fetched, the build goes on and the flights under it get no
 ground; one warning says how many. `FLOWN_REQUIRE_TERRAIN=1` fails it instead,
-which the CI job that deploys the site sets. The ground is sampled once in the
-main process and kept as one array of elevations per path, aligned with its
-points (`sample_path_elevations`), which is what the export chunks are handed: a
+which the `site` job of CI sets. The ground is sampled once in the main process
+and kept as one array of elevations per path, aligned with its points
+(`sample_path_elevations`), which is what the export chunks are handed: a
 million points take tens of megabytes this way, where a mapping of coordinates
 took more than a gigabyte. `--no-terrain` skips the tiles altogether, which
 `scripts/build_visual_site.py` does: its snapshots show no 3D view. The CI jobs

@@ -31,7 +31,12 @@ import { formatDuration } from "../utils/duration";
 import { formatNumber } from "../utils/formatters";
 import { toLngLat } from "../utils/mapHelpers";
 import { element, shape } from "./crossSectionElements";
-import { formatKm, heightUnit, sectionSummary } from "./crossSectionText";
+import {
+  formatKm,
+  heightUnit,
+  lineLabel,
+  sectionSummary,
+} from "./crossSectionText";
 import { HEATMAP_GRADIENT } from "./heatmapPaint";
 
 /**
@@ -259,6 +264,7 @@ export function createChart(
     if (shown.aboveSeconds >= 30) {
       figures.push(["Higher", formatDuration(shown.aboveSeconds)]);
     }
+    figures.push(["Line", lineLabel(shown)]);
     stats.replaceChildren();
     for (const [label, value] of figures) {
       const stat = element("span", "profile-stat", stats);
@@ -319,9 +325,13 @@ export function createChart(
     const along = x * section.lengthM;
     const rowFt = (section.topFt - section.bottomFt) / ROWS;
     // The band the readout adds up, to the nearest 10 ft
+    const lowest = section.reference === "agl" ? 0 : -Infinity;
     const tens = (edge: number): string =>
       formatNumber(
-        Math.max(0, Math.round((section.bottomFt + edge * rowFt) / 10) * 10),
+        Math.max(
+          lowest,
+          Math.round((section.bottomFt + edge * rowFt) / 10) * 10,
+        ),
       );
     const low = Math.max(0, row - READOUT_RADIUS);
     const high = Math.min(ROWS, row + READOUT_RADIUS + 1);

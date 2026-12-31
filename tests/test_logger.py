@@ -145,3 +145,23 @@ class TestSymbols:
         monkeypatch.setattr(sys, "stdout", stream)
         logger.info("✓ Loaded")
         assert stream.text == "INFO: [ok] Loaded\n"
+
+
+class TestClosedPipe:
+    """``flown data | head``: the rest of the lines go nowhere."""
+
+    def _write_to(self, monkeypatch, error):
+        class Closed(io.StringIO):
+            def write(self, _text):
+                raise error
+
+        monkeypatch.setattr(sys, "stdout", Closed())
+        logger.info("a line")
+
+    def test_says_nothing(self, monkeypatch, capsys):
+        self._write_to(monkeypatch, BrokenPipeError())
+        assert capsys.readouterr().err == ""
+
+    def test_another_error_is_reported(self, monkeypatch, capsys):
+        self._write_to(monkeypatch, ValueError("no pipe"))
+        assert "ValueError: no pipe" in capsys.readouterr().err

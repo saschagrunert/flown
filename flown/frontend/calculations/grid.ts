@@ -9,7 +9,7 @@
 import { DEGREES_TO_RADIANS, METRES_PER_DEGREE } from "../utils/geometry";
 
 /** Rows are numbered into one key with their column */
-export const ROW_STRIDE = 2 ** 22;
+const ROW_STRIDE = 2 ** 22;
 const COLUMN_OFFSET = 2 ** 21;
 
 /** The latitude a row of cells `cellM` metres high takes, in degrees */

@@ -52,6 +52,7 @@ import { speakValue } from "./spokenValue";
 import { returnToView, userView } from "./replayState";
 import { mapChromePadding } from "./pathSelection";
 import { fitCamera } from "./frameFlights";
+import { keepAwake } from "./wakeLock";
 import { REPLAY_ALL_SPEED, ReplayAllPlayer } from "./replayAllPlayer";
 
 /** The speeds the panel offers, in seconds of flight per second */
@@ -393,6 +394,7 @@ export class ReplayAllControls {
 
   /** The panel as the player stands: stopped from elsewhere, it closes */
   private sync(): void {
+    keepAwake(this.player.playing);
     const panel = this.panel;
     if (!panel || !this.open) return;
     const player = this.player;
@@ -478,8 +480,8 @@ export class ReplayAllControls {
       const { time } = this.player;
       speakValue(slider, time, () => replayAllClock(time), false);
     });
-    slider.addEventListener("pointerdown", () => {
-      if (!this.player.playing) return;
+    slider.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || !this.player.playing) return;
       this.player.pause();
       // Not from the end, where it would start again from the first
       // flight: a drag or a click there stays with it, paused. Before it,

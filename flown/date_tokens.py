@@ -55,7 +55,7 @@ calendar week without it ("KW33", "KW-33", "KW33/26", "KW 33-34", "CW33",
 the flight completes, six digits that are a date ("260816", "log_260816",
 "260816-1430"), a month and year ("03/2026", "03.2026", "2026/03",
 "08-2026", "2026_08", "2026.08", "VII/2026"), an ordinal date ("2026.228",
-"2026228"), four digits after an aircraft type that are a day and a month
+"2026228", "2026/228"), four digits after an aircraft type that are a day and a month
 ("DA20-2608"), a season, quarter or half of a year with it ("Summer 2026",
 "Summer '26", "Sommer 2026", "été 2026", "Q3 2026", "Q3/26", "3Q26", "H2
 2026", "3rd quarter 2026"), also in a word for a flight or before one ("Sommertour
@@ -64,7 +64,7 @@ the flight completes, six digits that are a date ("260816", "log_260816",
 ("Sat 16 Aug", "Sa., 16.08.2026", "Sat16Aug", "Sa 16", "Sat. 16th", "Sat
 14:30", "sáb 16 ago") and a time of day ("14:30", "1430Z", "0930z",
 "1430L", "1513h" as in a Charterware file name, "14h30", "14H30", "14h30m",
-"9h30", "14h", "14.30 Uhr", "3pm", "930am", "0930Z-1045Z",
+"9h30", "14h", "14Z", "14.30 Uhr", "3pm", "930am", "0930Z-1045Z",
 the time after a date as in
 20260816T1430, 20260816T14Z, 2026-08-16_1430, 2026-08-16-14-30,
 2026-08-16T14-30-00Z or "2026-08-16 14-30" but not "2026-08-16 07-25 RWY"
@@ -100,6 +100,7 @@ as often.
 import re
 from bisect import bisect_left, bisect_right
 from datetime import UTC, datetime, time, timedelta
+from fractions import Fraction
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
@@ -883,9 +884,12 @@ _MONTH_YEAR = re.compile(
 # "2026.228" and "2026228" (2026-228 is one of the numeric shapes above, and only
 # found here where a word or a time is joined to it), which only names hold as
 # often: in a coordinate "2026.228" is a height. The dot not after a word that
-# names a version (see _ordinal_spans).
+# names a version (see _ordinal_spans). A slash not where the number starts the
+# name of a file: "2025/101_DEHYL_DA40.kml" and "2025/101.kml" are the 101st in
+# the directory of a year. A directory 101 of 2025 is taken for its day.
 _ORDINAL_DATE = re.compile(
-    rf"{_PART_START}(?:19|20)\d{{2}}(?P<sep>[.-]?)"
+    rf"{_PART_START}(?:19|20)\d{{2}}"
+    r"(?:(?P<sep>[.-]?)|/(?=\d{3}(?!_|\.[A-Za-z])))"
     r"(?P<day>00[1-9]|0[1-9]\d|[12]\d\d|3[0-5]\d|36[0-6])"
     rf"(?![^\W_]|[/-]{_MORE_DIGITS}|[.,]\d)"
 )
@@ -1056,8 +1060,10 @@ _TIME_OF_DAY = re.compile(
 # are durations, and "14h30m" and "14h30min" times too), either with a zone
 # ("14h30Z", "9h30 UTC", "14.30Z", "9.30 CET"), anything with "Uhr" ("14.30
 # Uhr", "1430 Uhr", "14 Uhr", "14 Uhr 30"), the hour
-# alone with its "h" ("14h", "14 h"; two digits as well, and in lowercase:
-# "21H" is an airport in the US), and the English "3pm", "3 p.m.", "10 AM",
+# alone with its zone ("14Z", "14 UTC"; two digits) or with its "h" ("14h",
+# "14 h"; two digits as well, and in lowercase:
+# "21H" is an airport in the US; so is "15Z", which goes with the hours in
+# UTC, far more common in a log), and the English "3pm", "3 p.m.", "10 AM",
 # "930am", "0930a" (four digits for the letter alone) and
 # "11.30am" ("3 am" is German for "3 at the", while "10 AM" in capitals is
 # the time, and so is a German "2 AM RHEIN" written in capitals, which
@@ -1075,16 +1081,18 @@ _NOT_AFTER_A_NAME = rf"(?:(?<!-)|{_AFTER_A_TIME})"
 # What ends a range after a time ("-12 pm", "-1:15pm")
 _RANGE_END = r"-(?:1[0-2]|0?[1-9])(?:[.:]?[0-5]\d)?\s?(?i:[ap]\.?m)"
 # A range of times with a dot ("14.30-15.45 Uhr", "14.30-15.45Z", "9-11
-# Uhr", "14.30 bis 15.45 Uhr", "14.30 to 15.45Z") goes whole when its end
-# makes it one, as "0930Z-1045Z" does: "14.30" alone stays, and taking out
-# its end alone left the start behind ("14.30 bis"). The other dashes read
-# as the hyphen (see _DASHES).
+# Uhr", "14.30 bis 15.45 Uhr", "14.30 to 15.45Z", "12-14Z", "1430-15Z") goes
+# whole when its end makes it one, as "0930Z-1045Z" does: "14.30" alone stays,
+# and taking out its end alone left the start behind ("14.30 bis"). The other
+# dashes read as the hyphen (see _DASHES).
 _TIME_JOIN = r"(?:\s?-\s?|\s+(?i:bis|to|until|till)\s+)"
 _TIME_RANGE_WORDS = (
     rf"(?:[01]?\d|2[0-3])(?:[.:]?[0-5]\d)?{_TIME_JOIN}"
     r"(?:[01]?\d|2[0-3])(?:[.:]?[0-5]\d)?\s*Uhr|"
     rf"(?:[01]?\d|2[0-3])\.[0-5]\d{_TIME_JOIN}(?:[01]?\d|2[0-3])\.[0-5]\d"
-    rf"(?:\s*{_ZONE_NAME}|L|{_HOURS})(?![A-Za-z])"
+    rf"(?:\s*{_ZONE_NAME}|L|{_HOURS})(?![A-Za-z])|"
+    rf"{_NOT_AFTER_A_NAME}(?:[01]\d|2[0-3])(?:[.:]?[0-5]\d)?(?:Z|\s?UTC)?{_TIME_JOIN}"
+    r"(?:[01]\d|2[0-3])(?:Z|\s?UTC)(?![A-Za-z])"
 )
 # The "m" after the minutes of "14h30m", with the seconds ("14h30m00s")
 _SECONDS_AFTER_M = r"(?:\s?[0-5]\ds(?:ec)?)?"
@@ -1103,6 +1111,7 @@ _TIME_OF_DAY_WORDS = re.compile(
     rf"{_NOT_AFTER_A_NAME}{_HOUR_12}(?:\s(?i:p\.?m\.?|a\.m\.)|\sA\.?M\.?)|"
     rf"{_AFTER_A_TIME}{_HOUR_12}\s(?i:am)|"
     rf"{_NOT_AFTER_A_NAME}{_HOUR_12}\s(?i:am)(?={_RANGE_END})|"
+    rf"{_NOT_AFTER_A_NAME}(?:[01]\d|2[0-3])(?:Z|\s?UTC)|"
     r"(?:[01]\d|2[0-3])\s?h)"
     r"(?![^\W_])"
 )
@@ -1509,12 +1518,17 @@ def near_jan_first(month: int, day: int) -> bool:
     return month == 1 and 1 <= day <= 1 + MAX_DAYS_AFTER_JAN_1
 
 
-# Unix time, in seconds or milliseconds, in a data value
+# Unix time, in seconds, milliseconds, microseconds (as the logs of drones and
+# Android have it) or nanoseconds, in a data value
 # ("<value>1710406320</value>"), a name ("Flight 1710406320") or anywhere
-# else in the text: ten or thirteen digits that are no part of a longer
+# else in the text: 10, 13, 16 or 19 digits that are no part of a longer
 # number. The fraction of a decimal number (12.1710406320) is none either,
 # but a dot after a word ("log.1710406320") is only a separator.
-EPOCH_PATTERN = re.compile(r"(?<!\d)(?<!\d\.)(\d{13}|\d{10})(?:\.\d+)?(?!\d)")
+EPOCH_PATTERN = re.compile(
+    r"(?<!\d)(?<!\d\.)(\d{19}|\d{16}|\d{13}|\d{10})(?:\.\d+)?(?!\d)"
+)
+# The digits of a Unix time in seconds, from 2001 to 2286
+_EPOCH_DIGITS = 10
 # Before 2000 a ten-digit number is no time a flight log would hold
 _EPOCH_START = datetime(2000, 1, 1, tzinfo=UTC).timestamp()
 # The latest a recorded flight can be: its time is never in the future. A
@@ -1522,9 +1536,14 @@ _EPOCH_START = datetime(2000, 1, 1, tzinfo=UTC).timestamp()
 _EPOCH_SLACK = timedelta(days=1)
 
 
+def _epoch_seconds(value: str) -> Fraction:
+    """The digits of ``EPOCH_PATTERN`` as seconds, exact to the nanosecond."""
+    return Fraction(int(value), 10 ** (len(value) - _EPOCH_DIGITS))
+
+
 def _is_past_epoch(value: str) -> bool:
-    """Whether ten or thirteen digits are the Unix time of a past flight."""
-    seconds = int(value) / (1000 if len(value) == 13 else 1)
+    """Whether the digits are the Unix time of a past flight."""
+    seconds = _epoch_seconds(value)
     return _EPOCH_START <= seconds < (datetime.now(UTC) + _EPOCH_SLACK).timestamp()
 
 
@@ -1537,9 +1556,13 @@ def epoch_is_obfuscated(value: str) -> bool:
     if not _is_past_epoch(value):
         # Not the time of a past flight: a phone number, a serial number
         return True
-    seconds = int(value) / (1000 if len(value) == 13 else 1)
-    dt = datetime.fromtimestamp(seconds, tz=UTC)
-    return near_jan_first(dt.month, dt.day) and dt.time() == time()
+    seconds = _epoch_seconds(value)
+    dt = datetime.fromtimestamp(int(seconds), tz=UTC)
+    return (
+        near_jan_first(dt.month, dt.day)
+        and dt.time() == time()
+        and seconds.denominator == 1
+    )
 
 
 def epoch_spans(text: str) -> list[tuple[int, int]]:
@@ -2574,6 +2597,9 @@ def field_may_be_date(name: str, value: str) -> bool:
     kinds = {_FIELD_NAMES[word] for word in words if word in _FIELD_NAMES}
     if any(word not in _FIELD_NAMES and word not in _FIELD_FILLERS for word in words):
         return False
+    if words == ["utc"]:
+        # The zone alone names the time ("utc" 143000); "z" is a height
+        kinds = {"time"}
     value = value.strip()
     return any(
         _is_part(kind, value) and not _tells_nothing(kind, value) for kind in kinds

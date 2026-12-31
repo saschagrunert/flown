@@ -43,6 +43,7 @@ class TestExportAirportsData:
                 {
                     "code": "EDDS",
                     "country": "DE",
+                    "elevation_ft": 1276,
                     "lat": 48.6899,
                     "lon": 9.222,
                     "name": "EDDS Stuttgart",
@@ -61,7 +62,14 @@ class TestExportAirportsData:
     def test_only_the_marker_fields_are_exported(self, tmp_path, parse_data):
         export_airports_data([_airport("EDDS Stuttgart")], str(tmp_path))
         data = parse_data(tmp_path / "airports.json")
-        assert set(data["airports"][0]) == {"code", "country", "lat", "lon", "name"}
+        assert set(data["airports"][0]) == {
+            "code",
+            "country",
+            "elevation_ft",
+            "lat",
+            "lon",
+            "name",
+        }
 
     def test_country_of_an_airport_name_with_dash(self, tmp_path, parse_data):
         """The deduplicator stores one airport, not "EDAQ ... - LFBN ..."."""
@@ -77,6 +85,7 @@ class TestExportAirportsData:
         export_airports_data([_airport("ZZZZ Nowhere")], str(tmp_path))
         data = parse_data(tmp_path / "airports.json")
         assert "country" not in data["airports"][0]
+        assert "elevation_ft" not in data["airports"][0]
         assert data["airports"][0]["code"] == "ZZZZ"
 
     @pytest.mark.parametrize(
