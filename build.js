@@ -520,10 +520,10 @@ const BUDGET_YEAR_PRELOAD = { raw: 2.5 * 1024, gzip: 1.5 * 1024 };
 // MapLibre, which every visit loads before the map can draw, has about 5 %
 // of room: with 1 %, its minor releases went over three times from October
 // to December 2026, which failed the jobs that build the site and kept the
-// e2e tests from running against the release at all. maplibre-gl 6.22.0
-// comes to 1,665,354 B raw and 459,603 B gzipped with the fixes and the
+// e2e tests from running against the release at all. maplibre-gl 6.23.1
+// comes to 1,557,805 B raw and 418,428 B gzipped with the fixes and the
 // strip.
-const BUDGET_MAPLIBRE = { raw: 1702 * 1024, gzip: 469 * 1024 };
+const BUDGET_MAPLIBRE = { raw: 1597 * 1024, gzip: 429 * 1024 };
 // html-to-image 1.11.13, bundled into one module and loaded on the first
 // export only: 13,667 B raw and 5,430 B gzipped.
 const BUDGET_HTML_TO_IMAGE = { raw: 14 * 1024, gzip: 5.5 * 1024 };

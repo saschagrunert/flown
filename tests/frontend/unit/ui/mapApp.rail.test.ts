@@ -2952,19 +2952,26 @@ describe("MapApp controls and map", () => {
         const transform = cartoTransformRequest("carto-key")!;
 
         expect(
-          transform("https://tiles-a.basemaps.cartocdn.com/vector/1/2/3.mvt"),
+          transform(
+            "https://tiles-a.basemaps.cartocdn.com/vector/1/2/3.mvt",
+            "Tile",
+          ),
         ).toEqual({
           url: "https://tiles-a.basemaps.cartocdn.com/vector/1/2/3.mvt?key=carto-key",
         });
         expect(
           transform(
             "https://tiles.basemaps.cartocdn.com/fonts/a/0-255.pbf?v=1",
+            "Glyphs",
           ),
         ).toEqual({
           url: "https://tiles.basemaps.cartocdn.com/fonts/a/0-255.pbf?v=1&key=carto-key",
         });
         expect(
-          transform("https://basemaps.cartocdn.com/gl/sprite.json"),
+          transform(
+            "https://basemaps.cartocdn.com/gl/sprite.json",
+            "SpriteJSON",
+          ),
         ).toEqual({
           url: "https://basemaps.cartocdn.com/gl/sprite.json?key=carto-key",
         });
@@ -2975,17 +2982,21 @@ describe("MapApp controls and map", () => {
 
         // Already keyed, another host, a lookalike host, a relative URL
         expect(
-          transform("https://basemaps.cartocdn.com/style.json?key=other"),
+          transform(
+            "https://basemaps.cartocdn.com/style.json?key=other",
+            "Style",
+          ),
         ).toBeUndefined();
         expect(
           transform(
             "https://nwy-tiles-api.prod.newaydata.com/tiles/7/1/2.png?path=x",
+            "Tile",
           ),
         ).toBeUndefined();
         expect(
-          transform("https://evilbasemaps.cartocdn.com/1/2/3.mvt"),
+          transform("https://evilbasemaps.cartocdn.com/1/2/3.mvt", "Tile"),
         ).toBeUndefined();
-        expect(transform("data/2025.json")).toBeUndefined();
+        expect(transform("data/2025.json", "Source")).toBeUndefined();
       });
 
       it("transforms nothing without a key", () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   BASE64URL,
   checksum,
@@ -380,8 +380,8 @@ describe("the token of a shared link (fast-check)", () => {
     { requiredKeys: [] },
   );
 
-  it("resolves to a link that reads as the state it was packed from", () => {
-    fc.assert(
+  it("resolves to a link that reads as the state it was packed from", async () => {
+    await fc.assert(
       fc.property(state, fc.boolean(), (state, intro) => {
         const query = encodeStateToUrl(state) + (intro ? "&i=1" : "");
         const token = packShareToken(query);
@@ -405,10 +405,10 @@ describe("the token of a shared link (fast-check)", () => {
     );
   });
 
-  it("does not resolve once cut short, wherever it is cut", () => {
+  it("does not resolve once cut short, wherever it is cut", async () => {
     // The check holds the length: a hash alone let a few of these through
     // at some cut, with fewer flights
-    fc.assert(
+    await fc.assert(
       fc.property(state, (state) => {
         const token = packShareToken(encodeStateToUrl(state))!;
         for (let length = 0; length < token.length; length++) {
@@ -419,12 +419,12 @@ describe("the token of a shared link (fast-check)", () => {
     );
   });
 
-  it("never throws on any text, nor resolves to a path id past 40 bits", () => {
+  it("never throws on any text, nor resolves to a path id past 40 bits", async () => {
     // Any text, and text of the token's own characters after the "A" of
     // the first format's version, or after this one's and the check of
     // the text, which resolve now and then, flights and all. The ids are
     // read off `p` itself: parseUrlParams would drop a bad one.
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.string(),

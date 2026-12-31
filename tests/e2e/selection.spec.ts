@@ -301,9 +301,7 @@ test.describe("Path Selection", () => {
   test.describe("With a finger", () => {
     test.use({ hasTouch: true });
 
-    test("beside the statistics a route is named in full, a long one clear of the columns", async ({
-      page,
-    }) => {
+    test("beside the statistics a route is named in full", async ({ page }) => {
       await page.setViewportSize({ width: 1180, height: 820 });
       await toggleStatsPanel(page);
       // Between the columns the wider buttons left less than its codes need
@@ -313,7 +311,14 @@ test.describe("Path Selection", () => {
         await expectChipClear(page, `a route at ${width} px`);
         await expectCountInFull(page);
       }
-      await page.locator("#selection-clear-btn").click();
+    });
+
+    // On its own: with the widths above it ran out of time on a slow runner
+    test("beside the statistics the chip of a long route stands clear of the columns", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1180, height: 820 });
+      await toggleStatsPanel(page);
       await selectLongRoute(page);
       await expectChipClearAt(page, [1366, 1180, 1100, 1080, 1054]);
     });

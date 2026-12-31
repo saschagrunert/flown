@@ -416,7 +416,7 @@ def _glow(heat: list[int]) -> list[Sequence[int]]:
     blank = [0] * width
     before, after = [0] * left, [0] * (width - right)
     # map rather than a comprehension: a pixel costs a C call, not a loop
-    glow = [
+    glow: list[Sequence[int]] = [
         [
             *before,
             *map(
