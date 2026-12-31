@@ -57,6 +57,7 @@ import {
 } from "../services/photon";
 import { siteData } from "../state/siteData";
 import { MAP_MAX_ZOOM } from "../utils/constants";
+import { isTouchDevice } from "../utils/device";
 import { isComposing, isRendered } from "../utils/domCache";
 import { escapeHtml } from "../utils/escape";
 import { countryDisplayName, foldText } from "../utils/formatters";
@@ -133,6 +134,18 @@ export function airportDetail(airport: Airport): string {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/**
+ * Give the focus to the map, which the panel took with it. Without the ring
+ * a browser draws after a key on a touch screen: Enter there is the search
+ * of its keyboard, and a ring round the whole map says nothing to a finger.
+ */
+function focusMap(map: MapLibreMap): void {
+  map.getCanvas().focus({
+    preventScroll: true,
+    ...(isTouchDevice() && { focusVisible: false }),
+  });
 }
 
 /** "2 airports, 5 places", or that nothing was found */
@@ -716,8 +729,7 @@ class LocationSearch {
    */
   private showAirport(map: MapLibreMap, airport: Airport): void {
     announceStatus(`Showing ${airport.name}`);
-    // The map has the focus on the way, which the panel took with it
-    map.getCanvas().focus({ preventScroll: true });
+    focusMap(map);
     this.moveTo(map, pointBox(airport.lon, airport.lat), AIRPORT_ZOOM, () => {
       const marker = this.app.airportMarkers[airport.name];
       const element = marker?.getElement();
@@ -747,7 +759,7 @@ class LocationSearch {
   private showPlace(map: MapLibreMap, place: Place): void {
     announceStatus(`Showing ${place.name}`);
     this.showPin(map, place.lng, place.lat);
-    map.getCanvas().focus({ preventScroll: true });
+    focusMap(map);
     this.moveTo(
       map,
       place.bounds ?? pointBox(place.lng, place.lat),

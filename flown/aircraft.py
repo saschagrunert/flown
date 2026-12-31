@@ -189,7 +189,8 @@ def load_aircraft_data(aircraft_file: Path) -> dict[str, str]:
             e.reason,
         )
         return {}
-    except (ValueError, OSError) as e:
+    # The last for lists nested too deep to read
+    except (ValueError, OSError, RecursionError) as e:
         logger.warning("Failed to read aircraft data from %s: %s", aircraft_file, e)
         return {}
 

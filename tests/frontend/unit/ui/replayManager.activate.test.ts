@@ -1078,11 +1078,12 @@ describe("ReplayManager activation", () => {
       replayManager.state.currentTime = 65;
       replayManager.updateReplayDisplay();
 
-      expect(el("replay-readout-altitude").textContent).toBe("4,000 ft");
+      // On its way from 3,000 ft at 60 s to 4,000 ft at the segment's end
+      expect(el("replay-readout-altitude").textContent).toBe("3,083 ft");
       expect(el("replay-readout-speed").textContent).toBe("120 kt");
       expect(el("replay-readout-track").textContent).toMatch(/^\d{3}°$/);
       // Both unit systems, as on every other surface
-      expect(el("replay-readout-altitude-alt").textContent).toBe("1,219 m");
+      expect(el("replay-readout-altitude-alt").textContent).toBe("940 m");
       expect(el("replay-readout-speed-alt").textContent).toBe("222 km/h");
     });
 

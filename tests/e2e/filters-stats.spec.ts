@@ -316,6 +316,35 @@ test.describe("Filters and Statistics", () => {
     });
   }
 
+  test("the airport popup stays clear of the profile, whichever flight is picked in it", async ({
+    page,
+  }) => {
+    // From the second pick on the map moved to the flight, and the popup with
+    // it under the profile or off the window
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const name = await busiestAirport(page);
+    await openAirportPopup(page, name);
+    const popup = mapPopup(page);
+    const rows = popup.locator(".popup-flight");
+    expect(await rows.count()).toBeGreaterThan(30);
+    const profile = page.locator("#flight-profile");
+    for (const row of [3, 17, 30, 5]) {
+      await rows.nth(row).click();
+      await expect(rows.nth(row)).toHaveAttribute("aria-pressed", "true");
+      await expect(profile).toBeVisible();
+      await expect
+        .poll(
+          async () => {
+            const box = (await popup.boundingBox())!;
+            const strip = (await profile.boundingBox())!;
+            return box.y >= 0 && box.y + box.height <= strip.y;
+          },
+          { message: `row ${row}` },
+        )
+        .toBe(true);
+    }
+  });
+
   test("the airport popup waits for a flight of the camera as the statistics open", async ({
     page,
   }) => {

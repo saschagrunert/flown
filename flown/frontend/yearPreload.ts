@@ -1,14 +1,15 @@
 /**
  * Entry point of yearPreload.bundle.js, a classic script the page runs right
- * after map_config.js: request the file of the year the page opens on.
+ * after map_config.js: request the two index files, and the file of the year
+ * the page opens on.
  *
- * The app asks for that file only once MapLibre and its own modules have
- * loaded, seconds later on a slow line. A preload written into the page can
+ * The app asks for them only once MapLibre and its own modules have
+ * loaded, seconds later on a slow line. A preload written into the page could
  * only name the latest year, which a link or the last visit may not open on:
  * the page then downloaded a year nobody saw ahead of the one it needed.
  *
- * The request is made here and left on the window (`earlyFiles`), where
- * the loader takes it (services/dataLoader.ts). It is no
+ * The requests are made here and left on the window (`earlyFiles`), where
+ * the loader takes them (services/dataLoader.ts). They are no
  * `<link rel="preload">`: WebKit does not hand one that is still arriving to
  * a later fetch of the same URL, but asks for the file again, and on the
  * slow lines this is for the visitor paid for it twice.
@@ -51,7 +52,7 @@ function savedYear(): unknown {
   }
 }
 
-function preloadYear({ dataDir, years = [] }: MapConfig): void {
+function preload({ dataDir, years = [] }: MapConfig): void {
   const link = new URLSearchParams(location.search);
   const token = link.get(SHARE_TOKEN_PARAM);
   // The visitor's own flights come from the browser (startApp)
@@ -62,6 +63,8 @@ function preloadYear({ dataDir, years = [] }: MapConfig): void {
   ) {
     return;
   }
+  requestEarly(`${dataDir}/metadata.json`);
+  requestEarly(`${dataDir}/airports.json`);
   const year =
     token !== null
       ? shareTokenYear(token)
@@ -76,4 +79,4 @@ function preloadYear({ dataDir, years = [] }: MapConfig): void {
   }
 }
 
-if (window.MAP_CONFIG) preloadYear(window.MAP_CONFIG);
+if (window.MAP_CONFIG) preload(window.MAP_CONFIG);

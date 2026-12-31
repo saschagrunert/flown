@@ -90,6 +90,19 @@ export function markFlightTimeUnits(
 }
 
 /**
+ * How many whole `unit`s of seconds a flight time has. The times are tenths,
+ * whose difference as floats falls short of the unit.
+ */
+function wholeOf(seconds: number, unit: number): number {
+  return Math.floor(Math.round(seconds * 10) / (unit * 10));
+}
+
+/** The whole hours of a flight time, as formatFlightTime counts them */
+export function wholeHours(seconds: number): number {
+  return wholeOf(seconds, 3600);
+}
+
+/**
  * Format seconds into flight time string (e.g., "2 h 30 min", "1 h 03 min",
  * "48 min"), in the style of formatDuration (utils/duration.ts), which
  * rounds and leaves the minutes out from ten hours on. The minutes after an
@@ -98,8 +111,7 @@ export function markFlightTimeUnits(
  * @returns Formatted flight time
  */
 export function formatFlightTime(seconds: number): string {
-  // The times are tenths, whose difference as floats falls short of a minute
-  const whole = Math.floor(Math.round(seconds * 10) / 600);
+  const whole = wholeOf(seconds, 60);
   const hours = Math.floor(whole / 60);
   const minutes = whole % 60;
   return hours

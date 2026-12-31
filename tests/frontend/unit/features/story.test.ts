@@ -139,7 +139,8 @@ describe("storyFlights", () => {
     expect(flight?.lat).toHaveLength(5);
     expect(flight?.lat[0]).toBe(HALLE.lat);
     expect(flight?.lon.at(-1)).toBeCloseTo(PORTOROZ.lon, 10);
-    expect(flight?.alt).toEqual([1000, 2000, 3000, 4000, 4000]);
+    // Each segment's altitude is that of its end
+    expect(flight?.alt).toEqual([1000, 1000, 2000, 3000, 4000]);
     expect(flight?.ground).toEqual([300, 300, 300, 300, 300]);
     // Halle to Portorož along the great circle
     expect(flight?.km).toBeGreaterThan(680);
@@ -358,6 +359,16 @@ describe("buildStory", () => {
         unit: "nautical miles · 846 km",
         notes: ["About as far as Halle-Oppin to London."],
       });
+    });
+
+    it("has one nautical mile in the singular", () => {
+      const slide = slideOf(
+        inputOf({ stats: statsOf({ total_distance_km: 1.9 }) }),
+        "distance",
+      );
+
+      expect(slide.figure).toBe("1");
+      expect(slide.unit).toBe("nautical mile · 2 km");
     });
 
     it("says how far around the Earth it is where no city is that far", () => {

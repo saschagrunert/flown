@@ -936,6 +936,30 @@ describe("StatsManager", () => {
       expect(statsPanel.innerHTML).toContain("&lt;b&gt;1h&lt;/b&gt;");
     });
 
+    it("says of how many flights the time of an aircraft is", () => {
+      const timeOf = (timed_flights: number): string | undefined => {
+        statsManager.updateStatsPanel(
+          {
+            ...mockStats,
+            aircraft_list: [
+              {
+                registration: "D-EAGJ",
+                flights: 3,
+                flight_time_str: "1 h 00 min",
+                timed_flights,
+              },
+            ],
+          },
+          false,
+        );
+        return statsPanel.querySelector(".stats-aircraft .stats-metric-alt")
+          ?.textContent;
+      };
+
+      expect(timeOf(1)).toBe("1 h 00 min, 1 of 3 flights");
+      expect(timeOf(3)).toBe("1 h 00 min");
+    });
+
     it("escapes HTML in names", () => {
       statsManager.updateStatsPanel(
         {

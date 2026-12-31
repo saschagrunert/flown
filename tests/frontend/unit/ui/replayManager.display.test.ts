@@ -613,7 +613,8 @@ describe("ReplayManager display", () => {
       expect(airplane().popup.setHTML).toHaveBeenCalledWith("<div>popup</div>");
       expect(generateSegmentPopupHtml).toHaveBeenCalledWith(
         expect.objectContaining({
-          segment: replayManager.state.segments[1],
+          // On its way to the altitude of the segment's end
+          segment: { ...replayManager.state.segments[1], altitude_ft: 3083 },
           title: "Current position",
         }),
       );

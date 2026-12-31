@@ -273,9 +273,9 @@ def test_index_html_references_bundles(golden_output):
     assert (out / "styles.css").exists()
 
 
-def test_index_html_preloads_the_index_files(golden_output):
-    """At the URLs the loader requests them by. The year's file is asked for
-    by yearPreload.ts, which knows the years from the configuration."""
+def test_index_html_leaves_the_data_files_to_the_script(golden_output):
+    """yearPreload.ts asks for them, which knows the years from the
+    configuration. A link would have WebKit download them twice."""
     out, _ = golden_output
     page = lxml_html.fromstring((out / "index.html").read_text(encoding="utf-8"))
     preloads = [
@@ -283,17 +283,13 @@ def test_index_html_preloads_the_index_files(golden_output):
         for link in page.iter("link")
         if link.get("rel") == "preload"
     ]
-    assert preloads[:2] == [
-        ("fetch", "data/metadata.json"),
-        ("fetch", "data/airports.json"),
-    ]
     text = (out / "map_config.js").read_text(encoding="ascii")
     config = json.loads(text.removeprefix("window.MAP_CONFIG=").removesuffix(";"))
     metadata = _load_js(out / "data" / "metadata.json")
     assert config["years"] == metadata["available_years"]
-    # Then CARTO's style, with the key of the build if any. Not its tile
+    # Only CARTO's style, with the key of the build if any. Not its tile
     # index: the style names the tiles itself
-    assert [str(href).split("?")[0] for _, href in preloads[2:]] == [CARTO_STYLE_URL]
+    assert [str(href).split("?")[0] for _, href in preloads] == [CARTO_STYLE_URL]
 
 
 def test_top_level_data_files(golden_output):

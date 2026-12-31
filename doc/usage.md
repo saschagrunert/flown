@@ -88,7 +88,9 @@ Where:
 
 The flight date used for the year filter is taken from the file's contents (the
 `<description>` element, for a file without timestamps), never from the
-filename. Neither the date nor the time of the name reaches the site.
+filename. The year is that of the UTC time: a flight in the first hours of
+January 1st east of Greenwich counts to the year before. Neither the date nor
+the time of the name reaches the site.
 
 Obfuscating the files renames them (see
 [Privacy](privacy.md#obfuscating-the-kml-files-themselves)): the date becomes

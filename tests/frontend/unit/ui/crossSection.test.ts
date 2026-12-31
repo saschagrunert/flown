@@ -273,7 +273,7 @@ describe("cross-section", () => {
         "500",
       );
       expect(summary()).toMatch(
-        /^Cross-section: \d+ (s|min) from 1 flight within 500 m of a 5\.0 km line \(2\.7 nm · 090° true\), most of it in the air between 1,000 and 1,125 ft AGL$/,
+        /^Cross-section: \d+ (s|min) from 1 flight within 500 m of a line of 5\.0 km \(2\.7 nm · 090° true\), most of it in the air between 1,000 and 1,125 ft AGL$/,
       );
       expect(part(".visually-hidden").textContent).toBe(summary());
       const stats = part(".profile-stats").textContent;
@@ -310,7 +310,7 @@ describe("cross-section", () => {
       expect(handles()[0]!.map).not.toBeNull();
       window.dispatchEvent(pointer("pointerup", screen(LON + 0.035)));
 
-      expect(summary()).toContain("of a 5.0 km line");
+      expect(summary()).toContain("of a line of 5.0 km");
       // The frame the last move asked for draws no line being drawn over it
       frames.run();
       const drawn = map.source(CROSS_SECTION_SOURCE)
@@ -413,7 +413,7 @@ describe("cross-section", () => {
       expect(part(".section-plot").hidden).toBe(true);
       expect(part(".section-hint").textContent).toContain("Now B");
       tap(canvas, LON + 0.035);
-      expect(summary()).toContain("of a 5.0 km line");
+      expect(summary()).toContain("of a line of 5.0 km");
 
       // A key moves B the pixels of a map seen from straight above, as it
       // does an end off the screen past the relief drawn: north, not to
@@ -474,7 +474,7 @@ describe("cross-section", () => {
         window.dispatchEvent(pointer("pointerup", screen(lon), touch));
         expect(lift()).toBe(false);
       }
-      expect(summary()).toContain("of a 5.0 km line");
+      expect(summary()).toContain("of a line of 5.0 km");
       canvas.dispatchEvent(pointer("pointerdown", screen(LON), touch));
       window.dispatchEvent(pointer("pointerup", screen(LON), touch));
       expect(lift()).toBe(true);
@@ -489,7 +489,7 @@ describe("cross-section", () => {
       canvas.dispatchEvent(pointer("pointerdown", screen(LON - 0.035), touch));
       window.dispatchEvent(pointer("pointermove", screen(LON), touch));
       window.dispatchEvent(pointer("pointerup", screen(LON + 0.035), touch));
-      expect(summary()).toContain("of a 5.0 km line");
+      expect(summary()).toContain("of a line of 5.0 km");
 
       const underneath = vi.fn();
       map.getCanvasContainer().addEventListener("click", underneath);
@@ -552,7 +552,7 @@ describe("cross-section", () => {
       expect(click("click", LON + 0.002, 2)).toBe(false);
       expect(click("dblclick", LON + 0.002, 2)).toBe(false);
       expect(underneath).not.toHaveBeenCalled();
-      expect(summary()).toContain("of a 0.3 km line");
+      expect(summary()).toContain("of a line of 0.3 km");
       expect(map.doubleClickZoom.isEnabled()).toBe(true);
 
       // A double click of the map with the line shown is the map's
@@ -713,7 +713,7 @@ describe("cross-section", () => {
       map.jumpTo({ center: [LON + 0.05, LAT] });
       place.focus();
       place.click();
-      expect(summary()).toContain("of a 3.6 km line");
+      expect(summary()).toContain("of a line of 3.6 km");
       // The button that placed B is gone: focus goes to the one in its place
       const redraw = part(".section-btn[aria-label='Draw a new line']");
       expect(document.activeElement).toBe(redraw);
@@ -1113,7 +1113,7 @@ describe("cross-section", () => {
 
       width!.value = "2000";
       width!.dispatchEvent(new Event("change"));
-      expect(summary()).toContain("within 2 km of a 5.0 km line");
+      expect(summary()).toContain("within 2 km of a line of 5.0 km");
       const ring = (
         map.source(CROSS_SECTION_SOURCE)
           .data as GeoJSON.FeatureCollection<GeoJSON.Polygon>
@@ -1144,7 +1144,7 @@ describe("cross-section", () => {
 
       app.selectedPathIds = new Set([2]);
       expect(summary()).toBe(
-        "Cross-section: no selected flight passes within 500 m of a 5.0 km line (2.7 nm · 090° true)",
+        "Cross-section: no selected flight passes within 500 m of a line of 5.0 km (2.7 nm · 090° true)",
       );
       expect(part(".profile-stats").textContent).toContain(
         "Selected flights 0",
@@ -1285,7 +1285,7 @@ describe("cross-section", () => {
       a!.emit("drag");
       expect(frames.pending()).toBe(1);
       frames.run();
-      expect(summary()).toContain("of a 7.5 km line");
+      expect(summary()).toContain("of a line of 7.5 km");
 
       vi.useFakeTimers();
       try {
@@ -1294,7 +1294,7 @@ describe("cross-section", () => {
       } finally {
         vi.useRealTimers();
       }
-      expect(part(".visually-hidden").textContent).toContain("7.5 km line");
+      expect(part(".visually-hidden").textContent).toContain("line of 7.5 km");
     });
 
     it("moves an end with the arrow keys, further with Shift", async () => {
@@ -1322,7 +1322,7 @@ describe("cross-section", () => {
       // Other keys are the map's
       expect(key({ key: "Enter" }).defaultPrevented).toBe(false);
       frames.run();
-      expect(summary()).toContain("of a 2.1 km line");
+      expect(summary()).toContain("of a line of 2.1 km");
     });
 
     it("keeps an end off the other, dragged or by the keys", async () => {
@@ -1354,7 +1354,7 @@ describe("cross-section", () => {
       key({ key: "ArrowLeft" });
       expect(b!.getLngLat()!.lng).toBeCloseTo(LON - 0.025, 6);
       frames.run();
-      expect(summary()).toContain("of a 0.7 km line");
+      expect(summary()).toContain("of a line of 0.7 km");
     });
 
     it("leaves a drag of an end alone while a line is drawn", async () => {
@@ -1560,7 +1560,7 @@ describe("the figures", () => {
 
   it("sums the chart up", () => {
     expect(sectionSummary(section(), 0)).toBe(
-      "Cross-section: 1 h from 3 flights within 1 km of a 12 km line (6.6 nm · 079° true)",
+      "Cross-section: 1 h from 3 flights within 1 km of a line of 12 km (6.6 nm · 079° true)",
     );
   });
 

@@ -143,7 +143,7 @@ const EDGE_PX = 2;
  * Half the square a marker takes the pointer in, `--marker-target` in the
  * stylesheet, in pixels: no code goes into another airport's
  */
-const MARKER_TARGET_HALF_PX = 12;
+export const MARKER_TARGET_HALF_PX = 12;
 
 /**
  * The tilt from which a code is a pin (see the module's comment), degrees

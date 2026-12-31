@@ -178,13 +178,14 @@ class TestYearFile:
         assert entry["start"] == [5000000, 800000]
         lats, lons, altitudes, _, times = entry["columns"]
         assert (lats[0], lons[0]) == (10000, 10000)
-        assert altitudes[0] == 25
+        # Of the row's own point, the second fix, not between the two
+        assert altitudes[0] == 33
         assert times == [0, 3000]
         start, rows = decoded_segments(entry)
         assert start == [50.0, 8.0]
         assert len(rows) == 2
         assert rows[0][:2] == [50.1, 8.1]
-        assert rows[0][2] == 500
+        assert rows[0][2] == 660
         assert rows[0][4] == 0.0
         assert rows[1][4] == 300.0
         assert all(len(row) == 5 for row in rows)

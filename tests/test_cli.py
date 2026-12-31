@@ -541,9 +541,10 @@ class TestOutputHandling:
         out.write_text("a file, not a directory")
         with pytest.raises(SystemExit) as exc_info:
             _run([str(kml), "--output-dir", str(out)])
-        assert exc_info.value.code == 1
+        # Before any flight is parsed
+        assert exc_info.value.code == 2
         err = capsys.readouterr().err
-        assert err.startswith("Error: [Errno")
+        assert err.startswith("Error: Cannot use output directory")
         assert "Traceback" not in err
 
     @pytest.mark.parametrize(
@@ -966,7 +967,7 @@ class TestList:
         """drop_duplicate_paths compares the copies across the years."""
         selection = ExportSelection({2025: [0]}, {0: b"same", 1: b"same"})
         metadata = cast("PathMetadata", {"year": 2026})
-        reason = _skip_reason(1, True, selection, {0}, metadata)
+        reason = _skip_reason(1, True, False, selection, {0}, metadata)
         assert reason == "an exact copy of another file's flight"
 
     def test_names_the_airports_without_a_code(self):

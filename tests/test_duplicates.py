@@ -140,6 +140,12 @@ class TestDropOverlappingPaths:
         ]
         obfuscated = [p._replace(ts=p.ts + JANUARY_2025) for p in obfuscated]
         assert _drop([real, obfuscated]) == {2025: [1]}
+        # Whichever of the two has the real clock
+        first, second = _Timed.of(real), _Timed.of(obfuscated)
+        assert first is not None
+        assert second is not None
+        assert _one_flight(first, second) is not None
+        assert _one_flight(second, first) is not None
 
     def test_real_clocks_tell_the_same_way_on_another_day_apart(self):
         """Two flights alike in the air: the real clock tells them apart,
@@ -362,7 +368,7 @@ class TestDropOverlappingPaths:
         )
         assert kept == {2025: [0]}
 
-    def test_a_flight_at_midnight_on_new_year_counts_once(self):
+    def test_a_flight_at_midnight_on_new_year_counts_once(self, caplog):
         """Two loggers 40 s apart put it into two years: one stays, in its year."""
         new_year = 1767225600.0  # 2026-01-01T00:00:00Z
         late = _with_ground(_recording(new_year - 40.0, 3600.0, step_s=10.0))
@@ -380,6 +386,7 @@ class TestDropOverlappingPaths:
         )
 
         assert kept == {2026: [1]}
+        assert "a.kml: the same flight as in b.kml, recorded twice" in caplog.text
         # A flight of the evening before is another one
         evening = _with_ground(_recording(new_year - 20 * 3600.0, 3600.0))
         assert drop_overlapping_paths(

@@ -154,8 +154,8 @@ for the two index files and the file of the year it opens on early, ahead of the
 bundles, so the downloads start together with them rather than after. That year
 is the one of the link, else the one of the last visit, else the latest, and all
 years ask for every file; `yearPreload.bundle.js` works it out, from the years
-`map_config.js` lists. A page that shows the visitor's own flights asks for no
-year. The page preloads CARTO's style as well (with the API key when the site
+`map_config.js` lists. A page that shows the visitor's own flights asks for none
+of them. The page preloads CARTO's style as well (with the API key when the site
 has one), which the map would otherwise only ask for once it has started; the
 style names its tiles, glyphs and sprite itself.
 

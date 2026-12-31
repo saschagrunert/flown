@@ -215,10 +215,13 @@ def altitude_spikes(
     Some loggers write an altitude of 0 now and then, or another that is
     hundreds of feet off, for a fix or two. One is more than
     ``ALTITUDE_SPIKE_FT`` from the median of the ``ALTITUDE_SPIKE_WINDOW``
-    fixes around it, which no climb or descent of a light aircraft is. By
-    the fixes rather than their times: loggers write a stretch of fixes
-    under one time as often as a time per fix, which would read as a climb
-    no aircraft makes.
+    fixes around it. By the fixes rather than their times: loggers write a
+    stretch of fixes under one time as often as a time per fix, which would
+    read as a climb no aircraft makes. The top of a climb and the ground of
+    a touch-and-go are that far off as well in a log with a fix every
+    quarter of a minute or less often, so with the ``times`` fixes in a row
+    the flight can have climbed or sunk to and from are none
+    (``_climbed``).
 
     Near an end of the track, where the window is cut short, the median of
     a steady climb lies fixes away from the fix: a recording of a few
@@ -249,8 +252,39 @@ def altitude_spikes(
             and abs(altitude - others[len(others) // 2]) > ALTITUDE_SPIKE_FT
         )
     if times is not None:
+        index = 0
+        while index < len(spikes):
+            stop = index + 1
+            if spikes[index]:
+                while stop < len(spikes) and spikes[stop]:
+                    stop += 1
+                if _climbed(altitudes_ft, times, index, stop):
+                    spikes[index:stop] = [False] * (stop - index)
+            index = stop
         _glitch_runs(altitudes_ft, times, spikes)
     return spikes
+
+
+def _climbed(
+    altitudes_ft: Sequence[float], times: Sequence[float], first: int, stop: int
+) -> bool:
+    """Whether the flight can have flown the fixes from ``first`` to ``stop``.
+
+    From the fix before them, along them, and to the one after, at no more
+    than ``SUSTAINED_FT_PER_SECOND``: all of them together, as the middle of
+    a glitch of three fixes is at the height of the other two. Not under one
+    time, which says nothing of how fast. Nor to an altitude of exactly 0,
+    which is what a logger writes that has none: the ground of a field at
+    sea level is rarely that to the foot.
+    """
+    if any(altitudes_ft[index] == 0 for index in range(first, stop)):
+        return False
+    return all(
+        times[index] != times[index - 1]
+        and abs(altitudes_ft[index] - altitudes_ft[index - 1])
+        <= SUSTAINED_FT_PER_SECOND * abs(times[index] - times[index - 1])
+        for index in range(max(first, 1), min(stop + 1, len(altitudes_ft)))
+    )
 
 
 def smoothed_altitudes(

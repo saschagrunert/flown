@@ -14,21 +14,25 @@ const TURN = "6.2831853";
 /**
  * Where a point of the plane is, `height` kilometres above the sea: as
  * lifted as the terrain has risen to, and on the ball of
- * FILM_GLOBE_FRAGMENT while that is still seen
+ * FILM_GLOBE_FRAGMENT while that is still seen. u_lat is the sine and the
+ * cosine of the latitude of the home base, and how far up the plane it is
+ * (globeLatitude): a graphics chip's own sine is off by enough to put the
+ * ground a tenth of the picture beside the marker in the far north.
  */
 const PLACED = `
-uniform float u_lift, u_base, u_rise, u_bend, u_lat, u_wide;
+uniform float u_lift, u_base, u_rise, u_bend, u_wide;
+uniform vec3 u_lat;
 vec3 placed(vec2 at, float height) {
   float z = mix(u_base, height * u_lift, u_rise);
   vec3 level = vec3(at, z);
   if (u_bend <= 0.0) return level;
   vec2 turn = at / u_wide * ${TURN};
-  float up = turn.y + atanh(sin(u_lat));
+  float up = turn.y + u_lat.z;
   float ring = cos(turn.x) / cosh(up);
   vec3 way = vec3(
     sin(turn.x) / cosh(up),
-    tanh(up) * cos(u_lat) - ring * sin(u_lat),
-    tanh(up) * sin(u_lat) + ring * cos(u_lat));
+    tanh(up) * u_lat.y - ring * u_lat.x,
+    tanh(up) * u_lat.x + ring * u_lat.y);
   vec3 ball = way * (${RADIUS} + z - u_base) + vec3(0.0, 0.0, u_base - ${RADIUS});
   return mix(level, ball, u_bend);
 }`;
@@ -94,7 +98,8 @@ export const FILM_GLOBE_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 uniform vec3 u_eye, u_middle, u_right, u_up, u_night;
-uniform float u_lat, u_base, u_wide, u_gain, u_shown, u_far;
+uniform vec3 u_lat;
+uniform float u_base, u_wide, u_gain, u_shown, u_far;
 uniform vec4 u_box0, u_box1, u_box2, u_box3;
 uniform sampler2D u_square0, u_square1, u_square2, u_square3;
 out vec4 o_color;
@@ -120,9 +125,9 @@ void main() {
   float ball = clamp((RADIUS - past) / max(fwidth(past), 1e-3) + 0.5, 0.0, 1.0) * step(0.0, ahead);
   vec3 up = normalize(eye + way * (ahead - sqrt(max(RADIUS * RADIUS - past * past, 0.0))));
   // To the east of the home base, and up its meridian to the pole
-  float east = atan(up.x, up.z * cos(u_lat) - up.y * sin(u_lat)) / TURN;
-  float pole = clamp(up.z * sin(u_lat) + up.y * cos(u_lat), -0.9962, 0.9962);
-  float north = (atanh(pole) - atanh(sin(u_lat))) / TURN;
+  float east = atan(up.x, up.z * u_lat.y - up.y * u_lat.x) / TURN;
+  float pole = clamp(up.z * u_lat.x + up.y * u_lat.y, -0.9962, 0.9962);
+  float north = (atanh(pole) - u_lat.z) / TURN;
   vec2 at = vec2(east, north) * u_wide;
   vec2 uv = within(u_box0, at);
   // Opposite the home base east becomes west, which is no step of the picture

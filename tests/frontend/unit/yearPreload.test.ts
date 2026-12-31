@@ -15,7 +15,13 @@ const YEARS = [2023, 2024, 2025];
 
 const fetchMock = vi.fn<typeof fetch>();
 
-/** The files the script requests on a page opened with `query` */
+/** The two files every page asks for, but one of the visitor's own flights */
+const INDEX = ["data/metadata.json", "data/airports.json"];
+
+/**
+ * The files of the years the script requests on a page opened with `query`,
+ * after the index files
+ */
 async function preloaded(query = "", years?: number[]): Promise<string[]> {
   fetchMock.mockClear();
   delete window.earlyFiles;
@@ -33,7 +39,9 @@ async function preloaded(query = "", years?: number[]): Promise<string[]> {
   const asked = fetchMock.mock.calls.map(([url]) => url as string);
   // What the loader finds is what was asked for
   expect(Object.keys(window.earlyFiles ?? {})).toEqual(asked);
-  return asked;
+  if (asked.length === 0) return asked;
+  expect(asked.slice(0, INDEX.length)).toEqual(INDEX);
+  return asked.slice(INDEX.length);
 }
 
 function save(state: unknown): void {
@@ -68,7 +76,7 @@ describe("yearPreload", () => {
 
     const { response, controller } = window.earlyFiles![LATEST[0]!]!;
     expect(await response).toBe(answer);
-    const init = fetchMock.mock.calls[0]![1]!;
+    const init = fetchMock.mock.calls.at(-1)![1]!;
     // The loader ends it with its own timeouts
     expect(init.signal).toBe(controller.signal);
     // Not after the modules and among the tiles of the map

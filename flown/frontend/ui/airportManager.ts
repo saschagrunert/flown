@@ -38,7 +38,11 @@ import {
   whenContextRestored,
 } from "../utils/mapHelpers";
 import { siteData } from "../state/siteData";
-import { AirportCodes, type CodeMarker } from "./airportLabels";
+import {
+  AirportCodes,
+  MARKER_TARGET_HALF_PX,
+  type CodeMarker,
+} from "./airportLabels";
 import type { CodePlace } from "../calculations/codePlacement";
 import { prefersReducedMotion } from "../utils/motion";
 import { flightTotals } from "../calculations/flightTotals";
@@ -228,13 +232,14 @@ export class AirportManager {
             const top = panelTop(map.getContainer().getBoundingClientRect());
             const risen = top < this.panelsTop;
             this.panelsTop = top;
-            // The profile of a flight ticked in the popup came up over it;
-            // one the map was moved away from stays where it is
+            // The profile of a flight ticked in the popup came up over it,
+            // or over the airport it hangs over; one the map was moved away
+            // from stays where it is
             const box = this.popup.getElement()?.getBoundingClientRect();
             if (
               risen &&
               box &&
-              box.bottom > panelTop(box) &&
+              box.bottom + 2 * MARKER_TARGET_HALF_PX > panelTop(box) &&
               map.getBounds().contains(this.popup.getLngLat())
             ) {
               this.panPopupAtRest();
@@ -563,8 +568,13 @@ export class AirportManager {
     if (active === null || active === document.body) {
       const marker = this.app.airportMarkers[name];
       // One that went with the popup leaves the focus with the map
-      if (marker && !marker.getElement().hidden) marker.getControl().focus();
-      else this.app.map?.getCanvas().focus();
+      if (marker && !marker.getElement().hidden) {
+        const control = marker.getControl();
+        // One under a panel takes no focus, but keeps what it has
+        // (AirportCodes.target)
+        control.removeAttribute("inert");
+        control.focus();
+      } else this.app.map?.getCanvas().focus();
     }
   }
 

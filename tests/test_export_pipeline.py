@@ -425,6 +425,33 @@ def _glitch(before, glitch, after, seconds=5.0):
     return _timed(before, glitch, after, seconds=seconds)
 
 
+def test_the_top_of_a_climb_in_a_sparse_log_is_no_spike():
+    """A fix a minute at 1,000 ft a minute: the flight had its highest point
+    smoothed away, 500 ft and more of it."""
+    altitudes = [300.0, 300, 1300, 2300, 3300, 2300, 1300, 300, 300]
+    times = [60.0 * index for index in range(len(altitudes))]
+
+    assert altitude_spikes(altitudes)[4]
+    assert not any(altitude_spikes(altitudes, times))
+    # A logger's zero, no aircraft sinks to in the time and climbs back from
+    altitudes = [3300.0] * 4 + [0.0] + [3300.0] * 4
+    assert altitude_spikes(altitudes, times) == [False] * 4 + [True] + [False] * 4
+    # Nor one it could: a field at sea level is rarely at 0 to the foot
+    altitudes = [1400.0] * 4 + [0.0] + [1400.0] * 4
+    assert altitude_spikes(altitudes, times) == [False] * 4 + [True] + [False] * 4
+
+
+def test_a_glitch_of_three_fixes_is_one_to_its_middle():
+    """The middle fix is at the height of the two next to it, which are
+    spikes themselves."""
+    altitudes = [3000.0] * 10 + [2600.0] * 3 + [3000.0] * 10
+    times = [float(index) for index in range(len(altitudes))]
+
+    assert altitude_spikes(altitudes, times) == (
+        [False] * 10 + [True] * 3 + [False] * 10
+    )
+
+
 class TestAltitudeGlitchRuns:
     """A logger that lost its height for a minute or two (data/ flights 42,
     84, 85, 88 and 91)."""
@@ -752,6 +779,16 @@ class TestProcessPathSegments:
         assert end_time == 70.1
         path.append(TrackPoint(50.2, 8.5, 1000.0, None))
         assert process_path_segments(path, 90.0)[2] is None
+
+    def test_a_row_has_the_altitude_of_its_point(self):
+        """The page draws it there: the mean of the segment put a climb with a
+        fix a minute half a minute behind (regression)."""
+        path = [
+            TrackPoint(50.0 + i * 0.02, 8.5, feet / METERS_TO_FEET, 60.0 * i)
+            for i, feet in enumerate([1000, 2000, 3000, 2500])
+        ]
+        _, rows, _ = process_path_segments(path, 180.0)
+        assert [row[2] for row in rows] == [2000, 3000, 2500]
 
     def test_rows_without_time(self):
         _, rows, _ = process_path_segments(_make_path(count=3), 600.0)

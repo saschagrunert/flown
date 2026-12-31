@@ -237,6 +237,8 @@ def validate_output_dir(
 ) -> tuple[bool, str | None]:
     """Refuse output directories that overlap with any input directory.
 
+    Nor one that is a file, or below one.
+
     The output directory must not be, or contain, the parent directory of
     any input file (KML files or aircraft.json): a run replaces the
     tool-owned files in it, removes the ones it no longer produces and does
@@ -249,6 +251,10 @@ def validate_output_dir(
 
     if is_protected_directory(output):
         return False, f"Refusing to use dangerous output directory: {output_dir}"
+    # The nearest part of the path there is: nothing can be made below a file
+    existing = next(path for path in (output, *output.parents) if path.exists())
+    if not existing.is_dir():
+        return False, f"Cannot use output directory {output_dir}: {existing} is a file"
 
     for input_path in input_paths:
         parent = Path(input_path).resolve().parent

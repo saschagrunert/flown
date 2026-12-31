@@ -432,9 +432,10 @@ class TestLoadAircraftData:
         path.write_text(json.dumps({key: "Diamond DA-20A-1 Katana"}))
         assert load_aircraft_data(path) == {"D-EAGJ": "Diamond DA-20A-1 Katana"}
 
-    def test_corrupt_json_returns_empty(self, tmp_path):
+    @pytest.mark.parametrize("text", ["{invalid json", "[" * 200_000])
+    def test_corrupt_json_returns_empty(self, tmp_path, text):
         path = tmp_path / "aircraft.json"
-        path.write_text("{invalid json")
+        path.write_text(text)
         assert load_aircraft_data(path) == {}
 
     def test_missing_file_returns_empty(self, tmp_path):

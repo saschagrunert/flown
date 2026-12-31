@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   filmPlane,
   FILM_POINT,
+  mapRow,
 } from "../../../../flown/frontend/calculations/filmTracks";
 import {
   buildStory,
@@ -32,6 +33,7 @@ import {
 import {
   filmGlobe,
   globeImagery,
+  globeLatitude,
 } from "../../../../flown/frontend/ui/filmGlobe";
 import {
   makeStoryFilm,
@@ -531,6 +533,21 @@ describe("a film", () => {
     const sources = (gl["shaderSource"] as ReturnType<typeof vi.fn>).mock.calls;
     expect(sources.flat()).toContain(FILM_GROUND_FRAGMENT);
     expect(FILM_GROUND_FRAGMENT).toMatch(/u_bend > 0\.0 && .*u_wide\) discard/);
+  });
+
+  it("leaves the sine of the latitude to no graphics chip", async () => {
+    // Off by a thousandth there, it put the ground beside the airplane in
+    // the far north
+    const gl = mockGl();
+    stubCanvas(gl);
+    await makeStoryFilm(REPLAY, FLAGS, everything);
+    const sources = (gl["shaderSource"] as ReturnType<typeof vi.fn>).mock.calls;
+    expect(String(sources)).not.toMatch(/(?:sin|cos)\(u_lat/);
+    const [sine, cosine, up] = globeLatitude(78);
+    expect(sine).toBeCloseTo(0.97815, 5);
+    expect(cosine).toBeCloseTo(0.20791, 5);
+    // Of a turn, as far up the map as the plane of the film has it
+    expect(up / (2 * Math.PI)).toBeCloseTo(mapRow(0) - mapRow(78), 9);
   });
 
   it("claims no credit for a ground that did not arrive", async () => {

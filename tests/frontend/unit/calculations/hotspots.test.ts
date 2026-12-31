@@ -125,6 +125,27 @@ describe("findHotspots", () => {
     expect(Math.abs(hotspots[0]!.center[1])).toBeLessThanOrEqual(180);
   });
 
+  it.each([
+    [47.5, -122],
+    [-37, 174.8],
+  ])("puts the busiest first far from Greenwich too, at %d, %d", (lat, lng) => {
+    // The column of a cell in the rows above and below is kilometres away
+    // there: a place that goes north and south had the time of one of its rows
+    const long: [number, number] = [lat, lng];
+    const at = (i: number): [number, number] =>
+      north(long, 2.4 * Math.sin((i / 16) * 2 * Math.PI));
+    const upAndDown = Array.from({ length: 100 }, (_, i) =>
+      segmentOf({ path_id: 1, coords: [at(i), at(i + 1)], time: i * 60 }),
+    );
+    const others = [1, 2, 3, 4, 5].flatMap((n) =>
+      stay(n + 1, east(long, n * 20), 60, 0.1),
+    );
+
+    const [first] = findHotspots([...upAndDown, ...others], all);
+
+    expect(planarMetres(first!.center, long)).toBeLessThan(500);
+  });
+
   it("keeps places apart, busiest first, and leaves out one too close to a busier one", () => {
     const away = east(HOME, 30);
     const close = north(HOME, 5);

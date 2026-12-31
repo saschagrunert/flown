@@ -8,7 +8,7 @@
  * where a literal would need a `${}` around every fragment.
  */
 import type { Range } from "../state/store";
-import type { PathSegment } from "../types";
+import type { AircraftAggregate, PathSegment } from "../types";
 import { getColorForAirspeed, getColorForAltitude, rgbToRgba } from "./colors";
 import { FEET_TO_METERS, NAUTICAL_MILES_TO_KM } from "./constants";
 import { formatNumber, formatTrack } from "./formatters";
@@ -36,6 +36,22 @@ export function pluralize(
 /** "1 flight" or "12 flights" for a count */
 export function pluralFlights(count: number): string {
   return pluralize(count, "flight");
+}
+
+/**
+ * The flight time of an aircraft, "" for none, and of how many of its flights
+ * it is where some have no times: beside a count of all of them, the time of
+ * some has to say so
+ */
+export function aircraftTime(aircraft: AircraftAggregate): string {
+  const {
+    flight_time_str: time = "",
+    timed_flights: timed,
+    flights,
+  } = aircraft;
+  return time && timed && timed < flights
+    ? `${time}, ${formatNumber(timed)} of ${pluralFlights(flights)}`
+    : time;
 }
 
 export interface AirportCount {

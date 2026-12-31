@@ -537,7 +537,7 @@ describe("flight profile", () => {
       plot.dispatchEvent(pointer("pointermove", 0.5));
 
       expect(text(root, ".profile-readout")).toBe(
-        "2,100 ft · 1,800 ft AGL · 90 kt · 4:30",
+        "1,150 ft · 850 ft AGL · 90 kt · 4:30",
       );
       const cursor = cursorOf(root, "hover");
       expect(cursor.getAttribute("visibility")).toBe("visible");
@@ -612,7 +612,7 @@ describe("flight profile", () => {
       plot.dispatchEvent(pointer("pointermove", 0.5));
 
       expect(text(root, ".profile-readout")).toBe(
-        "-900 ft · 1,800 ft AGL · 90 kt · 4:30",
+        "-1,850 ft · 850 ft AGL · 90 kt · 4:30",
       );
     });
 
@@ -621,7 +621,7 @@ describe("flight profile", () => {
 
       plot.dispatchEvent(pointer("pointermove", 1));
 
-      expect(text(root, ".profile-readout")).toBe("300 ft · 0 ft AGL · 9:00");
+      expect(text(root, ".profile-readout")).toBe("600 ft · 300 ft AGL · 9:00");
     });
 
     it("lifts the mark in the 3D view", () => {
@@ -649,7 +649,7 @@ describe("flight profile", () => {
 
       hover.onHover!(segments[4]!);
       expect(cursorOf(root, "hover").getAttribute("x1")).toBe("500.0");
-      expect(text(root, ".profile-readout")).toContain("2,100 ft");
+      expect(text(root, ".profile-readout")).toContain("1,150 ft");
       // The pointer is on the map already
       expect(
         app.map!.getCanvasContainer().querySelector(".profile-map-dot"),
@@ -691,11 +691,11 @@ describe("flight profile", () => {
       expect(
         root.querySelector(".profile-plot")!.getAttribute("aria-label"),
       ).toContain("0:00 to 18:00");
-      // The last fix half way, its altitude held from there
+      // The last fix but one half way, and the last at the end
       const line = root.querySelector(".profile-line")!.getAttribute("d");
-      expect(line).toMatch(/L500\.0 [\d.]+H1000\.0$/);
+      expect(line).toMatch(/L500\.0 [\d.]+L1000\.0 100\.0$/);
       expect(root.querySelector(".profile-ground")!.getAttribute("d")).toMatch(
-        /L500\.0 [\d.]+H1000\.0V100Z$/,
+        /L500\.0 [\d.]+L1000\.0 [\d.]+V100Z$/,
       );
     });
 
@@ -703,7 +703,9 @@ describe("flight profile", () => {
       const { app, root, plot, followTime } = sparse();
 
       plot.dispatchEvent(pointer("pointermove", 0.75));
-      expect(text(root, ".profile-readout")).toBe("300 ft · 0 ft AGL · 13:30");
+      expect(text(root, ".profile-readout")).toBe(
+        "450 ft · 150 ft AGL · 13:30",
+      );
 
       // The replay's last segment is two minutes long, from 1,080 s on
       plot.dispatchEvent(pointer("pointerdown", 0.75));

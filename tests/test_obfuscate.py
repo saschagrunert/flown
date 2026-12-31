@@ -980,6 +980,10 @@ class TestExtendedPatterns:
         result = obfuscate_kml_content("<kml creator='SkyDemon'><name>x</name></kml>")
         assert result == f"<kml creator='{GENERIC_CREATOR}'><name>x</name></kml>"
 
+    def test_a_creator_with_spaces_around_its_sign_is_replaced(self):
+        kml = '<kml creator = "SkyDemon SN42"><name>x</name></kml>'
+        assert "SkyDemon SN42" not in (obfuscate_kml_content(kml) or kml)
+
     def test_all_patterns_are_idempotent(self):
         for kml in (SAMPLE_KML, CHARTERWARE_KML, ROUTE_NAME_KML):
             once = obfuscate_kml_content(kml)
@@ -1179,6 +1183,75 @@ class TestObfuscateFile:
             "Time of day gives the flight away, remove it: T14:31:00Z",
         ]
         assert len(check_kml(kml_file)[0]) > 2
+
+    @staticmethod
+    def _tracker_export(line_time: str) -> str:
+        """Points a minute apart, and the line of them with a time of its own."""
+        points = "".join(
+            f"<Placemark><TimeStamp><when>2024-08-16T09:{i:02d}:10Z</when></TimeStamp>"
+            f"<Point><coordinates>8.{i:02d},50,500</coordinates></Point></Placemark>"
+            for i in range(20)
+        )
+        line = " ".join(f"8.{i:02d},50,500" for i in range(20))
+        return (
+            f"<kml><Document>{points}<Placemark>{line_time}<LineString>"
+            f"<coordinates>{line}</coordinates></LineString></Placemark>"
+            "</Document></kml>"
+        )
+
+    def test_points_that_time_a_flight_do_not_lose_their_times(self, tmp_path, caplog):
+        """The start of the line was the only time all of them were held to,
+        and the check passed the file (regression)."""
+        start = "<TimeStamp><when>2024-08-16T09:00:10Z</when></TimeStamp>"
+        kml_file = tmp_path / "1_DEAGJ_DA20.kml"
+        original = self._tracker_export(start)
+        kml_file.write_text(original, encoding="utf-8")
+
+        with caplog.at_level(logging.ERROR, logger="flown"):
+            assert obfuscate_kml_file(kml_file) is False
+
+        assert kml_file.read_text(encoding="utf-8") == original
+        assert "Take the <TimeStamp> or <TimeSpan> of the line out" in caplog.text
+        assert check_kml(kml_file)[0]
+
+    def test_nor_do_those_of_a_second_flight_of_the_day(self, tmp_path):
+        """Next to a first one that keeps all of its own."""
+        span = (
+            "<TimeSpan><begin>2024-08-16T09:00:10Z</begin>"
+            "<end>2024-08-16T09:19:10Z</end></TimeSpan>"
+        )
+        start = "<TimeStamp><when>2024-08-16T12:00:10Z</when></TimeStamp>"
+        second = self._tracker_export(start).replace("T09:", "T12:")
+        kml_file = tmp_path / "1_DEAGJ_DA20.kml"
+        original = self._tracker_export(span).replace(
+            "</Document></kml>", second.removeprefix("<kml><Document>")
+        )
+        kml_file.write_text(original, encoding="utf-8")
+
+        assert obfuscate_kml_file(kml_file) is False
+        assert kml_file.read_text(encoding="utf-8") == original
+
+    @pytest.mark.parametrize(
+        "line_time",
+        [
+            "",
+            (
+                "<TimeSpan><begin>2024-08-16T09:00:10Z</begin>"
+                "<end>2024-08-16T09:19:10Z</end></TimeSpan>"
+            ),
+        ],
+    )
+    def test_points_keep_their_times_next_to_a_line_that_covers_them(
+        self, tmp_path, line_time
+    ):
+        kml_file = tmp_path / "1_DEAGJ_DA20.kml"
+        kml_file.write_text(self._tracker_export(line_time), encoding="utf-8")
+
+        assert obfuscate_kml_file(kml_file) is True
+
+        rewritten = kml_file.read_text(encoding="utf-8")
+        assert len(set(_whens(rewritten))) >= 20
+        assert check_kml(kml_file) == ([], [])
 
 
 class TestObfuscateFiles:

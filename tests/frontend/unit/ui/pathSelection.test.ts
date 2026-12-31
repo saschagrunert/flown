@@ -664,6 +664,21 @@ describe("PathSelection", () => {
       resetSafeArea();
     });
 
+    it("keeps a fit clear of the safe area at either side", () => {
+      resetSafeArea();
+      measureSafeArea({ left: 59, right: 47 });
+      const map = mockApp.map!;
+      vi.spyOn(map.getContainer(), "getBoundingClientRect").mockReturnValue(
+        rect(0, 0, window.innerWidth, window.innerHeight),
+      );
+
+      const padding = mapChromePadding(map, 48, CONTROL_COLUMNS);
+
+      expect(padding.left).toBe(59 + 48);
+      expect(padding.right).toBe(47 + 48);
+      resetSafeArea();
+    });
+
     it("counts the safe area once under a panel placed clear of it", () => {
       resetSafeArea();
       // Held sideways: the island at the left, and the column 8 px beside it
@@ -1261,6 +1276,11 @@ describe("PathSelection", () => {
         ]);
         // Clear of the profile under it
         expect(options).toMatchObject({ padding: { bottom: 140 + 24 } });
+        // The popup it was picked from has moved with the map; one the map
+        // was moved away from stays where it is
+        expect(
+          mockApp.airportManager.panPopupAtRest,
+        ).toHaveBeenCalledExactlyOnceWith(true);
       });
 
       it("fits a flight picked from a list flat when the bundle cannot be loaded", async () => {

@@ -360,6 +360,7 @@ describe("wrappedHtml", () => {
             type: "PA28",
             flights: 10,
             flight_time_str: "8 h 35 min",
+            timed_flights: 9,
           },
         ],
       };
@@ -370,7 +371,7 @@ describe("wrappedHtml", () => {
         '<div class="fleet-aircraft-time">25 h 34 min</div>',
       );
       expect(html).toContain(
-        '<div class="fleet-aircraft-time">8 h 35 min</div>',
+        '<div class="fleet-aircraft-time">8 h 35 min, 9 of 10 flights</div>',
       );
       // Not the total divided by the flights or any other derived value
       expect(html).not.toContain("100h 0m");

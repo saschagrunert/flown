@@ -47,16 +47,23 @@ function element<K extends keyof HTMLElementTagNameMap>(
 
 /**
  * Keep the screen of a phone on, which would switch off and stop the page
- * before the film is made; says how to let it go
+ * before the film is made; says how to let it go. Asked for again as the page
+ * shows again, as the browser lets go of the lock of a hidden one. The
+ * replay has its own (ui/wakeLock.ts), which is in another bundle.
  */
-async function stayAwake(): Promise<() => void> {
-  try {
-    const lock = await navigator.wakeLock.request("screen");
-    return () => void lock.release().catch(() => undefined);
-  } catch {
+function stayAwake(): () => void {
+  let lock: Promise<WakeLockSentinel | void> | undefined;
+  const ask = (): void => {
     // Not known here, or not allowed: a low battery, say
-    return () => undefined;
-  }
+    if (!document.hidden)
+      lock = navigator.wakeLock?.request("screen").catch(() => {});
+  };
+  ask();
+  document.addEventListener("visibilitychange", ask);
+  return () => {
+    document.removeEventListener("visibilitychange", ask);
+    void lock?.then((held) => held?.release());
+  };
 }
 
 /** The film as it plays in its tile, over and over like a story does */
@@ -99,7 +106,7 @@ export function filmTiles(
       dismissToast(FILM_FAILED_MESSAGE);
       hold(true);
       button.textContent = "Making video…";
-      const letSleep = await stayAwake();
+      const letSleep = stayAwake();
       let renderer: Awaited<ReturnType<typeof makeStoryFilm>> | undefined;
       let blob: Blob | null = null;
       try {

@@ -5,6 +5,7 @@
  * drawn from them (FILM_GLOBE_FRAGMENT) while the camera is far away.
  */
 import { mapRow, type FilmPlane } from "../calculations/filmTracks";
+import { DEGREES_TO_RADIANS } from "../utils/geometry";
 import { boxOf, laidOut, NOWHERE, tilesIn } from "./filmGround";
 import type { Box, GroundTiles } from "./filmGround";
 import { tileKey, type StoryTile } from "./storyArt";
@@ -31,6 +32,16 @@ export interface FilmGlobe {
   ground: Box;
   /** Degrees north of the home base */
   lat: number;
+}
+
+/**
+ * What the shaders take of a latitude (u_lat): its sine, its cosine, and how
+ * far north of the equator it is on the map, where a turn around the world is
+ * 2 pi
+ */
+export function globeLatitude(degrees: number): [number, number, number] {
+  const sine = Math.sin(degrees * DEGREES_TO_RADIANS);
+  return [sine, Math.cos(degrees * DEGREES_TO_RADIANS), Math.atanh(sine)];
 }
 
 /** The squares of a globe over the ground of `tiles`: the world first */

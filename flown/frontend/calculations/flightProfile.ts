@@ -3,10 +3,12 @@
  * the figures of its stats row.
  *
  * The profile runs along the flight's time where it has one, and along the
- * distance flown where it has none. Each point is a segment: its altitude
- * and the ground under it, at the time (or the distance) it starts, as the
- * replay reads a segment's time (see ReplayRenderer.placeAirplane). The last
- * one is held to where the flight ends (ProfileLeg.end).
+ * distance flown where it has none. Each point is where a segment starts,
+ * at its time (or the distance), as the replay reads it (see
+ * ReplayRenderer.placeAirplane). A segment's altitude and the ground of it
+ * are those at its end, so a point has the ones of the segment before it, the
+ * first point its own, and the ones of the last segment are where the flight
+ * ends (ProfileLeg.end).
  */
 import { heightsAboveGround, segmentDistance } from "./statistics";
 import { calculateDistance, type Coordinate } from "../utils/geometry";
@@ -58,6 +60,9 @@ export interface ProfileLeg {
   last: number;
   /** Where along x its last segment ends, and the flight with it */
   end: number;
+  /** The altitude there, and the ground */
+  endAltitudeFt: number;
+  endGroundFt: number;
   /** Whether it has times, and can be replayed */
   timed: boolean;
 }
@@ -71,8 +76,9 @@ export interface FlightProfile {
   timed: boolean;
   /** Where each segment starts: its time, or the km flown before it */
   x: Float64Array;
+  /** The altitude there */
   altitudeFt: Float64Array;
-  /** The ground under each segment, see heightsAboveGround */
+  /** The ground there, see heightsAboveGround */
   groundFt: Float64Array;
   /**
    * Whether the ground is the terrain under the flight (so heights over it
@@ -120,6 +126,8 @@ export function flightProfile(
   const x = new Float64Array(count);
   const altitudeFt = new Float64Array(count);
   const groundFt = new Float64Array(count);
+  let endAltitudeFt = 0;
+  let endGroundFt = 0;
   const places = [first.coords[0], last.coords[1], ...fields];
   if (unmarked) {
     for (const segment of segments) {
@@ -142,8 +150,15 @@ export function flightProfile(
     const height = heights.heightFt(segment, altitude);
     x[i] = timed ? segment.time! : along;
     along += segmentDistance(segment);
-    altitudeFt[i] = altitude;
-    groundFt[i] = altitude - height;
+    endAltitudeFt = altitude;
+    endGroundFt = altitude - height;
+    if (i === 0) {
+      altitudeFt[0] = endAltitudeFt;
+      groundFt[0] = endGroundFt;
+    }
+    // Past the last segment there is no point, and the array drops it
+    altitudeFt[i + 1] = endAltitudeFt;
+    groundFt[i + 1] = endGroundFt;
     if (altitude > highest) highest = altitude;
     if (!enRoute(segment.coords[1], places)) continue;
     if (height < lowest) lowest = height;
@@ -160,6 +175,8 @@ export function flightProfile(
         last: count - 1,
         // Older exports have no logged end
         end: timed ? (last.end_time ?? last.time!) : along,
+        endAltitudeFt,
+        endGroundFt,
         timed,
       },
     ],
@@ -289,7 +306,7 @@ export function joinProfiles(parts: readonly FlightProfile[]): FlightProfile {
     altitudeFt.set(part.altitudeFt, first);
     groundFt.set(part.groundFt, first);
     segments.push(...part.segments);
-    legs.push({ first, last: segments.length - 1, end, timed: part.timed });
+    legs.push({ ...part.legs[0]!, first, last: segments.length - 1, end });
     start = end + gap;
     const low = part.lowestEnRouteFt;
     if (low !== null && (lowest === null || low < lowest)) lowest = low;

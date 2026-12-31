@@ -17,9 +17,8 @@ import {
   type FilmCamera,
   type FilmShot,
 } from "../calculations/filmShot";
-import { DEGREES_TO_RADIANS } from "../utils/geometry";
 import { FILM_POINT } from "../calculations/filmTracks";
-import type { FilmGlobe } from "./filmGlobe";
+import { globeLatitude, type FilmGlobe } from "./filmGlobe";
 import type { FilmGround } from "./filmGround";
 import {
   FILM_BLUR_FRAGMENT,
@@ -352,7 +351,7 @@ export function createFilmRenderer(scene: FilmScene): FilmRenderer {
   /** What the globe is drawn with: its pictures, from coarse to fine */
   const globe = scene.globe && {
     ...link(FILM_PICTURE_VERTEX, FILM_GLOBE_FRAGMENT, ["a_corner"]),
-    lat: scene.globe.lat * DEGREES_TO_RADIANS,
+    lat: globeLatitude(scene.globe.lat),
     wide: scene.globe.world.box[2] - scene.globe.world.box[0],
     boxes: [
       scene.globe.world,
@@ -480,7 +479,7 @@ export function createFilmRenderer(scene: FilmScene): FilmRenderer {
     gl.uniform1f(at("u_rise"), shot.rise(t));
     if (globe) {
       gl.uniform1f(at("u_bend"), shot.bend(t));
-      gl.uniform1f(at("u_lat"), globe.lat);
+      gl.uniform3fv(at("u_lat"), globe.lat);
       gl.uniform1f(at("u_wide"), globe.wide);
     }
   };
@@ -528,7 +527,7 @@ export function createFilmRenderer(scene: FilmScene): FilmRenderer {
       gl.uniform3fv(at(name), camera.ray[index]!);
     }
     gl.uniform1f(at("u_base"), shot.base);
-    gl.uniform1f(at("u_lat"), globe.lat);
+    gl.uniform3fv(at("u_lat"), globe.lat);
     gl.uniform1f(at("u_wide"), globe.wide);
     gl.uniform1f(at("u_gain"), ground.gain);
     gl.uniform1f(at("u_shown"), shown);

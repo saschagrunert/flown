@@ -445,6 +445,36 @@ describe("AirportManager", () => {
       expect(panPopupIntoView).toHaveBeenCalledTimes(1);
     });
 
+    it("pans once a panel has come up over the airport under it", () => {
+      const { panelsSettled } = (
+        airportManager as unknown as {
+          codes: { host: { panelsSettled(): void } };
+        }
+      ).codes.host;
+      const box = (top: number, bottom: number): DOMRect =>
+        ({ top, bottom, left: 0, right: 300, height: bottom - top }) as DOMRect;
+      const panel = document.createElement("div");
+      panel.id = "flight-profile";
+      document.body.append(panel);
+      const top = vi.spyOn(panel, "getBoundingClientRect");
+      top.mockReturnValue(box(700, 800));
+      vi.spyOn(mapContainer, "getBoundingClientRect").mockReturnValue(
+        box(0, 800),
+      );
+      vi.spyOn(popup.getElement(), "getBoundingClientRect").mockReturnValue(
+        box(400, 600),
+      );
+      mockApp.map!.getBounds = vi.fn(() => ({ contains: () => true })) as never;
+      panelsSettled();
+      markers["EDDF"]!.openPopup();
+      vi.mocked(panPopupIntoView).mockClear();
+
+      // Clear of the popup, but not of the marker it hangs over
+      top.mockReturnValue(box(608, 800));
+      panelsSettled();
+      expect(panPopupIntoView).toHaveBeenCalledOnce();
+    });
+
     it("lists them again whenever the content is rewritten", () => {
       markers["EDDF"]!.openPopup();
       mockApp.selectedAircraft = "D-EFGH";
@@ -782,6 +812,18 @@ describe("AirportManager", () => {
       popup.remove();
 
       expect(document.activeElement).toBe(markers["EDDF"]!.getControl());
+    });
+
+    it("puts it back on a marker that a panel lies over", () => {
+      markers["EDDF"]!.openPopup();
+      const control = markers["EDDF"]!.getControl();
+      // Which takes no focus while it is inert
+      control.setAttribute("inert", "");
+
+      popup.remove();
+
+      expect(control.hasAttribute("inert")).toBe(false);
+      expect(document.activeElement).toBe(control);
     });
 
     it("puts focus back on the marker rather than on the page", () => {

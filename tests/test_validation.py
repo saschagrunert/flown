@@ -120,6 +120,19 @@ class TestValidateOutputDir:
         assert error is not None
         assert "dangerous" in error
 
+    @pytest.mark.parametrize("below", [".", "site"])
+    def test_a_file_or_a_directory_below_one_refused(self, tmp_path, below):
+        """It ended in a traceback once the flights were parsed."""
+        (tmp_path / "in").mkdir()
+        out = tmp_path / "out"
+        out.write_text("", encoding="utf-8")
+
+        is_valid, error = validate_output_dir(out / below, [tmp_path / "in" / "a.kml"])
+
+        assert is_valid is False
+        assert error is not None
+        assert f"{out.resolve()} is a file" in error
+
     def test_root_refused_without_home(self, tmp_path):
         with patch.object(Path, "home", side_effect=RuntimeError("no home")):
             assert protected_directories() == (Path("/"),)

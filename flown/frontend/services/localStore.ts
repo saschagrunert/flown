@@ -400,8 +400,9 @@ export function deleteCache(waitMs = CACHE_WAIT_MS): Promise<void> {
 
 /**
  * Ask the browser to keep the storage rather than evict it when space is
- * short, once; whether it agreed. Chrome decides by the site's use and
- * Firefox asks the visitor; Safari has no such request.
+ * short, once; whether it agreed. Chrome decides by the site's use,
+ * Safari by its own rules (a page on the Home Screen, say), and Firefox asks
+ * the visitor.
  */
 export async function requestPersistence(): Promise<boolean> {
   try {

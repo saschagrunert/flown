@@ -68,7 +68,13 @@ describe("flightProfile", () => {
     // Segments 3 and 4 are below 1,000 ft above the ground, a minute each
     expect(profile.lowSeconds).toBe(120);
     expect(profile.maxAltitudeFt).toBe(3000);
-    expect(Array.from(profile.altitudeFt)).toEqual(ALTITUDES);
+    // Where each segment starts, at the end of the one before it: a
+    // segment's altitude is the one at its end
+    expect(Array.from(profile.altitudeFt)).toEqual([
+      ALTITUDES[0],
+      ...ALTITUDES.slice(0, -1),
+    ]);
+    expect(profile.legs[0]!.endAltitudeFt).toBe(ALTITUDES.at(-1));
     expect(Array.from(profile.groundFt)).toEqual(ALTITUDES.map(() => 300));
     expect(Array.from(profile.x)).toEqual(ALTITUDES.map((_, i) => i * 60));
   });
@@ -168,7 +174,14 @@ describe("flightProfile", () => {
     segments[9]!.end_time = 1080;
 
     expect(flightProfile(segments, [])!.legs).toEqual([
-      { first: 0, last: 9, end: 1080, timed: true },
+      {
+        first: 0,
+        last: 9,
+        end: 1080,
+        endAltitudeFt: 300,
+        endGroundFt: 300,
+        timed: true,
+      },
     ]);
     // Older exports have no end
     expect(flightProfile(flight(), [])!.legs[0]!.end).toBe(540);
@@ -290,8 +303,15 @@ describe("joinProfiles", () => {
 
     expect(joined.timed).toBe(true);
     expect(joined.legs).toEqual([
-      { first: 0, last: 9, end: 540, timed: true },
-      { first: 10, last: 12, end: joined.x[12], timed: true },
+      expect.objectContaining({ first: 0, last: 9, end: 540, timed: true }),
+      expect.objectContaining({
+        first: 10,
+        last: 12,
+        end: joined.x[12],
+        endAltitudeFt: second().legs[0]!.endAltitudeFt,
+        endGroundFt: 300,
+        timed: true,
+      }),
     ]);
     expect(joined.segments).toHaveLength(13);
     expect([...joined.x.slice(0, 10)]).toEqual([
@@ -300,7 +320,7 @@ describe("joinProfiles", () => {
     // Each flight from 0, after the gap: never the time on the ground
     expect(joined.x[10]).toBeCloseTo(540 + GAP_S, 9);
     expect(joined.x[12]).toBeCloseTo(540 + GAP_S + 120, 9);
-    expect(joined.altitudeFt[11]).toBe(4000);
+    expect(joined.altitudeFt[12]).toBe(4000);
     expect(joined.groundFt[11]).toBe(300);
   });
 

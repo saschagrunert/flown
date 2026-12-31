@@ -130,7 +130,6 @@ class TestLoadTemplate:
         template = load_template()
         assert "<html" in template.lower()
         assert "</html>" in template.lower()
-        assert "$data_dir_name" in template
 
     def test_template_has_no_inline_styles_or_scripts(self):
         """minify_html only minifies the markup."""
@@ -162,15 +161,12 @@ class TestMinifyHtml:
 
 
 class TestRenderHtml:
-    def test_renders_minified_html_with_data_dir(self, tmp_path):
+    def test_renders_minified_html(self, tmp_path):
         output_file = tmp_path / "index.html"
-        render_html(output_file, "my_data_dir")
+        render_html(output_file)
         content = output_file.read_text()
         assert "<!doctype html>" in content.lower()
-        assert "my_data_dir" in content
-        assert "$data_dir_name" not in content
         substituted = string.Template(load_template()).substitute(
-            data_dir_name="my_data_dir",
             year_option="",
             base_style_preload="",
             link_preview="",
@@ -186,7 +182,7 @@ class TestRenderHtml:
         from lxml import html as lxml_html
 
         output_file = tmp_path / "index.html"
-        render_html(output_file, "data", private=True)
+        render_html(output_file, private=True)
 
         robots = [
             meta.get("content")
@@ -199,9 +195,7 @@ class TestRenderHtml:
         from lxml import html as lxml_html
 
         output_file = tmp_path / "index.html"
-        render_html(
-            output_file, "data", site_title='A & "B"', description="A map of 3 flights"
-        )
+        render_html(output_file, site_title='A & "B"', description="A map of 3 flights")
 
         page = lxml_html.fromstring(output_file.read_text())
         metas = {
@@ -213,21 +207,20 @@ class TestRenderHtml:
         assert metas["apple-mobile-web-app-title"] == 'A & "B"'
         assert metas["description"] == metas["og:description"] == "A map of 3 flights"
 
-    def test_data_dir_name_is_html_escaped(self, tmp_path):
-        """A quote in the name must not end the href attribute early."""
+    def test_leaves_the_data_files_to_a_script(self, tmp_path):
+        """Not to a preload, which WebKit downloads and then asks for again."""
         from lxml import html as lxml_html
 
         output_file = tmp_path / "index.html"
-        render_html(output_file, 'da"ta<x>')
+        render_html(output_file)
         content = output_file.read_text()
-        assert 'href="da"' not in content
         preloads = [
             link.get("href")
             for link in lxml_html.fromstring(content).iter("link")
             if link.get("rel") == "preload"
             and not str(link.get("href")).startswith("https:")
         ]
-        assert preloads == ['da"ta<x>/metadata.json', 'da"ta<x>/airports.json']
+        assert preloads == []
 
     def test_leaves_the_request_for_the_year_to_a_script(self, tmp_path):
         """A link or the last visit may open the page on another year than
@@ -235,7 +228,7 @@ class TestRenderHtml:
         from lxml import html as lxml_html
 
         output_file = tmp_path / "index.html"
-        render_html(output_file, "data", 2026)
+        render_html(output_file, 2026)
         content = output_file.read_text()
         assert "/data.json" not in content
         page = lxml_html.fromstring(content)
@@ -264,8 +257,8 @@ class TestRenderHtml:
         assert head[:4] == [
             "./map_config.js",
             "./yearPreload.bundle.js",
-            "data/metadata.json",
-            "data/airports.json",
+            "./mapApp.bundle.js",
+            "./shared.bundle.js",
         ]
 
     @pytest.mark.parametrize(
@@ -284,7 +277,7 @@ class TestRenderHtml:
 
         output_file = tmp_path / "index.html"
         with patch.dict(os.environ, {"CARTO_API_KEY": key}):
-            render_html(output_file, "data", 2026)
+            render_html(output_file, 2026)
         preloads = [
             (link.get("as"), link.get("crossorigin"), link.get("href"))
             for link in lxml_html.fromstring(output_file.read_text()).iter("link")
@@ -304,7 +297,7 @@ class TestRenderHtml:
         from lxml import html as lxml_html
 
         output_file = tmp_path / "index.html"
-        render_html(output_file, "data", 2026)
+        render_html(output_file, 2026)
         select = lxml_html.fromstring(output_file.read_text()).find(
             ".//select[@id='year-select']"
         )
@@ -317,7 +310,7 @@ class TestRenderHtml:
         from lxml import html as lxml_html
 
         output_file = tmp_path / "index.html"
-        render_html(output_file, "data")
+        render_html(output_file)
         content = output_file.read_text()
         select = lxml_html.fromstring(content).find(".//select[@id='year-select']")
         assert select is not None
@@ -331,7 +324,7 @@ class TestRenderHtml:
         from lxml import html as lxml_html
 
         output_file = tmp_path / "index.html"
-        render_html(output_file, "data")
+        render_html(output_file)
         page = lxml_html.fromstring(output_file.read_text())
         modules = [
             s.get("src") for s in page.iter("script") if s.get("type") == "module"
@@ -355,7 +348,7 @@ class TestRenderHtml:
         from lxml import html as lxml_html
 
         output_file = tmp_path / "index.html"
-        render_html(output_file, "data")
+        render_html(output_file)
         page = lxml_html.fromstring(output_file.read_text())
         published = {f"./{path.name}" for path in assets_module.BUNDLE_FILES} | {
             f"./vendor/{name}" for name in assets_module.VENDOR_FILES
@@ -384,7 +377,7 @@ class TestRenderHtml:
     def test_scripts_come_from_the_origin(self, tmp_path, site_url):
         """With the site's URL too, so the build also runs under make serve."""
         output_file = tmp_path / "index.html"
-        render_html(output_file, "data", 2026, site_url)
+        render_html(output_file, 2026, site_url)
         policy = self._policy(output_file.read_text())
         assert policy["script-src"] == policy["worker-src"] == ["'self'"]
         # Every sink takes what a policy made of it (utils/trustedHtml.ts)
@@ -395,7 +388,7 @@ class TestRenderHtml:
         previous = os.umask(0o022)
         try:
             output_file = tmp_path / "index.html"
-            render_html(output_file, "data")
+            render_html(output_file)
             assert oct(output_file.stat().st_mode & 0o777) == "0o644"
         finally:
             os.umask(previous)
