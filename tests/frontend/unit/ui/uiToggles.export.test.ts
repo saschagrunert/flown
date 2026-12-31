@@ -205,6 +205,20 @@ describe("UIToggles export and share", () => {
       expect(importer.mock.calls).toEqual([[0], [1], [2]]);
     });
 
+    it("gives up on an import that never answers", async () => {
+      vi.useFakeTimers();
+      resetHtmlToImageLoader(() => new Promise(() => {}));
+
+      const loading = loadHtmlToImage();
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      await expect(loading).resolves.toBeNull();
+      expect(logError).toHaveBeenCalledWith(
+        "Could not load html-to-image:",
+        new Error("Timed out loading html-to-image"),
+      );
+    });
+
     it("imports the package by default, which the build points at vendor/", async () => {
       resetHtmlToImageLoader();
 

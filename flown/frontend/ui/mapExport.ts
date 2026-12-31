@@ -12,7 +12,11 @@
  */
 import type { MapApp } from "../mapApp";
 import { isPhoneLayout, isSmallDevice } from "../utils/device";
-import { importWithRetry } from "../services/lazyImport";
+import {
+  importWithRetry,
+  LAZY_LOAD_TIMEOUT_MS,
+  timedImports,
+} from "../services/lazyImport";
 import { logError } from "../utils/logger";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import {
@@ -178,9 +182,14 @@ export const importFromVendor = (failedImports: number): Promise<HtmlToImage> =>
     failedImports,
   );
 
-let importHtmlToImage = importFromVendor;
+const timed = (importer: typeof importFromVendor) =>
+  timedImports(
+    importer,
+    LAZY_LOAD_TIMEOUT_MS,
+    "Timed out loading html-to-image",
+  );
+let importHtmlToImage = timed(importFromVendor);
 let htmlToImagePromise: Promise<HtmlToImage | null> | null = null;
-let failedImports = 0;
 
 /**
  * Load html-to-image on demand. Resolves with null when the module cannot be
@@ -188,24 +197,20 @@ let failedImports = 0;
  * not kept, so the next export asks the server again.
  */
 export function loadHtmlToImage(): Promise<HtmlToImage | null> {
-  htmlToImagePromise ??= importHtmlToImage(failedImports).catch(
-    (error: unknown) => {
-      logError("Could not load html-to-image:", error);
-      failedImports++;
-      htmlToImagePromise = null;
-      return null;
-    },
-  );
+  htmlToImagePromise ??= importHtmlToImage().catch((error: unknown) => {
+    logError("Could not load html-to-image:", error);
+    htmlToImagePromise = null;
+    return null;
+  });
   return htmlToImagePromise;
 }
 
 /** Forget the cached import, and replace it (used by tests) */
 export function resetHtmlToImageLoader(
-  importer: typeof importHtmlToImage = importFromVendor,
+  importer: typeof importFromVendor = importFromVendor,
 ): void {
   htmlToImagePromise = null;
-  failedImports = 0;
-  importHtmlToImage = importer;
+  importHtmlToImage = timed(importer);
 }
 
 /**

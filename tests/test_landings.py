@@ -1088,6 +1088,11 @@ class TestNameAirports:
         """As a whole it was published as one airport."""
         assert self._named(name) == ("EDAQ Halle-Oppin", "EDDP Leipzig/Halle")
 
+    def test_a_route_with_one_code_of_the_fields_it_was_at_gets_both(self):
+        """ "KTRM - L08": the other field has no code of ICAO."""
+        assert self._named("EDAQ - L08") == ("EDAQ Halle-Oppin", "EDDP Leipzig/Halle")
+        assert self._named("EDDS - L08") == (None, None)
+
     def test_a_field_the_database_does_not_name_keeps_its_code(self):
         found = FlightLandings(takeoffs=1, departure="EXMP")
         assert self._named("Flight", found) == ("EXMP", None)

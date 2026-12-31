@@ -14,7 +14,7 @@ import type {
 import { SATELLITE_TILE_URL } from "../../../../flown/frontend/ui/satellite";
 import {
   coverTiles,
-  paintSlide,
+  slideSteps,
   STORY_ELEVATION_URL,
   STORY_HEIGHT,
   STORY_IMAGERY_URL,
@@ -24,6 +24,16 @@ import {
 } from "../../../../flown/frontend/ui/storyArt";
 import { TERRAIN_TILE_URL } from "../../../../flown/frontend/ui/terrain";
 import { recordCanvas } from "../../canvasRecorder";
+
+/** Draw a slide in one go */
+function paintSlide(
+  ...args: Parameters<typeof slideSteps>
+): HTMLCanvasElement | null {
+  const steps = slideSteps(...args);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
 
 const airport = (
   code: string,
@@ -254,7 +264,7 @@ describe("coverTiles", () => {
   });
 });
 
-describe("paintSlide", () => {
+describe("slideSteps", () => {
   it("draws a slide of the story's size with its words", () => {
     const recorder = recordCanvas();
     const story = storyOf();
@@ -308,6 +318,27 @@ describe("paintSlide", () => {
     expect(recorder.contexts).toHaveLength(1);
     expect(recorder.texts()).toContain("EDAQ");
     expect(recorder.texts().join(" ")).not.toContain("Imagery");
+  });
+
+  it("stops between the strokes of the heat, and lets go of it", () => {
+    const recorder = recordCanvas();
+    const story = storyOf();
+    const steps = slideSteps(story, slideOf(story, "destinations"));
+    let strokes = 0;
+    while (!steps.next().done) strokes++;
+    expect(strokes).toBeGreaterThan(2);
+
+    // Closed after the first of them
+    const before = recorder.contexts.length;
+    const closed = slideSteps(story, slideOf(story, "destinations"));
+    closed.next();
+    const heat = recorder.contexts.at(-1)!;
+    expect(recorder.contexts.length).toBeGreaterThan(before + 1);
+    expect(heat.canvas.width).toBe(STORY_WIDTH);
+    closed.return(null);
+    for (const { canvas } of recorder.contexts.slice(before)) {
+      expect(canvas.width).toBe(0);
+    }
   });
 
   it("makes a long figure as small as fits the column", () => {
@@ -797,6 +828,41 @@ describe("paintSlide", () => {
         );
       },
     );
+
+    it("shows a map of half the world the same, whichever flight is first", () => {
+      const far = airport("KLAX", "Los Angeles", 33.94, -118.4, "US");
+      const flights = [
+        leg(1, HALLE, far, 30000),
+        leg(2, HALLE, NADI, 30000),
+        leg(3, HALLE, DESSAU, 2000),
+      ];
+      const dotsOf = (order: number[]): string[] => {
+        const recorder = recordCanvas();
+        const places = [HALLE, far, NADI, DESSAU];
+        const story = storyOf({
+          stats: statsOf({ airport_names: places.map(({ name }) => name) }),
+          paths: order.map((id) => ({
+            id,
+            start_airport: HALLE.name,
+            end_airport: [far, NADI, DESSAU][id - 1]!.name,
+          })),
+          segments: order.flatMap((id) => flights[id - 1]!),
+          airports: new Map(places.map((entry) => [entry.name, entry])),
+        });
+        paintSlide(story, slideOf(story, "destinations"));
+        return (recorder.contexts[0]?.calls ?? [])
+          .filter(([name]) => name === "arc")
+          .map(
+            ([, x, y]) => `${Math.round(Number(x))},${Math.round(Number(y))}`,
+          )
+          .sort();
+      };
+
+      const inOrder = dotsOf([1, 2, 3]);
+      expect(inOrder.length).toBeGreaterThanOrEqual(3);
+      expect(dotsOf([2, 1, 3])).toEqual(inOrder);
+      expect(dotsOf([3, 2, 1])).toEqual(inOrder);
+    });
 
     it("asks for the tiles on both sides of it", () => {
       recordCanvas();

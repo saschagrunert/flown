@@ -113,7 +113,7 @@ async function fetchBody<T>(
   read: (response: Response) => Promise<T>,
   idleMs?: number,
 ): Promise<T> {
-  const { timeoutMs, onProgress } = options;
+  const { timeoutMs, onProgress, cache } = options;
   const early = window.earlyFiles?.[url];
   if (early) delete window.earlyFiles![url];
   const controller = early?.controller ?? new AbortController();
@@ -122,7 +122,7 @@ async function fetchBody<T>(
   let timer = setTimeout(abort, timeoutMs);
   try {
     const response = await (early?.response ??
-      fetch(url, { signal: controller.signal }));
+      fetch(url, { signal: controller.signal, ...(cache && { cache }) }));
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
@@ -731,8 +731,9 @@ export class DataLoader {
       // by the worker. Bytes are counted only for a file whose size is known:
       // without it no bar is drawn. A preload (`early`) starts before the
       // metadata, which may still bring it.
+      const url = this.dataDir + "/" + year + "/data.json";
       const bytes = await this.fetchBytes(
-        this.dataDir + "/" + year + "/data.json",
+        url,
         download.size === undefined && !early
           ? undefined
           : {
@@ -742,7 +743,20 @@ export class DataLoader {
               },
             },
       );
-      const data = await (await decoder).decode(bytes);
+      const years = await decoder;
+      // After a deploy the browser may still hold the year of the build
+      // before it, for the ten minutes GitHub Pages lets it: a reload of the
+      // page did not help. So the server is asked once, past the cache.
+      const data = await years.decode(bytes).catch(async (error: unknown) => {
+        // The page is the older one where that did not help another year
+        if (
+          (error as Error | null)?.name !== STALE_DATA_ERROR ||
+          this.staleData
+        ) {
+          throw error;
+        }
+        return years.decode(await this.fetchBytes(url, { cache: "reload" }));
+      });
 
       this.cache.set(year, data);
       arrived = true;

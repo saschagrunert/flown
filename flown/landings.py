@@ -82,6 +82,7 @@ paths: its key covers the airport and the runway database.
 """
 
 import math
+import re
 from bisect import bisect_left
 from dataclasses import dataclass, field
 from itertools import pairwise
@@ -109,6 +110,7 @@ from .geometry import (
     true_bearing,
     window_knots,
 )
+from .helpers import ROUTE_SEPARATOR
 from .logger import logger
 from .spikes import altitude_spikes, smoothed_altitudes
 
@@ -129,6 +131,8 @@ __all__ = [
     "path_landings",
 ]
 
+# What separates the two sides of a route's name
+_ROUTE_SEPARATOR = re.compile(ROUTE_SEPARATOR)
 # How far from an airport's reference point a fix still counts as at the
 # field: a 3 km runway and the approach to it at 400 ft fit inside
 FIELD_RADIUS_KM = 5.0
@@ -973,16 +977,24 @@ def name_airports(metadata: PathMetadata, landings: FlightLandings | None) -> No
     names a route's airports (``start_airport`` and ``end_airport``). So does
     a name with the codes of both and more around them ("Lesson 5 - EDAQ to
     EDAC"), which is no route the parser reads: as a whole it was published
-    as one airport. The name itself stays, and one with any other code keeps
-    its own airports.
+    as one airport. And so does a route whose codes are all fields it was
+    at, as "KTRM - L08" is, where the arrival has no code of ICAO. The name
+    itself stays, and one with any other code keeps its own airports.
     """
     if landings is None or (landings.departure is None and landings.arrival is None):
         return
     if metadata.get("start_airport") is not None or metadata.get("end_airport"):
         return
-    codes = known_icao_codes(strip_dates(metadata.get("airport_name")))
+    name = strip_dates(metadata.get("airport_name"))
+    codes = known_icao_codes(name)
     ends = {code for code in (landings.departure, landings.arrival) if code}
-    if codes and not (len(codes) > 1 and landings.departure and ends <= set(codes)):
+    if codes and not (
+        landings.departure
+        and (
+            (len(codes) > 1 and ends <= set(codes))
+            or (set(codes) <= ends and _ROUTE_SEPARATOR.search(name or ""))
+        )
+    ):
         return
     if landings.departure is not None:
         metadata["start_airport"] = (

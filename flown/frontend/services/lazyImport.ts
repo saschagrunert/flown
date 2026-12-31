@@ -43,6 +43,9 @@ export function importWithRetry<T>(
       ) as Promise<T>);
 }
 
+/** A lazy bundle is a fraction of a year file, so it gets less time */
+export const LAZY_LOAD_TIMEOUT_MS = 30_000;
+
 /**
  * Imports by `load`, each given up on after `timeoutMs` with `message`: an
  * import cannot be aborted. One that was rejected counts as failed, so the

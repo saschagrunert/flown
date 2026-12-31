@@ -25,6 +25,7 @@ import type {
   PathInfo,
   PathSegment,
 } from "../types";
+import { computeFlightTotals } from "../calculations/flightTotals";
 import { NAUTICAL_MILES_TO_KM } from "../utils/constants";
 import { formatNumber } from "../utils/formatters";
 import {
@@ -381,7 +382,11 @@ export function buildStory(input: StoryInput): Story {
       : types;
 
   const slides: StorySlide[] = [];
-  const hours = Math.floor(seconds / 3600);
+  // Beside a count of all the flights, not the hours of some of them
+  const hours =
+    (stats.timed_paths ?? stats.num_paths) < stats.num_paths
+      ? 0
+      : Math.floor(seconds / 3600);
   // What was flown and how fast it went, in one sentence where both are
   // known. Over the ground: the wind had its part in it.
   const speed = maxKnots
@@ -411,8 +416,15 @@ export function buildStory(input: StoryInput): Story {
   if (km > 0 && origin) {
     // The longest flight is the one of the most kilometres, in its own
     // words: where it went, or that it came back to where it began
-    const longestTime = longest?.info.end_time
-      ? " in " + formatFlightTime(longest.info.end_time)
+    // The time is the one of the flight list: end_time also counts how long
+    // the airplane stood before it moved
+    const longestSeconds =
+      longest &&
+      computeFlightTotals(
+        input.segments.filter(({ path_id: id }) => id === longest.info.id),
+      ).get(longest.info.id)?.seconds;
+    const longestTime = longestSeconds
+      ? " in " + formatFlightTime(longestSeconds)
       : "";
     const longestNm = formatNumber(stats.longest_flight_nm ?? 0, 1) + " nm";
     const from = input.airports.get(longest?.info.start_airport ?? "");

@@ -473,6 +473,12 @@ body:has(#heat-legend:not([hidden])) #left-buttons {
     var(--attribution-h) + var(--space-sm) * 2 + 44px + var(--legend-lift, 0px)
   );
 }
+/* In 3D it has the words of the cloud under it as well */
+body:has(#heat-legend:not([hidden]) details:not([hidden])) #left-buttons {
+  --below: calc(
+    var(--attribution-h) + var(--space-sm) * 2 + 90px + var(--legend-lift, 0px)
+  );
+}
 body:has(#altitude-legend:not([hidden]), #airspeed-legend:not([hidden]))
   #left-buttons {
   --below: calc(
@@ -1874,6 +1880,9 @@ main > #map .maplibregl-ctrl-bottom-right {
 /* Toasts stack in one fixed column, newest at the bottom, instead of each
    being drawn at the same fixed position over the one before it */
 .toast-stack {
+  /* The highest a panel may lift it: in a window hardly taller than the
+     panel its buttons were off the top */
+  --toast-top: calc(100dvh - var(--safe-top) - 88px);
   position: fixed;
   bottom: calc(var(--space-lg) + var(--safe-bottom));
   left: 50%;
@@ -2551,11 +2560,15 @@ main > #map .maplibregl-ctrl-bottom-right {
 }
 
 @media (forced-colors: active) {
-  /* A code's stem is a background, which forced colours paint over: it
-     takes the system's text colour, as the chip's rim does */
+  /* An airport's dot and the stem to its code stand on the map, which stays
+     dark in either scheme: in the page's colours a dot was black on it, and
+     so was a stem in a light one */
+  .airport-marker,
   .airport-code-stem {
     forced-color-adjust: none;
-    background: CanvasText;
+  }
+  .airport-code-stem {
+    background: var(--color-text);
   }
   /* Forced colours drop a gradient background, which left the legend bars
      and the ramp chips as empty outlines: they are the colour key, so they

@@ -876,9 +876,10 @@ def _figures(path: FlightPath) -> str:
             continue
         km += haversine_distance(*a, *b)
         end = None
-        if p1.ts is not None:
+        # A row has a time where both of its fixes have one
+        if p1.ts is not None and p2.ts is not None:
             times.append(p1.ts)
-            if p2.ts is not None and 0 <= p2.ts - p1.ts <= MAX_FINAL_SEGMENT_SECONDS:
+            if 0 <= p2.ts - p1.ts <= MAX_FINAL_SEGMENT_SECONDS:
                 end = p2.ts
     if end is not None:
         times.append(end)
@@ -921,7 +922,7 @@ def _year_texts(year: int, flights: int, site_title: str) -> tuple[str, str]:
     plural = "flight" if flights == 1 else "flights"
     return (
         f"{year} · {site_title}",
-        f"{flights} {plural} of {year} on the map",
+        f"{flights:,} {plural} of {year} on the map",
     )
 
 

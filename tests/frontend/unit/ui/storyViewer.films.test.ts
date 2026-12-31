@@ -27,9 +27,12 @@ vi.mock("../../../../flown/frontend/ui/storyFilmView");
 vi.mock("../../../../flown/frontend/ui/storyArt", async (original) => ({
   ...(await original<object>()),
   coverTiles: () => [],
-  paintSlide: () => ({
-    toBlob: (done: (blob: Blob) => void) => done(new Blob(["slide"])),
-  }),
+  // eslint-disable-next-line require-yield
+  slideSteps: function* () {
+    return {
+      toBlob: (done: (blob: Blob) => void) => done(new Blob(["slide"])),
+    };
+  },
 }));
 vi.mock("../../../../flown/frontend/utils/toast");
 vi.mock("../../../../flown/frontend/utils/logger");

@@ -42,6 +42,8 @@ export class FilterManager {
    * stays out of the way of one (see followLoadFailure)
    */
   onLoadChange: (() => void) | null = null;
+  /** Whether the switch that loads is a Reset view's */
+  private resetting = false;
   /** Counts the picks of the two dropdowns, for laterSwitch */
   private picks = 0;
   /** What waits for the year switch to be over (laterSwitch) */
@@ -61,6 +63,12 @@ export class FilterManager {
     });
     app.store.subscribe("tourView", (view) => {
       if (view) this.cancelPending();
+    });
+    // Wrapped only holds a Reset view up, which closes it with the rest: the
+    // cards of another year than the page's stayed open. The cards follow
+    // any other switch.
+    app.store.subscribe("wrappedVisible", (visible) => {
+      if (visible && this.resetting && this.loading) this.cancelPending();
     });
   }
 
@@ -119,6 +127,7 @@ export class FilterManager {
     this.yearPick = undefined;
     this.yearLoad?.abort();
     this.yearLoad = null;
+    this.resetting = false;
   }
 
   /** Whether a year switch is queued or loading */
@@ -249,6 +258,7 @@ export class FilterManager {
     this.loadChanged();
     // Reset view puts the aircraft back to all; one picked before it is
     // overruled, one picked while it loads is applied after it
+    this.resetting = also !== undefined;
     if (also) this.pendingAircraft = null;
 
     // 1. Load the new year's data first so the aircraft list is based on it

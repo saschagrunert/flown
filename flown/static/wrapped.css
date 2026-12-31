@@ -520,6 +520,8 @@ body:has(#wrapped-modal:not([hidden]))
   );
   flex: none;
   width: calc(var(--film-height) * 9 / 16);
+  /* In a low window no narrower than its button, which lay on the next one */
+  min-width: 8.5rem;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -559,6 +561,12 @@ body:has(#wrapped-modal:not([hidden]))
     )
     56% 50% / 18px 21px no-repeat;
   box-sizing: border-box;
+}
+/* No room for the button's picture over the name in a low window */
+@container (max-height: 310px) {
+  .story-film-name::before {
+    display: none;
+  }
 }
 .story-film-name {
   margin: 0;

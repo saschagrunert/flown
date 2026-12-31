@@ -26,6 +26,7 @@ from flown.previews import (
     SITE_TITLE,
     DrawnPath,
     PreviewJob,
+    _year_texts,
     encode_path_id,
     normalize_site_title,
     normalize_site_url,
@@ -813,6 +814,7 @@ class TestWritePreviews:
         ]
         assert _meta(page, "og:image") == [f"{SITE}/y/2026.png"]
         assert _meta(page, "og:description") == ["1 flight of 2026 on the map"]
+        assert _year_texts(2026, 1234, "Flown")[1] == "1,234 flights of 2026 on the map"
 
     def test_every_page_ends_its_title_on_the_name_of_the_site(self, tmp_path):
         files = _write(tmp_path, None, site_title="A & B")
@@ -911,6 +913,16 @@ class TestWritePreviews:
                 "60 nm in 1 min",
             ),
             (_path((51.0, 12.0), (51.0, 12.0)), "On the map"),
+            # A row ends at a fix without a time: it has none in the file
+            (
+                [
+                    TrackPoint(51.0, 12.0, 500.0, 0.0),
+                    TrackPoint(51.5, 12.0, 500.0, 1200.0),
+                    TrackPoint(52.0, 12.0, 500.0, 2400.0),
+                    TrackPoint(52.5, 12.0, 500.0, None),
+                ],
+                "90 nm in 20 min",
+            ),
         ],
     )
     def test_the_figures_are_those_of_the_year_file(self, tmp_path, path, description):

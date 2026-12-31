@@ -1043,6 +1043,57 @@ class TestExtractIcaoCodesFromName:
         assert extract_icao_codes_from_name(value) == []
 
 
+class TestCodesWithDigits:
+    """The small fields of the USA and Canada, of which only the known count."""
+
+    @pytest.fixture(autouse=True)
+    def _database(self, monkeypatch):
+        rows = {
+            "KTRM": AirportRecord(33.63, -116.16, "Cochran", "US"),
+            "KL08": AirportRecord(33.26, -116.32, "Borrego Valley", "US"),
+            "CNC4": AirportRecord(43.92, -80.44, "Guelph", "CA"),
+            "KZ19": AirportRecord(38.7, -77.2, "Heliport", "US", field=False),
+            "KW28": AirportRecord(48.1, -123.19, "Sequim Valley", "US"),
+            "MD11": AirportRecord(39.4, -77.0, "Farm", "US"),
+            "NR12": AirportRecord(35.0, -79.0, "Lee Allen", "US"),
+        }
+        monkeypatch.setattr("flown.airport_lookup.load_airport_database", lambda: rows)
+
+    @pytest.mark.parametrize(
+        ("name", "codes"),
+        [
+            ("KTRM Thermal - KL08 Borrego", ["KTRM", "KL08"]),
+            ("CNC4 Guelph", ["CNC4"]),
+            # A heliport, a field nobody knows and types of aircraft
+            ("KZ19 to KTRM", ["KTRM"]),
+            ("K123", []),
+            ("C172 circuits", []),
+            ("MD11 to KTRM", ["KTRM"]),
+            # A week and a number in a German name, both fields in the USA
+            ("KW28 KTRM", ["KTRM"]),
+            ("NR12 KTRM", ["KTRM"]),
+        ],
+    )
+    def test_codes(self, name, codes):
+        assert extract_icao_codes_from_name(name) == codes
+
+    @pytest.mark.parametrize("name", ["KTRM-KL08", "KTRM/KL08", "KTRM->KL08"])
+    def test_a_route_of_them_is_split(self, name):
+        assert split_route_name(name) == ("KTRM", "KL08")
+
+    def test_a_week_leaves_the_airports_of_a_route_alone(self):
+        """The departure was a field in Washington State."""
+        assert split_route_name("KW28 Thermal - KL08 Borrego") == (
+            "KW28 Thermal",
+            "KL08 Borrego",
+        )
+        assert split_route_name("KTRM - KW28") is None
+
+    def test_an_aircraft_is_no_side_of_a_route(self):
+        assert split_route_name("KTRM Thermal - PA28 checkout") is None
+        assert airport_icao_code("KL08 Borrego") == "KL08"
+
+
 class TestAirportIcaoCode:
     @pytest.mark.parametrize(
         "name,expected",

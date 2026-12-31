@@ -33,6 +33,7 @@ import { showToast } from "../utils/toast";
 import { startFailure, STILL_LOADING_MESSAGE } from "./actions";
 import { featurePart } from "./lazyBundles";
 import { CONTROL_COLUMNS, mapChromePadding } from "./pathSelection";
+import { headFor } from "./replayState";
 
 /** Why Reset view is unavailable once the first load is over */
 export const RESET_VIEW_DONE_MESSAGE =
@@ -181,6 +182,7 @@ export class StartView {
       padding: startViewPadding(map.getContainer()),
       pitch: 0,
     });
+    if (this.camera) headFor(app, { ...this.camera, pitch: 0 });
   }
 
   /** The bounds of the start view, and where a fit to them will end */

@@ -306,8 +306,22 @@ export function yearShot(
   homeKm: number,
 ): FilmShot {
   const longest = Math.max(...durations);
+  // From about as far as it takes: from 1000 km the first round put the
+  // camera of a year of circuits beside them, and none brought it back
+  let reach = 0;
+  for (const track of tracks) {
+    for (let i = 0; i < track.length; i += FILM_POINT) {
+      reach = Math.max(reach, Math.hypot(track[i]!, track[i + 1]!));
+    }
+  }
   const end = fitView(
-    { distance: 1000, pitch: 54, bearing: 6, at: [0, 0, 0], shift: -0.265 },
+    {
+      distance: Math.max(16, 4 * reach),
+      pitch: 54,
+      bearing: 6,
+      at: [0, 0, homeKm],
+      shift: -0.265,
+    },
     tracks,
     YEAR_FRAME,
     YEAR_FOV,

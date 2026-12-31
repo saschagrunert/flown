@@ -255,6 +255,12 @@ REWORDED: dict[str, str] = {
     ),
     "%s: gx:Track with altitudeMode %s ignored: its altitudes are not "
     "above sea level": "{0}: a track without heights above sea level was left out",
+    "%s: a gx:MultiTrack holds tracks more than 12 hours apart, "
+    "which count as one flight; give each flight a gx:Track in a "
+    "Placemark of its own": (
+        "{0}: tracks recorded more than 12 hours apart count as one flight, as "
+        "they are parts of one track"
+    ),
     "%s: LineString with altitudeMode %s ignored: its altitudes "
     "are not above sea level": (
         "{0}: a line without heights above sea level was left out"

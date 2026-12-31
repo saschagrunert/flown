@@ -1168,6 +1168,26 @@ describe("a pick", () => {
     expect(pins()).toHaveLength(0);
   });
 
+  it("notes where it flies to, for a tilt on the way", () => {
+    map.isMoving.mockReturnValue(true);
+    map.cameraForBounds.mockReturnValueOnce({
+      center: { lat: 48.7, lng: 9.2 },
+      zoom: 11,
+      bearing: 0,
+    } as ReturnType<typeof map.cameraForBounds>);
+    toggleSearch(asMapApp(app));
+    type("EDDS");
+
+    key("Enter");
+
+    expect(app.replayState.returningTo).toEqual({
+      center: { lat: 48.7, lng: 9.2 },
+      zoom: 11,
+      bearing: 0,
+      pitch: map.getPitch(),
+    });
+  });
+
   it("uses the whole map where the panels leave no room for the fit", () => {
     // A map about 140 px tall: MapLibre finds no camera within the padding
     map.cameraForBounds.mockReturnValueOnce(

@@ -38,12 +38,13 @@ import { domCache } from "../utils/domCache";
 import { isSmallDevice } from "../utils/device";
 import { logError } from "../utils/logger";
 import { dismissToast, showToast } from "../utils/toast";
+import { withTimeout } from "../utils/withTimeout";
 import { zip } from "../utils/zip";
 import type { GroundAssets } from "./filmGround";
 import { filmEncoding } from "./filmRecorder";
 import {
   coverTiles,
-  paintSlide,
+  slideSteps,
   STORY_ELEVATION_URL,
   STORY_HEIGHT,
   STORY_IMAGERY_URL,
@@ -401,7 +402,11 @@ async function handOver(
 function describe(slide: StorySlide, index: number, total: number): string {
   return (
     `Slide ${index + 1} of ${total}: ${slide.label}. ` +
-    [`${slide.figure} ${slide.unit}.`, ...slide.notes].join(" ")
+    [
+      `${slide.figure} ${slide.unit}.`,
+      ...slide.notes,
+      ...(slide.caption ? [slide.caption + "."] : []),
+    ].join(" ")
   );
 }
 
@@ -527,13 +532,17 @@ export async function showStory(
     try {
       // The slides are set in the page's two typefaces, which a page that
       // showed no figure in the mono one has not fetched yet
-      await Promise.all([
+      const fonts = Promise.all([
         document.fonts.load("760 20px Inter"),
         document.fonts.load('500 20px "IBM Plex Mono"'),
         // And the letters of a name from further east, which come in a file
         // of their own (wrapped.css)
         document.fonts.load("550 32px Inter", names),
-      ]).catch(() => undefined);
+      ]);
+      // As long as for the ground: one that never comes left empty frames
+      await withTimeout(fonts, STORY_GROUND_WAIT_MS, "No fonts").catch(
+        () => undefined,
+      );
       // Closed while they came: the ground of nothing is not asked for
       if (listening.signal.aborted) return;
       const flags = new Map<string, string>();
@@ -543,9 +552,17 @@ export async function showStory(
       }
       assets = await loadAssets(coverTiles(story), flags, listening.signal);
       for (const [index, slide] of story.slides.entries()) {
-        await breathe();
-        if (listening.signal.aborted) break;
-        const canvas = paintSlide(story, slide, assets);
+        const steps = slideSteps(story, slide, assets);
+        let step;
+        do {
+          await breathe();
+          if (listening.signal.aborted) {
+            steps.return(null);
+            return;
+          }
+          step = steps.next();
+        } while (!step.done);
+        const canvas = step.value;
         const blob = canvas && (await jpegOf(canvas));
         // The canvas is done with: a phone has memory for a few of them
         if (canvas) canvas.width = canvas.height = 0;

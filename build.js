@@ -463,9 +463,9 @@ function compareBundles(before, after, names) {
 // the chunk, so the sum is what counts). What the map draws cannot move to a
 // lazy bundle, since a link may open turned, as a globe or in 3D; what only
 // a panel or a mode shows can. The reading of a shared link's token stays
-// here too: it is resolved before anything reads the state. 189.7 KB and
-// 67.16 KB gzipped.
-const BUDGET_APP = { raw: 190.5 * 1024, gzip: 67.75 * 1024 };
+// here too: it is resolved before anything reads the state. 190.8 KB and
+// 67.51 KB gzipped.
+const BUDGET_APP = { raw: 191.25 * 1024, gzip: 67.75 * 1024 };
 // The feature bundle: replay and Replay all, the 3D view (relief, ribbons,
 // heat cloud), the imagery, the flight profile, the cross-section, the
 // hotspot tour and the intro of a link to shared flights. Fetched only when
@@ -503,8 +503,8 @@ const BUDGET_LOCAL = { raw: 33 * 1024, gzip: 11.75 * 1024 };
 // them, and its two videos (what they show, their camera, their renderer and
 // its shaders, the globe and the map on their ground, the recorder and its
 // MP4), which are more than half of it. Fetched the first time Story is
-// pressed. 86.2 KB and 37.3 KB gzipped.
-const BUDGET_STORY = { raw: 87 * 1024, gzip: 37.75 * 1024 };
+// pressed. 87.2 KB and 37.8 KB gzipped.
+const BUDGET_STORY = { raw: 88 * 1024, gzip: 38.25 * 1024 };
 // The worker of Your flights, which runs the site's Python in Pyodide and
 // fetches and decodes the elevation tiles for it (services/localTiles.ts);
 // the runtime itself comes from its CDN and is no part of this. 10.22 KB
