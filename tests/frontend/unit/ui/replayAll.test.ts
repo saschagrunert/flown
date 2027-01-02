@@ -12,6 +12,7 @@ import {
   replayAllClock,
   toggleReplayAll,
 } from "../../../../flown/frontend/ui/replayAll";
+import { icon } from "../../../../flown/frontend/utils/icons";
 import { keepAwake } from "../../../../flown/frontend/ui/wakeLock";
 import { featurePart } from "../../../../flown/frontend/ui/lazyBundles";
 import { flightClock } from "../../../../flown/frontend/calculations/flightClock";
@@ -1320,9 +1321,8 @@ describe("the replay of all flights", () => {
       ) as HTMLInputElement;
       expect(slider.type).toBe("range");
       expect(slider.getAttribute("aria-label")).toBe("Time into every flight");
-      // To the landing of the last, some 105 s in, in steps of a minute
-      expect(slider.max).toBe("120");
-      expect(slider.step).toBe("60");
+      // To the landing of the last, some 105 s in
+      expect(Number(slider.max)).toBe(controls.player.duration);
       expect(slider.getAttribute("aria-valuetext")).toBe(
         "0:00:00 into every flight",
       );
@@ -1415,6 +1415,59 @@ describe("the replay of all flights", () => {
       slider.value = "0";
       slider.dispatchEvent(new Event("input"));
       expect(controls.player.time).toBe(0);
+    });
+
+    it("steps a minute with the arrow keys, and stands at the end at the end (regression)", () => {
+      controls.show();
+      const slider = document.getElementById(
+        "replay-all-time",
+      ) as HTMLInputElement;
+      const press = (key: string): boolean =>
+        slider.dispatchEvent(
+          new KeyboardEvent("keydown", { key, cancelable: true }),
+        );
+      expect(press("ArrowRight")).toBe(false);
+      expect(controls.player.time).toBe(60);
+      expect(slider.getAttribute("aria-valuetext")).toBe(
+        "0:01:00 into every flight",
+      );
+
+      // Some 45 s on: the thumb stood at the last full minute there
+      press("ArrowUp");
+      expect(controls.player.time).toBe(controls.player.duration);
+      expect(slider.value).toBe(slider.max);
+      press("ArrowLeft");
+      expect(controls.player.time).toBeCloseTo(
+        controls.player.duration - 60,
+        6,
+      );
+      press("ArrowDown");
+      expect(controls.player.time).toBe(0);
+      // Home and End are the slider's own
+      expect(press("End")).toBe(true);
+    });
+
+    it("steps back from the end at once, while the trails fade (regression)", () => {
+      controls.show();
+      const slider = document.getElementById(
+        "replay-all-time",
+      ) as HTMLInputElement;
+      frames.run(100, 12);
+      expect(controls.player.time).toBeGreaterThan(
+        controls.player.duration + 60,
+      );
+      slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
+      expect(controls.player.time).toBeCloseTo(
+        controls.player.duration - 60,
+        6,
+      );
+    });
+
+    it("has an icon of its own on the orbit button, not that of Reset view", () => {
+      controls.show();
+      const orbit = document.getElementById("replay-all-orbit-btn")!;
+      expect(orbit.querySelector("svg.icon path")).not.toBeNull();
+      expect(orbit.innerHTML).not.toContain(icon("reset", 20));
     });
 
     it("holds the clock while its slider is dragged, and plays on as it is let go", () => {

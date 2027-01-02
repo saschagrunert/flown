@@ -139,7 +139,7 @@
   --icon-sm: 16px;
   --icon-md: 20px;
   --icon-lg: 24px;
-  /* Between a figure and the small unit set against it ("5,118.2 nm",
+  /* Between a figure and the small unit set against it ("5,118.2 NM",
      "51 h 38 min"). A word space was too wide for type that size and made the
      unit read as a separate word; em, so it follows the unit's own size. */
   --unit-gap: 0.18em;
@@ -1239,6 +1239,23 @@ body.stats-open #left-buttons {
     border-color: var(--color-accent-blue);
   }
 }
+/* A link's flights say "shared" of themselves, and the way out of them to
+   the visitor's own look at the map keeps its words, in place of its icon,
+   wherever the others are icons: an X alone said nothing of it. */
+@media (max-width: 1319.98px), (max-height: 480px) {
+  #selection-chip.is-received #selection-chip-mode,
+  .is-received #selection-exit-btn .icon {
+    display: none;
+  }
+  #selection-chip.is-received #selection-exit-btn .control-label {
+    display: inline;
+  }
+  /* Beside the rail the words took the room of the route, which broke into
+     three lines: the left column has the link too */
+  .stats-open #selection-chip.is-received #selection-link-btn {
+    display: none;
+  }
+}
 /* Below about 1080 px the map beside the rail is narrower than the chip and
    the two columns, and the chip, centred on it, ran into the filters; so
    did "3 flights, 1 hidden" with its icons below about 900 px beside the
@@ -2228,12 +2245,16 @@ main > #map .maplibregl-ctrl-bottom-right {
   }
   /* The sheet at its full height takes the top edge the selection chip
      sits on, and the chip covered its title. While the sheet is open the
-     chip goes to the right end of its header, where no collapse control is
-     shown here, without its Replay, which would leave the title no room,
-     and its count (hidden below): the sheet says what is selected itself,
-     in the notice above the figures and the marked rows of the list, and
-     the count ran into the longest title. */
-  .stats-open #selection-chip #selection-replay-btn {
+     chip goes to the right end of its header, beside the sheet's close
+     control (ui/mobileBar.ts), without its Replay and the switch of the
+     profile, which is under the sheet, as they would leave the title no
+     room, and its count (hidden below): the sheet says what is selected
+     itself, in the notice above the figures and the marked rows of the
+     list, and the count ran into the longest title. Whoever opened a link
+     has it: its chip has the room for the words of the way out. */
+  .stats-open #selection-chip #selection-replay-btn,
+  .stats-open #selection-chip .profile-toggle,
+  #selection-chip.is-received #selection-link-btn {
     display: none;
   }
   /* "Sharing 1 flight" with Replay, the link, Exit and the profile beside
@@ -2253,16 +2274,18 @@ main > #map .maplibregl-ctrl-bottom-right {
     display: none;
   }
   .stats-open #selection-chip {
-    inset: var(--safe-top) calc(var(--space-sm) + var(--safe-right)) auto auto;
+    inset: var(--safe-top) calc(var(--space-md) + 44px + var(--safe-right)) auto
+      auto;
     transform: none;
     padding-left: var(--space-xs);
   }
   body:has(.mobile-bar) #stats-panel {
     padding-bottom: var(--space-md);
   }
-  /* The collapse control is redundant once the Stats tab toggles the sheet.
-     The title stays: without it the sheet opens straight into bare numbers
-     with nothing saying whether they are filtered or a selection. */
+  /* The sheet closes as the others do, by their control rather than by the
+     rail's collapse. The title stays: without it the sheet opens straight
+     into bare numbers with nothing saying whether they are filtered or a
+     selection. */
   body:has(.mobile-bar) #stats-collapse-btn,
   .stats-open #selection-chip-count {
     display: none;
@@ -2446,6 +2469,16 @@ main > #map .maplibregl-ctrl-bottom-right {
 .stats-title-text {
   min-width: 0;
 }
+/* On a narrow phone the selection's chip, beside the sheet's close control,
+   stood over the end of "Statistics of the selection" */
+@media (max-width: 374.98px) {
+  .stats-title {
+    font-size: var(--text-sm);
+  }
+  .stats-title > [data-icon] {
+    display: none;
+  }
+}
 .stats-loading {
   margin: 0;
   font-size: var(--text-sm);
@@ -2625,6 +2658,7 @@ main > #map .maplibregl-ctrl-bottom-right {
 /* The map overview. Keep the compact columns beside the rail and in
    short windows, where each column has to scroll independently. */
 .flown-brand,
+.site-title,
 .search-hint,
 #search-btn kbd,
 .overview-data,
@@ -2642,6 +2676,16 @@ main > #map .maplibregl-ctrl-bottom-right {
   color: var(--color-accent-blue);
   fill: currentColor;
   stroke-width: 1;
+}
+/* The name of the site, where it has one of its own (ui/appChrome.ts) */
+.site-title {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  letter-spacing: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .overview-label {
   font-size: var(--text-xs);
@@ -2793,7 +2837,7 @@ main > #map .maplibregl-ctrl-bottom-right {
     }
     & #search-btn .control-label,
     & #view-group-title,
-    & #share-group-title,
+    & #tools-group-title,
     & #filter-group-title,
     & #map-group-title {
       display: none;
@@ -2806,6 +2850,10 @@ main > #map .maplibregl-ctrl-bottom-right {
     }
     & .search-hint {
       display: inline;
+    }
+    & .control-group > .site-title {
+      display: block;
+      padding: 0 var(--space-md) var(--space-sm);
     }
     & #search-btn kbd {
       display: block;

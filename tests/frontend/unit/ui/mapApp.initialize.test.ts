@@ -410,6 +410,42 @@ describe("MapApp.initialize", () => {
       expect(frameLinked).not.toHaveBeenCalled();
     });
 
+    it.each<[string, () => void]>([
+      [
+        "its code does not come",
+        () => vi.mocked(loadFeatures).mockResolvedValue(null),
+      ],
+      ["it does not play", () => m.playShareIntro.mockReturnValueOnce(false)],
+    ])(
+      "are framed by a link with an intro where %s (regression)",
+      async (_, given) => {
+        window.history.replaceState(null, "", "/?y=2025&p=a5&sv=4&i=1");
+        mockStateManagerInstance.loadState.mockReturnValueOnce({
+          selectedPathIds: [365],
+        });
+        const load = vi.mocked(loadFeatures).getMockImplementation()!;
+        given();
+        try {
+          await initializeApp(app);
+          await vi.waitFor(() => expect(frameLinked).toHaveBeenCalledOnce());
+        } finally {
+          vi.mocked(loadFeatures).mockImplementation(load);
+        }
+      },
+    );
+
+    it("are framed by a link with an intro once a load after a failed one brings them (regression)", async () => {
+      window.history.replaceState(null, "", "/?y=2025&p=a5&sv=4&i=1");
+      mockStateManagerInstance.loadState.mockReturnValueOnce({
+        selectedPathIds: [365],
+      });
+      await initializeApp(app, undefined, undefined, null);
+      expect(frameLinked).not.toHaveBeenCalled();
+
+      app.currentData = m.defaultData;
+      expect(frameLinked).toHaveBeenCalledOnce();
+    });
+
     it("are not over a map the visitor moved while the data loaded", async () => {
       mockStateManagerInstance.loadState.mockReturnValueOnce({
         selectedPathIds: [365],
@@ -663,6 +699,20 @@ describe("MapApp.initialize", () => {
       expect(app.selectedYear).toBe("2024");
       expect(yearSelect().value).toBe("2024");
       expect(app.restoredYearFromState).toBe(true);
+    });
+
+    it("does not show the text of a link that is no year in the dropdown", async () => {
+      let shown: string | undefined;
+      mockStateManagerInstance.loadState.mockReturnValueOnce({
+        selectedYear: "Your account is locked",
+      });
+      m.mockDataManagerInstance.loadMetadata.mockImplementationOnce(() => {
+        shown = yearSelect().selectedOptions[0]!.text;
+        return Promise.resolve(defaultMetadata);
+      });
+      await initializeApp(app);
+      expect(shown).toBe("Year");
+      expect(yearSelect().value).toBe("2025");
     });
 
     it("names a restored year in the dropdown before the list of years is in", async () => {

@@ -12,7 +12,11 @@
 import type { CrossSection } from "../calculations/crossSection";
 import { formatDuration } from "../utils/duration";
 import { NAUTICAL_MILES_TO_KM } from "../utils/constants";
-import { formatNumber, formatTrack } from "../utils/formatters";
+import {
+  decimalsUnderTen,
+  formatNumber,
+  formatTrack,
+} from "../utils/formatters";
 
 /** The labels of the corridor's widths */
 export function widthLabel(metres: number): string {
@@ -22,13 +26,13 @@ export function widthLabel(metres: number): string {
 /** Kilometres, with a decimal under ten */
 export function formatKm(metres: number): string {
   const km = metres / 1000;
-  return `${formatNumber(km, km < 10 ? 1 : 0)} km`;
+  return `${formatNumber(km, decimalsUnderTen(km))} km`;
 }
 
 /** The line in nautical miles and its true track, as a ruler gives them */
 export function lineLabel({ lengthM, trackDeg }: CrossSection): string {
   const nm = lengthM / 1000 / NAUTICAL_MILES_TO_KM;
-  return `${formatNumber(nm, nm < 10 ? 1 : 0)} nm · ${formatTrack(trackDeg)} true`;
+  return `${formatNumber(nm, decimalsUnderTen(nm))} NM · ${formatTrack(trackDeg)} true`;
 }
 
 /**

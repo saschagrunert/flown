@@ -436,7 +436,7 @@ export function buildStory(input: StoryInput): Story {
     const longestTime = longestSeconds
       ? " in " + formatFlightTime(longestSeconds)
       : "";
-    const longestNm = formatNumber(stats.longest_flight_nm ?? 0, 1) + " nm";
+    const longestNm = formatNumber(stats.longest_flight_nm ?? 0, 1) + " NM";
     const from = input.airports.get(longest?.info.start_airport ?? "");
     const to = input.airports.get(longest?.info.end_airport ?? "");
     const longestFlight =

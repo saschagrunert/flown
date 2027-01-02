@@ -294,19 +294,22 @@ export function joinProfiles(parts: readonly FlightProfile[]): FlightProfile {
   const x = new Float64Array(count);
   const altitudeFt = new Float64Array(count);
   const groundFt = new Float64Array(count);
-  const segments: PathSegment[] = [];
+  // Not pushed with a spread: a call takes some 125,000 arguments at most,
+  // and a long flight logged every second comes close on its own
+  const segments = parts.flatMap((part) => part.segments);
   const legs: ProfileLeg[] = [];
   let lowest: number | null = null;
   let start = 0;
+  let first = 0;
   parts.forEach((part, k) => {
     const own = spans[k]!;
-    const first = segments.length;
     const end = start + own[own.length - 1]!;
     part.x.forEach((_, i) => (x[first + i] = start + own[i]!));
     altitudeFt.set(part.altitudeFt, first);
     groundFt.set(part.groundFt, first);
-    segments.push(...part.segments);
-    legs.push({ ...part.legs[0]!, first, last: segments.length - 1, end });
+    const next = first + part.segments.length;
+    legs.push({ ...part.legs[0]!, first, last: next - 1, end });
+    first = next;
     start = end + gap;
     const low = part.lowestEnRouteFt;
     if (low !== null && (lowest === null || low < lowest)) lowest = low;

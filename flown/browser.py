@@ -169,7 +169,9 @@ PHASES = {
     # above says the parsing starts, and their step stood until its end
     "  [%d/%d] %.0f%% - %s": "Reading your files…",
     "\nProcessing %d start points...": "Finding the airports…",
-    "\n  Exporting data to JSON files...": "Writing your flights…",
+    # Not as the export starts: it stops at the elevation tiles the cache has
+    # not (TilesWantedError), whose step comes before this one
+    "\n  Processing %d year(s) in %d chunk(s)...": "Writing your flights…",
 }
 # The most warnings a build hands back, for the panel to show, besides
 # those of DEGRADED and a line that counts the rest

@@ -536,8 +536,7 @@ export class MapApp {
       delete this.savedState?.statsPanelVisible;
     }
     this.setupMap();
-    // The intro shows the flights of a link that plays one
-    const frameLinked = intro ? null : followLinkedFlights(this);
+    const frameLinked = followLinkedFlights(this);
     this.initializeManagers();
     setupButtonSync(this);
     setupStatsRail(this);
@@ -610,16 +609,20 @@ export class MapApp {
     // A link to shared flights draws them in (ui/shareIntro.ts), with the
     // feature bundle their profile fetches as well; not over a load that
     // failed, which has no flights to draw, and the bundle is not fetched,
-    // nor once the visitor has moved the view (see above)
-    if (intro && loaded)
-      void loadFeatures().then((f) => {
-        if (input.signal.aborted) return;
-        input.abort();
-        f?.playShareIntro(this);
-      });
-    else {
+    // nor once the visitor has moved the view (see above). Where it does not
+    // play, for want of its code as well, the flights are framed as those of
+    // any link: the map stayed on the start view, where they are a speck.
+    if (intro && loaded) {
+      frameLinked(
+        loadFeatures().then((f) => {
+          const played = !input.signal.aborted && f?.playShareIntro(this);
+          input.abort();
+          return played;
+        }),
+      );
+    } else {
       input.abort();
-      frameLinked?.();
+      frameLinked();
     }
 
     // Restore wrapped panel state if it was open
@@ -1036,6 +1039,12 @@ export class MapApp {
     if (this.replayActive && this.replayState.all) return;
     if (this.replayManager) {
       this.replayManager.toggleReplay();
+      // Asked for by name, it plays: a second press of Play said nothing
+      // new. Not where the system asks for less motion, nor from the
+      // flight profile, which opens it at a moment (ui/flightProfile.ts)
+      if (this.replayActive && !prefersReducedMotion()) {
+        this.replayManager.playReplay();
+      }
       return;
     }
     this.toggleMode(

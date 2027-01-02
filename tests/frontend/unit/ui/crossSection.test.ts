@@ -23,6 +23,7 @@ import {
 } from "../../../../flown/frontend/ui/crossSectionChart";
 import { HEATMAP_GRADIENT } from "../../../../flown/frontend/ui/heatmapPaint";
 import {
+  formatKm,
   heightUnit,
   sectionSummary,
 } from "../../../../flown/frontend/ui/crossSectionText";
@@ -273,7 +274,7 @@ describe("cross-section", () => {
         "500",
       );
       expect(summary()).toMatch(
-        /^Cross-section: \d+ (s|min) from 1 flight within 500 m of a line of 5\.0 km \(2\.7 nm · 090° true\), most of it in the air between 1,000 and 1,125 ft AGL$/,
+        /^Cross-section: \d+ (s|min) from 1 flight within 500 m of a line of 5\.0 km \(2\.7 NM · 090° true\), most of it in the air between 1,000 and 1,125 ft AGL$/,
       );
       expect(part(".visually-hidden").textContent).toBe(summary());
       const stats = part(".profile-stats").textContent;
@@ -1144,7 +1145,7 @@ describe("cross-section", () => {
 
       app.selectedPathIds = new Set([2]);
       expect(summary()).toBe(
-        "Cross-section: no selected flight passes within 500 m of a line of 5.0 km (2.7 nm · 090° true)",
+        "Cross-section: no selected flight passes within 500 m of a line of 5.0 km (2.7 NM · 090° true)",
       );
       expect(part(".profile-stats").textContent).toContain(
         "Selected flights 0",
@@ -1552,6 +1553,15 @@ describe("the figures", () => {
     expect(said(10 * 3600)).toBe("Cross-section: 10 h");
   });
 
+  it("says kilometres with a decimal under ten of them, as they round (regression)", () => {
+    expect(formatKm(9940)).toBe("9.9 km");
+    expect(formatKm(9960)).toBe("10 km");
+    expect(formatKm(12_400)).toBe("12 km");
+    expect(sectionSummary(section({ lengthM: 9.96 * 1852 }), 0)).toContain(
+      "(10 NM",
+    );
+  });
+
   it("names the heights' unit", () => {
     expect(heightUnit(section())).toBe("ft AGL");
     expect(heightUnit(section({ fromTerrain: false }))).toBe("ft above field");
@@ -1560,7 +1570,7 @@ describe("the figures", () => {
 
   it("sums the chart up", () => {
     expect(sectionSummary(section(), 0)).toBe(
-      "Cross-section: 1 h from 3 flights within 1 km of a line of 12 km (6.6 nm · 079° true)",
+      "Cross-section: 1 h from 3 flights within 1 km of a line of 12 km (6.6 NM · 079° true)",
     );
   });
 

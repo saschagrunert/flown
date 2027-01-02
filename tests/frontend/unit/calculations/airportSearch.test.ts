@@ -66,6 +66,19 @@ describe("matchAirports", () => {
     expect(matchAirports(AIRPORTS, "   ")).toEqual([]);
   });
 
+  it("puts the one with the most flights first among equals alone", () => {
+    const flights = { "EDTY Schwäbisch Hall": 40, "EDDF Frankfurt Main": 3 };
+    expect(names(matchAirports(AIRPORTS, "ed", flights))).toEqual([
+      "EDTY Schwäbisch Hall",
+      "EDDF Frankfurt Main",
+      "EDDS Stuttgart",
+    ]);
+    // The code typed in full still comes before any of them
+    expect(names(matchAirports(AIRPORTS, "edds", flights))[0]).toBe(
+      "EDDS Stuttgart",
+    );
+  });
+
   it("finds nothing where nothing answers", () => {
     expect(matchAirports(AIRPORTS, "Paris")).toEqual([]);
   });
@@ -130,7 +143,7 @@ describe("matchAirports", () => {
     const found = matchAirports(many, "field");
     expect(found).toHaveLength(AIRPORT_RESULTS);
     expect(names(found)[0]).toBe("Field 00");
-    expect(matchAirports(many, "field", 2)).toHaveLength(2);
+    expect(matchAirports(many, "field", {}, 2)).toHaveLength(2);
   });
 
   it("follows a new list of airports", () => {

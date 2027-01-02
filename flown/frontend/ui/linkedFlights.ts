@@ -18,9 +18,13 @@ import type { MapApp } from "../mapApp";
  * it was the start view, and comes back to that. The map stays with a
  * visitor who has moved it, or picked another year, aircraft or selection
  * since. Called with the map there and nothing loaded.
- * @returns To be called as the first load is over, loaded or not
+ * @returns To be called as the first load is over, loaded or not; where the
+ * link has an intro (ui/shareIntro.ts) to play, with whether that frames
+ * them, known once its code is there
  */
-export function followLinkedFlights(app: MapApp): () => void {
+export function followLinkedFlights(
+  app: MapApp,
+): (intro?: Promise<boolean | undefined>) => void {
   const { map, stateManager } = app;
   if (
     !map ||
@@ -54,9 +58,20 @@ export function followLinkedFlights(app: MapApp): () => void {
   const onMove = (event: { originalEvent?: unknown }): void => {
     if (event.originalEvent || moved()) end();
   };
-  const frame = async (): Promise<void> => {
+  const frame = async (intro?: Promise<boolean | undefined>): Promise<void> => {
     if (over.signal.aborted) return;
-    if (!moved()) await app.pathSelection.frameLinked();
+    let framed: boolean | undefined;
+    if (intro) {
+      // What is picked while the code of the intro comes is the visitor's
+      app.store.subscribeKeys(
+        ["selectedYear", "selectedAircraft", "selectedPathIds"],
+        end,
+        { signal: over.signal },
+      );
+      framed = await intro;
+      if (over.signal.aborted) return;
+    }
+    if (!framed && !moved()) await app.pathSelection.frameLinked();
     // The view at the end of the flight there, not one on the way
     if (map.isMoving()) void map.once("moveend", end);
     else end();
@@ -65,9 +80,9 @@ export function followLinkedFlights(app: MapApp): () => void {
   map.on("moveend", onMove);
   app.signal.addEventListener("abort", end, { signal: over.signal });
 
-  return () => {
+  return (intro) => {
     if (app.currentData) {
-      void frame();
+      void frame(intro);
       return;
     }
     // The load to come is published in one update with the year it is of,

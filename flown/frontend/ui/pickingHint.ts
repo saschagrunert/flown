@@ -4,15 +4,16 @@
  * The start view draws a line along every flight, and flights are picked on
  * the map in a colour layer alone (LayerManager.hitTest): the first thing
  * someone tries, a click on a route, did nothing and said nothing. It says
- * how now, once in a visit. In the extras bundle, which every page fetches
- * once it has a moment: a click before that goes without it.
+ * how now, once in a visit, with the switch it names as a button. In the
+ * extras bundle, which every page fetches once it has a moment: a click
+ * before that goes without it.
  */
 import type { Point } from "maplibre-gl";
 import type { MapApp } from "../mapApp";
 import type { pixelDistance } from "./pathHover";
 import { datasetIndex } from "../calculations/datasetIndex";
 import { findNearestSegment } from "../features/layers";
-import { showToast } from "../utils/toast";
+import { dismissToast, showToast } from "../utils/toast";
 
 export const PICKING_HINT = "Turn on Altitude to pick flights on the map";
 
@@ -59,5 +60,30 @@ export function hintAtPicking(
   );
   if (!near || distanceTo(map, point, lng, near.coords) > REACH_PX) return;
   said.add(app);
-  showToast(PICKING_HINT);
+  // A toast with a button stays: it goes with the view it was said of
+  const over = new AbortController();
+  app.store.subscribeKeys(
+    [
+      "altitudeVisible",
+      "airspeedVisible",
+      "threeDVisible",
+      "isolateSelection",
+      "replayActive",
+      "tourView",
+    ],
+    () => {
+      over.abort();
+      dismissToast(PICKING_HINT);
+    },
+    { signal: over.signal },
+  );
+  showToast(PICKING_HINT, "info", {
+    label: "Altitude",
+    run: () => {
+      // Not under Wrapped, which holds the map: the toast stays for after
+      if (app.mapHeld) return false;
+      app.uiToggles.toggleAltitude();
+      return true;
+    },
+  });
 }

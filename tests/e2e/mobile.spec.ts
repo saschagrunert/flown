@@ -642,7 +642,7 @@ test.describe("Mobile bar", () => {
       }
 
       await expectTapTargets(page, ".sheet-row");
-      await expectTapTargets(page, ".sheet-close");
+      await expectTapTargets(page, ".mobile-sheet .sheet-close");
     });
 
     test("a switch toggles the heatmap and the button stays in step", async ({
@@ -854,6 +854,12 @@ test.describe("Mobile bar", () => {
 
     await expect(panel).toBeHidden();
     await expect(tab).toHaveAttribute("aria-expanded", "false");
+
+    // So does the close button the other sheets have
+    await tab.click();
+    await page.getByRole("button", { name: "Close statistics" }).click();
+    await expect(panel).toBeHidden();
+    await expect(tab).toBeFocused();
 
     // Escape closes it too, as it closes the other sheets, with the focus
     // from inside it handed to the tab

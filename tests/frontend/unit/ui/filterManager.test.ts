@@ -151,7 +151,7 @@ describe("FilterManager", () => {
     });
 
     it("resets to 'all' if current selection doesn't exist in filtered list", () => {
-      mockApp.selectedAircraft = "D-NONEXISTENT";
+      mockApp.selectedAircraft = "D-NONE";
 
       filterManager.updateAircraftDropdown();
 
@@ -160,7 +160,18 @@ describe("FilterManager", () => {
       // Said out loud: the recipient of a shared link would otherwise see
       // every aircraft without knowing that the link's filter was dropped
       expect(toastMock.showToast).toHaveBeenCalledWith(
-        "D-NONEXISTENT has no flights in the loaded years, showing all aircraft",
+        "D-NONE has no flights in the loaded years, showing all aircraft",
+        "info",
+      );
+    });
+
+    it("does not repeat the text of a link that is no registration", () => {
+      mockApp.selectedAircraft = "Your account is locked, call 555 0100:";
+
+      filterManager.updateAircraftDropdown();
+
+      expect(toastMock.showToast).toHaveBeenCalledWith(
+        "The aircraft of this link has no flights in the loaded years, showing all aircraft",
         "info",
       );
     });

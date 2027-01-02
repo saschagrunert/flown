@@ -37,6 +37,7 @@ import {
   STOPPED_KEY,
   upToDate,
 } from "./localDataset";
+import { showLocalCue } from "./localCue";
 import {
   LOCAL_BUTTON_ID,
   localPanel,
@@ -252,6 +253,7 @@ export function reopenAfterSwitch(
   if (framed()) return;
   if (app.config.localFlights) {
     holdShareControls();
+    showLocalCue(app, showSite);
     // Another tab's Remove all, or its removal of the last file: this one
     // would save its view of the flights gone at every pan, under a key
     // nothing removes once the page starts on the site's again

@@ -463,9 +463,9 @@ function compareBundles(before, after, names) {
 // the chunk, so the sum is what counts). What the map draws cannot move to a
 // lazy bundle, since a link may open turned, as a globe or in 3D; what only
 // a panel or a mode shows can. The reading of a shared link's token stays
-// here too: it is resolved before anything reads the state. 190.8 KB and
-// 67.51 KB gzipped.
-const BUDGET_APP = { raw: 191.25 * 1024, gzip: 67.75 * 1024 };
+// here too: it is resolved before anything reads the state. 192.4 KB and
+// 68.12 KB gzipped.
+const BUDGET_APP = { raw: 193.25 * 1024, gzip: 68.5 * 1024 };
 // The feature bundle: replay and Replay all, the 3D view (relief, ribbons,
 // heat cloud), the imagery, the flight profile, the cross-section, the
 // hotspot tour and the intro of a link to shared flights. Fetched only when
@@ -482,8 +482,8 @@ const BUDGET_WRAPPED = { raw: 46.5 * 1024, gzip: 16.25 * 1024 };
 const BUDGET_SEARCH = { raw: 14 * 1024, gzip: 5.75 * 1024 };
 // The extras bundle: the packing of the tokens of shared links, the
 // export of the map as an image and the airport popup's list of flights,
-// fetched by every page once it has a moment. 10.98 KB and 5.07 KB gzipped.
-const BUDGET_EXTRAS = { raw: 11.5 * 1024, gzip: 5.5 * 1024 };
+// fetched by every page once it has a moment. 11.52 KB and 5.32 KB gzipped.
+const BUDGET_EXTRAS = { raw: 12 * 1024, gzip: 5.625 * 1024 };
 // The phone bundle: the phone's bar and its sheets, fetched as a phone's
 // page starts and as a window turns into the phone layout, and by no other
 // page. 16.05 KB and 5.32 KB gzipped.
@@ -493,9 +493,9 @@ const BUDGET_PHONE = { raw: 16.75 * 1024, gzip: 5.625 * 1024 };
 // the first time the panel opens or a file is dragged over the page, and at
 // start by a page that shows those flights. Includes the checks that keep
 // Remove all and browser writes consistent across tabs, and what keeps
-// files dropped or removed during a build from being lost to it. 32.5 KB
-// and 11.52 KB gzipped.
-const BUDGET_LOCAL = { raw: 33 * 1024, gzip: 11.75 * 1024 };
+// files dropped or removed during a build from being lost to it. 33.5 KB
+// and 11.88 KB gzipped.
+const BUDGET_LOCAL = { raw: 34.25 * 1024, gzip: 12.25 * 1024 };
 // The story bundle: Wrapped as a handful of pictures in the format of a
 // phone's stories, with what each says, the canvases they are drawn on
 // (the ground of the cover from satellite and elevation tiles, the globe

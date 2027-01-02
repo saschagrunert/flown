@@ -2320,7 +2320,7 @@ const ART: Record<
       const at = M + ((W - 2 * M) * mark) / nm;
       // Clear of the names at the two ends
       if (at > M + clear(from, fromType) && at < W - M - clear(to, toType)) {
-        put(ctx, formatNumber(mark) + " nm", at, ROW, SMALL, MUTED, "center");
+        put(ctx, formatNumber(mark) + " NM", at, ROW, SMALL, MUTED, "center");
       }
     }
   },

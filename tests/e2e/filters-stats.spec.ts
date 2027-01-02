@@ -410,7 +410,7 @@ test.describe("Filters and Statistics", () => {
     );
     await expect(panel).toContainText("Flights");
     await expect(panel).toContainText("Distance");
-    await expect(panel).toContainText("nm");
+    await expect(panel).toContainText("NM");
   });
 
   test("stats panel counts the landings", async ({ page }) => {

@@ -65,7 +65,10 @@ const loaderMocks = vi.hoisted(() => ({
   options: null as DataLoaderOptions | null,
 }));
 
-vi.mock("../../../../flown/frontend/services/dataLoader", () => ({
+vi.mock("../../../../flown/frontend/services/dataLoader", async (original) => ({
+  ...(await original<
+    typeof import("../../../../flown/frontend/services/dataLoader")
+  >()),
   DataLoader: vi.fn(function (options: DataLoaderOptions) {
     loaderMocks.options = options;
     return {
@@ -722,6 +725,18 @@ describe("DataManager", () => {
 
       expect(toastMock.showToast).toHaveBeenCalledWith(
         "Could not load the flights of 2025",
+        "error",
+        undefined,
+      );
+    });
+
+    it("does not repeat the text of a link that is no year", async () => {
+      loaderMocks.loadData.mockResolvedValue(null);
+
+      await dataManager.loadData("Your account is locked");
+
+      expect(toastMock.showToast).toHaveBeenCalledWith(
+        "Could not load the flights",
         "error",
         undefined,
       );

@@ -303,7 +303,7 @@ function distanceBands(app: MapApp): string {
     ["Under 50", "50 to <100", "100 to <250", "250+"]
       .map(
         (label, i) =>
-          `<li><span>${escapeHtml(label)} nm</span>${usageBar(bins[i]!, ids.size)}<strong>${formatNumber(bins[i]!)}</strong></li>`,
+          `<li><span>${escapeHtml(label)} NM</span>${usageBar(bins[i]!, ids.size)}<strong>${formatNumber(bins[i]!)}</strong></li>`,
       )
       .join("") +
     "</ul>"
@@ -418,7 +418,7 @@ function distanceMetrics(stats: FilteredStatistics): Metric[] {
     {
       label: "Average distance per flight",
       value: formatNumber(avgDistanceNm, 1),
-      unit: "nm",
+      unit: "NM",
       alt: formatNumber(avgDistanceNm * NAUTICAL_MILES_TO_KM, 1),
       altUnit: "km",
     },
@@ -428,7 +428,7 @@ function distanceMetrics(stats: FilteredStatistics): Metric[] {
     metrics.push({
       label: "Longest flight",
       value: formatNumber(stats.longest_flight_nm, 1),
-      unit: "nm",
+      unit: "NM",
       alt: formatNumber(stats.longest_flight_km || 0, 1),
       altUnit: "km",
     });
@@ -802,7 +802,7 @@ export class StatsManager {
       '<div class="stats-lead">' +
       leadItem(
         formatNumber(stats.total_distance_nm, 1),
-        "nm",
+        "NM",
         "Distance",
         figure(formatNumber(distanceKm, 1), "km"),
       ) +

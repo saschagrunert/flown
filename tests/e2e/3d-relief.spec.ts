@@ -476,6 +476,8 @@ test.describe("Map orientation on the relief", HEAVY, () => {
       expect(at).not.toBeNull();
       await enterRelief(page, [at!.coord[0]!, at!.coord[1]!] as const);
       await activateReplay(page, { timeout: RELIEF_TIMEOUT_MS });
+      // It plays from the press on, with motion
+      await page.locator("#replay-pause-btn").click();
       await page.evaluate(() => {
         const state = window.mapApp!.replayState;
         window.mapApp!.replayManager!.seekReplay(

@@ -293,7 +293,7 @@ export async function openMobileSheet(
 export async function closeMobileSheet(page: Page): Promise<void> {
   const sheet = page.locator("#mobile-sheet");
   if (!(await sheet.isVisible())) return;
-  await page.locator(".sheet-close").click();
+  await page.locator(".mobile-sheet .sheet-close").click();
   await expect(sheet).toBeHidden();
 }
 

@@ -393,6 +393,15 @@ export class StateManager {
   }
 
   /**
+   * Whether the flights shown are still the sender's, whose link the page
+   * opened on (visiting): the chip and the totals call them shared then,
+   * rather than speak to the visitor as the one who shares them.
+   */
+  get received(): boolean {
+    return this.visiting && this.app.isolateSelection;
+  }
+
+  /**
    * Update browser URL without reloading page
    * @param state - Current state object
    */

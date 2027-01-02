@@ -46,6 +46,14 @@ export function formatTrack(bearing: number): string {
 }
 
 /**
+ * How many decimals a figure takes that has one under ten: by what it
+ * rounds to, as 9.96 is "10", not "10.0"
+ */
+export function decimalsUnderTen(value: number): number {
+  return Math.round(value * 10) < 100 ? 1 : 0;
+}
+
+/**
  * Format a byte count into a human-readable file size (e.g., "1.1 MB")
  * @param bytes - Size in bytes
  * @returns Formatted size
@@ -56,12 +64,12 @@ export function formatFileSize(bytes: number): string {
   const units = ["KB", "MB", "GB"];
   let value = bytes / 1024;
   let unit = units[0]!;
-  for (let i = 1; i < units.length && value >= 1024; i++) {
+  // By what it rounds to: 1,048,500 bytes are "1.0 MB", not "1024 KB"
+  for (let i = 1; i < units.length && Math.round(value) >= 1024; i++) {
     value /= 1024;
     unit = units[i]!;
   }
-  const text = value < 10 ? value.toFixed(1) : String(Math.round(value));
-  return `${text} ${unit}`;
+  return `${value.toFixed(decimalsUnderTen(value))} ${unit}`;
 }
 
 const regions =

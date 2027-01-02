@@ -400,7 +400,7 @@ describe("wrapped feature", () => {
         if (nm >= 75 && nm < 700) compared++;
         expect(
           Math.abs(reference.nm - nm) / nm,
-          `${nm} nm, ${reference.label}`,
+          `${nm} NM, ${reference.label}`,
         ).toBeLessThanOrEqual(0.1);
       }
       // Nearly every distance a light aircraft flies has one
@@ -717,7 +717,7 @@ describe("wrapped feature", () => {
       const facts = generateFunFacts(yearStats, { longest_flight_nm: 280 });
 
       const longest = facts.find((f) => f.text.html.includes("Longest flight"));
-      expect(longest?.text.html).toContain("<strong>280.0 nm</strong>");
+      expect(longest?.text.html).toContain("<strong>280.0 NM</strong>");
       expect(longest?.text.html).toContain(
         "about as far as from Berlin to Munich.",
       );
@@ -728,7 +728,7 @@ describe("wrapped feature", () => {
 
       const longest = facts.find((f) => f.text.html.includes("Longest flight"));
       expect(longest?.text.html).toBe(
-        "Longest flight: <strong>30.0 nm</strong>.",
+        "Longest flight: <strong>30.0 NM</strong>.",
       );
     });
 

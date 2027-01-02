@@ -1710,7 +1710,7 @@ body:has(.mobile-bar) .flights-table thead button {
 }
 .distance-bands li {
   display: grid;
-  grid-template-columns: 90px 1fr 30px;
+  grid-template-columns: 98px 1fr 30px;
   align-items: center;
   font-size: var(--text-xs);
   gap: var(--space-sm);

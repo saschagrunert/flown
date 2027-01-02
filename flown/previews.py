@@ -857,7 +857,7 @@ def _title(info: PathInfo, year: int) -> str:
 
 
 def _figures(path: FlightPath) -> str:
-    """How far a flight went and how long it took ("62 nm in 58 min").
+    """How far a flight went and how long it took ("62 NM in 58 min").
 
     What the flight list adds up from the year file
     (calculations/flightTotals.ts), which holds only the stretches that move
@@ -889,7 +889,7 @@ def _figures(path: FlightPath) -> str:
     hours, rest = divmod(minutes, 60)
     figures = []
     if nm := round(km * KM_TO_NAUTICAL_MILES):
-        figures.append(f"{nm:,} nm")
+        figures.append(f"{nm:,} NM")
     if minutes:
         # As formatFlightTime (utils/statsFormat.ts) writes it in the flight
         # list, but without the "00 min" of a whole hour

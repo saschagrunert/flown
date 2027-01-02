@@ -9,6 +9,7 @@ import {
   hintAtPicking,
   PICKING_HINT,
 } from "../../../../flown/frontend/ui/pickingHint";
+import type { ToastAction } from "../../../../flown/frontend/utils/toast";
 import {
   asMapApp,
   createDataset,
@@ -17,7 +18,10 @@ import {
   type MockApp,
 } from "../../testHelpers";
 
-const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
+const toast = vi.hoisted(() => ({
+  showToast: vi.fn(),
+  dismissToast: vi.fn(),
+}));
 vi.mock("../../../../flown/frontend/utils/toast", () => toast);
 
 describe("hintAtPicking", () => {
@@ -31,6 +35,7 @@ describe("hintAtPicking", () => {
 
   beforeEach(() => {
     toast.showToast.mockClear();
+    toast.dismissToast.mockClear();
     app = createMockApp({
       heatmapVisible: true,
       currentData: createDataset(
@@ -53,9 +58,33 @@ describe("hintAtPicking", () => {
     expect(toast.showToast).not.toHaveBeenCalled();
 
     click(11);
-    expect(toast.showToast).toHaveBeenCalledExactlyOnceWith(PICKING_HINT);
+    expect(toast.showToast).toHaveBeenCalledExactlyOnceWith(
+      PICKING_HINT,
+      "info",
+      expect.objectContaining({ label: "Altitude" }),
+    );
     click();
     expect(toast.showToast).toHaveBeenCalledOnce();
+  });
+
+  it("offers the switch it names, and goes as a colour layer comes", () => {
+    click();
+    const { run } = toast.showToast.mock.calls[0]![2] as ToastAction;
+
+    // Under Wrapped, which holds the map, it waits
+    app.wrappedVisible = true;
+    expect(run()).toBe(false);
+    expect(app.uiToggles.toggleAltitude).not.toHaveBeenCalled();
+    app.wrappedVisible = false;
+
+    expect(run()).toBe(true);
+    expect(app.uiToggles.toggleAltitude).toHaveBeenCalledOnce();
+
+    expect(toast.dismissToast).not.toHaveBeenCalled();
+    app.airspeedVisible = true;
+    expect(toast.dismissToast).toHaveBeenCalledExactlyOnceWith(PICKING_HINT);
+    app.airspeedVisible = false;
+    expect(toast.dismissToast).toHaveBeenCalledOnce();
   });
 
   it("says nothing on a flight the filter hides", () => {

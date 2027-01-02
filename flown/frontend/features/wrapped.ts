@@ -296,7 +296,7 @@ export function generateFunFacts(
   const several = yearStats.total_flights > 1;
   const average =
     several && distanceNm > 0
-      ? markup`<strong>${formatNumber(distanceNm / yearStats.total_flights, 1)} nm</strong>`
+      ? markup`<strong>${formatNumber(distanceNm / yearStats.total_flights, 1)} NM</strong>`
       : null;
   // The cruise speed only with timing data
   const cruise = filteredStats?.cruise_speed_knots;
@@ -334,7 +334,7 @@ export function generateFunFacts(
         : "";
       facts.push({
         icon: "milestone",
-        text: markup`Longest flight: <strong>${formatNumber(longestNm, 1)} nm</strong>${comparison}.`,
+        text: markup`Longest flight: <strong>${formatNumber(longestNm, 1)} NM</strong>${comparison}.`,
         category: "distance",
         priority: 8,
       });

@@ -476,7 +476,11 @@ class LocationSearch {
   private onInput(): void {
     const query = this.input.value;
     const airports = siteData.airports ?? [];
-    this.airports = matchAirports(airports, query);
+    this.airports = matchAirports(
+      airports,
+      query,
+      this.app.airportManager.airportFlightCounts(),
+    );
     this.cancelPlaces();
     this.failure = "";
     const key = placeKey(query);

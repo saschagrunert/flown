@@ -23,6 +23,7 @@ export const HIDEABLE_CONTROL_IDS = [
   "airspeed-legend",
   "heat-legend",
   "selection-chip",
+  "local-cue",
 ] as const;
 
 /**

@@ -145,7 +145,8 @@ the page, the reading of a drop with the folders in it (`ui/localDrop.ts`), the
 store of those files and of what is built from them in the browser
 (`services/localStore.ts`), the page's side of the build
 (`services/localBuild.ts`), the sheet over the map while files are dragged
-across it (`ui/fileDrop.ts`) and the start of a page that shows those flights
+across it (`ui/fileDrop.ts`), what says over the map whose flights they are
+(`ui/localCue.ts`) and the start of a page that shows those flights
 (`ui/localStart.ts`), which has what it asks about the dataset kept in common
 with the panel (`ui/localDataset.ts`); the app carries the button, its row in
 the More sheet, the watch for a drag of files (`ui/fileDropWatch.ts`), the start

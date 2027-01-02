@@ -360,10 +360,10 @@ describe("StatsManager", () => {
       statsManager.updateStatsForSelection();
 
       expect(bars()).toEqual([
-        ["Under 50 nm", "1", "5"],
-        ["50 to <100 nm", "2", "5"],
-        ["100 to <250 nm", "1", "5"],
-        ["250+ nm", "1", "5"],
+        ["Under 50 NM", "1", "5"],
+        ["50 to <100 NM", "2", "5"],
+        ["100 to <250 NM", "1", "5"],
+        ["250+ NM", "1", "5"],
       ]);
       expect(
         Array.from(
@@ -379,10 +379,10 @@ describe("StatsManager", () => {
       statsManager.updateStatsForSelection();
 
       expect(bars()).toEqual([
-        ["Under 50 nm", "1", "2"],
-        ["50 to <100 nm", "0", "2"],
-        ["100 to <250 nm", "0", "2"],
-        ["250+ nm", "1", "2"],
+        ["Under 50 NM", "1", "2"],
+        ["50 to <100 NM", "0", "2"],
+        ["100 to <250 NM", "0", "2"],
+        ["250+ NM", "1", "2"],
       ]);
     });
 
@@ -522,7 +522,7 @@ describe("StatsManager", () => {
         "Flights",
         "Airports",
       ]);
-      expect(leadValue(statsPanel, "Distance")).toBe("2,700.0nm");
+      expect(leadValue(statsPanel, "Distance")).toBe("2,700.0NM");
       expect(leadValue(statsPanel, "Total flight time")).toBe("25h 30min");
       expect(leadValue(statsPanel, "Flights")).toBe("50");
       expect(leadValue(statsPanel, "Airports")).toBe("3");
@@ -611,9 +611,9 @@ describe("StatsManager", () => {
       statsManager.updateStatsPanel(mockStats, false);
 
       expect(metricRow(statsPanel, "Average distance per flight")).toBe(
-        "54.0nm (100.0km)",
+        "54.0NM (100.0km)",
       );
-      expect(metricRow(statsPanel, "Longest flight")).toBe("270.0nm (500.0km)");
+      expect(metricRow(statsPanel, "Longest flight")).toBe("270.0NM (500.0km)");
       expect(metricRow(statsPanel, "Average groundspeed")).toBe(
         "120kt (222km/h)",
       );
@@ -994,7 +994,7 @@ describe("StatsManager", () => {
       statsManager.updateStatsPanel(minimal, false);
       const text = statsPanel.textContent;
 
-      expect(leadValue(statsPanel, "Distance")).toBe("0.0nm");
+      expect(leadValue(statsPanel, "Distance")).toBe("0.0NM");
       // The four lead figures always stand, the sections below them do not
       expect(statsPanel.querySelectorAll(".stats-lead-item")).toHaveLength(4);
       expect(leadValue(statsPanel, "Total flight time")).toBe("—");

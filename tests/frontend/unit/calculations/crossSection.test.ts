@@ -403,10 +403,10 @@ describe("crossSection", () => {
   });
 
   it.each([
-    ["north", [50, 8], [50.5, 8], "30 nm · 000° true"],
-    ["south", [50.5, 8], [50, 8], "30 nm · 180° true"],
-    ["over the antimeridian", [0, 179.95], [0, -179.95], "6.0 nm · 090° true"],
-    ["and back", [0, -179.95], [0, 179.95], "6.0 nm · 270° true"],
+    ["north", [50, 8], [50.5, 8], "30 NM · 000° true"],
+    ["south", [50.5, 8], [50, 8], "30 NM · 180° true"],
+    ["over the antimeridian", [0, 179.95], [0, -179.95], "6.0 NM · 090° true"],
+    ["and back", [0, -179.95], [0, 179.95], "6.0 NM · 270° true"],
   ] as [string, Coordinate, Coordinate, string][])(
     "measures a line %s as a ruler does",
     (_, start, end, label) => {

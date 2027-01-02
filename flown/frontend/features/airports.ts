@@ -318,13 +318,13 @@ export function flightName(path: PathInfo | undefined): string {
  */
 export function flightLabel(path: PathInfo, km = 0): string {
   // Under half a mile says nothing a row could tell apart: none rather
-  // than "0 nm"
+  // than "0 NM"
   const nm = Math.round(km / NAUTICAL_MILES_TO_KM);
   return [
     flightRoute(path),
     path.aircraft_registration,
     path.year,
-    nm && formatNumber(nm) + " nm",
+    nm && formatNumber(nm) + " NM",
   ]
     .filter(Boolean)
     .join(" · ");

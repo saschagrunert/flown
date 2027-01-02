@@ -56,7 +56,7 @@ function wrappedSectionTitle(
  * No space between the two in the markup: `.stat-unit` opens the gap with a
  * margin instead, one hairline of `--unit-gap` rather than a word space. The
  * h and min that markFlightTimeUnits marks up carry the same class and so get
- * the same gap, which is the point: "5,118.2 nm" beside "51 h 38 min" was two
+ * the same gap, which is the point: "5,118.2 NM" beside "51 h 38 min" was two
  * treatments of the same thing.
  *
  * `alt` is the figure in the metric system, for a reader who does not fly.
@@ -115,7 +115,7 @@ export function generateStatsHtml(
     // here and 4745.5 there only makes the reader wonder which one is right
     statCard(
       formatNumber(yearStats.total_distance_nm, 1),
-      "nm",
+      "NM",
       "Distance",
       formatNumber(yearStats.total_distance_nm * NAUTICAL_MILES_TO_KM, 1) +
         " km",

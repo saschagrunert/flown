@@ -23,6 +23,7 @@
  * A selection of several flights plays one after another in the replay of
  * one flight (ui/replayManager.ts), not here.
  */
+import { Rotate3d } from "lucide";
 import type { MapApp } from "../mapApp";
 import { pluralFlights } from "../utils/htmlGenerators";
 import { MAP_MAX_ZOOM } from "../utils/constants";
@@ -34,7 +35,7 @@ import {
   REPLAY_HELD_CONTROL_IDS,
 } from "./heldControls";
 import { domCache } from "../utils/domCache";
-import { setControlIcon } from "../utils/icons";
+import { lazyIcon, registerIcons, setControlIcon } from "../utils/icons";
 import {
   endGesture,
   FIELDS,
@@ -44,6 +45,7 @@ import {
 import { prefersReducedMotion } from "../utils/motion";
 import { formatTime } from "../utils/replayFormatters";
 import { announceInRegion, announceStatus, showToast } from "../utils/toast";
+import { trustedHtml } from "../utils/trustedHtml";
 import { nameButton } from "./crossSectionElements";
 import { followPanelHeight } from "./panelHeight";
 import { isPlayKey } from "./playKey";
@@ -54,6 +56,9 @@ import { mapChromePadding } from "./pathSelection";
 import { fitCamera } from "./frameFlights";
 import { keepAwake } from "./wakeLock";
 import { REPLAY_ALL_SPEED, ReplayAllPlayer } from "./replayAllPlayer";
+
+// Not the arrow of Reset view, which the button turns nothing back to
+registerIcons({ orbit: Rotate3d });
 
 /** The speeds the panel offers, in seconds of flight per second */
 const REPLAY_ALL_SPEEDS = [100, 200, 300, 500, 1000] as const;
@@ -109,10 +114,17 @@ const TILT_BY_HAND_DEG = 5;
 const FIT_MARGIN_PX = 24;
 
 /**
- * The seconds of flight a step of the slider moves the clock by, with the
- * arrow keys: a minute, a third of a second at 200 times
+ * The seconds of flight an arrow key moves the clock by: a minute, a third
+ * of a second at 200 times. Not the slider's own step, whose stops are
+ * counted from the start: the landing of the last flight is on none of
+ * them, and the thumb stood short of the end there.
  */
-const SLIDER_STEP_S = 60;
+const KEY_STEPS_S: Partial<Record<string, number>> = {
+  ArrowRight: 60,
+  ArrowUp: 60,
+  ArrowLeft: -60,
+  ArrowDown: -60,
+};
 
 /**
  * "0:42:10 into every flight": with its hours from the start, as "0:42"
@@ -123,12 +135,16 @@ export function replayAllClock(seconds: number): string {
 }
 
 /** An icon-only button of the panel, named by its title */
-function panelButton(id: string, iconName: "play" | "reset" | "close") {
+function panelButton(id: string, iconName: "play" | "orbit" | "close") {
   const button = document.createElement("button");
   button.type = "button";
   button.id = id;
   button.className = "btn-surface replay-btn";
-  setControlIcon(button, iconName, 20);
+  if (iconName === "orbit") {
+    button.innerHTML = trustedHtml(lazyIcon(iconName));
+  } else {
+    setControlIcon(button, iconName, 20);
+  }
   return button;
 }
 
@@ -221,9 +237,7 @@ export class ReplayAllControls {
     app.layerManager.closeSegmentPopup();
     this.open = true;
     const slider = this.slider!;
-    slider.max = String(
-      Math.ceil(this.player.duration / SLIDER_STEP_S) * SLIDER_STEP_S,
-    );
+    slider.max = String(this.player.duration);
     this.setOrbit(false);
     app.replayState.all = true;
     app.replayActive = true;
@@ -476,12 +490,20 @@ export class ReplayAllControls {
     slider.type = "range";
     slider.id = "replay-all-time";
     slider.min = "0";
-    slider.step = String(SLIDER_STEP_S);
+    slider.step = "any";
     slider.setAttribute("aria-label", "Time into every flight");
-    slider.addEventListener("input", () => {
-      this.player.seek(Number(slider.value));
+    const seek = (seconds: number): void => {
+      this.player.seek(seconds);
       const { time } = this.player;
       speakValue(slider, time, () => replayAllClock(time), false);
+    };
+    slider.addEventListener("input", () => seek(Number(slider.value)));
+    slider.addEventListener("keydown", (event) => {
+      const step = KEY_STEPS_S[event.key];
+      if (!step) return;
+      event.preventDefault();
+      // From the thumb: at the end the clock runs on while the trails fade
+      seek(Number(slider.value) + step);
     });
     slider.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || !this.player.playing) return;
@@ -513,7 +535,7 @@ export class ReplayAllControls {
 
     // Not disabled under reduced motion, which is asked as it is pressed:
     // a press says why, as the chase view's does
-    const orbit = panelButton("replay-all-orbit-btn", "reset");
+    const orbit = panelButton("replay-all-orbit-btn", "orbit");
     nameButton(orbit, "Orbit: turn the map slowly round the flights");
     orbit.setAttribute("aria-pressed", "false");
     orbit.addEventListener("click", () => {

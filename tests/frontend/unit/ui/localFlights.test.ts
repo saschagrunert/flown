@@ -24,12 +24,14 @@ import {
   LOCAL_PANEL_ID,
   CONFIRM_CLEAR_MS,
   LocalFlights,
+  localPanel,
   toggleLocalFlights,
 } from "../../../../flown/frontend/ui/localFlights";
 import {
   localStartConfig,
   reopenAfterSwitch,
 } from "../../../../flown/frontend/ui/localStart";
+import { LOCAL_CUE_ID } from "../../../../flown/frontend/ui/localCue";
 import {
   BUILDING_MESSAGE,
   BUILT_MESSAGE,
@@ -350,6 +352,11 @@ describe("the panel", () => {
     expect(local.panel.nextElementSibling?.tagName).toBe("MAIN");
     expect(button.getAttribute("aria-controls")).toBe(LOCAL_PANEL_ID);
     expect(shown()).toBe(SITE_FLIGHTS_MESSAGE);
+    // What is asked before files are handed over, first
+    expect(
+      panel().querySelector(".local-flights-head")!.nextElementSibling!
+        .textContent,
+    ).toBe("Your files stay in this browser: nothing is uploaded.");
     // How to name the files, rather than the zone's words once more;
     // the regions are there from the start, empty, as a live region must be
     expect(status().textContent).toBe("");
@@ -360,7 +367,7 @@ describe("the panel", () => {
     expect(hint.textContent).toContain("1_DEAGJ_DA20.kml");
     // The sizes come from MAX_KEPT_BYTES and MAX_FILE_BYTES
     expect(hint.textContent).toMatch(
-      /Folders too, up to 200 MB in all, 32 MB a file\.$/,
+      /Folders work too, up to 200 MB in all, 32 MB a file\.$/,
     );
     expect(hint.querySelector("a")?.getAttribute("rel")).toBe("noopener");
   });
@@ -4699,6 +4706,47 @@ describe("reopenAfterSwitch", () => {
 
     expect(panel().hidden).toBe(false);
     expect(sessionStorage.getItem(REOPEN_KEY)).toBeNull();
+  });
+
+  it("says whose flights they are for as long as they show, with the way back", () => {
+    localStorage.setItem(LOCAL_FLIGHTS_KEY, "1");
+    const controller = new AbortController();
+    const showSite = vi.fn<() => void>();
+    const app1 = asMapApp(
+      createMockApp({
+        config: { localFlights: INFO },
+        signal: controller.signal,
+      }),
+    );
+    reopenAfterSwitch(app1, undefined, showSite);
+
+    const cue = document.getElementById(LOCAL_CUE_ID)!;
+    expect(cue.textContent).toBe("Your flightsShow the site's");
+    const back = cue.querySelector("button")!;
+    // Named by what it says, for speech input (WCAG 2.5.3)
+    expect(back.getAttribute("aria-label")).toContain(back.textContent);
+
+    // A drop being kept or built would be lost: the panel says what runs
+    toggleLocalFlights(app1);
+    toggleLocalFlights(app1);
+    const busy = vi.spyOn(localPanel()!, "busy", "get").mockReturnValue(true);
+    back.click();
+    expect(showSite).not.toHaveBeenCalled();
+    expect(panel().hidden).toBe(false);
+
+    busy.mockReturnValue(false);
+    back.click();
+    expect(showSite).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(LOCAL_FLIGHTS_KEY)).toBeNull();
+    expect(sessionStorage.getItem(REOPEN_KEY)).toBe("1");
+
+    controller.abort();
+    expect(document.getElementById(LOCAL_CUE_ID)).toBeNull();
+  });
+
+  it("says nothing of the kind over the site's flights", () => {
+    reopenAfterSwitch(asMapApp(createMockApp()));
+    expect(document.getElementById(LOCAL_CUE_ID)).toBeNull();
   });
 
   it("marks the button while the page shows the visitor's flights", () => {

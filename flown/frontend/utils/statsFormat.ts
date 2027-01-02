@@ -69,7 +69,7 @@ export type UnitClass = "stat-unit" | "stats-lead-unit";
  * Mark the h and min of a flight time as units.
  *
  * Every other lead figure sets its unit in the small muted type ("4,745.5
- * nm"), so "47 h 44 min" has to do the same rather than shouting both at full
+ * NM"), so "47 h 44 min" has to do the same rather than shouting both at full
  * weight. The class opens the gap before them (`--unit-gap`), so the space
  * goes. It differs per surface, hence the parameter, which is a closed set
  * rather than a string: it lands inside a class attribute, and a caller

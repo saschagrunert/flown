@@ -349,6 +349,7 @@ class TestBuild:
         assert not (out / "index.html").exists()
         # The steps, not the lines of the command line
         assert lines[0] == ("info", "Reading your files…")
+        assert lines[-1] == ("info", "Writing your flights…")
         assert {message for _, message in lines} <= set(browser.PHASES.values())
         assert outcome["skipped"] == []
         assert outcome["warnings"] == []
@@ -367,8 +368,18 @@ class TestBuild:
         inputs.mkdir()
         (inputs / "1_DEAGJ_DA20.kml").write_text(KML, encoding="utf-8")
 
-        asked = browser.build(str(inputs), str(tmp_path / "site"), terrain=True)
+        lines = []
 
+        asked = browser.build(
+            str(inputs),
+            str(tmp_path / "site"),
+            report=lambda _level, message: lines.append(message),
+            terrain=True,
+        )
+
+        # Nothing of a step after the one of the tiles, which the page counts
+        # (countSteps in ui/localMessages.ts) and would not go back to
+        assert lines == ["Reading your files…", "Finding the airports…"]
         # Asked of the worker, every one once, and none fetched here
         names = [tile["name"] for tile in asked["tiles"]]
         assert "10-546-340" in names

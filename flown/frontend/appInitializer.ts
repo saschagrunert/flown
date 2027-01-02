@@ -12,6 +12,7 @@ import {
   setAirportElementHome,
 } from "./features/airports";
 import { setUnavailable, setUnavailableFor } from "./utils/buttonState";
+import { isValidYear } from "./services/dataLoader";
 import { domCache } from "./utils/domCache";
 import { applyMetricColors } from "./utils/htmlGenerators";
 import { createActivationFilter, toLngLat } from "./utils/mapHelpers";
@@ -75,9 +76,10 @@ export function resolveYearSelection(
     // Default to the latest year only if no saved state exists
     if (!app.restoredYearFromState) year = latestValue;
   } else if (!available(year)) {
+    // Only a year is said back: a link may carry any text, which a toast of
+    // the site would say as its own
     showToast(
-      "Year " +
-        year +
+      (isValidYear(year) ? "Year " + year : "The year of this link") +
         " is not available, showing " +
         (availableYears.length > 0 ? latestValue : "all years"),
       "info",

@@ -183,7 +183,16 @@ export function createFilmRenderer(scene: FilmScene): FilmRenderer {
     throw new Error("No canvas for the film");
   }
 
-  /** The attributes at the locations they are listed in */
+  /** Let go of the context, and give up with what the driver said */
+  const fail = (what: string, log: string | null): never => {
+    destroy();
+    throw new Error(`A shader of the film does not ${what}: ${log ?? ""}`);
+  };
+  /**
+   * The attributes at the locations they are listed in. As GlLayer.compile
+   * (ui/glLayer.ts) makes the map's, which it does not share: a module of
+   * the feature bundle and of this one alone would be a chunk of its own.
+   */
   const link = (
     vertex: string,
     fragment: string,
@@ -197,14 +206,18 @@ export function createFilmRenderer(scene: FilmScene): FilmRenderer {
       const shader = gl.createShader(type)!;
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
+      // The link says no more than that a shader was not compiled
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        fail("compile", gl.getShaderInfoLog(shader));
+      }
       gl.attachShader(program, shader);
+      // It goes with the program it is attached to
+      gl.deleteShader(shader);
     }
     attributes.forEach((name, at) => gl.bindAttribLocation(program, at, name));
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      const reason = gl.getProgramInfoLog(program);
-      destroy();
-      throw new Error(`A shader of the film does not work: ${reason ?? ""}`);
+      fail("link", gl.getProgramInfoLog(program));
     }
     const found = new Map<string, WebGLUniformLocation | null>();
     return {

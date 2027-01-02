@@ -44,6 +44,36 @@ export const SITE_FLIGHTS_MESSAGE = "Showing the site's flights";
 export const BUILDING_MESSAGE = "Building your flights…";
 /** The name of the button, and beside the phone's More, while one builds */
 export const BUSY_LABEL = "Your flights: building…";
+/**
+ * The steps of a build by what the worker says in each: its own word as it
+ * loads (services/localWorker.ts) and fetches the ground, and the build's
+ * for its phases (PHASES in flown/browser.py)
+ */
+const BUILD_STEPS = [
+  /^Loading the /,
+  /^(Reading your files|Fetching the airport|Finding the airports)/,
+  /^Fetching the ground/,
+  /^Writing your flights/,
+];
+/**
+ * What a build says with the step it is at ahead, "Step 2 of 4: Reading
+ * your files…": of four with the ground under the flights, of three
+ * without. The build goes over the files again once it has the ground,
+ * which is no step back: what it says of an earlier step is left out.
+ * @returns What to say for a message of the worker
+ */
+export function countSteps(ground: boolean): (message: string) => string {
+  let reached = 0;
+  let said = "";
+  return (message) => {
+    const step = BUILD_STEPS.findIndex((words) => words.test(message));
+    if (step < 0) return message;
+    if (step < reached) return said;
+    reached = step;
+    const number = step + (ground || step < 2 ? 1 : 0);
+    return (said = `Step ${number} of ${ground ? 4 : 3}: ${message}`);
+  };
+}
 export const REBUILDING_MESSAGE =
   "The site was updated: building your flights again…";
 export const BUILT_MESSAGE = "Built, opening your flights…";

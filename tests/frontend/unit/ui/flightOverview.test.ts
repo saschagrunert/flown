@@ -33,17 +33,17 @@ describe("flight overview", () => {
     expect(phone.textContent).toMatch(/min4 flights, 1 timed · /);
     app.selectedAircraft = "D-EAGJ";
     expect(desktop.textContent).toMatch(
-      /^Flight time, all years · D-EAGJ1 min2 flights, 1 timed · [\d,]+ nm · 2 airports/,
+      /^Flight time, all years · D-EAGJ1 min2 flights, 1 timed · [\d,]+ NM · 2 airports/,
     );
     expect(phone.textContent).toMatch(
       /1 minD-EAGJ: 2 flights, 1 timed · 2 airports$/,
     );
     app.selectedPathIds = new Set([2, 4]);
     expect(desktop.textContent).toMatch(
-      /^Distance, selected[\d,]+ nm1 flight · 2 airports/,
+      /^Distance, selected[\d,]+ NM1 flight · 2 airports/,
     );
     // The label says that they are the selected ones
-    expect(phone.textContent).toMatch(/nm1 flight · 2 airports$/);
+    expect(phone.textContent).toMatch(/NM1 flight · 2 airports$/);
     app.selectedPathIds = new Set();
     app.selectedYear = "2025";
     expect(desktop.textContent).toMatch(/^Flight time 2025 · D-EAGJ1 min/);
@@ -59,5 +59,34 @@ describe("flight overview", () => {
     app.selectedAircraft = "D-EAGJ";
     app.selectedYear = "2024";
     expect(desktop.hidden).toBe(true);
+  });
+
+  it("names the flights of a link as shared and the visitor's own as theirs", () => {
+    document.body.innerHTML =
+      '<span class="overview-data"><span class="overview-label"></span><strong class="overview-time"></strong><span class="overview-counts"></span></span>';
+    const label = document.querySelector(".overview-label")!;
+    const app = createMockApp({
+      currentData: createDataset(MOCK_PATH_INFO, MOCK_SEGMENTS),
+      selectedYear: "all",
+      selectedAircraft: "all",
+    });
+    Object.defineProperty(app.stateManager, "received", {
+      get: () => app.isolateSelection,
+    });
+    followFlightOverview(asMapApp(app));
+
+    app.store.batch(() => {
+      app.selectedPathIds = new Set([2, 4]);
+      app.isolateSelection = true;
+    });
+    expect(label.textContent).toBe("Distance, shared");
+    app.isolateSelection = false;
+    expect(label.textContent).toBe("Distance, selected");
+
+    app.config.localFlights = {} as NonNullable<typeof app.config.localFlights>;
+    app.selectedPathIds = new Set();
+    expect(label.textContent).toBe("Your flights, all years");
+    app.selectedYear = "2025";
+    expect(label.textContent).toBe("Your flights 2025");
   });
 });
