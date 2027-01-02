@@ -8,7 +8,7 @@
 import * as esbuild from "esbuild";
 import { fileURLToPath, pathToFileURL } from "url";
 import { dirname, join } from "path";
-import { readFileSync, writeFileSync } from "fs";
+import { readdirSync, readFileSync, writeFileSync } from "fs";
 import { readFile } from "fs/promises";
 import {
   assertExpectedOutputs,
@@ -339,6 +339,19 @@ const preloadBuildOptions = {
   plugins: [],
 };
 
+// The stylesheets, each minified into static/css/ as a file of its own: the
+// page links them one by one, and they name nothing to bundle. In a
+// development build as well, as the generator publishes what is there.
+/** @type {import("esbuild").BuildOptions} */
+const cssBuildOptions = {
+  entryPoints: readdirSync(STATIC_DIR)
+    .filter((name) => name.endsWith(".css"))
+    .map((name) => join(STATIC_DIR, name)),
+  outdir: join(STATIC_DIR, "css"),
+  minify: true,
+  logLevel: "info",
+};
+
 /**
  * Analyze the composition of one output file from the metafile: its bytes
  * by kind of module, and the modules that take the most of it
@@ -455,8 +468,7 @@ function compareBundles(before, after, names) {
 // `git log -L '/^const BUDGET_APP/,+1:build.js'`, or the same for any other
 // budget.
 //
-// The stylesheet has a budget of its own, in tests/test_asset_budget.py: it is
-// minified by the Python side, not here.
+// The stylesheets have budgets of their own, in tests/test_asset_budget.py.
 
 // What a first visit downloads: the app and the chunk it shares with the
 // lazy bundles, which the page loads together (mapApp.bundle.js only starts
@@ -689,6 +701,7 @@ async function build() {
         workerBuildOptions,
         localWorkerBuildOptions,
         preloadBuildOptions,
+        cssBuildOptions,
       ]) {
         const ctx = await esbuild.context(options);
         await ctx.watch();
@@ -701,6 +714,7 @@ async function build() {
           esbuild.build(workerBuildOptions),
           esbuild.build(localWorkerBuildOptions),
           esbuild.build(preloadBuildOptions),
+          esbuild.build(cssBuildOptions),
         ]);
       // The site publishes them by name (see assertExpectedOutputs)
       assertExpectedOutputs(

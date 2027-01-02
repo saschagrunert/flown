@@ -66,13 +66,15 @@ __all__ = [
     "build_time",
     "generator_hash",
     "load_template",
-    "minify_html",
     "missing_build_files",
     "package_assets",
     "render_html",
     "warn_about_a_stale_bundle",
 ]
 
+# The stylesheets as `npm run build` minifies them, and not committed; their
+# sources are in STATIC_DIR itself
+CSS_DIR_NAME = "css"
 #: Where the flags live, in the checkout and in a published site alike
 FLAGS_DIR_NAME = "flags"
 
@@ -251,21 +253,19 @@ def load_template() -> str:
         return f.read()
 
 
-def minify_html(html_content: str) -> str:
-    """Minify the HTML page.
+def minified_template(template: str) -> str:
+    """``template`` without what is for its readers alone.
 
-    Only the markup: the template has no inline styles or scripts (its CSP
-    blocks inline scripts). The stylesheets are minified by the build, and
-    the config is written as compact JSON (see ``_generate_map_config``).
-
-    The minifier is imported here, as the stylesheets' one is below: the
-    build in the browser (see ``browser``) imports this module for the
-    country flags and has neither, nor a page to write.
+    Its comments and indentation go, and what HTML lets a page leave out: the
+    quotes of a value without spaces and the end tags of list items and
+    options. Of the template only, before the values of a site are in it, so
+    nothing here can meet one: a quoted ``$placeholder`` keeps its quotes. No
+    element of the page keeps its white space (``pre``, ``textarea``).
     """
-    import minify_html as mh  # noqa: PLC0415
-
-    minified: str = mh.minify(html_content)
-    return minified
+    text = re.sub(r"<!--.*?-->", "", template, flags=re.DOTALL)
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(r" ?</(?:li|option)> ?", "", text)
+    return re.sub(r"""="([^\s"'=<>`$]+)"(?=[ >])""", r"=\1", text)
 
 
 def _pinned_build_versions(package_lock: Path) -> list[str]:
@@ -387,8 +387,8 @@ def _missing_vendor_files(static_dir: Path) -> list[str]:
 def missing_build_files() -> list[str]:
     """What `npm run build` produces that is not in place, empty for nothing.
 
-    The bundles and the vendored third-party files: a site missing any of
-    them has no map at all. Checked together and before the run does any
+    The bundles, the stylesheets and the vendored third-party files: a site
+    missing any of them has no map at all. Checked together and before the run does any
     work, so a forgotten build costs a message rather than a full export.
 
     Asked through this module rather than by reading BUNDLE_FILE elsewhere:
@@ -396,6 +396,11 @@ def missing_build_files() -> list[str]:
     so a caller that holds its own reference would not see a redirected one.
     """
     missing = [str(bundle) for bundle in BUNDLE_FILES if not bundle.is_file()]
+    missing += [
+        f"{CSS_DIR_NAME}/{name}"
+        for name in CSS_FILES
+        if not (STATIC_DIR / CSS_DIR_NAME / name).is_file()
+    ]
     missing += [f"vendor/{name}" for name in _missing_vendor_files(STATIC_DIR)]
     return missing
 
@@ -455,7 +460,7 @@ def render_html(
     site_title: str = SITE_TITLE,
     description: str = site_description(0, ()),
 ) -> None:
-    """Render and minify the HTML template.
+    """Render the HTML template, minified.
 
     ``latest_year`` is the year a first visit opens on, which the year
     filter shows from the first paint (the page adds the other years once it
@@ -469,16 +474,13 @@ def render_html(
     ``site_title`` and ``description`` (see ``previews.site_description``)
     are the page's in the tab, a link preview and a search engine.
     """
-    logger.info("\nGenerating the page...")
-
     # It showed "All years" until the metadata was in, and then the year
     year_option = (
         f'<option value="{latest_year}" selected>{latest_year}</option>'
         if latest_year is not None
         else ""
     )
-    tmpl = string.Template(load_template())
-    html_content = tmpl.substitute(
+    page = string.Template(minified_template(load_template())).substitute(
         year_option=year_option,
         base_style_preload=_carto_preloads(_carto_api_key()),
         link_preview=page_preview_tags(site_url),
@@ -487,25 +489,8 @@ def render_html(
         site_description=html.escape(description),
     )
 
-    logger.info("\nMinifying HTML...")
-    minified_html = minify_html(html_content)
-
-    atomic_text_write(output_file, minified_html)
-
-    file_size = output_file.stat().st_size
-    original_size = len(html_content)
-    minified_size = len(minified_html)
-    reduction = (1 - minified_size / original_size) * 100
-
-    logger.info(
-        "Progressive HTML saved: %s (%.1f KB)", output_file.name, file_size / 1024
-    )
-    logger.info(
-        "  Minification: %.1f KB -> %.1f KB (%.1f%% reduction)",
-        original_size / 1024,
-        minified_size / 1024,
-        reduction,
-    )
+    atomic_text_write(output_file, page)
+    _log_file(output_file)
 
 
 def build_time() -> datetime:
@@ -624,6 +609,11 @@ def build_commit() -> BuildCommit:
     return _commit_from_git()
 
 
+def _log_file(path: Path) -> None:
+    """Name a file the site got, for ``--debug`` (see ``package_assets``)."""
+    logger.debug("  %s: %.1f KB", path.name, path.stat().st_size / 1024)
+
+
 def _generate_map_config(
     output_dir: Path,
     extent: CoordinateExtent,
@@ -658,37 +648,25 @@ def _generate_map_config(
     config_json = json.dumps(config, ensure_ascii=True, separators=(",", ":"))
     atomic_text_write(map_config_dst, f"window.MAP_CONFIG={config_json};")
 
-    map_config_size = map_config_dst.stat().st_size
-    logger.info(
-        "Configuration generated: %s (%.1f KB)",
-        map_config_dst.name,
-        map_config_size / 1024,
-    )
+    _log_file(map_config_dst)
 
 
 def _copy_javascript_bundle(output_dir: Path, bundle: Path) -> None:
     """Copy one bundle (and its source map, if any) to the output."""
     dst = output_dir / bundle.name
     shutil.copy2(bundle, dst)
-    logger.info("JavaScript copied: %s (%.1f KB)", dst.name, dst.stat().st_size / 1024)
+    _log_file(dst)
     source_map = bundle.with_name(f"{bundle.name}.map")
     if source_map.exists():
         shutil.copy2(source_map, output_dir / source_map.name)
 
 
-def _copy_and_minify_css(output_dir: Path, static_dir: Path) -> None:
-    """Copy and minify every stylesheet to the output directory."""
-    import rcssmin  # noqa: PLC0415
-
+def _copy_css(output_dir: Path, static_dir: Path) -> None:
+    """Copy every stylesheet, as `npm run build` minified it, to the output."""
     for name in CSS_FILES:
-        with open(static_dir / name, encoding="utf-8") as f:
-            content = f.read()
-
         destination = output_dir / name
-        minified: str = rcssmin.cssmin(content)
-        atomic_text_write(destination, minified)
-
-        logger.info("CSS copied: %s (%.1f KB)", name, destination.stat().st_size / 1024)
+        shutil.copy2(static_dir / CSS_DIR_NAME / name, destination)
+        _log_file(destination)
 
 
 def _copy_vendor_files(output_dir: Path, static_dir: Path) -> None:
@@ -706,15 +684,11 @@ def _copy_vendor_files(output_dir: Path, static_dir: Path) -> None:
             "run 'npm run build' to copy them out of node_modules"
         )
 
-    total = 0
     for name in VENDOR_FILES:
         dst = output_dir / "vendor" / name
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(vendor_src / name, dst)
-        total += dst.stat().st_size
-    logger.info(
-        "Vendored files copied: %d files (%.1f KB)", len(VENDOR_FILES), total / 1024
-    )
+        _log_file(dst)
 
 
 def _write_python_sources(output_dir: Path, package: Path | None = None) -> None:
@@ -742,11 +716,7 @@ def _write_python_sources(output_dir: Path, package: Path | None = None) -> None
     # With the mode of every other file of the site: a web server of another
     # user has to read it, or the build in the page fails as if offline
     atomic_bytes_write(target, archive_bytes.getvalue())
-    logger.info(
-        "Python sources packed: %s (%.1f KB)",
-        PYTHON_SOURCES_FILE,
-        target.stat().st_size / 1024,
-    )
+    _log_file(target)
 
 
 def _copy_favicon_files(output_dir: Path, static_dir: Path) -> None:
@@ -755,8 +725,6 @@ def _copy_favicon_files(output_dir: Path, static_dir: Path) -> None:
         src = static_dir / favicon_file
         if src.exists():
             shutil.copy2(src, output_dir / favicon_file)
-
-    logger.info("Favicon files copied")
 
 
 def _name_manifest(manifest: Path, site_title: str) -> None:
@@ -789,12 +757,10 @@ def _copy_country_flags(output_dir: Path, codes: Iterable[str]) -> None:
 
     destination = output_dir / FLAGS_DIR_NAME
     destination.mkdir(parents=True, exist_ok=True)
-    total = 0
     for code in published:
         target = destination / f"{code}.svg"
         shutil.copy2(STATIC_DIR / FLAGS_DIR_NAME / f"{code}.svg", target)
-        total += target.stat().st_size
-    logger.info("Country flags copied: %d (%.1f KB)", len(published), total / 1024)
+        _log_file(target)
 
 
 def package_assets(
@@ -817,10 +783,16 @@ def package_assets(
     for bundle in BUNDLE_FILES:
         _copy_javascript_bundle(output_dir, bundle)
     shutil.copy2(STATIC_DIR / START_SCRIPT, output_dir / START_SCRIPT)
-    _copy_and_minify_css(output_dir, STATIC_DIR)
+    _copy_css(output_dir, STATIC_DIR)
     _copy_vendor_files(output_dir, STATIC_DIR)
     _write_python_sources(output_dir)
     _copy_favicon_files(output_dir, STATIC_DIR)
     if site_title != SITE_TITLE:
         _name_manifest(output_dir / "manifest.json", site_title)
     _copy_country_flags(output_dir, country_codes)
+    sizes = [path.stat().st_size for path in output_dir.rglob("*") if path.is_file()]
+    logger.info(
+        "Wrote the page and its assets: %d files (%.1f MB)",
+        len(sizes),
+        sum(sizes) / 1024 / 1024,
+    )

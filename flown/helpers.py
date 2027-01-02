@@ -2,6 +2,7 @@
 
 import math
 import re
+from array import array
 from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
@@ -15,7 +16,9 @@ from .constants import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
+
+    from .types import TrackPoint
 
 __all__ = [
     "CODE_SEPARATOR",
@@ -29,6 +32,7 @@ __all__ = [
     "nan_to_none",
     "normalize_timestamp_text",
     "numeric_filename_key",
+    "packed_points",
     "parse_iso_timestamp",
     "parse_timestamp_epoch",
     "stale_midnight_end",
@@ -217,6 +221,18 @@ def numeric_filename_key(path: str) -> tuple[int, int, str]:
     if match:
         return (0, int(match.group(1)), name)
     return (1, 0, name)
+
+
+def packed_points(points: Iterable[TrackPoint]) -> array[float]:
+    """The latitude, longitude, altitude and time of every point, in turn.
+
+    NaN for the altitude or the time of a point without one (see
+    ``nan_to_none``), which no point of a parse has otherwise.
+    """
+    return array(
+        "d",
+        [math.nan if value is None else value for point in points for value in point],
+    )
 
 
 def has_nan(values: list[float]) -> bool:

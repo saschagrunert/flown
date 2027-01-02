@@ -19,7 +19,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 from urllib.request import getproxies, proxy_bypass
 
 from . import __version__
-from .cache import CACHE_DIR, atomic_bytes_write
+from .cache import atomic_bytes_write, cache_dir
 from .logger import logger
 from .terrain_pixels import (
     DecodeFailedError,
@@ -35,10 +35,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from pathlib import Path
 
-__all__ = ["TERRAIN_CACHE_DIR", "TerrariumTiles"]
+__all__ = ["TerrariumTiles"]
 
 TILE_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
-TERRAIN_CACHE_DIR = CACHE_DIR / "terrain"
 # A temp file of the cache this old is left from a write that never ended
 # (see TerrariumTiles.remove_stale_temp_files)
 STALE_TEMP_SECONDS = 24 * 3600
@@ -125,14 +124,15 @@ class TerrariumTiles:
 
     def __init__(
         self,
-        cache_dir: Path | None = None,
+        directory: Path | None = None,
         *,
         get: Callable[[str], tuple[int, bytes]] | None = None,
         workers: int | None = None,
         keep_ground: bool = True,
         attempts: int = FETCH_ATTEMPTS,
     ) -> None:
-        """Keep the tiles in ``cache_dir`` (by default ``TERRAIN_CACHE_DIR``).
+        """Keep the tiles in ``directory`` (by default ``terrain`` in the
+        cache directory).
 
         ``get`` fetches a URL in place of ``http.client`` and answers with
         the status and the body, as ``_get`` does; the browser build passes
@@ -146,7 +146,7 @@ class TerrariumTiles:
         tile is tried (``FETCH_ATTEMPTS`` by default); the build in the page
         tries each once, which is offline more often than a build of a site.
         """
-        self.cache_dir = cache_dir if cache_dir is not None else TERRAIN_CACHE_DIR
+        self.cache_dir = directory if directory is not None else cache_dir() / "terrain"
         self.ground_dir = self.cache_dir / "ground" if keep_ground else None
         self._get_url = get if get is not None else self._get
         self.workers = workers

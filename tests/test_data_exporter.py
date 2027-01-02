@@ -1,6 +1,7 @@
 """Tests for data_exporter module."""
 
 import errno
+import json
 import math
 import os
 import pickle
@@ -20,23 +21,22 @@ import flown.path_content as path_content_module
 import flown.site_output as site_output_module
 from flown.data_exporter import (
     ChunkResult,
-    ExportResult,
     GroundspeedRange,
     YearExportResult,
     _assemble_year_file,
     _chunk_count,
     _chunk_target,
     _export_chunks,
-    _group_paths_by_year,
     _PackedPaths,
     _part_paths,
     _plan_chunks,
     _split_by_weight,
-    export_all_data,
     export_needs_a_pool,
     process_year_chunk,
 )
 from flown.exceptions import FlownError, OutputRefusedError
+from flown.export_plan import _group_paths_by_year
+from flown.geometry import haversine_distance
 from flown.helpers import parse_timestamp_epoch
 from flown.path_content import (
     PATH_ID_BITS,
@@ -47,13 +47,19 @@ from flown.path_content import (
     exported_contents,
     is_exportable_path,
 )
-from flown.pipeline import published_airports
 from flown.segment_codec import FORMAT_VERSION
 from flown.site_output import STAGING_PREFIX, SiteOutput, day_start
 from flown.types import PathMetadata, TrackPoint
 from flown.validation import protected_directories
 from tests.codec import decode_ground
-from tests.conftest import FlatTiles, decoded_segments, export_all, segments_by_id
+from tests.conftest import (
+    FlatTiles,
+    decoded_segments,
+    export_all,
+    flights_of,
+    place_airports,
+    segments_by_id,
+)
 
 
 def path_content_id(path):
@@ -192,7 +198,7 @@ class TestYearFile:
 
         assert isinstance(result, YearExportResult)
         assert result.year == 2025
-        assert result.path_count == 1
+        assert len(result.flights) == 1
         assert result.original_points == 3
         assert result.file_bytes == (tmp_path / "2025" / "data.json").stat().st_size
         speeds = [row[3] for row in rows]
@@ -224,7 +230,7 @@ class TestYearFile:
         data = parse_data(tmp_path / "2025" / "data.json")
         assert result.original_points == 3
         assert [info["id"] for info in data["path_info"]] == [3]
-        assert result.path_count == 1
+        assert len(result.flights) == 1
 
     def test_empty_year(self, tmp_path, parse_data):
         result = _write_year(2025, [], [], [], tmp_path)
@@ -420,7 +426,7 @@ class TestAirportEndpoints:
                 }
             ]
         )
-        airports = published_airports(paths, metadata, [0], 0, [None])
+        airports = place_airports(paths, metadata)
         export_all(
             paths, metadata, airports, output_dir=str(tmp_path), available_flags=[]
         )
@@ -589,10 +595,17 @@ class TestProcessYearChunk:
             assert fragment.count("],[") == 1
         # Neither path has relative times or ground
         assert columns[4] == ground == "null,null"
+        # The previews name the flights by what the file says of them
+        infos = [flight.info for flight in result.flights]
+        assert infos == json.loads(f"[{info}]")
+        assert [flight.distance_km for flight in result.flights] == [
+            haversine_distance(*path[0][:2], *path[1][:2])
+            for path in (paths[0], paths[2])
+        ]
         assert result == ChunkResult(
             year=2025,
             index=2,
-            path_count=2,
+            flights=result.flights,
             original_points=5,
             groundspeed=GroundspeedRange(),
         )
@@ -611,7 +624,7 @@ class TestProcessYearChunk:
         result = process_year_chunk(2025, [], _metadata([]), [], str(tmp_path))
         for part in _part_paths(str(tmp_path), 2025, 0):
             assert part.read_text() == ""
-        assert result.path_count == 0
+        assert len(result.flights) == 0
 
 
 class TestAssembleYearFile:
@@ -646,7 +659,7 @@ class TestAssembleYearFile:
         assert [info["id"] for info in data["path_info"]] == [0, 1]
         assert list(segments_by_id(data)) == ["0", "1"]
         assert result.original_points == 4
-        assert result.path_count == 2
+        assert len(result.flights) == 2
         assert _leftover_parts(tmp_path) == []
 
     def test_merges_the_groundspeed_ranges_of_the_chunks(self, tmp_path):
@@ -681,7 +694,7 @@ class TestAssembleYearFile:
         assert (chunked / "2025" / "data.json").read_bytes() == (
             whole / "2025" / "data.json"
         ).read_bytes()
-        assert result.path_count == 7
+        assert len(result.flights) == 7
 
     def test_parts_are_removed_even_when_the_write_fails(self, tmp_path):
         chunk = process_year_chunk(
@@ -775,7 +788,7 @@ class TestChunkPlanning:
         paths = [[TrackPoint(50.0, 8.0, 100.0)] * points for _ in years]
         metadata = _metadata([{"year": year} for year in years])
 
-        assert export_needs_a_pool(paths, metadata) is pooled
+        assert export_needs_a_pool(flights_of(paths, metadata)) is pooled
         plans = _plan_chunks(
             {
                 year: [i for i, y in enumerate(years) if y == year]
@@ -987,7 +1000,9 @@ class TestExportChunks:
             "flown.workers.ProcessPoolExecutor",
             side_effect=AssertionError("a single chunk started a pool"),
         ) as pool:
-            results = _export_chunks(plans, paths, metadata, str(tmp_path), 4)
+            results = _export_chunks(
+                plans, flights_of(paths, metadata), str(tmp_path), 4
+            )
 
         pool.assert_not_called()
         assert [r.year for r in results] == [2025]
@@ -1000,7 +1015,7 @@ class TestExportChunks:
         ids = {0: 30, 1: 20, 2: 10}
         plans = _plan_chunks({2026: [0], 2025: [1, 2]}, ids, max_workers=4)
 
-        results = _export_chunks(plans, paths, metadata, str(tmp_path), 4)
+        results = _export_chunks(plans, flights_of(paths, metadata), str(tmp_path), 4)
 
         assert [r.year for r in results] == [2025, 2026]
         ids_2025 = [
@@ -1023,8 +1038,7 @@ class TestExportChunks:
         chunked = tmp_path / "chunked"
         _export_chunks(
             _plan_chunks({2025: list(range(6))}, ids, 1),
-            paths,
-            metadata,
+            flights_of(paths, metadata),
             str(whole),
             1,
         )
@@ -1032,12 +1046,12 @@ class TestExportChunks:
         monkeypatch.setattr(exporter_module, "MIN_POINTS_PER_CHUNK", 1)
         plans = _plan_chunks({2025: list(range(6))}, ids, max_workers=3)
         assert len(plans) == 3
-        results = _export_chunks(plans, paths, metadata, str(chunked), 3)
+        results = _export_chunks(plans, flights_of(paths, metadata), str(chunked), 3)
 
         assert (chunked / "2025/data.json").read_bytes() == (
             whole / "2025/data.json"
         ).read_bytes()
-        assert results[0].path_count == 6
+        assert len(results[0].flights) == 6
         assert _leftover_parts(chunked) == []
 
     def test_processing_error_is_wrapped_single_chunk(self, tmp_path, capsys):
@@ -1050,7 +1064,7 @@ class TestExportChunks:
             ),
             pytest.raises(RuntimeError, match="Failed to process year 2025: boom"),
         ):
-            _export_chunks(plans, paths, _metadata([{}]), str(tmp_path), 4)
+            _export_chunks(plans, flights_of(paths, _metadata([{}])), str(tmp_path), 4)
         # An unexpected error keeps its traceback for the bug report
         assert "Traceback" in capsys.readouterr().err
 
@@ -1065,7 +1079,7 @@ class TestExportChunks:
             patch("flown.data_exporter.process_year_chunk", side_effect=error),
             pytest.raises(RuntimeError) as failure,
         ):
-            _export_chunks(plans, paths, _metadata([{}]), str(tmp_path), 4)
+            _export_chunks(plans, flights_of(paths, _metadata([{}])), str(tmp_path), 4)
         assert str(failure.value) == f"Failed to process year 2025: {reason}"
         assert failure.value.__cause__ is error
 
@@ -1079,7 +1093,9 @@ class TestExportChunks:
             patch("flown.data_exporter._process_packed_chunk", _failing_chunk),
             pytest.raises(RuntimeError, match="Failed to process year"),
         ):
-            _export_chunks(plans, paths, _metadata([{}, {}]), str(tmp_path), 4)
+            _export_chunks(
+                plans, flights_of(paths, _metadata([{}, {}])), str(tmp_path), 4
+            )
         # Fragments of every planned chunk are removed on failure
         assert _leftover_parts(tmp_path) == []
 
@@ -1099,7 +1115,7 @@ class TestExportChunks:
             patch("flown.workers.ProcessPoolExecutor", return_value=pool),
             pytest.raises(RuntimeError, match="No space left on device"),
         ):
-            _export_chunks(plans, paths, metadata, str(tmp_path), 4)
+            _export_chunks(plans, flights_of(paths, metadata), str(tmp_path), 4)
 
         assert _leftover_parts(tmp_path) == []
         # An expected error is one line, without a traceback
@@ -1126,7 +1142,9 @@ class TestExportChunks:
             pool.return_value.submit.side_effect = broken
 
         with patch("flown.workers.ProcessPoolExecutor", pool):
-            results = _export_chunks(plans, paths, metadata, str(tmp_path), 2)
+            results = _export_chunks(
+                plans, flights_of(paths, metadata), str(tmp_path), 2
+            )
 
         assert [r.year for r in results] == [2025, 2026]
         assert _leftover_parts(tmp_path) == []
@@ -1151,8 +1169,7 @@ class TestExportChunks:
         ):
             _export_chunks(
                 _plan_chunks(by_year, ids, 2),
-                paths,
-                metadata,
+                flights_of(paths, metadata),
                 str(tmp_path / "pool"),
                 2,
             )
@@ -1160,8 +1177,7 @@ class TestExportChunks:
         for year, indices in by_year.items():
             _export_chunks(
                 _plan_chunks({year: indices}, ids, 1),
-                paths,
-                metadata,
+                flights_of(paths, metadata),
                 str(tmp_path / "here"),
                 1,
             )
@@ -1173,7 +1189,7 @@ class TestExportChunks:
             ).read_bytes()
 
     def test_no_plans(self, tmp_path):
-        assert _export_chunks([], [], _metadata([]), str(tmp_path), 4) == []
+        assert _export_chunks([], [], str(tmp_path), 4) == []
 
     def test_chunks_are_handed_to_the_pool_a_few_at_a_time(
         self, tmp_path, monkeypatch, parse_data
@@ -1193,7 +1209,9 @@ class TestExportChunks:
         pool = _CountingPool()
 
         with patch("flown.workers.ProcessPoolExecutor", return_value=pool):
-            results = _export_chunks(plans, paths, metadata, str(tmp_path), 2)
+            results = _export_chunks(
+                plans, flights_of(paths, metadata), str(tmp_path), 2
+            )
 
         assert [r.year for r in results] == years
         assert pool.submitted == len(years)
@@ -1265,7 +1283,7 @@ class TestSmoothedPaths:
 
     def test_the_paths_given_are_drawn_as_they_are(self, tmp_path, parse_data):
         """A trimmed path comes smoothed as the whole flight is (see
-        pipeline.trim_paths): the export smooths it no more, in the pool
+        export_plan.trim_paths): the export smooths it no more, in the pool
         as well. Given the recorded paths, the glitch is drawn."""
         paths = [self._glitched(2025), self._glitched(2026)]
         metadata = _metadata([{"year": 2025}, {"year": 2026}])
@@ -1290,18 +1308,6 @@ class TestSmoothedPaths:
         assert all(
             low < 2000 for low in self._lowest_ft(tmp_path / "given", parse_data)
         )
-
-    def test_one_per_path(self, tmp_path):
-        paths = [self._glitched(2025)]
-        with pytest.raises(ValueError, match="one per path"):
-            export_all(
-                paths,
-                _metadata([{"year": 2025}]),
-                [],
-                output_dir=str(tmp_path),
-                available_flags=[],
-                smoothed=[],
-            )
 
 
 class TestSiteOutput:
@@ -1887,10 +1893,14 @@ class TestExportAllData:
         )
 
         # The third path does not move and gets no id
-        assert result == ExportResult(
-            years=[2025, 2026],
-            path_ids={0: path_content_id(paths[0]), 1: path_content_id(paths[1])},
-        )
+        assert result.years == [2025, 2026]
+        assert {
+            index: (flight.info["id"], flight.info.get("year"))
+            for index, flight in result.flights.items()
+        } == {
+            0: (path_content_id(paths[0]), 2026),
+            1: (path_content_id(paths[1]), 2025),
+        }
         meta = parse_data(tmp_path / "metadata.json")
         data_2025 = parse_data(tmp_path / "2025" / "data.json")
         data_2026 = parse_data(tmp_path / "2026" / "data.json")
@@ -1961,14 +1971,6 @@ class TestExportAllData:
         assert result.years == [2025]
         assert parse_data(tmp_path / "metadata.json")["available_years"] == [2025]
         assert not (tmp_path / "2024").exists()
-
-    def test_the_flags_have_to_be_given_by_name(self, tmp_path):
-        # A default of none would show country codes on a site with flags
-        with pytest.raises(TypeError, match="available_flags"):
-            export_all_data([], [], [], tmp_path)  # type: ignore[call-arg]
-        with pytest.raises(TypeError, match="positional"):
-            export_all_data([], [], [], tmp_path, None, None, [])  # type: ignore[arg-type, call-arg]
-        assert not tmp_path.joinpath("metadata.json").exists()
 
     def test_no_paths_produces_empty_metadata(self, tmp_path, parse_data):
         result = export_all(

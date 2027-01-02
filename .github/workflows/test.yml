@@ -541,7 +541,7 @@ jobs:
       - name: Check the shipped assets
         working-directory: ${{ runner.temp }}
         run: '"$RUNNER_TEMP/wheel-venv/bin/python" "$GITHUB_WORKSPACE/scripts/check_site_files.py" --package'
-      # Loads the parser, the minifiers, the pipeline and the templates, which
+      # Loads the parser, the pipeline and the templates, which
       # `--version` alone never imports. scripts/smoke_site.py puts the
       # airport and runway fixtures in place of the OurAirports downloads
       # and checks afterwards that they were not replaced; `--no-terrain`

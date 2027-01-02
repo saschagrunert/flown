@@ -19,7 +19,11 @@ from lxml import html as lxml_html
 
 import flown.workers as workers_module
 from flown import previews
-from flown.pipeline import published_airports
+from flown.path_segments import (
+    ExportedFlight,
+    build_path_info,
+    process_path_segments,
+)
 from flown.previews import (
     PREVIEW_HEIGHT,
     PREVIEW_WIDTH,
@@ -39,6 +43,7 @@ from flown.previews import (
     write_previews,
 )
 from flown.types import PathMetadata, TrackPoint
+from tests.conftest import place_airports
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -91,12 +96,10 @@ def _cross_country():
 
 
 @pytest.fixture(autouse=True)
-def preview_cache(tmp_path_factory, monkeypatch):
-    """A cache of its own for every test, and no process pool."""
-    cache = tmp_path_factory.mktemp("previews") / "cache"
-    monkeypatch.setattr(previews, "PREVIEW_CACHE_DIR", cache)
+def preview_cache(private_caches, monkeypatch):
+    """Where the images are kept, and no process pool."""
     monkeypatch.setattr(os, "process_cpu_count", lambda: 1)
-    return cache
+    return private_caches / "previews"
 
 
 class TestNormalizeSiteUrl:
@@ -597,9 +600,10 @@ class TestRenderImages:
         """Whoever owns it could put an image of their own into the site."""
         job = PreviewJob("a.png", (DrawnPath(_circuit()),))
         render_images([job], tmp_path / "first")
-        link = tmp_path / "link"
+        link = tmp_path / "other" / "previews"
+        link.parent.mkdir()
         link.symlink_to(preview_cache)
-        monkeypatch.setattr(previews, "PREVIEW_CACHE_DIR", link)
+        monkeypatch.setenv("FLOWN_CACHE_DIR", str(link.parent))
         drawn = []
 
         def draw(tracks):
@@ -706,7 +710,16 @@ def _write(
         },
     ]
     ids = ids if ids is not None else {0: 411100833082, 1: 36}
-    write_previews(tmp_path, paths, metadata, ids, site_url, site_title)
+    flights = {}
+    for index, path_id in ids.items():
+        path, entry = paths[index], metadata[index]
+        segments = process_path_segments(path, 0.0)
+        flights[index] = ExportedFlight(
+            build_path_info(path, entry, path_id, entry["year"]),
+            segments.distance_km,
+            segments.duration_seconds,
+        )
+    write_previews(tmp_path, paths, flights, site_url, site_title)
     return sorted(
         path.relative_to(tmp_path).as_posix()
         for path in tmp_path.rglob("*")
@@ -942,7 +955,7 @@ class TestWritePreviews:
                 "timestamp": "2025-03-15T10:00:00Z",
             }
         ]
-        published_airports([_circuit()], metadata, [0], 0, [None])
+        place_airports([_circuit()], metadata)
         _write(tmp_path, SITE, [_circuit()], metadata, {0: 1})
 
         assert "EDAQ Halle-Oppin" in (tmp_path / "f" / "1.html").read_text()
@@ -950,11 +963,6 @@ class TestWritePreviews:
             page = (tmp_path / name).read_text()
             assert "03-15" not in page
             assert "10:00" not in page
-
-    def test_a_path_without_a_year_gets_no_page(self, tmp_path):
-        metadata = [{"airport_name": "", "start_point": [0, 0, 0]}]
-        files = _write(tmp_path, None, [_circuit()], metadata, {0: 1})
-        assert files == ["404.html"]
 
 
 class TestPagePreviewTags:

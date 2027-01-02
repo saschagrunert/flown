@@ -937,7 +937,7 @@ class TestTerrariumTiles:
         sample_path_elevations({1: points}, tiles, path_contents({1: points}))
 
         kwargs = pool.call_args.kwargs
-        assert kwargs["initializer"] is init_worker
+        assert kwargs["initializer"].func is init_worker
         assert kwargs["initargs"] == (logging.DEBUG,)
 
     @staticmethod
@@ -1064,7 +1064,5 @@ class TestTerrariumTiles:
         with pytest.raises(AssertionError, match="network"):
             TerrariumTiles(tmp_path).pixels({TileKey(10, 1, 1): [0]})
 
-    def test_the_default_cache_is_below_the_cache_directory(self):
-        from flown.cache import CACHE_DIR
-
-        assert TerrariumTiles().cache_dir == CACHE_DIR / "terrain"
+    def test_the_default_cache_is_below_the_cache_directory(self, private_caches):
+        assert TerrariumTiles().cache_dir == private_caches / "terrain"

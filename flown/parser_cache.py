@@ -40,9 +40,9 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .airport_lookup import database_fingerprint
 from .cache import (
-    CACHE_DIR,
     PRIVATE_FILE_MODE,
     atomic_bytes_write,
+    cache_dir,
     private_directory,
     source_fingerprint,
     touch_entry,
@@ -59,9 +59,9 @@ __all__ = [
     "CACHE_FORMAT_VERSION",
     "CACHE_MAX_AGE_DAYS",
     "CACHE_SUFFIX",
-    "KML_CACHE_DIR",
     "CachedParse",
     "get_cache_key",
+    "kml_cache_dir",
     "load_cached_parse",
     "parser_fingerprint",
     "prune_cache_entries_except",
@@ -79,9 +79,6 @@ CACHE_SUFFIX = ".parse.zst"
 
 # Entries not read or written for this long are removed
 CACHE_MAX_AGE_DAYS = 30
-
-# KML parse cache subdirectory
-KML_CACHE_DIR = CACHE_DIR / "kml"
 
 # The modules whose code decides what a parse returns
 _PARSER_MODULES = (
@@ -149,6 +146,11 @@ def _cache_name(kml_path: Path) -> str | None:
     )
 
 
+def kml_cache_dir() -> Path:
+    """Where the parses are kept (see ``get_cache_key``)."""
+    return cache_dir() / "kml"
+
+
 def get_cache_key(
     kml_file: str, cache_dir: Path | None = None
 ) -> tuple[Path | None, bool]:
@@ -159,7 +161,7 @@ def get_cache_key(
     without one there is no cache.
     """
     if cache_dir is None:
-        cache_dir = KML_CACHE_DIR
+        cache_dir = kml_cache_dir()
 
     if not private_directory(cache_dir):
         logger.debug(
@@ -208,7 +210,7 @@ def prune_stale_cache_entries(cache_dir: Path | None = None) -> int:
     number of removed entries.
     """
     if cache_dir is None:
-        cache_dir = KML_CACHE_DIR
+        cache_dir = kml_cache_dir()
 
     try:
         entries = list(cache_dir.iterdir())
@@ -240,7 +242,7 @@ def prune_cache_entries_except(
     keeps it. Other files are left alone. Returns the number removed.
     """
     if cache_dir is None:
-        cache_dir = KML_CACHE_DIR
+        cache_dir = kml_cache_dir()
     kept = {_cache_name(Path(kml_file)) for kml_file in kml_files}
     try:
         entries = list(cache_dir.iterdir())

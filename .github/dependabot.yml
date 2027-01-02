@@ -99,10 +99,6 @@ updates:
         patterns:
           - "lxml"
           - "lxml-stubs"
-      minifiers:
-        patterns:
-          - "rcssmin"
-          - "minify-html"
 
   # JavaScript/TypeScript dependencies
   - package-ecosystem: "npm"

@@ -19,6 +19,8 @@ European airports.
 - Realistic altitude profiles (climb, cruise, descend)
 - SkyDemon-style filenames (`N_REGISTRATION_TYPE.kml`)
 - The same files for the same `--seed` (42 unless given)
+- `--points` per flight (50) and the `--years` up to 2026 the flights are spread
+  over (1), for a load test the size of a real logbook
 - Two formats (`--format`), both at a groundspeed of 90 to 150 kt:
   - `gx-track` (the default): a `gx:Track` with a `<when>` for every point, as
     SkyDemon writes it, at the pace of the flight (its 50 points are one to
@@ -41,6 +43,9 @@ python scripts/generate_test_data.py 5000 --output custom_test_data
 
 # Other flights, as lines without per-point times
 python scripts/generate_test_data.py 100 --seed 7 --format linestring
+
+# A large logbook: 1.5 million points in ten years (about 175 MB)
+python scripts/generate_test_data.py 1000 --points 1500 --years 10
 
 # See all options
 python scripts/generate_test_data.py --help

@@ -14,9 +14,8 @@ do; every pool of the build runs in the worker's one thread
 of them, the worker fetches itself, several at a time, between two runs of
 a build (see ``build``).
 
-The cache directory is read when ``flown.cache`` is imported, so the worker
-sets ``FLOWN_CACHE_DIR`` before it imports anything of the package, this
-module among it.
+The worker sets ``FLOWN_CACHE_DIR`` to the directory it keeps in the
+browser's storage.
 """
 
 from __future__ import annotations
@@ -45,7 +44,7 @@ from .validation import find_kml_files
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
-    from .pipeline import SkippedFile
+    from .parse_inputs import SkippedFile
 
 __all__ = [
     "MAX_INPUT_BYTES",
@@ -163,15 +162,11 @@ def install_network() -> None:
 # command line's (sizes, checksums, timings) and a screen reader read out
 # one by one
 PHASES = {
-    "Parsing %d KML file(s)...": "Reading your files…",
     "📥 Downloading the OurAirports %s...": "Fetching the airport names…",
-    # Each file as it is parsed: the databases are fetched after the line
-    # above says the parsing starts, and their step stood until its end
-    "  [%d/%d] %.0f%% - %s": "Reading your files…",
-    "\nProcessing %d start points...": "Finding the airports…",
-    # Not as the export starts: it stops at the elevation tiles the cache has
-    # not (TilesWantedError), whose step comes before this one
-    "\n  Processing %d year(s) in %d chunk(s)...": "Writing your flights…",
+    # Logged once the databases are in
+    "Parsing %d KML file(s)...": "Reading your files…",
+    "Processing %d start points...": "Finding the airports…",
+    "Exporting data to JSON files...": "Writing your flights…",
 }
 # The most warnings a build hands back, for the panel to show, besides
 # those of DEGRADED and a line that counts the rest
@@ -723,12 +718,9 @@ def build(
     and keeps the tiles for the next.
     """
     from .airport_lookup import retry_missing_databases  # noqa: PLC0415
+    from .parse_inputs import SkippedFile, UnusableInputsError  # noqa: PLC0415
     from .parser_cache import prune_cache_entries_except  # noqa: PLC0415
-    from .pipeline import (  # noqa: PLC0415
-        SkippedFile,
-        UnusableInputsError,
-        export_flight_data,
-    )
+    from .pipeline import export_flight_data  # noqa: PLC0415
     from .workers import configure_workers  # noqa: PLC0415
 
     install_network()

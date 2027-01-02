@@ -6,13 +6,16 @@ import pytest
 
 from flown.helpers import (
     calculate_duration_seconds,
+    nan_to_none,
     normalize_timestamp_text,
     numeric_filename_key,
+    packed_points,
     parse_iso_timestamp,
     parse_timestamp_epoch,
     stale_midnight_end,
     stale_midnight_stamps,
 )
+from flown.types import TrackPoint
 
 
 class TestParseIsoTimestamp:
@@ -245,3 +248,15 @@ class TestNumericFilenameKey:
 
     def test_uses_basename(self):
         assert numeric_filename_key("/some/dir/7_x.kml") == (0, 7, "7_x.kml")
+
+
+class TestPackedPoints:
+    def test_the_fields_of_every_point_in_turn(self):
+        points = [TrackPoint(50.0, 8.5, 120.0, 1.5), TrackPoint(51.0, 9.5)]
+        packed = packed_points(points)
+        assert packed.typecode == "d"
+        assert packed[:6].tolist() == [50.0, 8.5, 120.0, 1.5, 51.0, 9.5]
+        assert nan_to_none(packed[6:].tolist()) == [None, None]
+
+    def test_no_points(self):
+        assert packed_points([]).tolist() == []

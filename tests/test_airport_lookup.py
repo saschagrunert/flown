@@ -47,6 +47,7 @@ from flown.landings import field_index
 from tests.conftest import (
     LINEAR_GROWTH,
     WITHOUT_EFFECT_MODULES,
+    cached_in,
     growth,
     package_imports,
 )
@@ -249,13 +250,13 @@ class TestIsValidCsvFile:
 
 class TestIsCacheValid:
     def test_missing_cache(self, tmp_path):
-        with patch.object(lookup_module, "CACHE_FILE", tmp_path / "missing.csv"):
+        with cached_in(tmp_path):
             assert _is_cache_valid() is False
 
     def test_old_cache_invalid(self, tmp_path):
         path = tmp_path / "airports.csv"
         path.write_bytes(VALID_CSV)
-        with patch.object(lookup_module, "CACHE_FILE", path):
+        with cached_in(tmp_path):
             mock_stat = MagicMock()
             mock_stat.st_mtime = time.time() - (31 * 24 * 3600)
             with patch.object(type(path), "stat", return_value=mock_stat):
@@ -267,7 +268,7 @@ class TestIsCacheValid:
     def test_recent_but_headerless_cache_invalid(self, tmp_path):
         path = tmp_path / "airports.csv"
         path.write_bytes(b"no,header,here\n")
-        with patch.object(lookup_module, "CACHE_FILE", path):
+        with cached_in(tmp_path):
             assert _is_cache_valid() is False
 
 
@@ -276,7 +277,7 @@ class TestDownloadAirportDatabase:
     def test_successful_download_is_atomic(self, tmp_path):
         cache_file = tmp_path / "airports.csv"
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(
                 lookup_module, "urlopen", return_value=_mock_response(VALID_CSV)
             ),
@@ -291,7 +292,7 @@ class TestDownloadAirportDatabase:
     def test_logs_the_digest_of_what_it_cached(self, tmp_path, caplog):
         """The file changes upstream every day; the log says which one a build used."""
         with (
-            patch.object(lookup_module, "CACHE_FILE", tmp_path / "airports.csv"),
+            cached_in(tmp_path),
             patch.object(
                 lookup_module, "urlopen", return_value=_mock_response(VALID_CSV)
             ),
@@ -313,7 +314,7 @@ class TestDownloadAirportDatabase:
         response = _mock_response(VALID_CSV)
         response.url = final_url
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(lookup_module, "urlopen", return_value=response),
         ):
             assert _download_airport_database() is False
@@ -325,7 +326,7 @@ class TestDownloadAirportDatabase:
         cache_file = tmp_path / "airports.csv"
         cache_file.write_bytes(VALID_CSV)
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(lookup_module, "urlopen", return_value=_mock_response(b"")),
         ):
             assert _download_airport_database() is False
@@ -337,7 +338,7 @@ class TestDownloadAirportDatabase:
     def test_truncated_response_rejected(self, tmp_path):
         cache_file = tmp_path / "airports.csv"
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(
                 lookup_module, "urlopen", return_value=_mock_response(VALID_CSV[:-5])
             ),
@@ -348,7 +349,7 @@ class TestDownloadAirportDatabase:
     def test_headerless_response_rejected(self, tmp_path):
         cache_file = tmp_path / "airports.csv"
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(
                 lookup_module,
                 "urlopen",
@@ -362,7 +363,7 @@ class TestDownloadAirportDatabase:
         cache_file = tmp_path / "airports.csv"
         oversized = b"x" * (MAX_DOWNLOAD_BYTES + 1)
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(
                 lookup_module, "urlopen", return_value=_mock_response(oversized)
             ),
@@ -371,10 +372,9 @@ class TestDownloadAirportDatabase:
         assert not cache_file.exists()
 
     def test_read_is_capped(self, tmp_path):
-        cache_file = tmp_path / "airports.csv"
         response = _mock_response(VALID_CSV)
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(lookup_module, "urlopen", return_value=response),
         ):
             _download_airport_database()
@@ -382,7 +382,7 @@ class TestDownloadAirportDatabase:
 
     def test_url_error_handled(self, tmp_path):
         with (
-            patch.object(lookup_module, "CACHE_FILE", tmp_path / "airports.csv"),
+            cached_in(tmp_path),
             patch.object(
                 lookup_module,
                 "urlopen",
@@ -393,7 +393,7 @@ class TestDownloadAirportDatabase:
 
     def test_os_error_handled(self, tmp_path):
         with (
-            patch.object(lookup_module, "CACHE_FILE", tmp_path / "airports.csv"),
+            cached_in(tmp_path),
             patch.object(lookup_module, "urlopen", side_effect=OSError("Network")),
         ):
             assert _download_airport_database() is False
@@ -403,7 +403,7 @@ class TestDownloadAirportDatabase:
         cache_file = tmp_path / "airports.csv"
         cut = VALID_CSV[: VALID_CSV.index(b"\n", 90) + 1]
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(
                 lookup_module,
                 "urlopen",
@@ -414,11 +414,10 @@ class TestDownloadAirportDatabase:
         assert not cache_file.exists()
 
     def test_missing_content_length_is_accepted(self, tmp_path):
-        cache_file = tmp_path / "airports.csv"
         response = _mock_response(VALID_CSV)
         response.headers = {}
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(lookup_module, "urlopen", return_value=response),
         ):
             assert _download_airport_database() is True
@@ -426,7 +425,7 @@ class TestDownloadAirportDatabase:
     def test_too_few_rows_rejected(self, tmp_path):
         cache_file = tmp_path / "airports.csv"
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(lookup_module, "MIN_DOWNLOAD_ROWS", 4),
             patch.object(
                 lookup_module, "urlopen", return_value=_mock_response(VALID_CSV)
@@ -440,17 +439,16 @@ class TestDownloadAirportDatabase:
         response = _mock_response(VALID_CSV)
         response.read.side_effect = http.client.IncompleteRead(b"partial", 100)
         with (
-            patch.object(lookup_module, "CACHE_FILE", tmp_path / "airports.csv"),
-            patch.object(lookup_module, "DOWNLOAD_FAILED_MARKER", tmp_path / "failed"),
+            cached_in(tmp_path),
             patch.object(lookup_module, "urlopen", return_value=response),
         ):
             assert _download_airport_database() is False
-        assert (tmp_path / "failed").exists()
+        assert (tmp_path / "airports.download-failed").exists()
         assert not (tmp_path / "airports.csv").exists()
 
     def test_uses_timeout_and_tls_context(self, tmp_path):
         with (
-            patch.object(lookup_module, "CACHE_FILE", tmp_path / "airports.csv"),
+            cached_in(tmp_path),
             patch.object(
                 lookup_module, "urlopen", return_value=_mock_response(VALID_CSV)
             ) as mock_urlopen,
@@ -466,13 +464,12 @@ class TestDownloadFailureMarker:
     @pytest.fixture
     def isolated_cache(self, tmp_path):
         with (
-            patch.object(lookup_module, "CACHE_FILE", tmp_path / "airports.csv"),
-            patch.object(lookup_module, "DOWNLOAD_FAILED_MARKER", tmp_path / "failed"),
+            cached_in(tmp_path),
         ):
             yield tmp_path
 
     def test_failure_is_remembered_and_not_retried(self, isolated_cache):
-        marker = isolated_cache / "failed"
+        marker = isolated_cache / "airports.download-failed"
         with patch.object(
             lookup_module, "urlopen", side_effect=OSError("offline")
         ) as first:
@@ -485,7 +482,7 @@ class TestDownloadFailureMarker:
         second.assert_not_called()
 
     def test_old_failure_is_retried(self, isolated_cache):
-        marker = isolated_cache / "failed"
+        marker = isolated_cache / "airports.download-failed"
         marker.touch()
         stale = time.time() - lookup_module.DOWNLOAD_RETRY_SECONDS - 1
         os.utime(marker, (stale, stale))
@@ -500,7 +497,7 @@ class TestDownloadFailureMarker:
     def test_invalid_response_is_remembered_too(self, isolated_cache):
         with patch.object(lookup_module, "urlopen", return_value=_mock_response(b"")):
             assert _download_airport_database() is False
-        assert (isolated_cache / "failed").exists()
+        assert (isolated_cache / "airports.download-failed").exists()
 
     def test_workers_share_the_marker(self, isolated_cache):
         """After one failure the other processes of a run skip the download."""
@@ -512,8 +509,8 @@ class TestDownloadFailureMarker:
         mock_urlopen.assert_not_called()
 
     def test_marker_helpers_tolerate_missing_directory(self, tmp_path):
-        marker = tmp_path / "missing" / "failed"
-        with patch.object(lookup_module, "DOWNLOAD_FAILED_MARKER", marker):
+        marker = tmp_path / "missing" / "airports.download-failed"
+        with cached_in(marker.parent):
             assert lookup_module._recent_download_failure() is False
             lookup_module._record_download_failure()
             lookup_module._clear_download_failure()
@@ -522,13 +519,13 @@ class TestDownloadFailureMarker:
     def test_unwritable_cache_directory(self, tmp_path):
         blocker = tmp_path / "file"
         blocker.write_text("not a directory")
-        with patch.object(lookup_module, "CACHE_FILE", blocker / "airports.csv"):
+        with cached_in(blocker):
             assert _download_airport_database() is False
 
     def test_a_cache_directory_without_write_access(self, tmp_path, caplog):
         """A read-only mount: nothing is downloaded that could not be kept."""
         with (
-            patch.object(lookup_module, "CACHE_FILE", tmp_path / "airports.csv"),
+            cached_in(tmp_path),
             patch("flown.airport_lookup.os.access", return_value=False),
             patch.object(lookup_module, "urlopen") as mock_urlopen,
         ):
@@ -541,11 +538,11 @@ class TestDownloadFailureMarker:
         blocker = tmp_path / "file"
         blocker.write_text("not a directory")
         with (
-            patch.object(lookup_module, "CACHE_DIR", blocker / "cache"),
+            cached_in(blocker / "cache"),
             caplog.at_level(logging.DEBUG, logger="flown"),
         ):
             lookup_module._ensure_cache_file()
-        assert "Cannot create cache directory" in caplog.text
+        assert "Cannot create the directory of" in caplog.text
 
 
 class TestDatabaseFingerprint:
@@ -555,8 +552,7 @@ class TestDatabaseFingerprint:
         database.write_bytes(VALID_CSV)
         runways = tmp_path / "runways.csv"
         with (
-            patch.object(lookup_module, "CACHE_FILE", database),
-            patch.object(lookup_module, "RUNWAYS_CACHE_FILE", runways),
+            cached_in(tmp_path),
         ):
             without = database_fingerprint()
             runways.write_text("airport_ident,le_ident,he_ident,closed\nTEST,09,27,0\n")
@@ -567,12 +563,12 @@ class TestDatabaseFingerprint:
         assert "nodb" not in {without, first, second}
 
     def test_nodb_without_cache_file(self, tmp_path):
-        with patch.object(lookup_module, "CACHE_FILE", tmp_path / "missing.csv"):
+        with cached_in(tmp_path):
             assert database_fingerprint() == "nodb"
 
     def test_changes_with_the_file(self, tmp_path):
         database = tmp_path / "airports.csv"
-        with patch.object(lookup_module, "CACHE_FILE", database):
+        with cached_in(tmp_path):
             database.write_bytes(VALID_CSV)
             first = database_fingerprint()
             assert first == database_fingerprint()
@@ -586,7 +582,7 @@ class TestDatabaseFingerprint:
     def test_same_content_downloaded_again_keeps_the_fingerprint(self, tmp_path):
         """The monthly download must not invalidate every parse cache entry."""
         database = tmp_path / "airports.csv"
-        with patch.object(lookup_module, "CACHE_FILE", database):
+        with cached_in(tmp_path):
             database.write_bytes(VALID_CSV)
             os.utime(database, ns=(1_000_000_000, 1_000_000_000))
             first = database_fingerprint()
@@ -596,12 +592,13 @@ class TestDatabaseFingerprint:
 
     def test_same_size_and_time_with_other_content_differs(self, tmp_path):
         database = tmp_path / "airports.csv"
-        with patch.object(lookup_module, "CACHE_FILE", database):
+        with cached_in(tmp_path):
             database.write_bytes(VALID_CSV)
             first = database_fingerprint()
-            other = tmp_path / "other.csv"
+            other = tmp_path / "other" / "airports.csv"
+            other.parent.mkdir()
             other.write_bytes(VALID_CSV.replace(b"TEST", b"TSET"))
-            with patch.object(lookup_module, "CACHE_FILE", other):
+            with cached_in(other.parent):
                 assert database_fingerprint() != first
 
 
@@ -619,8 +616,7 @@ class TestFingerprintOfTheLoadedDatabases:
         database.write_bytes(VALID_CSV)
         runways = tmp_path / "runways.csv"
         runways.write_text("airport_ident,le_ident,he_ident,closed\nTEST,09,27,0\n")
-        monkeypatch.setattr(lookup_module, "CACHE_FILE", database)
-        monkeypatch.setattr(lookup_module, "RUNWAYS_CACHE_FILE", runways)
+        monkeypatch.setenv("FLOWN_CACHE_DIR", str(tmp_path))
         monkeypatch.setattr(lookup_module, "_ensure_cache_file", lambda *_: None)
         lookup_module.databases.reset()
         yield database, runways
@@ -686,8 +682,7 @@ class TestPinnedRunways:
         database.write_bytes(VALID_CSV)
         runways = tmp_path / "runways.csv"
         runways.write_text("airport_ident,le_ident,he_ident,closed\nTEST,09,27,0\n")
-        monkeypatch.setattr(lookup_module, "CACHE_FILE", database)
-        monkeypatch.setattr(lookup_module, "RUNWAYS_CACHE_FILE", runways)
+        monkeypatch.setenv("FLOWN_CACHE_DIR", str(tmp_path))
         monkeypatch.setattr(lookup_module, "_ensure_cache_file", lambda *_: None)
         lookup_module.databases.reset()
         yield database, runways
@@ -773,7 +768,7 @@ class TestPinnedRunways:
 
 class TestKeptDatabases:
     """What was read of a database file is kept by its digest, and read
-    from there by the next run (see airport_lookup.PARSED_DATABASE_DIR)."""
+    from there by the next run (see airport_lookup.parsed_database_dir)."""
 
     @pytest.fixture
     def cached(self, tmp_path, monkeypatch):
@@ -785,8 +780,7 @@ class TestKeptDatabases:
             "le_longitude_deg,he_latitude_deg,he_longitude_deg\n"
             "TEST,09,27,0,50.0,8.5,50.0,8.51\nEXMP,18,36,0,,,,\n"
         )
-        monkeypatch.setattr(lookup_module, "CACHE_FILE", database)
-        monkeypatch.setattr(lookup_module, "RUNWAYS_CACHE_FILE", runways)
+        monkeypatch.setenv("FLOWN_CACHE_DIR", str(tmp_path))
         monkeypatch.setattr(lookup_module, "_ensure_cache_file", lambda *_: None)
         lookup_module.databases.reset()
         yield database, runways
@@ -845,7 +839,7 @@ class TestKeptDatabases:
 
     def test_an_unreadable_entry_is_read_again(self, cached):
         self._load_again()
-        for entry in lookup_module.PARSED_DATABASE_DIR.iterdir():
+        for entry in lookup_module.parsed_database_dir().iterdir():
             entry.write_bytes(encode_entry({"TEST": [["not", "a"], 1, "x", "DE", 0]}))
         airports, runways = self._load_again()
         assert airports["TEST"].lat == 50.0
@@ -853,7 +847,7 @@ class TestKeptDatabases:
 
     def test_the_entries_are_this_users_alone(self, cached):
         self._load_again()
-        directory = lookup_module.PARSED_DATABASE_DIR
+        directory = lookup_module.parsed_database_dir()
         assert directory.stat().st_mode & 0o777 == 0o700
         entries = sorted(entry.name for entry in directory.iterdir())
         assert [name.split("_")[0] for name in entries] == ["airports", "runways"]
@@ -901,7 +895,7 @@ class TestLoadAirportDatabase:
         cache_file = tmp_path / "airports.csv"
         cache_file.write_bytes(b"no,header\n")
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(
                 lookup_module, "urlopen", return_value=_mock_response(VALID_CSV)
             ) as mock_urlopen,
@@ -914,7 +908,7 @@ class TestLoadAirportDatabase:
 
     def test_empty_database_on_download_failure(self, tmp_path):
         with (
-            patch.object(lookup_module, "CACHE_FILE", tmp_path / "missing.csv"),
+            cached_in(tmp_path),
             patch.object(lookup_module, "urlopen", side_effect=OSError("offline")),
         ):
             assert load_airport_database() == {}
@@ -924,7 +918,7 @@ class TestLoadAirportDatabase:
         cache_file = tmp_path / "airports.csv"
         cache_file.write_bytes(VALID_CSV)
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(lookup_module, "_is_cache_valid", return_value=True),
             patch("csv.DictReader", side_effect=csv.Error("CSV error")),
         ):
@@ -935,23 +929,21 @@ class TestLoadAirportDatabase:
         cache_file.write_bytes(VALID_CSV)
         with (
             patch.object(lookup_module, "HAS_FCNTL", False),
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
         ):
             db = load_airport_database()
         assert "EDDF" in db
 
-    def test_unopenable_lock_file_is_tolerated(self, tmp_path):
-        lock_file = tmp_path / "missing" / "airports.lock"
-        with patch.object(lookup_module, "CACHE_LOCK_FILE", lock_file):
-            db = load_airport_database()
-        assert "EDDP" in db
+    def test_unopenable_lock_file_is_tolerated(self, private_caches):
+        (private_caches / "airports.lock").mkdir()
+        assert "EDDP" in load_airport_database()
 
     def test_required_database_raises_when_the_download_fails(
         self, tmp_path, monkeypatch
     ):
         monkeypatch.setenv(REQUIRE_DATABASE_ENV, "1")
         with (
-            patch.object(lookup_module, "CACHE_FILE", tmp_path / "missing.csv"),
+            cached_in(tmp_path),
             patch.object(lookup_module, "urlopen", side_effect=OSError("offline")),
             pytest.raises(AirportDatabaseError, match=REQUIRE_DATABASE_ENV),
         ):
@@ -964,7 +956,7 @@ class TestLoadAirportDatabase:
         cache_file = tmp_path / "airports.csv"
         cache_file.write_bytes(VALID_CSV[:-5])
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(lookup_module, "urlopen", side_effect=OSError("offline")),
             pytest.raises(AirportDatabaseError),
         ):
@@ -977,7 +969,7 @@ class TestLoadAirportDatabase:
         cache_file = tmp_path / "airports.csv"
         cache_file.write_text("ident,name,latitude_deg,longitude_deg\n")
         with (
-            patch.object(lookup_module, "CACHE_FILE", cache_file),
+            cached_in(tmp_path),
             patch.object(lookup_module, "_is_cache_valid", return_value=True),
             pytest.raises(AirportDatabaseError),
         ):
@@ -993,7 +985,7 @@ class TestLoadAirportDatabase:
     ):
         monkeypatch.setenv(REQUIRE_DATABASE_ENV, value)
         with (
-            patch.object(lookup_module, "CACHE_FILE", tmp_path / "missing.csv"),
+            cached_in(tmp_path),
             patch.object(lookup_module, "urlopen", side_effect=OSError("offline")),
         ):
             assert load_airport_database() == {}
@@ -1001,7 +993,7 @@ class TestLoadAirportDatabase:
     def test_the_warning_says_what_happens(self, tmp_path, caplog):
         """The run goes on with the names of the files: nothing fails."""
         with (
-            patch.object(lookup_module, "CACHE_FILE", tmp_path / "missing.csv"),
+            cached_in(tmp_path),
             patch.object(lookup_module, "urlopen", side_effect=OSError("offline")),
             caplog.at_level(logging.WARNING, logger="flown"),
         ):
@@ -1383,20 +1375,7 @@ class TestRefreshAirportDatabases:
                 "runways.download-failed",
             )
         }
-        with (
-            patch.object(lookup_module, "CACHE_FILE", files["airports.csv"]),
-            patch.object(lookup_module, "RUNWAYS_CACHE_FILE", files["runways.csv"]),
-            patch.object(
-                lookup_module,
-                "DOWNLOAD_FAILED_MARKER",
-                files["airports.download-failed"],
-            ),
-            patch.object(
-                lookup_module,
-                "RUNWAYS_DOWNLOAD_FAILED_MARKER",
-                files["runways.download-failed"],
-            ),
-        ):
+        with cached_in(tmp_path):
             yield files
 
     def test_expires_the_cached_files_and_forgets_what_was_loaded(self, cache):

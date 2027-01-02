@@ -41,31 +41,30 @@ from array import array
 from bisect import bisect_right
 from dataclasses import dataclass
 from functools import cache, partial
-from itertools import accumulate, chain, pairwise
+from itertools import accumulate, chain
 from operator import add, sub
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlsplit
 
 from .cache import (
-    CACHE_DIR,
     PRIVATE_FILE_MODE,
     atomic_bytes_write,
+    cache_dir,
     private_directory,
     source_fingerprint,
 )
-from .constants import KM_TO_NAUTICAL_MILES, MAX_FINAL_SEGMENT_SECONDS
-from .export_pipeline import build_path_info
-from .geometry import haversine_distance, web_mercator
+from .constants import KM_TO_NAUTICAL_MILES
+from .geometry import web_mercator
 from .logger import logger
 from .png import PNG_SIGNATURE, chunk
-from .types import COORDINATE_DECIMALS
 from .workers import WorkerPool, default_worker_count
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    from .types import FlightPath, FlightPathGroup, PathInfo, PathMetadata
+    from .path_segments import ExportedFlight
+    from .types import FlightPath, FlightPathGroup, PathInfo
 
 __all__ = [
     "PREVIEW_FILES",
@@ -169,7 +168,6 @@ TRACK_STRIDE = 3
 
 #: Preview images that were not used for this long are removed
 CACHE_MAX_AGE_DAYS = 30
-PREVIEW_CACHE_DIR = CACHE_DIR / "previews"
 
 _PALETTE_SIZE = 256
 
@@ -607,11 +605,15 @@ def _store(entry: Path, data: bytes) -> None:
         logger.debug("Could not cache the preview %s: %s", entry, e)
 
 
-def prune_preview_cache(cache_dir: Path | None = None) -> int:
-    """Remove the cached images not used for ``CACHE_MAX_AGE_DAYS``."""
-    cache_dir = cache_dir if cache_dir is not None else PREVIEW_CACHE_DIR
+def preview_cache_dir() -> Path:
+    """Where the images are kept for the next build."""
+    return cache_dir() / "previews"
+
+
+def prune_preview_cache(directory: Path) -> int:
+    """Remove the images in ``directory`` not used for ``CACHE_MAX_AGE_DAYS``."""
     try:
-        entries = list(cache_dir.iterdir())
+        entries = list(directory.iterdir())
     except OSError:
         return 0
     oldest = time.time() - CACHE_MAX_AGE_DAYS * 24 * 3600
@@ -671,30 +673,28 @@ def _draw(missing: Mapping[Path, list[PreviewJob]], site_dir: Path) -> None:
             finish(entry, data)
 
 
-def render_images(
-    jobs: Sequence[PreviewJob], site_dir: Path, cache_dir: Path | None = None
-) -> None:
+def render_images(jobs: Sequence[PreviewJob], site_dir: Path) -> None:
     """Write the image of every job into ``site_dir``, drawn or from the cache.
 
     The cache is pruned afterwards, when the images of this run were renewed
     (see ``prune_preview_cache``).
     """
-    cache_dir = cache_dir if cache_dir is not None else PREVIEW_CACHE_DIR
+    directory = preview_cache_dir()
     digest = source_fingerprint(Path(__file__).parent, _DRAWING_MODULES).encode()
     missing: dict[Path, list[PreviewJob]] = {}
     cached = 0
     for job in jobs:
-        entry = cache_dir / f"{job.key(digest)}.png"
+        entry = directory / f"{job.key(digest)}.png"
         data = None if entry in missing else _cached(entry)
         if data is None:
             missing.setdefault(entry, []).append(job)
         else:
             _write_file(site_dir / job.name, data)
             cached += 1
-    logger.info("  Preview images: %d drawn, %d from the cache", len(missing), cached)
+    logger.debug("  Preview images: %d drawn, %d from the cache", len(missing), cached)
     if missing:
         _draw(missing, site_dir)
-    prune_preview_cache(cache_dir)
+    prune_preview_cache(directory)
 
 
 def _tag(attribute: str, name: str, content: str) -> str:
@@ -856,39 +856,18 @@ def _title(info: PathInfo, year: int) -> str:
     return f"{route} ({year})"
 
 
-def _figures(path: FlightPath) -> str:
+def _figures(flight: ExportedFlight) -> str:
     """How far a flight went and how long it took ("62 NM in 58 min").
 
-    What the flight list adds up from the year file
-    (calculations/flightTotals.ts), which holds only the stretches that move
-    (see ``export_pipeline.process_path_segments``): the time a logger ran
-    before and after them is not published, and so not given here. A figure
-    the flight does not have is left out.
+    What the flight list shows of the year file, which holds only the
+    stretches that move (see ``path_segments.process_path_segments``): the
+    time a logger ran before and after them is not published, and so not
+    given here. A figure the flight does not have is left out.
     """
-    exported = [
-        (round(point.lat, COORDINATE_DECIMALS), round(point.lon, COORDINATE_DECIMALS))
-        for point in path
-    ]
-    km = 0.0
-    times = []
-    end = None
-    for (p1, p2), (a, b) in zip(pairwise(path), pairwise(exported), strict=True):
-        if a == b:
-            continue
-        km += haversine_distance(*a, *b)
-        end = None
-        # A row has a time where both of its fixes have one
-        if p1.ts is not None and p2.ts is not None:
-            times.append(p1.ts)
-            if 0 <= p2.ts - p1.ts <= MAX_FINAL_SEGMENT_SECONDS:
-                end = p2.ts
-    if end is not None:
-        times.append(end)
-    # In tenths of a second, as the year file has the times
-    minutes = int(round(max(times) - min(times), 1) / 60) if times else 0
+    minutes = int(flight.duration_seconds / 60)
     hours, rest = divmod(minutes, 60)
     figures = []
-    if nm := round(km * KM_TO_NAUTICAL_MILES):
+    if nm := round(flight.distance_km * KM_TO_NAUTICAL_MILES):
         figures.append(f"{nm:,} NM")
     if minutes:
         # As formatFlightTime (utils/statsFormat.ts) writes it in the flight
@@ -899,11 +878,12 @@ def _figures(path: FlightPath) -> str:
 
 
 def _flight_texts(
-    info: PathInfo, path: FlightPath, year: int, site_title: str
+    flight: ExportedFlight, year: int, site_title: str
 ) -> tuple[str, str]:
     """The title and description of a flight's page: its route and year, how
     far and how long it was and its aircraft, all of which the year file
     publishes anyway. The figures tell the round trips of a field apart."""
+    info = flight.info
     registration = info.get("aircraft_registration")
     aircraft_type = info.get("aircraft_type")
     if registration and aircraft_type:
@@ -912,7 +892,7 @@ def _flight_texts(
         aircraft = f"with {registration or aircraft_type}"
     else:
         aircraft = ""
-    description = " ".join(filter(None, (_figures(path), aircraft)))
+    description = " ".join(filter(None, (_figures(flight), aircraft)))
     return (
         f"{_title(info, year)} · {site_title}",
         description[:1].upper() + description[1:] or "On the map",
@@ -930,18 +910,17 @@ def _year_texts(year: int, flights: int, site_title: str) -> tuple[str, str]:
 def write_previews(
     site_dir: Path,
     all_path_groups: FlightPathGroup,
-    all_path_metadata: Sequence[PathMetadata],
-    path_ids: Mapping[int, int],
+    flights: Mapping[int, ExportedFlight],
     site_url: str | None,
     site_title: str = SITE_TITLE,
 ) -> None:
     """Write the pages of every year and flight, their images and 404.html.
 
-    ``path_ids`` are the ids of the exported paths by input index (see
-    ``ExportResult``). The images, the site's among them, are only drawn
-    with a ``site_url`` (see the module). ``site_title`` ends every title.
+    ``flights`` are the exported ones by input index (see ``ExportResult``).
+    The images, the site's among them, are only drawn with a ``site_url`` (see
+    the module). ``site_title`` ends every title.
     """
-    logger.info("\nWriting link previews...")
+    logger.info("Writing link previews...")
     home = "../" if site_url is None else f"{site_url}/"
     _write_file(
         site_dir / NOT_FOUND_PAGE,
@@ -952,13 +931,11 @@ def write_previews(
         ).encode(),
     )
     by_year: dict[int, list[int]] = {}
-    for index in sorted(path_ids):
-        year = all_path_metadata[index].get("year")
-        if year is not None:
-            by_year.setdefault(year, []).append(index)
+    for index, flight in flights.items():
+        by_year.setdefault(flight.info["year"], []).append(index)
 
     drawn = (
-        {index: DrawnPath(all_path_groups[index]) for index in path_ids}
+        {index: DrawnPath(all_path_groups[index]) for index in flights}
         if site_url is not None
         else {}
     )
@@ -982,17 +959,10 @@ def write_previews(
                 PreviewJob(f"{YEAR_DIR}/{year}.png", tuple(drawn[i] for i in indices))
             )
         for index in indices:
-            path_id = encode_path_id(path_ids[index])
+            flight = flights[index]
+            path_id = encode_path_id(flight.info["id"])
             page = f"{FLIGHT_DIR}/{path_id}.html"
-            info = build_path_info(
-                all_path_groups[index],
-                all_path_metadata[index],
-                path_ids[index],
-                year,
-            )
-            title, description = _flight_texts(
-                info, all_path_groups[index], year, site_title
-            )
+            title, description = _flight_texts(flight, year, site_title)
             query = f"y={year}&p={quote(path_id)}&sv={STATE_SCHEMA_VERSION}"
             _write_file(
                 site_dir / page,
@@ -1013,6 +983,6 @@ def write_previews(
     logger.info(
         "  Link previews: %d year and %d flight page(s)%s",
         len(by_year),
-        len(path_ids),
+        len(flights),
         "" if site_url is not None else " without images (no site URL)",
     )

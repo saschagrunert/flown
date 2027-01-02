@@ -805,12 +805,12 @@ def _log_parse_result(
     cached: bool,
 ) -> None:
     suffix = " (cached)" if cached else ""
-    logger.info(
+    logger.debug(
         "✓ Loaded %d points from %s%s", len(coordinates), Path(kml_file).name, suffix
     )
     if path_groups:
         total_alt_points = sum(len(path) for path in path_groups)
-        logger.info(
+        logger.debug(
             "  (%d points have altitude data in %d path(s))",
             total_alt_points,
             len(path_groups),

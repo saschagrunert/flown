@@ -390,7 +390,7 @@ clean: ## Remove the container image (when a runtime is available) and local bui
 	  dist build *.egg-info .mypy_cache .ruff_cache .pytest_cache .hypothesis \
 	  .playwright-mcp \
 	  flown/static/*.bundle.js flown/static/*.map \
-	  flown/static/vendor flown/static/flags
+	  flown/static/vendor flown/static/flags flown/static/css
 	find . \( -path ./node_modules -o -path ./.git -o -path ./.claude \
 	  -o -path ./.venv -o -path ./venv \) -prune -o \
 	  -type d -name __pycache__ -prune -exec rm -rf {} +

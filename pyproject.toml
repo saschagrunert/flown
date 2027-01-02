@@ -18,8 +18,6 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Visualization",
 ]
 dependencies = [
-    "rcssmin>=1.3.0",
-    "minify-html>=0.18.1",
     "lxml>=6.2.1",
 ]
 
@@ -110,7 +108,7 @@ flown = [
     "static/vendor/*.woff2",
     "static/vendor/*.txt",
     "static/*.js",
-    "static/*.css",
+    "static/css/*.css",
     "static/*.png",
     "static/*.svg",
     "static/*.ico",
@@ -168,7 +166,6 @@ exclude_also = [
 python_version = "3.14"
 strict = true
 warn_unused_configs = true
-mypy_path = "stubs"
 exclude = [
     # Local build and output directories (a wheel build leaves a second copy of
     # the package in build/lib)

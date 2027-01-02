@@ -78,7 +78,7 @@ holds flights of its own, as before `FLOWN_INPUT_DIR` (see
 
 No test touches the network: `tests/conftest.py` fails any download of a tile
 loudly, the pipeline tests pass a tile source of their own
-(`build_site(..., terrain=...)`, see `TileSource`), such as the flat model of
+(`BuildOptions(terrain=...)`, see `TileSource`), such as the flat model of
 `FlatTiles` in `tests/conftest.py`. A decoding pool that dies or cannot start
 makes the build decode the remaining tiles in its own process, with one warning;
 only a `MemoryError` there leaves the ground out, and that does not fail the

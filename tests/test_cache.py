@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -17,13 +18,13 @@ import pytest
 
 import flown.cache as cache_module
 from flown.cache import (
-    CACHE_DIR,
     ENTRY_MAX_AGE_DAYS,
     TOUCH_AFTER_SECONDS,
     atomic_bytes_write,
     atomic_data_write,
     atomic_text_write,
     atomic_write,
+    cache_dir,
     load_bytes,
     load_entry,
     prune_entries,
@@ -44,20 +45,53 @@ def umask_022():
 
 
 class TestCacheDir:
-    def test_cache_dir_follows_environment_setting(self):
-        assert Path(os.environ["FLOWN_CACHE_DIR"]) == CACHE_DIR
+    def test_follows_the_environment_as_it_is_now(self, monkeypatch, tmp_path):
+        for name in ("one", "two"):
+            monkeypatch.setenv("FLOWN_CACHE_DIR", str(tmp_path / name))
+            assert cache_dir() == tmp_path / name
+            assert not (tmp_path / name).exists()
 
-    def test_cache_dir_is_absolute(self):
-        assert CACHE_DIR.is_absolute()
-
-    def test_cache_dir_can_be_created(self):
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        assert CACHE_DIR.is_dir()
-
-    def test_default_cache_dir_below_home(self, monkeypatch, tmp_path):
-        monkeypatch.delenv("FLOWN_CACHE_DIR")
+    @pytest.mark.parametrize("unset", [True, False])
+    def test_is_below_home_by_default(self, monkeypatch, tmp_path, unset):
+        if unset:
+            monkeypatch.delenv("FLOWN_CACHE_DIR")
+        else:
+            monkeypatch.setenv("FLOWN_CACHE_DIR", "")
         with patch.object(Path, "home", return_value=tmp_path):
-            assert cache_module._default_cache_dir() == (tmp_path / ".cache" / "flown")
+            assert cache_dir() == tmp_path / ".cache" / "flown"
+        assert not (tmp_path / ".cache").exists()
+
+    def test_importing_the_package_settles_nothing(self, tmp_path):
+        """No directory made, nothing registered, whatever is imported first.
+
+        Without a home and with a temp cache of others, where settling it
+        makes a directory and sets the variable.
+        """
+        (tmp_path / f"flown-cache-{os.getuid()}").mkdir(mode=0o700)
+        (tmp_path / f"flown-cache-{os.getuid()}").chmod(0o777)
+        script = (
+            "import os, pathlib, tempfile\n"
+            "def home():\n    raise RuntimeError\n"
+            "pathlib.Path.home = home\n"
+            f"tempfile.tempdir = {str(tmp_path)!r}\n"
+            "import flown.cli, flown.listing, flown.browser, flown.previews\n"
+            "import flown.obfuscate\n"
+            "def made():\n    return len(os.listdir(tempfile.tempdir))\n"
+            "print(made(), 'FLOWN_CACHE_DIR' in os.environ)\n"
+            "from flown.cache import cache_dir\n"
+            "print(cache_dir() == cache_dir(), made())\n"
+        )
+        env = {k: v for k, v in os.environ.items() if k != "FLOWN_CACHE_DIR"}
+        result = subprocess.run(  # noqa: S603
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+        assert result.stdout.splitlines() == ["1 False", "True 2"], result.stderr
+        # Gone with the run that made it
+        assert len(list(tmp_path.iterdir())) == 1
 
     @pytest.fixture
     def no_home(self, monkeypatch, tmp_path):
@@ -139,16 +173,6 @@ class TestCacheDir:
         result = cache_module._default_cache_dir()
         assert result.parent == no_home
         assert not result.is_symlink()
-
-    def test_module_reads_environment_at_import(self, monkeypatch, tmp_path):
-        monkeypatch.setenv("FLOWN_CACHE_DIR", str(tmp_path / "elsewhere"))
-        try:
-            reloaded = importlib.reload(cache_module)
-            assert tmp_path / "elsewhere" == reloaded.CACHE_DIR
-        finally:
-            monkeypatch.undo()
-            importlib.reload(cache_module)
-        assert cache_module.CACHE_DIR == CACHE_DIR
 
 
 MAKE = shutil.which("make")

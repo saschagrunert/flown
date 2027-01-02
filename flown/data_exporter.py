@@ -29,7 +29,6 @@ The files are written into the staging directories of a ``SiteOutput`` (see
 import json
 import math
 import shutil
-from array import array
 from concurrent.futures import (
     FIRST_COMPLETED,
     Executor,
@@ -44,25 +43,23 @@ from typing import IO, TYPE_CHECKING, Any
 
 from .aircraft import resolve_aircraft_models
 from .cache import atomic_write
-from .duplicates import drop_overlapping_paths
 from .exceptions import FlownError
-from .export_pipeline import (
-    build_path_info,
-    path_duration,
-    process_path_segments,
-    without_altitude_spikes,
-)
 from .export_writers import (
     export_airports_data,
     export_metadata,
 )
-from .helpers import nan_to_none
+from .helpers import nan_to_none, packed_points
 from .landings import log_landings
 from .logger import logger
 from .path_content import (
     assign_path_ids,
-    drop_duplicate_paths,
-    exported_contents,
+)
+from .path_segments import (
+    ExportedFlight,
+    build_path_info,
+    path_duration,
+    process_path_segments,
+    without_altitude_spikes,
 )
 from .segment_codec import (
     FORMAT_VERSION,
@@ -81,10 +78,12 @@ from .types import TrackPoint
 from .workers import WorkerPool, default_worker_count
 
 if TYPE_CHECKING:
+    from array import array
     from collections.abc import Mapping, Sequence
 
-    from .airports import AirportData
+    from .export_plan import ExportPlan
     from .landings import FlightLandings
+    from .parse_inputs import Flight
     from .terrain import PointElevations, TileSource
     from .types import FlightPathGroup, PathMetadata, YearFileHeader
 
@@ -92,13 +91,11 @@ __all__ = [
     "MIN_POINTS_PER_CHUNK",
     "ChunkResult",
     "ExportResult",
-    "ExportSelection",
     "GroundspeedRange",
     "YearExportResult",
     "export_all_data",
     "export_needs_a_pool",
     "process_year_chunk",
-    "select_exported_paths",
 ]
 
 # A chunk gets at least this many points: a worker process only pays off
@@ -139,7 +136,8 @@ class ChunkResult:
 
     year: int
     index: int
-    path_count: int
+    #: The exported flights, in the order of their fragments
+    flights: list[ExportedFlight]
     original_points: int
     groundspeed: GroundspeedRange = field(default_factory=GroundspeedRange)
 
@@ -149,7 +147,7 @@ class YearExportResult:
     """Result of exporting one year (picklable, no segment data)."""
 
     year: int
-    path_count: int
+    flights: list[ExportedFlight]
     original_points: int
     file_bytes: int
     groundspeed: GroundspeedRange = field(default_factory=GroundspeedRange)
@@ -160,56 +158,9 @@ class ExportResult:
     """Everything ``export_all_data`` produced."""
 
     years: list[int]
-    #: The id of every exported path, by its index in the input (see
-    #: ``assign_path_ids``), for the link previews
-    path_ids: dict[int, int] = field(default_factory=dict)
-
-
-@dataclass
-class ExportSelection:
-    """The paths the export publishes (see ``select_exported_paths``)."""
-
-    #: The paths of every year (see ``_group_paths_by_year``), without the
-    #: ones dropped as the same flight as another
-    paths_by_year: dict[int, list[int]]
-    #: The content of every exportable path (see ``exported_contents``),
-    #: the dropped ones included
-    contents: dict[int, bytes]
-
-    def exported(self) -> list[int]:
-        """The indices of the paths that are exported, in input order."""
-        return sorted(
-            index
-            for indices in self.paths_by_year.values()
-            for index in indices
-            if index in self.contents
-        )
-
-
-def select_exported_paths(
-    all_path_groups: FlightPathGroup,
-    all_path_metadata: list[PathMetadata],
-    exportable: Sequence[bool],
-) -> ExportSelection:
-    """The paths the export publishes, by year.
-
-    Every exportable path with a year (``exportable`` is
-    ``is_exportable_path`` of every path), except a copy of another one
-    (``drop_duplicate_paths``) and a second recording of the same flight
-    (``drop_overlapping_paths``), each left out with a warning. The map
-    extent and the airports are taken from the same paths: a dropped
-    recording must neither widen the map nor add an airport.
-    """
-    paths_by_year = _group_paths_by_year(all_path_metadata, exportable)
-    contents = exported_contents(paths_by_year, all_path_groups, exportable)
-    paths_by_year = drop_duplicate_paths(
-        paths_by_year, contents, all_path_metadata, all_path_groups
-    )
-    # The same flight in two recordings of their own, see duplicates
-    paths_by_year = drop_overlapping_paths(
-        paths_by_year, all_path_groups, all_path_metadata, contents
-    )
-    return ExportSelection(paths_by_year, contents)
+    #: Every exported flight by its index in the input, in that order, for
+    #: the link previews
+    flights: dict[int, ExportedFlight] = field(default_factory=dict)
 
 
 @dataclass
@@ -228,38 +179,28 @@ class _ChunkPlan:
 
 @dataclass
 class _PackedPaths:
-    """Paths as a column of doubles per field of their points, to pickle.
+    """Paths as the doubles of their points (see ``packed_points``), to pickle.
 
     A list of TrackPoints pickles point by point: the chunks of data/ took
-    90 ms to pickle, in the parent, one after the other, and 20 ms to pack
-    (``of``), which pickle in a fraction of a millisecond. The worker gets
-    the same points back (``paths``): floats, and None where a point has no
+    90 ms to pickle, in the parent, one after the other. Packing them (``of``)
+    takes less than 20, and pickling the result a fraction of one. The worker
+    gets the same points back (``paths``): floats, and None where a point has no
     altitude or time, which is NaN here, as in the parse cache (see
     ``parser_cache``); no point of a parse is NaN otherwise.
     """
 
     lengths: list[int]
-    # lat, lon, alt and ts, the fields of TrackPoint
-    columns: list[array[float]]
+    points: array[float]
 
     @classmethod
     def of(cls, paths: FlightPathGroup) -> _PackedPaths:
         """``paths`` packed."""
-        points = [point for path in paths for point in path]
-        columns = [
-            array(
-                "d",
-                [math.nan if v is None else v for v in values]
-                if None in values
-                else values,
-            )
-            for values in (zip(*points, strict=True) if points else [()] * 4)
-        ]
-        return cls([len(path) for path in paths], columns)
+        points = packed_points(point for path in paths for point in path)
+        return cls([len(path) for path in paths], points)
 
     def paths(self) -> FlightPathGroup:
         """The paths ``of`` packed."""
-        lat, lon, alt, ts = (column.tolist() for column in self.columns)
+        lat, lon, alt, ts = (self.points[field::4].tolist() for field in range(4))
         points = list(
             map(TrackPoint, lat, lon, nan_to_none(alt), nan_to_none(ts), strict=True)
         )
@@ -321,7 +262,7 @@ def process_year_chunk(
         path_elevations = [None] * len(path_ids)
     if not path_landings:
         path_landings = [None] * len(path_ids)
-    path_count = 0
+    flights: list[ExportedFlight] = []
     with ExitStack() as stack:
         info_out, *segment_outs = (
             stack.enter_context(open(part, "w", encoding="utf-8")) for part in parts
@@ -341,9 +282,8 @@ def process_year_chunk(
             # was sampled at its positions, which stay, and the landings
             # read the path as recorded
             drawn = path if smoothed else without_altitude_spikes(path)
-            start, rows, end_time = process_path_segments(
-                drawn, path_duration(metadata)
-            )
+            segments = process_path_segments(drawn, path_duration(metadata))
+            start, rows, end_time = segments.start, segments.rows, segments.end_time
             info = build_path_info(drawn, metadata, path_id, year, landings)
 
             if end_time is not None:
@@ -351,7 +291,7 @@ def process_year_chunk(
 
             # json.dumps rather than json.dump: only the one-shot encoder is
             # the C implementation, dumping to a file uses the Python one
-            separator = "," if path_count else ""
+            separator = "," if flights else ""
             info_out.write(separator + json.dumps(info, separators=JSON_SEPARATORS))
             # Scaled to integers, stored as differences and written column
             # by column across the paths, see segment_codec. The time column
@@ -376,12 +316,14 @@ def process_year_chunk(
             speeds = [row[SPEED] for row in rows if row[SPEED] > 0]
             if speeds:
                 groundspeed.include(min(speeds), max(speeds))
-            path_count += 1
+            flights.append(
+                ExportedFlight(info, segments.distance_km, segments.duration_seconds)
+            )
 
     return ChunkResult(
         year=year,
         index=index,
-        path_count=path_count,
+        flights=flights,
         original_points=original_points,
         groundspeed=groundspeed,
     )
@@ -456,43 +398,11 @@ def _assemble_year_file(
 
     return YearExportResult(
         year=year,
-        path_count=sum(chunk.path_count for chunk in chunks),
+        flights=[flight for chunk in chunks for flight in chunk.flights],
         original_points=original_points,
         file_bytes=output_file.stat().st_size,
         groundspeed=groundspeed,
     )
-
-
-def _group_paths_by_year(
-    all_path_metadata: list[PathMetadata], exportable: Sequence[bool]
-) -> dict[int, list[int]]:
-    """Group path indices by year; paths without a year are skipped.
-
-    ``exportable`` tells for each path whether it is exported (see
-    ``is_exportable_path``).
-
-    A year without a single exportable path is left out, so that a file with
-    nothing but point markers does not add an empty year. In the other years
-    the markers stay in the groups, where they count for ``original_points``
-    and for the chunk sizes as before.
-    """
-    paths_by_year: dict[int, list[int]] = {}
-    for path_idx, metadata in enumerate(all_path_metadata):
-        year = metadata.get("year")
-        if year is None:
-            # The pipeline drops these in pipeline._drop_paths_without_year,
-            # which also keeps them out of the airports.
-            # This guard only covers direct calls to export_all_data.
-            logger.debug(
-                "Skipping path without year: %s", metadata.get("filename", path_idx)
-            )
-            continue
-        paths_by_year.setdefault(year, []).append(path_idx)
-    return {
-        year: indices
-        for year, indices in paths_by_year.items()
-        if any(exportable[i] for i in indices)
-    }
 
 
 def _chunk_count(points: int, target: int, path_count: int) -> int:
@@ -522,19 +432,20 @@ def _chunk_target(total_points: int, max_workers: int) -> int:
 
 
 def export_needs_a_pool(
-    all_path_groups: FlightPathGroup, all_path_metadata: list[PathMetadata]
+    flights: Sequence[Flight],
 ) -> bool:
     """Whether the export of these paths cuts them into more than one chunk,
     which a process pool writes (see ``_plan_chunks``).
 
-    Before the paths it leaves out are known (see ``select_exported_paths``),
+    Before the paths it leaves out are known (see
+    ``export_plan.select_exported_paths``),
     for ``workers.start_worker_server``: a duplicate counts as well.
     """
     weights: dict[int, list[int]] = {}
-    for path, metadata in zip(all_path_groups, all_path_metadata, strict=True):
-        year = metadata.get("year")
+    for flight in flights:
+        year = flight.metadata.get("year")
         if year is not None:
-            weights.setdefault(year, []).append(max(1, len(path)))
+            weights.setdefault(year, []).append(max(1, len(flight.path)))
     target = _chunk_target(
         sum(sum(year) for year in weights.values()), default_worker_count()
     )
@@ -641,26 +552,30 @@ type _ChunkArguments = tuple[
 class _ChunkJob:
     """What every chunk of one export shares: the paths and where they go."""
 
-    all_path_groups: FlightPathGroup
-    all_path_metadata: list[PathMetadata]
+    flights: list[Flight]
     output_dir: str
     #: The chunk indices of every year, for the file names and the cleanup
     parts_per_year: dict[int, list[int]]
-    #: Whether the paths are smoothed already (see ``process_year_chunk``)
-    smoothed: bool = False
 
     def arguments(self, plan: _ChunkPlan) -> _ChunkArguments:
         """The arguments of ``process_year_chunk`` for ``plan``."""
+        flights = [self.flights[i] for i in plan.path_indices]
+        # Of a trimmed build every one, of any other none (see
+        # export_plan.trim_paths)
+        smoothed = all(flight.smoothed is not None for flight in flights)
         return (
             plan.year,
-            [self.all_path_groups[i] for i in plan.path_indices],
-            [self.all_path_metadata[i] for i in plan.path_indices],
+            [
+                flight.path if flight.smoothed is None else flight.smoothed
+                for flight in flights
+            ],
+            [flight.metadata for flight in flights],
             plan.path_ids,
             self.output_dir,
             plan.index,
             plan.elevations,
             plan.landings,
-            self.smoothed,
+            smoothed,
         )
 
     def packed_arguments(self, plan: _ChunkPlan) -> tuple[Any, ...]:
@@ -710,7 +625,7 @@ def _run_single(job: _ChunkJob, plan: _ChunkPlan) -> list[ChunkResult]:
         result = process_year_chunk(*job.arguments(plan))
     except Exception as exc:
         raise _fail(job, plan, exc) from exc
-    logger.info(
+    logger.debug(
         "  [1/1] %s: %s points", job.describe(plan), f"{result.original_points:,}"
     )
     return [result]
@@ -754,7 +669,7 @@ def _run_pooled(
                 except Exception as exc:
                     raise _fail(job, plan, exc, executor) from exc
                 chunk_results.append(result)
-                logger.info(
+                logger.debug(
                     "  [%d/%d] %s: %s points",
                     len(chunk_results),
                     len(plans),
@@ -767,25 +682,16 @@ def _run_pooled(
 
 def _export_chunks(
     plans: list[_ChunkPlan],
-    all_path_groups: FlightPathGroup,
-    all_path_metadata: list[PathMetadata],
+    flights: list[Flight],
     output_dir: str,
     max_workers: int,
-    smoothed: bool = False,
 ) -> list[YearExportResult]:
     """Run the chunks (in a process pool when there are several) and assemble
-    the year files. Returns the results sorted by year. ``smoothed`` says
-    the paths are smoothed already (see ``process_year_chunk``)."""
+    the year files. Returns the results sorted by year."""
     parts_per_year: dict[int, list[int]] = {}
     for plan in plans:
         parts_per_year.setdefault(plan.year, []).append(plan.index)
-    job = _ChunkJob(
-        all_path_groups,
-        all_path_metadata,
-        output_dir,
-        parts_per_year,
-        smoothed,
-    )
+    job = _ChunkJob(flights, output_dir, parts_per_year)
 
     if len(plans) == 1:
         chunk_results = _run_single(job, plans[0])
@@ -802,102 +708,78 @@ def _export_chunks(
 
 
 def export_all_data(
-    all_path_groups: FlightPathGroup,
-    all_path_metadata: list[PathMetadata],
-    unique_airports: list[AirportData],
-    output_dir: str | Path = "data",
+    plan: ExportPlan,
+    output_dir: str | Path,
     aircraft_data: Mapping[str, str] | None = None,
     terrain: TileSource | None = None,
-    *,
-    selection: ExportSelection,
-    available_flags: Sequence[str],
-    landings: Sequence[FlightLandings | None],
-    smoothed: FlightPathGroup | None = None,
 ) -> ExportResult:
-    """Write the data files into ``output_dir``.
+    """Write the data files of what ``plan`` publishes into ``output_dir``.
 
     ``output_dir`` is expected to hold no previous export: the pipeline
     passes the data staging directory of a ``SiteOutput``, which publishes
-    the files. ``selection`` is the ``select_exported_paths`` of the paths;
-    ``unique_airports`` should come from it. ``terrain`` is where the ground
-    under the flights comes from (see ``flown.terrain``); without it the year
-    files carry no ground and the page takes it from the airfields.
-    ``available_flags`` are the countries the site publishes a flag for (see
-    ``site_assets.available_country_flags``), which metadata.json lists.
-    They have no default: without them the stats and Wrapped show country
-    codes where the site has flags, and a caller that forgot them would not
-    notice. ``landings`` are those of every path, found with the parse (see
-    ``landings.path_landings``). ``smoothed`` holds every path with the
-    glitches of its altitudes smoothed over, which the year files draw and
-    count, where the caller has them: those of a trimmed path are of the
-    whole flight (see ``pipeline.trim_paths``). Without them every path is
-    smoothed on its own (see ``export_pipeline.without_altitude_spikes``).
+    the files. ``terrain`` is where the ground under the flights comes from
+    (see ``flown.terrain``); without it the year files carry no ground and the
+    page takes it from the airfields.
     """
-    if len(landings) != len(all_path_groups):
-        raise ValueError("The landings have to be one per path")
-    if smoothed is not None and len(smoothed) != len(all_path_groups):
-        raise ValueError("The smoothed paths have to be one per path")
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
 
-    logger.info("\n  Exporting data to JSON files...")
-
-    paths_by_year = selection.paths_by_year
-    contents = selection.contents
-    logger.info("\n  Splitting data by year: %s", sorted(paths_by_year))
+    flights = plan.flights
+    paths_by_year = plan.selection.paths_by_year
+    contents = plan.selection.contents
 
     path_ids = assign_path_ids(paths_by_year, contents)
     # Once for all paths, in this process: every tile is fetched and decoded
     # once, and a chunk only gets the elevations of its own paths
-    elevations = (
-        sample_path_elevations(
-            {index: all_path_groups[index] for index in path_ids}, terrain, contents
+    elevations = None
+    if terrain is not None and path_ids:
+        logger.info("Sampling the ground under %d flight(s)...", len(path_ids))
+        elevations = sample_path_elevations(
+            {index: flights[index].path for index in path_ids}, terrain, contents
         )
-        if terrain is not None and path_ids
-        else None
-    )
-    found = {index: path for index in path_ids if (path := landings[index]) is not None}
-    log_landings(found)
+
+    # After the ground: the build in the page stops there for the tiles it is
+    # missing, and says this line as its last step (browser.PHASES)
+    logger.info("Exporting data to JSON files...")
+    landings = {
+        index: found
+        for index in path_ids
+        if (found := flights[index].landings) is not None
+    }
+    log_landings(landings)
     max_workers = default_worker_count()
-    plans = _plan_chunks(
+    chunks = _plan_chunks(
         paths_by_year,
         path_ids,
         max_workers,
         elevations,
-        found,
+        landings,
         {
-            index: len(all_path_groups[index])
+            index: len(flights[index].path)
             for indices in paths_by_year.values()
             for index in indices
         },
     )
 
-    logger.info(
-        "\n  Processing %d year(s) in %d chunk(s)...", len(paths_by_year), len(plans)
-    )
-    year_results = _export_chunks(
-        plans,
-        all_path_groups if smoothed is None else smoothed,
-        all_path_metadata,
-        str(output_path),
-        max_workers,
-        smoothed is not None,
-    )
+    logger.debug("  Writing %d year(s) in %d chunk(s)", len(paths_by_year), len(chunks))
+    year_results = _export_chunks(chunks, flights, str(output_path), max_workers)
 
     groundspeed = GroundspeedRange()
     year_file_bytes: dict[str, int] = {}
+    flights_by_id: dict[int, ExportedFlight] = {}
     for result in year_results:
+        flights_by_id |= {flight.info["id"]: flight for flight in result.flights}
         groundspeed.merge(result.groundspeed)
         year_file_bytes[str(result.year)] = result.file_bytes
 
     # Only the aircraft of exported paths: the frontend never shows another
     aircraft_models = resolve_aircraft_models(
-        (all_path_metadata[index].get("aircraft_registration") for index in path_ids),
+        (flights[index].metadata.get("aircraft_registration") for index in path_ids),
         aircraft_data,
     )
 
     years = [result.year for result in year_results]
-    _, airports_bytes = export_airports_data(unique_airports, str(output_path))
+    _, airports_bytes = export_airports_data(plan.unique_airports, str(output_path))
     _, metadata_bytes = export_metadata(
         groundspeed.min_knots or 0.0,
         groundspeed.max_knots,
@@ -905,10 +787,13 @@ def export_all_data(
         year_file_bytes,
         aircraft_models,
         str(output_path),
-        list(available_flags),
+        list(plan.available_flags),
     )
 
     total_size = airports_bytes + metadata_bytes + sum(year_file_bytes.values())
     logger.info("  Total data size: %.1f KB", total_size / 1024)
 
-    return ExportResult(years=years, path_ids=path_ids)
+    return ExportResult(
+        years=years,
+        flights={index: flights_by_id[path_ids[index]] for index in sorted(path_ids)},
+    )

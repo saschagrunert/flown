@@ -14,7 +14,6 @@ from unittest.mock import patch
 
 import pytest
 
-import flown.airport_lookup as lookup_module
 import flown.parser_cache as parser_cache_module
 from flown.airport_lookup import database_fingerprint
 from flown.landings import FlightLandings
@@ -22,7 +21,6 @@ from flown.parser_cache import (
     CACHE_FORMAT_VERSION,
     CACHE_MAX_AGE_DAYS,
     CACHE_SUFFIX,
-    KML_CACHE_DIR,
     _join_entry,
     _split_entry,
     get_cache_key,
@@ -32,6 +30,7 @@ from flown.parser_cache import (
     save_to_cache,
 )
 from flown.types import PathMetadata, TrackPoint
+from tests.conftest import cached_in
 
 
 def save(cache_path, coordinates, paths, *args, landings=None):
@@ -92,15 +91,12 @@ class TestGetCacheKey:
         assert cache_path.parent == tmp_path / "cache"
         assert cache_path.name == _expected_name(kml)
 
-    def test_default_cache_dir(self, tmp_path):
+    def test_default_cache_dir(self, tmp_path, private_caches):
         kml = tmp_path / "test.kml"
         kml.write_bytes(b"<kml/>")
         cache_path, _ = get_cache_key(str(kml))
         assert cache_path is not None
-        assert cache_path.parent == parser_cache_module.KML_CACHE_DIR
-
-    def test_default_cache_dir_is_below_the_cache_directory(self):
-        assert KML_CACHE_DIR.name == "kml"
+        assert cache_path.parent == private_caches / "kml"
 
     def test_the_cache_is_this_users_alone(self, tmp_path):
         """The entries hold the raw flights, real dates and times among them."""
@@ -250,7 +246,7 @@ class TestGetCacheKey:
         cache_dir = tmp_path / "cache"
         database = tmp_path / "airports.csv"
 
-        with patch.object(lookup_module, "CACHE_FILE", database):
+        with cached_in(tmp_path):
             without_db, _ = get_cache_key(str(kml), cache_dir=cache_dir)
             database.write_text("ident,name\n")
             with_db, _ = get_cache_key(str(kml), cache_dir=cache_dir)
@@ -444,10 +440,11 @@ class TestPruneStaleCacheEntries:
     def test_missing_directory_is_ignored(self, tmp_path):
         assert prune_stale_cache_entries(cache_dir=tmp_path / "no") == 0
 
-    def test_default_directory(self, tmp_path):
-        with patch.object(parser_cache_module, "KML_CACHE_DIR", tmp_path):
-            _entry(tmp_path, f"{'0' * 32}_v1_00000000_nodb{CACHE_SUFFIX}")
-            assert prune_stale_cache_entries() == 1
+    def test_default_directory(self, private_caches):
+        kml_dir = private_caches / "kml"
+        kml_dir.mkdir()
+        _entry(kml_dir, f"{'0' * 32}_v1_00000000_nodb{CACHE_SUFFIX}")
+        assert prune_stale_cache_entries() == 1
 
     def test_vanished_entry_is_ignored(self, tmp_path):
         cache_dir = tmp_path / "cache"

@@ -44,9 +44,9 @@ from .constants import (
     PATH_SAMPLE_MIN_SIZE,
 )
 from .date_tokens import strip_dates
-from .export_pipeline import without_altitude_spikes
 from .geometry import KM_PER_DEGREE, flight_span, haversine_distance, window_knots
 from .logger import logger
+from .path_segments import without_altitude_spikes
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

@@ -36,19 +36,19 @@ closer to each other (``_LINED_UP_DISTANCE_KM``).
 
 import hashlib
 import json
-from array import array
 from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from math import ceil, cos, floor, nan, radians, sqrt
+from math import ceil, cos, floor, radians, sqrt
 from operator import itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from .cache import CACHE_DIR, load_entry, source_fingerprint, store_entry
+from .cache import cache_dir, load_entry, source_fingerprint, store_entry
 from .constants import MAX_KM_PER_SECOND, METERS_TO_FEET
 from .date_tokens import near_jan_first
 from .geometry import KM_PER_DEGREE, gains_quickly, haversine_distance
+from .helpers import packed_points
 from .logger import logger
 from .path_content import aircraft_known, file_names, without_paths
 from .spikes import altitude_spikes, smoothed_altitudes
@@ -134,17 +134,7 @@ _MAX_CLOCK_OFFSET_S = 15 * 3600.0
 _ENDS_SLACK_S = 30.0
 _ENDS_SHARE = 0.15
 
-# The recordings drop_overlapping_paths found to be of one flight, kept by a
-# digest of everything it reads of its inputs (see _year_key and
-# _new_year_key): comparing the 105 flights of data/ took 470 ms, a fifth of
-# a build that found every file in the parse cache, and a build of the same
-# flights finds the same (in 30 ms, mostly for the digest). One entry for
-# each year and one for each New Year (see drop_overlapping_paths), so that
-# a flight added to a year compares that year alone again. In a directory of
-# this user's alone, as the parse cache (see cache.store_entry); an entry
-# holds the places of the paths in their year and nothing of them.
-OVERLAPS_CACHE_DIR = CACHE_DIR / "overlaps"
-# Bump whenever what an entry holds changes
+# Bump whenever what an entry of overlaps_cache_dir holds changes
 _OVERLAPS_FORMAT = 3
 # The modules whose code decides which recordings are of one flight
 _OVERLAPS_MODULES = (
@@ -801,7 +791,7 @@ def drop_overlapping_paths(
     at midnight into two years (see ``_around_new_year``). A year left
     without an exported path is left out.
 
-    What is found is kept for the next build (see ``OVERLAPS_CACHE_DIR``),
+    What is found is kept for the next build (see ``overlaps_cache_dir``),
     of each year and of each New Year on its own: a build with a flight
     added compares its year and the New Years next to it again, and only
     logs what it finds of the others.
@@ -903,16 +893,7 @@ def _year_key(
         json.dumps([_input_order(indices), described], default=str).encode() + b"\0"
     )
     for index in indices:
-        values = array("d")
-        for point in all_path_groups[index]:
-            values.extend(
-                (
-                    point.lat,
-                    point.lon,
-                    nan if point.alt is None else point.alt,
-                    nan if point.ts is None else point.ts,
-                )
-            )
+        values = packed_points(all_path_groups[index])
         digest.update(len(values).to_bytes(8, "little"))
         digest.update(values.tobytes())
     return digest.hexdigest()
@@ -936,9 +917,24 @@ def _new_year_key(
     return hashlib.blake2b(json.dumps(described).encode(), digest_size=16).hexdigest()
 
 
+def overlaps_cache_dir() -> Path:
+    """The recordings ``drop_overlapping_paths`` found to be of one flight.
+
+    Kept by a digest of everything it reads of its inputs (see ``_year_key``
+    and ``_new_year_key``): comparing the 105 flights of data/ took 470 ms, a
+    fifth of a build that found every file in the parse cache, and a build of
+    the same flights finds the same (in 30 ms, mostly for the digest). One
+    entry for each year and one for each New Year, so that a flight added to
+    a year compares that year alone again. A directory of this user's alone,
+    as the parse cache (see ``cache.store_entry``); an entry holds the places
+    of the paths in their year and nothing of them.
+    """
+    return cache_dir() / "overlaps"
+
+
 def _kept_pairs(key: str, indices: Sequence[int]) -> list[tuple[int, int]] | None:
     """The pairs kept under ``key`` (see ``_keep_pairs``), if any."""
-    entry = load_entry(OVERLAPS_CACHE_DIR / f"{key}.json.zst")
+    entry = load_entry(overlaps_cache_dir() / f"{key}.json.zst")
     if not isinstance(entry, dict) or not isinstance(entry.get("pairs"), list):
         return None
     pairs = entry["pairs"]
@@ -963,7 +959,7 @@ def _keep_pairs(
     """Keep ``pairs`` under ``key``, by the places of the paths in ``indices``."""
     place = {index: position for position, index in enumerate(indices)}
     store_entry(
-        OVERLAPS_CACHE_DIR / f"{key}.json.zst",
+        overlaps_cache_dir() / f"{key}.json.zst",
         {"pairs": [[place[drop], place[keep]] for drop, keep in pairs]},
     )
 

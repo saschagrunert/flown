@@ -1,6 +1,6 @@
 """What ``--list`` shows: every flight of the inputs and what the site makes of it.
 
-The files are parsed as a build parses them (see ``pipeline``), without
+The files are parsed as a build parses them (see ``parse_inputs``), without
 writing anything but the caches a build fills (the parse cache, the parsed
 airport databases and the overlaps found), and a file the build would
 refuse is marked as one.
@@ -10,26 +10,24 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from .airport_lookup import load_airport_database, pin_runway_database
-from .data_exporter import ExportSelection, select_exported_paths
 from .date_tokens import strip_dates
-from .export_writers import free_text_airport_names
-from .path_content import is_exportable_path
-from .pipeline import (
+from .export_plan import (
     TRIMMED_AWAY_REASON,
-    ParsedFile,
-    no_flight_reason,
-    parse_files,
+    ExportSelection,
     published_airports,
+    select_exported_paths,
     trim_paths,
     trimmed_away_files,
 )
+from .export_writers import free_text_airport_names
+from .parse_inputs import Flight, no_flight_reason, parse_files
+from .path_content import is_exportable_path
 from .validation import validate_kml_file
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from .landings import FlightLandings
-    from .types import FlightPathGroup, PathMetadata
+    from .types import PathMetadata
 
 __all__ = ["FlightListing", "Listing", "list_flights"]
 
@@ -71,7 +69,7 @@ class Listing:
 def _listed_airports(metadata: PathMetadata) -> str:
     """The airports of a path as the site names them: without their dates.
 
-    ``export_pipeline`` and ``airports`` take the dates, times and weekdays
+    ``path_segments`` and ``airports`` take the dates, times and weekdays
     out of what they publish (``date_tokens.strip_dates``), so the list does
     as well; a name with nothing left is "?".
     """
@@ -84,22 +82,6 @@ def _listed_airports(metadata: PathMetadata) -> str:
     if start or end:
         return f"{strip_dates(start) or '?'} - {strip_dates(end) or '?'}"
     return strip_dates(metadata.get("airport_name")) or ""
-
-
-def _listed_paths(
-    parsed: list[ParsedFile],
-) -> tuple[FlightPathGroup, list[PathMetadata], list[FlightLandings | None], list[str]]:
-    """Every path of the parsed files, its landings and the file it came from."""
-    paths: FlightPathGroup = []
-    metadata: list[PathMetadata] = []
-    landings: list[FlightLandings | None] = []
-    files: list[str] = []
-    for entry in parsed:
-        paths.extend(entry.path_groups)
-        metadata.extend(entry.path_metadata)
-        landings.extend(entry.landings)
-        files.extend([entry.kml_file] * len(entry.path_groups))
-    return paths, metadata, landings, files
 
 
 def _skip_reason(
@@ -143,11 +125,13 @@ def list_flights(kml_files: Sequence[str], trim_ends: float = 0) -> Listing:
     airports, of which the ones not from the airport database are listed
     too. No elevation tile is fetched and nothing is written but the
     caches (see ``flown.cache``). ``trim_ends`` trims the paths first as
-    the build does (see ``pipeline.trim_paths``): the points, the paths
+    the build does (see ``export_plan.trim_paths``): the points, the paths
     left on one spot and the airports are those it publishes.
     """
     rows: list[FlightListing] = []
-    parsed: list[ParsedFile] = []
+    flights: list[Flight] = []
+    # The file of each
+    files: list[str] = []
     # Once, before the files: its download messages come first, and the
     # parse cache keys see the same database as a build
     airports_database = load_airport_database()
@@ -163,36 +147,36 @@ def list_flights(kml_files: Sequence[str], trim_ends: float = 0) -> Listing:
                     kml_file, skipped=error_msg or "not valid", fails_build=True
                 )
             )
-    # The files without a flight fail the build, see pipeline._parse_kml_files
+    # The files without a flight fail the build, see parse_inputs._usable_results
     failing: set[str] = set()
     for entry in parse_files(valid_files, airports_database):
         reason = (
             "failed to parse" if entry.error is not None else no_flight_reason(entry)
         )
-        if not entry.path_groups:
+        if not entry.flights:
             rows.append(
                 FlightListing(entry.kml_file, skipped=reason or "", fails_build=True)
             )
             continue
         if reason is not None:
             failing.add(entry.kml_file)
-        parsed.append(entry)
+        flights.extend(entry.flights)
+        files.extend([entry.kml_file] * len(entry.flights))
 
-    paths, metadata, landings, files = _listed_paths(parsed)
-    trimmed, trimmed_metadata, _ = trim_paths(paths, metadata, trim_ends)
+    listed = trim_paths(flights, trim_ends)
     # A file the trim leaves without a flight fails the build as well
-    failing.update(trimmed_away_files(paths, trimmed, metadata))
-    exportable = [is_exportable_path(path) for path in trimmed]
+    failing.update(trimmed_away_files(flights, listed))
+    exportable = [is_exportable_path(flight.path) for flight in listed]
     trimmed_away = [
-        not after and is_exportable_path(before)
-        for before, after in zip(paths, exportable, strict=True)
+        not after and is_exportable_path(before.path)
+        for before, after in zip(flights, exportable, strict=True)
     ]
-    paths, metadata = trimmed, trimmed_metadata
-    selection = select_exported_paths(paths, metadata, exportable)
+    selection = select_exported_paths(listed, exportable)
     published = selection.exported()
-    airports = published_airports(paths, metadata, published, trim_ends, landings)
+    airports = published_airports(listed, published, trim_ends)
     exported = set(published)
-    for index, (path, meta) in enumerate(zip(paths, metadata, strict=True)):
+    for index, flight in enumerate(listed):
+        path, meta = flight.path, flight.metadata
         rows.append(
             FlightListing(
                 file=files[index],

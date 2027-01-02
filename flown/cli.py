@@ -234,7 +234,7 @@ def _obfuscate_inputs(kml_files: list[str]) -> list[str]:
     when a file cannot be rewritten: leaving a file the user asked to scrub
     with its real dates would be worse than not running at all.
     """
-    # Reads the cache directory at import, which --cache-dir sets first
+    # Needs lxml, see _generate
     from .obfuscate import (  # noqa: PLC0415
         check_kml,
         obfuscate_kml_files,
@@ -369,7 +369,7 @@ def _list(paths: list[str], trim_ends: float = 0) -> None:
 
     ``trim_ends`` as for the build (see ``_generate``).
     """
-    # Needs lxml and reads the cache directory, see _generate
+    # Needs lxml, see _generate
     from .listing import list_flights  # noqa: PLC0415
 
     kml_files, _ = _collect_kml_files(paths)
@@ -386,80 +386,61 @@ def _list(paths: list[str], trim_ends: float = 0) -> None:
         )
 
 
-def _generate(
-    paths: list[str],
-    output_dir: Path,
-    obfuscate_inputs: bool,
-    terrain: bool = True,
-    force: bool = False,
-    site_url: str | None = None,
-    private: bool = False,
-    quiet: bool = False,
-    trim_ends: float = 0,
-    site_title: str | None = None,
-) -> None:
-    """Generate the site into ``output_dir``.
+def _generate(args: argparse.Namespace) -> None:
+    """Generate the site into ``args.output_dir`` (see ``pipeline.BuildOptions``).
 
-    ``terrain`` samples the ground under the flights from the elevation
-    tiles of AWS (see ``flown.terrain``), which are downloaded once
-    into the cache directory. ``force`` replaces the files of a site that
-    no earlier run wrote (see ``pipeline.foreign_output_error``).
-    ``site_url`` is where the site is published, which its link preview
-    images are named by (see ``flown.previews``); None takes it from
-    ``FLOWN_SITE_URL``, and ``site_title`` what it is called, from
-    ``FLOWN_SITE_TITLE`` likewise. ``private`` asks search engines not to index
-    the site. ``quiet`` leaves out the banner and prints one line at the end.
-    ``trim_ends`` leaves out the ground of every flight before its takeoff
-    and after its landing, and its points within that many metres of where
-    the rest starts and ends (see ``geometry.trim_span``).
+    The address in ``--site-url`` is checked first, and the inputs are only
+    rewritten, for ``--obfuscate-inputs``, once the output is known to take a site.
+    The elevation tiles are downloaded once into the cache directory (see
+    ``flown.terrain_fetch``). ``--quiet`` leaves out the banner and prints one
+    line at the end.
 
     The generated site never carries a flight date finer than the year,
     whatever the inputs hold: the exported paths keep their year, their
     relative timing and nothing else (see ``data_exporter``). Rewriting the
     inputs is therefore not needed to publish safely and is not done unless
-    ``obfuscate_inputs`` asks for it, because it cannot be undone.
+    ``--obfuscate-inputs`` asks for it, because it cannot be undone.
 
     The modules below are imported here rather than at the top: they need
-    lxml and the minifiers, which ``--help`` and ``--version`` do not, and
-    they read the cache directory, which ``--cache-dir`` sets first.
+    lxml, which ``--help`` and ``--version`` do not.
     """
-    # See the docstring: lxml, the minifiers and the cache directory
     from .previews import SITE_URL_ENV, normalize_site_url  # noqa: PLC0415
 
     try:
         site_url = normalize_site_url(
-            site_url if site_url is not None else os.environ.get(SITE_URL_ENV)
+            args.site_url if args.site_url is not None else os.environ.get(SITE_URL_ENV)
         )
     except ValueError as e:
         raise InvalidInputError(str(e)) from None
 
-    kml_files, roots = _collect_kml_files(paths)
+    kml_files, roots = _collect_kml_files(args.paths)
 
     if not kml_files:
         raise InvalidInputError("No KML files specified or found!")
 
+    quiet = args.quiet and not args.debug
     if not quiet:
         print("\nFlown")
         print(f"{'=' * 50}\n")
 
+    output_dir = Path(args.output_dir)
     output_file = str(output_dir / "index.html")
     data_dir = str(output_dir / "data")
 
     aircraft_files = _find_aircraft_files(kml_files, roots)
 
-    # Lazy for the same reasons as the previews above
-    from .pipeline import build_site, preflight  # noqa: PLC0415
+    # Lazy for the same reason as the previews above
+    from .pipeline import BuildOptions, build_site, preflight  # noqa: PLC0415
 
     # Checked again inside build_site, which is public API;
     # checking here stops before --obfuscate-inputs rewrites the inputs
-    preflight(output_file, data_dir, [*kml_files, *aircraft_files], force)
+    preflight(output_file, data_dir, [*kml_files, *aircraft_files], args.force)
 
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    if obfuscate_inputs:
+    if args.obfuscate_inputs:
         kml_files = _obfuscate_inputs(kml_files)
 
-    # Reads the cache directory at import, like the others above
     from .terrain_fetch import TerrariumTiles  # noqa: PLC0415
 
     result = build_site(
@@ -467,14 +448,16 @@ def _generate(
         output_file,
         data_dir,
         aircraft_files=aircraft_files,
-        terrain=TerrariumTiles() if terrain else None,
-        force=force,
-        # "" rather than None: resolved above, the environment is not read
-        # a second time
-        site_url=site_url or "",
-        private=private,
-        trim_ends=trim_ends,
-        site_title=site_title,
+        options=BuildOptions(
+            terrain=TerrariumTiles() if args.terrain else None,
+            force=args.force,
+            # "" rather than None: resolved above, the environment is not read
+            # a second time
+            site_url=site_url or "",
+            site_title=args.site_title,
+            private=args.private,
+            trim_ends=args.trim_ends,
+        ),
     )
     if quiet:
         # The line the quiet run is for: where the site went
@@ -488,7 +471,7 @@ def _refresh_airports() -> None:
     The files stay until a download replaces them: offline, the run goes on
     with them and says so (see ``airport_lookup._ensure_cache_file``).
     """
-    # Reads the cache directory at import, which --cache-dir sets first
+    # Not for every run, as the imports of _generate
     from .airport_lookup import refresh_airport_databases  # noqa: PLC0415
 
     refresh_airport_databases()
@@ -524,40 +507,41 @@ def build_parser() -> argparse.ArgumentParser:
         description="Turn KML flight logs into a static site of where you have flown.",
         epilog="""
 examples:
-  %(prog)s flight.kml --output-dir out
-  %(prog)s ./my_flights/ --output-dir out
-  %(prog)s *.kml --output-dir mymap
-  %(prog)s --list ./my_flights/
-  %(prog)s --debug problematic.kml --output-dir out
-  %(prog)s --obfuscate-inputs ./my_flights/ --output-dir out
+  python -m flown flight.kml --output-dir out
+  python -m flown ./my_flights/ --output-dir out
+  python -m flown *.kml --output-dir mymap
+  python -m flown --list ./my_flights/
+  python -m flown --debug problematic.kml --output-dir out
+  python -m flown --obfuscate-inputs ./my_flights/ --output-dir out
 
-The input KML files are read and left alone. The generated site never carries
-a flight date finer than the year in the first place: a flight keeps its year
-and the intervals between its points, and every absolute timestamp is dropped
-on export. The only full date that depends on the flights is the day the
-site was built.
+Installed with pip, `flown` is the same command.
 
---obfuscate-inputs additionally rewrites the input files THEMSELVES, IN PLACE
-and IRREVERSIBLY, so that the files on disk carry no real dates either (useful
-before committing or sharing them). All timestamps and dates are shifted so
-that every flight starts at midnight (UTC) on January 1st of its year, which
-keeps the intervals between its points but neither its date nor its time of
-day, and the creator attribute is replaced. Names and descriptions lose
-their other dates and times. Charterware files are renamed to January 1st as
-well (2026-01-12_1513h_OE-AKI_LOAV-LOAV.kml becomes 2026-01-01_0000h_...),
-and other file names lose their dates (1_DEHYL_DA40_16Aug.kml becomes
-1_DEHYL_DA40.kml). Keep a copy of the originals if you need the real
-dates. The same rewrite is available on its own, without generating a site, as
-`python -m flown.obfuscate <dir>`.
+The input files are read and left alone, and the site never carries a flight
+date finer than the year, whatever they hold. --obfuscate-inputs additionally
+takes the real dates and times out of the input files THEMSELVES, IN PLACE and
+IRREVERSIBLY, file names included, for files you commit or share: keep a copy
+of the originals. `python -m flown.obfuscate <dir>` does only that. See
+doc/privacy.md for what it rewrites.
 
 The output directory must not be the directory of an input file, or contain
-one: the tool replaces and removes its own files in there. An output
-directory below the directory of an input file is fine, so `flown
-flight.kml` in the file's directory writes to ./docs. A
-run that fails while generating the site leaves the previous site in the
-output directory untouched. An output directory with files of another site
-(an index.html, a styles.css) and no sign of an earlier run of this tool
-(map_config.js, data/metadata.json) is refused unless --force is given.
+one; one below it is fine. A run that fails leaves the site that was there
+untouched, and files of a site this tool did not write are only replaced with
+--force.
+
+environment (the options above name three more):
+  CARTO_API_KEY             key for the CARTO base map; it is public in the page
+  FLOWN_REQUIRE_AIRPORT_DB  1: fail without the airport database, instead of
+                            keeping the airport names of the files
+  FLOWN_REQUIRE_TERRAIN     1: fail when an elevation tile is missing, instead
+                            of leaving out the ground under its flights
+  FLOWN_STABLE_MTIMES       1: derive the times of the published files from
+                            their content, so the ETags of a host stay for the
+                            files a build did not change
+  FLOWN_COMMIT              the commit the page names as its source (default:
+                            that of the checkout)
+  FLOWN_REPOSITORY          the GitHub remote of FLOWN_COMMIT, to link it
+  SOURCE_DATE_EPOCH         the build time as a Unix timestamp, for a build
+                            that can be reproduced (default: now)
 
 exit status: 0 on success, 2 for a usage error, a missing or invalid input or
 a refused output directory, 1 when the build failed, 130 when interrupted, 143
@@ -730,11 +714,9 @@ def main() -> None:
     set_info_stream("stderr" if args.list else "stdout")
     _warn_about_old_names()
     if args.cache_dir:
-        # Before anything reads it: flown.cache does at import
         os.environ[CACHE_DIR_ENV] = str(Path(args.cache_dir).expanduser().resolve())
     if args.jobs:
-        # After --cache-dir: workers imports the airport lookup, which
-        # reads the cache directory at import
+        # Needs lxml, see _generate
         from .workers import configure_workers  # noqa: PLC0415
 
         configure_workers(args.jobs)
@@ -746,18 +728,7 @@ def main() -> None:
         if args.list:
             _list(args.paths, args.trim_ends)
             return
-        _generate(
-            args.paths,
-            Path(args.output_dir),
-            args.obfuscate_inputs,
-            args.terrain,
-            args.force,
-            args.site_url,
-            args.private,
-            args.quiet and not args.debug,
-            args.trim_ends,
-            args.site_title,
-        )
+        _generate(args)
     except _TerminatedError:
         _fatal("Terminated", EXIT_TERMINATED)
     except KeyboardInterrupt:

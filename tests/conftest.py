@@ -1,7 +1,7 @@
 """Pytest configuration and shared fixtures for flown tests.
 
-The cache directory is redirected to a session-private directory through the
-production ``FLOWN_CACHE_DIR`` setting, a small fixture airports.csv
+The cache directory is redirected to one of the session, and then of each test,
+through the production ``FLOWN_CACHE_DIR`` setting. A small fixture airports.csv
 and the runways.csv of its airports are installed there so no test needs the
 network, and any attempt to download either database or an elevation tile
 fails loudly. ``FLOWN_SITE_URL`` and ``FLOWN_SITE_TITLE`` are cleared for every test.
@@ -12,7 +12,9 @@ import os
 import shutil
 import tempfile
 import time
+from concurrent.futures import Future
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from hypothesis import settings
@@ -64,7 +66,7 @@ def parse_kml_file(kml_file, cache_path=None):
     """Parse a KML file, without the cache, into ``(coordinates, paths, metadata)``.
 
     The result is stored in the cache entry ``cache_path`` with the landings
-    of its paths, as a build stores it (see ``pipeline._parse_with_error_handling``).
+    of its paths, as a build stores it (see ``parse_inputs.parse_inline``).
     """
     from flown.parser import parse_and_cache
 
@@ -100,6 +102,43 @@ class FlatTiles:
         }
 
 
+class FakeExecutor:
+    """A ProcessPoolExecutor stand-in whose futures fail with a given error."""
+
+    def __init__(self, error):
+        self.error = error
+        self.cancelled = False
+
+    def __call__(self, *args, **kwargs):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def submit(self, fn, *args):
+        future: Future[object] = Future()
+        future.set_exception(self.error)
+        return future
+
+    def shutdown(self, wait=True, cancel_futures=False):
+        self.cancelled = self.cancelled or cancel_futures
+
+
+class InlineExecutor(FakeExecutor):
+    """A ProcessPoolExecutor stand-in that runs the work in the test process."""
+
+    def __init__(self):
+        super().__init__(None)
+
+    def submit(self, fn, *args):
+        future: Future[object] = Future()
+        future.set_result(fn(*args))
+        return future
+
+
 # Set by a copy of the repository whose data/ holds flights of its own (see
 # doc/hosting.md): the tests written against the flights of this one are
 # skipped there rather than failing its every build
@@ -117,7 +156,7 @@ def pytest_collection_modifyitems(config, items):
 
 
 def pytest_configure(config):
-    """Point the cache at a private directory before flown is imported."""
+    """Point the cache at a private directory, for the fixtures of the session."""
     # Set once per session, before any test runs, and read at its end
     global _TEST_CACHE_DIR  # noqa: PLW0603
     _TEST_CACHE_DIR = Path(tempfile.mkdtemp(prefix="flown_test_"))
@@ -131,14 +170,13 @@ def missing_frontend_build():
     """
     from flown import site_assets
 
-    vendor = site_assets.STATIC_DIR / "vendor"
+    built = (
+        *(f"css/{name}" for name in site_assets.CSS_FILES),
+        *(f"vendor/{name}" for name in site_assets.VENDOR_FILES),
+    )
     return [
         *(bundle.name for bundle in site_assets.BUNDLE_FILES if not bundle.is_file()),
-        *(
-            f"vendor/{name}"
-            for name in site_assets.VENDOR_FILES
-            if not (vendor / name).is_file()
-        ),
+        *(name for name in built if not (site_assets.STATIC_DIR / name).is_file()),
     ]
 
 
@@ -168,20 +206,24 @@ def pytest_unconfigure(config):
     os.environ.pop("FLOWN_CACHE_DIR", None)
 
 
+def _install_airport_fixtures(directory):
+    now = time.time()
+    for fixture in (FIXTURE_AIRPORTS_CSV, FIXTURE_RUNWAYS_CSV):
+        cached = directory / fixture.name
+        shutil.copyfile(fixture, cached)
+        os.utime(cached, (now, now))
+
+
+def cached_in(directory):
+    """Use ``directory`` as the cache directory, for a ``with``."""
+    return patch.dict(os.environ, {"FLOWN_CACHE_DIR": str(directory)})
+
+
 @pytest.fixture(scope="session", autouse=True)
 def airport_fixture_csv():
     """Install the fixture airports.csv and runways.csv as the (fresh) cache."""
-    from flown.airport_lookup import CACHE_FILE, RUNWAYS_CACHE_FILE
-
-    CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    now = time.time()
-    for fixture, cached in (
-        (FIXTURE_AIRPORTS_CSV, CACHE_FILE),
-        (FIXTURE_RUNWAYS_CSV, RUNWAYS_CACHE_FILE),
-    ):
-        shutil.copyfile(fixture, cached)
-        os.utime(cached, (now, now))
-    return CACHE_FILE
+    assert _TEST_CACHE_DIR is not None
+    _install_airport_fixtures(_TEST_CACHE_DIR)
 
 
 @pytest.fixture(autouse=True)
@@ -236,53 +278,29 @@ def no_worker_limit(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def private_parse_cache(monkeypatch, tmp_path_factory):
-    """Give every test its own parse cache directory (in this process).
+def private_caches(monkeypatch, tmp_path_factory):
+    """Give every test a cache directory of its own, with the fixture databases.
 
-    Entries are keyed by file name and content, so two tests writing the same
-    KML file would otherwise share an entry and skip the parse (and its log
-    output) depending on the order they run in.
+    Entries are keyed by what they were made of, so two tests writing the
+    same KML file would otherwise share an entry and skip the parse (and its
+    log output) depending on the order they run in, and a test that changes
+    how a database is read, or which recordings are one flight, would read
+    what another test kept of the same input.
     """
-    monkeypatch.setattr(
-        "flown.parser_cache.KML_CACHE_DIR", tmp_path_factory.mktemp("kml")
-    )
-
-
-@pytest.fixture(autouse=True)
-def private_build_caches(monkeypatch, tmp_path_factory):
-    """Give every test its own directories of the databases and overlaps kept.
-
-    As for the parse cache: a test that changes how a database is read, or
-    which recordings are one flight, would otherwise read what another test
-    kept of the same input.
-    """
-    monkeypatch.setattr(
-        "flown.airport_lookup.PARSED_DATABASE_DIR", tmp_path_factory.mktemp("db")
-    )
-    monkeypatch.setattr(
-        "flown.duplicates.OVERLAPS_CACHE_DIR", tmp_path_factory.mktemp("overlaps")
-    )
+    directory = tmp_path_factory.mktemp("cache")
+    _install_airport_fixtures(directory)
+    monkeypatch.setenv("FLOWN_CACHE_DIR", str(directory))
+    return directory
 
 
 @pytest.fixture(autouse=True)
 def reset_airport_cache():
-    """Reset the airport cache and the download failure marker around each test.
-
-    The marker lives in the (session private) cache directory; a test that
-    exercises a failed download must not stop the next test from trying.
-    """
+    """Forget the databases this process loaded, around each test."""
     import flown.airport_lookup as airport_lookup_module
 
-    def reset():
-        airport_lookup_module.databases.reset()
-        airport_lookup_module._clear_download_failure()
-        airport_lookup_module._clear_download_failure(
-            airport_lookup_module._runways_csv()
-        )
-
-    reset()
+    airport_lookup_module.databases.reset()
     yield
-    reset()
+    airport_lookup_module.databases.reset()
 
 
 #: How many times larger the large input of :func:`growth` is than the small one
@@ -402,14 +420,48 @@ def _log_to_stdout():
     set_info_stream("stdout")
 
 
-def export_all(paths, metadata, airports, output_dir, *args, **keys):
+def flights_of(paths, metadata, landings=None, smoothed=None):
+    """The flights of paths built by hand, as the parse hands them on."""
+    from flown.parse_inputs import Flight
+
+    none = [None] * len(paths)
+    return [
+        Flight(*columns)
+        for columns in zip(
+            paths, metadata, landings or none, smoothed or none, strict=True
+        )
+    ]
+
+
+def place_airports(paths, metadata):
+    """``published_airports`` of every path, with the markers put in ``metadata``."""
+    from flown.export_plan import published_airports
+
+    flights = flights_of(paths, metadata)
+    airports = published_airports(flights, list(range(len(flights))), 0)
+    metadata[:] = [flight.metadata for flight in flights]
+    return airports
+
+
+def export_all(
+    paths, metadata, airports, output_dir, available_flags=(), smoothed=None, **keys
+):
     """``export_all_data`` of paths built by hand, as the pipeline calls it."""
-    from flown.data_exporter import export_all_data, select_exported_paths
+    from flown.data_exporter import export_all_data
+    from flown.export_plan import ExportPlan, select_exported_paths
+    from flown.geometry import CoordinateExtent
     from flown.landings import path_landings
     from flown.path_content import is_exportable_path
 
-    keys.setdefault("landings", path_landings(paths))
-    keys["selection"] = select_exported_paths(
-        paths, metadata, [is_exportable_path(path) for path in paths]
+    flights = flights_of(paths, metadata, path_landings(paths), smoothed)
+    plan = ExportPlan(
+        flights=flights,
+        selection=select_exported_paths(
+            flights, [is_exportable_path(path) for path in paths]
+        ),
+        extent=CoordinateExtent(0, 0, 0, 0),
+        unique_airports=airports,
+        countries=[],
+        available_flags=list(available_flags),
     )
-    return export_all_data(paths, metadata, airports, output_dir, *args, **keys)
+    return export_all_data(plan, output_dir, **keys)
