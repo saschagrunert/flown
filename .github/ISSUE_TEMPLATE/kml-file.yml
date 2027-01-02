@@ -1,0 +1,51 @@
+name: A KML file is not read
+description: A flight is missing, comes out wrong, or stops the run
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Troubleshooting](https://github.com/saschagrunert/flown/blob/main/doc/troubleshooting.md) explains the messages of a run and may have the answer.
+
+        **An issue is public.** Work on a copy of the file, in a directory of its own, and obfuscate it before you attach it or paste anything of it (from a checkout of this repository, with Python 3.14 or newer):
+
+        ```
+        python -m flown.obfuscate copy/
+        ```
+
+        That takes out the dates and times, also in the file name. It leaves the track, which shows where the aircraft took off, landed and was parked. If you do not want to share that, or cannot obfuscate the file, leave it out and describe it.
+  - type: input
+    id: app
+    attributes:
+      label: App
+      description: What exported the file, with its version if you know it
+      placeholder: SkyDemon 4.3
+    validations:
+      required: true
+  - type: textarea
+    id: list
+    attributes:
+      label: Output of --list
+      description: What `python -m flown --list copy/` prints for the obfuscated copy, or the whole message if it stops. On a site you dropped the file on, what the panel says.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should come out instead
+      description: For example the number of flights in the file, the aircraft or the airports
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The obfuscated file
+      description: Put it into a zip archive and drop it here. If the obfuscated copy is read without the problem, say so, and do not attach the original.
+  - type: checkboxes
+    id: obfuscated
+    attributes:
+      label: Dates
+      options:
+        - label: Nothing I paste or attach here holds the real date of a flight
+          required: true

@@ -38,7 +38,7 @@
     "lucide": "1.93.0",
     "maplibre-gl": "6.23.1"
   },
-  "//devDependencies": "Two TypeScripts: typescript7 (an alias of typescript 7) runs the type checks, called by path in the scripts above since both ship a tsc; typescript 6 stays only for typescript-eslint, which does not support 7 yet. Dependabot skips npm aliases, so typescript7 is bumped by hand (npm install -D --save-exact typescript7@npm:typescript@<version>, see doc/development/frontend.md). @babel/parser and @babel/types find the template literals scripts/build-helpers.js tightens",
+  "//devDependencies": "Two TypeScripts: typescript7 (an alias of typescript 7) runs the type checks, called by path in the scripts above since both ship a tsc; typescript 6 stays only for typescript-eslint, which does not support 7 yet. Dependabot skips npm aliases, so typescript7 is bumped by hand (npm install -D --save-exact typescript7@npm:typescript@<version>, see doc/development/frontend.md). @babel/parser and @babel/types find the template literals scripts/build-helpers.js tightens. pyodide is the release the worker of Your flights loads from its CDN, installed for the unit test that compares its version and hashes, so that Dependabot sees it; nothing of it is published",
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@babel/parser": "^8.1.9",
@@ -57,6 +57,7 @@
     "jsdom": "^31.3.0",
     "knip": "6.58.0",
     "prettier": "^3.10.3",
+    "pyodide": "314.0.8",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.76.0",
     "typescript7": "npm:typescript@7.0.2",

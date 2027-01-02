@@ -6,12 +6,18 @@
 # for a pinned dependency or a leaked secret shows up without a push (and in
 # the security job fails on a dated entry of pyproject.toml that is due for
 # removal, on an image whose tag has moved and on a missed release of
-# Python or Node.js), runs the real build of Your flights, which needs
+# Python, Node.js, uv or TypeScript), runs the real build of Your flights, which needs
 # Pyodide from its CDN (the pyodide job, which a push to main or a pull
 # request runs too when it changes the job's inputs), and draws new examples
 # for the property tests (the properties job); a manual run does the last
 # two as well. The checks job at the end is the one status a ruleset on main
 # requires (see there).
+#
+# The merge of a pull request pushes the sources its own run has just
+# tested: a branch is up to date with main before it merges. The tested job
+# looks for that run, and where it finds it, the unit, packaging, e2e-sites,
+# e2e and visual jobs are skipped, which held every deployment back by nine
+# minutes to test the same files again. What it cannot prove is tested.
 #
 # Every job that runs Python installs from uv.lock with `uv sync --locked`,
 # which fails when the lock no longer matches pyproject.toml instead of
@@ -57,6 +63,102 @@ env:
   # which an update from this repository brings along (see doc/hosting.md)
   FLOWN_INPUT_DIR: ${{ vars.FLOWN_INPUT_DIR || 'data' }}
 jobs:
+  # Whether a pull request has tested these very sources: `tested` is "true"
+  # then, and unit, packaging, e2e-sites, e2e and visual are skipped. Only
+  # for a push to main, and only when GitHub's API says all of this:
+  #
+  # - the commit is the end of the merge of one pull request into main
+  # - the newest `checks` of GitHub Actions on the head of that pull request
+  #   passed, and so did each job skipped here, in the same run: `checks`
+  #   also passes where it lets a job skip (see there), and nothing was
+  #   tested then
+  # - that run tested the files of this commit: its coverage reports, which
+  #   the coverage job sends, are still there under the name of this tree.
+  #   A run tests the merge of the head into the base of that moment, which
+  #   has other files where main moved on since or the base was another
+  #   branch
+  #
+  # Anything else, a question the API does not answer among it, leaves the
+  # output empty, and everything runs; so does a manual run on main, which
+  # tests everything whatever was tested before. In a copy whose e2e jobs
+  # are skipped (FLOWN_OWN_FLIGHTS) every push is tested in full.
+  #
+  # What those jobs do on main besides testing goes on without them. The
+  # coverage job sends the reports of the pull request's run for the commit
+  # of main, which the badge shows and the next pull request is compared
+  # with. The lint job saves the npm cache, and the site job the airport
+  # database and the elevation tiles, under the same keys, for the pull
+  # requests to restore. The site job builds the bundles as well, and holds
+  # them to their size budgets. In a copy with a FLOWN_INPUT_DIR of its own
+  # only e2e-sites saves the tiles of data/: once GitHub drops those of its
+  # last full run, a pull request fetches them again.
+  tested:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Read only: the commits, the pull request, its checks, and its run with
+    # the artifacts
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      actions: read
+    outputs:
+      tested: ${{ steps.find.outputs.tested }}
+      # The run of the pull request, whose coverage reports are sent
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      # The pull request is asked for a few times: the run starts two seconds
+      # after the merge. A query that fails, or finds nothing, is empty. The
+      # outputs are written last, so a step that fails on the way has none.
+      - name: Look for the run that tested these sources
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # gh prints the body of an error as well, which is no answer
+          ask() {
+            if answer=$(gh api "repos/$GITHUB_REPOSITORY/$1" --jq "$2"); then echo "$answer"; fi
+          }
+          untested() {
+            echo "::notice::$1; running every test"
+            exit 0
+          }
+          for attempt in 1 2 3; do
+            head=$(ask "commits/$GITHUB_SHA/pulls" \
+              '[.[] | select(.merged_at != null and .base.ref == "main" and .merge_commit_sha == env.GITHUB_SHA)]
+               | select(length == 1) | .[0].head.sha')
+            if [ -n "$head" ] || [ "$attempt" = 3 ]; then break; fi
+            sleep 5
+          done
+          if [ -z "$head" ]; then untested "no pull request merged as $GITHUB_SHA"; fi
+          # A re-run adds a check run with a higher id
+          check=$(ask "commits/$head/check-runs?check_name=checks&per_page=100" \
+            '[.check_runs[] | select(.app.slug == "github-actions")] | max_by(.id)
+             | select(.conclusion == "success")
+             | "\(.check_suite.id) \(.details_url | capture("/actions/runs/(?<run>[0-9]+)/").run)"')
+          if [ -z "$check" ]; then untested "the checks of $head did not pass"; fi
+          suite=${check% *}
+          run=${check#* }
+          passed=$(ask "check-suites/$suite/check-runs?per_page=100" \
+            '[.check_runs[] | select(.app.slug == "github-actions")]
+             | [("unit", "packaging", "e2e-sites", "e2e", "visual") as $job
+                 | map(select(.name == $job or (.name | startswith($job + " ("))))
+                 | length > 0 and all(.conclusion == "success")]
+             | all')
+          if [ "$passed" != true ]; then untested "run $run skipped a test job"; fi
+          tree=$(ask "git/commits/$GITHUB_SHA" .tree.sha)
+          reports=$(ask "actions/runs/$run/artifacts?name=coverage-$tree" \
+            '[.artifacts[] | select(.expired | not)] | length')
+          if [ "${reports:-0}" = 0 ]; then
+            untested "run $run tested other files than $GITHUB_SHA, or its coverage reports are gone"
+          fi
+          echo "::notice::run $run tested these sources as $head; not testing them again"
+          {
+            echo "run=$run"
+            echo "tested=true"
+          } >> "$GITHUB_OUTPUT"
+
   # Everything that checks the sources without building a site, the spelling
   # and the obfuscation of the flights (in every commit pushed) among it: a
   # job of their own each waited for a runner as long as this one and ran
@@ -270,9 +372,15 @@ jobs:
           fi
           python scripts/pre_push.py --range "$BASE_SHA" "$HEAD_SHA"
 
-  # Not for Dependabot's Playwright bumps either, see the top
+  # Not for Dependabot's Playwright bumps either, see the top, nor for
+  # sources a pull request has tested. tested runs for a push to main alone,
+  # and GitHub skips a job whose condition has no status function as soon as
+  # one up the chain was skipped: hence !cancelled(), and the result of
+  # the job they need in the conditions of those behind this one.
   unit:
-    if: &not-weekly-nor-playwright-bump >- # zizmor: ignore[bot-conditions]
+    needs: tested
+    if: &test-the-sources >- # zizmor: ignore[bot-conditions]
+      !cancelled() && needs.tested.outputs.tested != 'true' &&
       github.event_name != 'schedule' &&
       !(github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.actor == 'dependabot[bot]' &&
@@ -319,16 +427,23 @@ jobs:
         run: pytest -n auto --durations=15 --cov --cov-report=xml:coverage/coverage.xml --cov-report=term
         env:
           FLOWN_OWN_FLIGHTS: ${{ vars.FLOWN_OWN_FLIGHTS }}
+      # A pull request of Dependabot's has no token to send them with, but
+      # the push that merges it sends these, for which they are kept for two
+      # weeks. Named after the files tested, the tree of the commit checked
+      # out, which is how the tested job knows them again.
+      - name: Look up the tree of the sources
+        id: sources
+        run: |
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - name: Upload the coverage reports for the coverage job
-        if: github.actor != 'dependabot[bot]'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage
+          name: coverage-${{ steps.sources.outputs.tree }}
           path: |
             coverage/coverage.xml
             coverage/coverage-final.json
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 14
 
   # Sends the coverage of the unit job to Codecov. A job of its own, so the
   # uploader and the token run beside nothing but the two reports. The
@@ -336,12 +451,23 @@ jobs:
   # release of the uploader, with a signing key fetched along with it, which
   # nothing here pins. uv.lock pins this one with its hashes, and
   # --no-build takes its wheels alone. It gates nothing (checks leaves it
-  # out). Skipped where the unit job is.
+  # out). Skipped where the unit job is, unless a pull request has tested
+  # the sources: its run has the reports then, of the same files. Codecov
+  # refuses reports older than twelve hours unless told otherwise
+  # (max_report_age in codecov.yml).
   coverage:
-    needs: unit
-    if: github.actor != 'dependabot[bot]'
+    needs:
+      - tested
+      - unit
+    if: >-
+      !cancelled() && github.actor != 'dependabot[bot]' &&
+      (needs.unit.result == 'success' || needs.tested.outputs.tested == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # actions: read for the artifact of another run
+    permissions:
+      contents: read
+      actions: read
     steps:
       - *checkout
       - name: Set up Python, uv and Node.js
@@ -354,13 +480,20 @@ jobs:
       - name: Download the coverage reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: coverage
+          # The one artifact of that name in a run, see the unit job
+          pattern: coverage-*
+          merge-multiple: true
           path: coverage
+          run-id: ${{ needs.tested.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           binary: .venv/bin/codecovcli
-          token: ${{ secrets.CODECOV_TOKEN }}
+          # A secret of the repository, not of an environment: it only adds
+          # coverage reports, and an environment would list every run as a
+          # deployment
+          token: ${{ secrets.CODECOV_TOKEN }} # zizmor: ignore[secrets-outside-env]
           files: ./coverage/coverage.xml,./coverage/coverage-final.json
           fail_ci_if_error: false
           verbose: true
@@ -370,7 +503,8 @@ jobs:
   # and a job of its own waited for a runner of its own. Not for
   # Dependabot's Playwright bumps, see the top.
   packaging:
-    if: *not-weekly-nor-playwright-bump
+    needs: tested
+    if: *test-the-sources
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -463,7 +597,8 @@ jobs:
   # data/ next to its own (see doc/hosting.md), so its pull requests get the
   # e2e jobs as well. Not for Dependabot's Playwright bumps, see the top.
   e2e-sites:
-    if: *not-weekly-nor-playwright-bump
+    needs: tested
+    if: *test-the-sources
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -545,7 +680,7 @@ jobs:
     # FLOWN_INPUT_DIR: the specs expect these (FLOWN_OWN_FLIGHTS, see
     # doc/hosting.md)
     if: >- # zizmor: ignore[bot-conditions]
-      github.event_name != 'schedule' &&
+      !cancelled() && needs.e2e-sites.result == 'success' &&
       vars.FLOWN_OWN_FLIGHTS != '1' &&
       !(github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.actor == 'dependabot[bot]' &&
@@ -584,15 +719,15 @@ jobs:
       # shards are weighted (PWTEST_SHARD_WEIGHTS, the share of the tests
       # each shard gets, in file order; whole numbers, Playwright reads them
       # with parseInt, so "0.85" would be 0 and leave a shard empty). The
-      # slow specs sort last, replay, selection, state and wrapped-export:
-      # weighted 24:20:17, the desktop shards took 5.3, 6.4 and 5.3 minutes
-      # on average over six runs of December 2026, 2.3, 3.3 and 3.2 s for
-      # each test. At those rates 4:3:3 comes to between 5 and 6 minutes
-      # for each. The phone shards were about even at 3:2, before the first
-      # lost 14 quick tests of core.spec.ts and the second 5 slow ones of
-      # state.spec.ts, which 5:4 makes up for (estimated, not measured).
-      # The variable is Playwright's own but not
-      # documented; should an update drop it, the shards split evenly again.
+      # slow specs sort last, replay, selection, state and wrapped-export.
+      # Both weights are measured, as the median over the 24 runs of
+      # 2026-12-31: at 4:3:3 the tests of the desktop shards took 403, 325
+      # and 350 s, at 5:4 those of the phone shards 305 and 363 s. At those
+      # rates 35:34:31 comes to about 360 s for each desktop shard, and 3:2
+      # to about 335 s for each phone shard. A single run says little: the
+      # same shard takes 300 s on one runner and 520 s on another. The
+      # variable is Playwright's own but not documented; should an update
+      # drop it, the shards split evenly again.
       #
       # The tests tagged @heavy (HEAVY in tests/e2e/fixtures.ts) draw the 3D
       # view or turn the globe with the flights on it, which takes seconds per
@@ -616,7 +751,7 @@ jobs:
           - name: desktop-1
             project: desktop
             shard: 1/3
-            shard-weights: &desktop-weights "4:3:3"
+            shard-weights: &desktop-weights "35:34:31"
             grep-invert: "@heavy"
           - name: desktop-2
             project: desktop
@@ -645,7 +780,7 @@ jobs:
           - name: mobile-1
             project: mobile
             shard: 1/2
-            shard-weights: &mobile-weights "5:4"
+            shard-weights: &mobile-weights "3:2"
           - name: mobile-2
             project: mobile
             shard: 2/2
@@ -791,9 +926,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       # The duration of every test (the JSON reporter of playwright.config.ts),
-      # from every run and not only the failed ones: a test that creeps up
-      # on its timeout shows here before it times out. List the slowest with
-      # `node scripts/e2e_durations.js <file>`.
+      # from every run and not only the failed ones, to compare runs with.
+      # List the slowest with `node scripts/e2e_durations.js <file>`.
       - name: Upload the test durations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -810,10 +944,28 @@ jobs:
           path: test-results-no-key/e2e-timings.json
           if-no-files-found: ignore
           retention-days: 3
+      # The slowest of them on the page of the run, and a warning for each
+      # attempt that took over 70 % of its timeout, so nobody has to
+      # download the files to see one coming. A job whose tests never ran
+      # has no file.
+      - name: List the slowest tests
+        if: always()
+        run: |
+          reports=()
+          for report in test-results/e2e-timings.json test-results-no-key/e2e-timings.json; do
+            if [ -s "$report" ]; then reports+=("$report"); fi
+          done
+          if [ "${#reports[@]}" = 0 ]; then exit 0; fi
+          {
+            echo '```text'
+            node scripts/e2e_durations.js "${reports[@]}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          node scripts/e2e_durations.js --warn-above 70 "${reports[@]}"
 
   # Pixel comparisons are only meaningful where the rendering is fixed, so
   # this one runs inside the Playwright image, which is also what the
-  # snapshots were generated in (see CONTRIBUTING.md). The snapshots allow no
+  # snapshots were generated in (`make visual-update`). The snapshots allow no
   # differing pixel, so the site is not the one of data/, whose figures move
   # with every flight, but the fixture site of scripts/build_visual_site.py:
   # a few committed flights, the airport and runway fixtures in place of the
@@ -822,8 +974,8 @@ jobs:
   # is pulled and run as in the e2e job (see there).
   #
   # The image is the FROM line of .github/images/playwright/Dockerfile,
-  # which the e2e, visual and pyodide jobs read, and the commands of
-  # CONTRIBUTING.md and doc/development/testing.md too. Its tag has to match
+  # which the e2e, visual and pyodide jobs read, and the e2e and visual
+  # targets of the Makefile too. Its tag has to match
   # the @playwright/test version package-lock.json pins, and its digest has
   # to be the one of that tag's multi-arch index: scripts/check_pins.py
   # fails the lint job when either drifts (the digest it asks of the
@@ -836,6 +988,7 @@ jobs:
     needs: e2e-sites
     # Not for Dependabot's Playwright bumps, see the top
     if: >- # zizmor: ignore[bot-conditions]
+      !cancelled() && needs.e2e-sites.result == 'success' &&
       !(github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.actor == 'dependabot[bot]' &&
       startsWith(github.head_ref, 'dependabot/npm_and_yarn/playwright'))
@@ -882,9 +1035,9 @@ jobs:
           # The base of a pull request, for the comparison below
           fetch-depth: 0
           persist-credentials: false
-      # npm audit reads package-lock.json and installs nothing, so without
-      # the npm cache: restoring it cost 51 MB a run, and saving it raced the
-      # jobs that do install
+      # Without the npm cache: restoring it cost 51 MB a run, and saving it
+      # raced the other jobs. Only the check of the signatures below installs
+      # the packages, and downloads them
       - name: Set up Python, uv and Node.js
         uses: ./.github/actions/setup-toolchain
         with:
@@ -992,6 +1145,16 @@ jobs:
           npm audit --json --package-lock-only --prefix "$base" > "$base/audit.json" || true
           npm audit --json --package-lock-only > "$RUNNER_TEMP/npm-audit.json" || true
           python scripts/new_advisories.py npm "$base/audit.json" "$RUNNER_TEMP/npm-audit.json"
+      # The registry's signature, and the provenance where a package has one,
+      # of every package installed: the hashes of package-lock.json say only
+      # that a package is the one the lock was written with. npm reads what
+      # is installed, so this installs, without the install scripts, which
+      # nothing here needs.
+      - name: Check the signatures of the npm packages
+        if: ${{ !cancelled() && steps.deps.outputs.audit == 'true' }}
+        run: |
+          npm ci --ignore-scripts
+          npm audit signatures
       # The online audits of the workflows, which the lint job runs only for
       # a change of .github (see there). Not in a pull request, which would
       # be red for an advisory its base has as well.
@@ -1005,8 +1168,9 @@ jobs:
       # every merge and deployment from that day on. Here it fails, where it
       # gates nothing and is seen. So does an image whose tag its registry
       # has moved to another build (--online without --base), and a release
-      # of Python or Node.js nobody took: both are pinned by hand and no
-      # audit above reads them (--releases).
+      # of Python, Node.js, uv or the TypeScript of the type checks nobody
+      # took: all are pinned by hand, and no audit above says that a newer
+      # one is out (--releases).
       - name: Check for pins that have fallen behind
         if: ${{ !cancelled() && github.event_name == 'schedule' }}
         run: python scripts/check_pins.py --strict-dates --online --releases
@@ -1261,12 +1425,16 @@ jobs:
   # pyodide job, which depends on Pyodide's CDN, nor the coverage job,
   # which depends on Codecov. A job may be skipped only
   # where its own condition skips it on purpose, Dependabot's own pushes to
-  # a Playwright branch (see the top), and the e2e jobs in a copy of the
-  # repository whose data/ holds flights of its own (FLOWN_OWN_FLIGHTS);
-  # anywhere else a skip, a failure or a cancellation fails this job. The
-  # weekly run leaves this job out, as it does all of these but secrets.
+  # a Playwright branch (see the top), the e2e jobs in a copy of the
+  # repository whose data/ holds flights of its own (FLOWN_OWN_FLIGHTS), and
+  # the five test jobs of a push whose sources a pull request has tested
+  # (the tested job, which is here for its answer alone: where it was
+  # skipped or failed, they ran); anywhere else a skip, a failure or a
+  # cancellation fails this job. The weekly run leaves this job out, as it
+  # does all of these but secrets.
   checks:
     needs:
+      - tested
       - lint
       - unit
       - packaging
@@ -1287,8 +1455,14 @@ jobs:
             github.actor == 'dependabot[bot]' &&
             startsWith(github.head_ref, 'dependabot/npm_and_yarn/playwright') }}
           OWN_FLIGHTS: ${{ vars.FLOWN_OWN_FLIGHTS }}
+          TESTED: ${{ needs.tested.outputs.tested }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          RESULTS=$(echo "$RESULTS" | jq 'del(.tested)')
+          if [ "$TESTED" = true ]; then
+            RESULTS=$(echo "$RESULTS" | jq '(.unit, .packaging, ."e2e-sites", .e2e, .visual)
+              |= (.result |= if . == "skipped" then "success" else . end)')
+          fi
           if [ "$OWN_FLIGHTS" = 1 ]; then
             RESULTS=$(echo "$RESULTS" | jq '.e2e.result |= if . == "skipped" then "success" else . end')
           fi
@@ -1391,7 +1565,9 @@ jobs:
           FLOWN_SITE_URL: ${{ steps.pages.outputs.base_url }}
           # Empty unless the repository sets it: the site is called Flown then
           FLOWN_SITE_TITLE: ${{ vars.FLOWN_SITE_TITLE }}
-          CARTO_API_KEY: ${{ secrets.CARTO_API_KEY }}
+          # Published with the page in any case, so an environment would
+          # protect nothing
+          CARTO_API_KEY: ${{ secrets.CARTO_API_KEY }} # zizmor: ignore[secrets-outside-env]
       # Three days, as in the e2e-sites job, and not the action's one: a
       # re-run of a failed deploy does not run this job again
       - name: Upload the site
@@ -1436,8 +1612,8 @@ jobs:
             exit 1
           fi
       # Reads the Pages site configuration. The Pages source has to be set to
-      # "GitHub Actions" by hand (see CONTRIBUTING.md): enabling or switching
-      # it needs a token with more rights than GITHUB_TOKEN.
+      # "GitHub Actions" by hand (see doc/development/repository.md): enabling
+      # or switching it needs a token with more rights than GITHUB_TOKEN.
       - name: Configure GitHub Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Deploy to GitHub Pages

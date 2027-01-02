@@ -1,5 +1,6 @@
 .PHONY: all build serve serve-build test lint format lock clean help
-.PHONY: check-obfuscation obfuscate hooks require-runtime
+.PHONY: check-obfuscation obfuscate hooks require-runtime warn-without-hook
+.PHONY: e2e visual visual-update build-visual-site
 
 # The API key is read from the environment (or the make command line) and
 # passed into the build container by name only, so its value never shows up in
@@ -82,7 +83,7 @@ all: build
 
 help: ## Show available targets and variables
 	@echo "Targets:"
-	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-24s %s\n", $$1, $$2}'
+	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-24s %s\n", $$1, $$2}'
 	@echo
 	@echo "Variables (current values):"
 	@echo "  CONTAINER_RUNTIME=$(CONTAINER_RUNTIME)"
@@ -93,6 +94,7 @@ help: ## Show available targets and variables
 	@echo "  HOST_BIND=$(HOST_BIND)"
 	@echo "  PORT=$(PORT)"
 	@echo "  LINT_BASE=$(LINT_BASE)"
+	@echo "  E2E_ARGS=$(E2E_ARGS)"
 	@echo "  CARTO_API_KEY (value is not printed)"
 	@echo "  FLOWN_SITE_URL=$(FLOWN_SITE_URL)"
 	@echo "  FLOWN_SITE_TITLE=$$FLOWN_SITE_TITLE"
@@ -102,8 +104,25 @@ require-runtime:
 	  echo "error: no container runtime found; install podman or docker, or set CONTAINER_RUNTIME"; \
 	  exit 1; }
 
+# One line for a clone without the hook of `make hooks`, where it holds
+# flights the remote does not have yet: KML files of INPUT_DIR that git does
+# not track, or that differ from LINT_BASE. The flights of a fresh clone are
+# public already and warn of nothing, nor does a directory outside the
+# repository. Not in CI, which pushes nothing, nor in a container, whose
+# hooks are not those of the host. It never fails, and says nothing without
+# git. A hook of another tool counts when it calls the check. git puts quotes
+# around a name with other letters than those of ASCII.
+warn-without-hook:
+	@if [ -n "$$CI" ] || [ -e /.dockerenv ] || [ -e /run/.containerenv ]; then exit 0; fi; \
+	  hook=$$(git rev-parse --git-path hooks/pre-push 2>/dev/null) || exit 0; \
+	  if [ -x "$$hook" ] && grep -qsE '^# flown pre-push hook|pre[-_]push(-hook|\.py)' "$$hook"; then exit 0; fi; \
+	  if { git ls-files --others --exclude-standard -- "$(INPUT_DIR)"; \
+	       git diff --name-only "$(LINT_BASE)" -- "$(INPUT_DIR)"; } 2>/dev/null | grep -qiE '\.km[lz]"?$$'; then \
+	    echo "warning: no pre-push hook checks the new flights of $(INPUT_DIR) for real dates; run 'make hooks'" >&2; \
+	  fi; exit 0
+
 # INPUT_DIR is mounted read-only: a build never writes its inputs
-build: require-runtime ## Build the image and generate OUTPUT_DIR from INPUT_DIR (leaves the input KML files alone)
+build: require-runtime warn-without-hook ## Build the image and generate OUTPUT_DIR from INPUT_DIR (leaves the input KML files alone)
 	@test -d "$(INPUT_DIR)" || { \
 	  echo "error: input directory '$(INPUT_DIR)' not found; put your KML files there or run 'make build INPUT_DIR=path'"; \
 	  exit 1; }
@@ -176,7 +195,7 @@ endef
 # data/, and they must not carry real dates. Run it after adding new flights;
 # the pre-commit hook, `make check-obfuscation` and the CI lint job fail if
 # you forget.
-obfuscate: ## Rewrite the KML files in INPUT_DIR in place so they carry no real dates (IRREVERSIBLE)
+obfuscate: warn-without-hook ## Rewrite the KML files in INPUT_DIR in place so they carry no real dates (IRREVERSIBLE)
 	@test -d "$(INPUT_DIR)" || { \
 	  echo "error: input directory '$(INPUT_DIR)' not found; run 'make $@ INPUT_DIR=path'"; \
 	  exit 1; }
@@ -189,7 +208,7 @@ obfuscate: ## Rewrite the KML files in INPUT_DIR in place so they carry no real 
 # The flights of the visual snapshots are committed copies of real ones, so
 # they are checked along with INPUT_DIR. `make obfuscate` leaves them alone:
 # rewriting them would change the snapshots.
-check-obfuscation: ## Check that the KML files in INPUT_DIR and the fixture flights of the visual snapshots are obfuscated
+check-obfuscation: warn-without-hook ## Check that the KML files in INPUT_DIR and the fixture flights of the visual snapshots are obfuscated
 	@test -d "$(INPUT_DIR)" || { \
 	  echo "error: input directory '$(INPUT_DIR)' not found; run 'make $@ INPUT_DIR=path'"; \
 	  exit 1; }
@@ -321,6 +340,37 @@ test: ## Build the frontend bundles and the site in docs/, then run the JavaScri
 	python -m flown data --output-dir docs
 	npm run test:coverage -- --sequence.shuffle
 	pytest -n auto --cov --cov-report=xml:coverage/coverage.xml --cov-report=term
+
+# The e2e tests and the visual snapshots, in the Playwright image CI runs them
+# in: its browsers, WebKit among them, and its fonts. The sites are built
+# outside it, as the image has no Python the package runs on. SELinux
+# confinement is off for these runs, as relabeling a whole checkout for a
+# container is not worth it. The container has a network of its own, so a
+# test server of another checkout is not in its way.
+PLAYWRIGHT_IMAGE = $(shell sed -n 's/^FROM //p' .github/images/playwright/Dockerfile)
+PLAYWRIGHT = $(CONTAINER_RUNTIME) run --rm --ipc=host $(RUN_AS_USER) \
+  --security-opt label=disable -v "$(CURDIR):/work" -w /work -e HOME=/tmp \
+  "$(PLAYWRIGHT_IMAGE)" npx playwright test
+# Every project but the two of the snapshots. Any options of Playwright, such
+# as "--project=webkit replay"
+E2E_ARGS ?= --project=desktop --project=mobile --project=webkit --project=webkit-desktop
+VISUAL_PROJECTS := --project=visual --project=visual-phone
+
+e2e: require-runtime ## Build the site in docs/, then run the e2e tests in the Playwright image (options in E2E_ARGS)
+	npm run build
+	python -m flown data --output-dir docs
+	$(PLAYWRIGHT) $(E2E_ARGS)
+
+# The site the snapshots are of (see scripts/build_visual_site.py)
+build-visual-site:
+	npm run build
+	python scripts/build_visual_site.py
+
+visual: require-runtime build-visual-site ## Build the fixture site, then compare the visual snapshots in the Playwright image
+	$(PLAYWRIGHT) $(VISUAL_PROJECTS)
+
+visual-update: require-runtime build-visual-site ## Build the fixture site, then write the visual snapshots anew in the Playwright image
+	$(PLAYWRIGHT) $(VISUAL_PROJECTS) --update-snapshots=all
 
 # The dependencies are declared once, in pyproject.toml, and uv.lock pins
 # all of them, the extras among them, with their hashes. --upgrade moves every

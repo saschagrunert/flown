@@ -31,16 +31,14 @@ with the form for `flights/` next to them.
   [KML file naming convention](usage.md#kml-file-naming-convention)).
 - **Flightradar24, GPSBabel**: their KML files hold the track as a line without
   times and a timed `Point` for every position of it. The line takes the times
-  of the points, so the speed layer, the flight time and the replay work. It
-  stays without when more than one position in twenty has no such point, or when
-  a long gap (more than ten minutes, and more than twenty of the usual
-  intervals) sets apart a quarter of an hour or less of the times at the start
-  or at the end: that may be a clock that was not set yet, or the end of the
-  day, and would give the time of the flight away.
+  of the points, so the speed layer, the flight time and the replay work. The
+  times are dropped when more than one position in twenty has no point, or when
+  a long gap sets a few minutes apart at either end (see
+  [A flight has no speed and no replay](troubleshooting.md#a-flight-has-no-speed-and-no-replay)).
 
 Other apps work as long as the file holds the track as a `LineString` or a
 `gx:Track` and a date somewhere the parser finds it (see
-[Troubleshooting](usage.md#troubleshooting)).
+[Troubleshooting](troubleshooting.md)).
 
 GPX and IGC files are not read. Where the app has no KML export,
 [GPSBabel](https://www.gpsbabel.org) turns them into one with the times and the
@@ -115,12 +113,13 @@ and other free text such as a `<Snippet>` goes, the creator field is replaced, a
 Charterware file is renamed to `YYYY-01-01_NNNNh_...` with a sequence number in
 place of the time, and any other file name loses its dates
 (`1_DEHYL_DA40_16Aug.kml` becomes `1_DEHYL_DA40.kml`). Files that are already
-obfuscated are left as they are; files obfuscated by an earlier version, which
-kept the time of day, fail the check until `make obfuscate` has moved them to
-midnight. Keep a copy of the original export if you want the real dates. It runs
-on the host when `python` is Python 3.14 or newer, which is all it needs beyond
-its standard library, and otherwise in the container image; `--obfuscate-inputs`
-does the same as part of a build. See [Privacy](privacy.md) for what is kept.
+obfuscated are left as they are; some that an earlier version obfuscated need it
+once more (see
+[UPGRADING.md](../UPGRADING.md#files-obfuscated-by-an-earlier-version)). Keep a
+copy of the original export if you want the real dates. It runs on the host when
+`python` is Python 3.14 or newer, which is all it needs beyond its standard
+library, and otherwise in the container image; `--obfuscate-inputs` does the
+same as part of a build. See [Privacy](privacy.md) for what is kept.
 
 ## 5. Build and preview the site
 
@@ -162,7 +161,7 @@ as with `make build` and in CI, `✓` is written `[ok]` and `⚠` is written `[!
 
 - `✓ Loaded N points from <file>` (or `[ok] Loaded N points from <file>`) for
   the new file, and no warning about it (see
-  [Troubleshooting](usage.md#troubleshooting) for the warnings that matter)
+  [Troubleshooting](troubleshooting.md) for the warnings that matter)
 - A `✓` (`[ok]`) line with the registration and its model in the aircraft list;
   a `⚠` (`[!]`) line there means `aircraft.json` has no model for it
 
@@ -182,9 +181,9 @@ On the map:
 Collect the flights of several outings first, and commit and push them together
 some time after the last one, once a quarter, say. A public repository shows
 when each push came in, whatever the files hold: a flight pushed on the evening
-it was flown is dated by that (see [Privacy](privacy.md#what-the-site-carries)).
-Until then leave the new files uncommitted; step 5 shows them on your own
-machine.
+it was flown is dated by that (see
+[Privacy](privacy.md#what-can-still-date-a-flight)). Until then leave the new
+files uncommitted; step 5 shows them on your own machine.
 
 ```bash
 git add data/        # your own: git add flights/
@@ -192,29 +191,30 @@ git commit -s -m "chore: add flights"
 ```
 
 `git add data/` picks up renamed files and `aircraft.json` as well, and the
-originals the renames removed. Write the commit message, the name of a branch
-you push it to and the message of a tag without a date, a time of day or a
-weekday: the pre-push hook refuses one that dates the flights it adds (a branch
-name or a tag only when the commits pushed with it add flights), and warns when
-a push adds the flights of one trip, which it dates (see
-[Privacy](privacy.md#what-the-site-carries)). Install the hooks once: with the
-pre-commit hooks (see [CONTRIBUTING.md](../CONTRIBUTING.md)) the commit fails
-while a KML file it stages is not obfuscated, in `data/` or anywhere else, and
-the pre-push hook refuses to push a commit that carries one. `make hooks`
-installs both, the pre-commit hooks only where their tools are found: they need
-pre-commit, `uv sync --locked --extra test --extra dev` (step 5 installs the
-runtime dependencies alone) and `npm ci`. The pre-push hook needs nothing but
-Python 3.14 or newer: it runs with the first of the worktree's `.venv`,
-`python3.14`, `python3` and `python` that is new enough, so it works from a Git
-GUI as well, and refuses the push where there is none (macOS ships an older
-`python3`). The CI lint job catches the same mistake only after the push, when
-the real dates are already public.
+originals the renames removed.
 
-Open a pull request or push to `main`. On `main`, the `test` workflow runs every
-test job against the new data, including the obfuscation check; once they pass,
-its `site` job builds the site from `data/`, or on a fork from the directory the
-repository variable `FLOWN_INPUT_DIR` names, with the tile API key from the
-repository secrets and its `deploy` job publishes it to GitHub Pages. Nothing
-generated is committed: the local `docs/` stays out of git. A pull request runs
-the same tests but publishes nothing. To publish the site anywhere else, see
-[Hosting](hosting.md).
+Keep dates, times and weekdays out of the commit message, branch name and tags:
+the pre-push hook refuses a push that dates its flights. It warns when a push
+adds one trip (see [Privacy](privacy.md#what-can-still-date-a-flight)).
+
+Install the hooks once: with the pre-commit hooks (see
+[CONTRIBUTING.md](../CONTRIBUTING.md)) the commit fails while a KML file it
+stages is not obfuscated, in `data/` or anywhere else, and the pre-push hook
+refuses to push a commit that carries one. `make hooks` installs both, the
+pre-commit hooks only where their tools are found: they need pre-commit,
+`uv sync --locked --extra test --extra dev` (step 5 installs the runtime
+dependencies alone) and `npm ci`. The pre-push hook needs nothing but Python
+3.14 or newer: it runs with the first of the worktree's `.venv`, `python3.14`,
+`python3` and `python` that is new enough, so it works from a Git GUI as well,
+and refuses the push where there is none (macOS ships an older `python3`). The
+CI lint job catches the same mistake only after the push, when the real dates
+are already public.
+
+Open a pull request or push to `main`. On `main`, the `test` workflow runs the
+obfuscation check, and every test job against the new data unless the pull
+request has run them on the same files; once they pass, its `site` job builds
+the site from `data/`, or on a fork from the directory the repository variable
+`FLOWN_INPUT_DIR` names, with the tile API key from the repository secrets and
+its `deploy` job publishes it to GitHub Pages. Nothing generated is committed:
+the local `docs/` stays out of git. A pull request runs the same tests but
+publishes nothing. To publish the site anywhere else, see [Hosting](hosting.md).

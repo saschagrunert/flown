@@ -111,10 +111,8 @@ else reads together:
 - The Playwright image of `.github/images/playwright/Dockerfile`, the one FROM
   line the `e2e`, `visual` and `pyodide` jobs read, is pinned by its `@sha256`
   digest and its tag matches the `@playwright/test` version in
-  `package-lock.json`. The workflow names no image of its own, and
-  `CONTRIBUTING.md` and `doc/development/testing.md` run the one of that file
-  (and quote no other). A document that is missing, or does not name the file,
-  fails the check too, rather than leaving the command it moved to unchecked.
+  `package-lock.json`. The workflow names no image of its own, and the
+  `Makefile` runs the one of that file (and quotes no other).
 - `__version__` in `flown/__init__.py` matches `version` in `package.json` and
   both version fields of `package-lock.json`.
 - The Python release of `.python-version` is exact, so CI takes a new patch
@@ -159,6 +157,11 @@ mark the ones with security fixes), and a release of the same major version of
 Node.js that nodejs.org marks as a security release. Both are taken by hand, so
 nothing else says so. An index that cannot be asked fails it as well: this gates
 no merge, and taken for up to date it would hide a missed release.
+
+It also fails when uv (asked of PyPI) or `typescript7`, the TypeScript of the
+type checks (asked of the npm registry), is behind a release that has been out
+for a month. Dependabot skips the one and the other, and uv has a release about
+once a week, so a shorter wait would fail every weekly run.
 
 `--uv-requirement [ACTION]` checks nothing: it prints the uv release of the
 setup-toolchain action, or of a copy of it, as `uv==<release>`. The `security`
@@ -207,7 +210,7 @@ without one.
 ## build_visual_site.py
 
 Builds `visual-site/`, the site the visual snapshots are compared against (see
-[Visual snapshots](../CONTRIBUTING.md#visual-snapshots)), from the fixture
+[Visual snapshots](../doc/development/visual-snapshots.md)), from the fixture
 flights in `tests/fixtures/visual/`. The snapshots allow no differing pixel, so
 the script pins what would otherwise vary from build to build: the build time
 and commit the statistics panel prints, the airport and runway databases
@@ -271,6 +274,11 @@ its own. It needs nothing but Node.js, so it runs on a downloaded artifact:
 node scripts/e2e_durations.js e2e-timings.json          # the 20 slowest
 node scripts/e2e_durations.js --limit 50 */e2e-timings.json
 ```
+
+The last step of every e2e job writes that list to the summary of the run. With
+`--warn-above 70` the script prints, in place of the list, a warning of GitHub
+Actions for each attempt that took more than 70 % of its timeout, which the same
+step shows on the run.
 
 ## build-helpers.js
 

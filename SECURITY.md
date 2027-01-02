@@ -30,25 +30,27 @@ need no key.
 
 ## Automated checks
 
-Every push to main runs `pip-audit` against what `uv.lock` pins, `npm audit`,
-and a gitleaks scan of the commits since the last commit of main whose run
-ended, passed or failed, so a push whose run was dropped for a newer one is
-scanned too (the whole history when the clone lacks the commit main had before,
-as after a force push). A pull request scans the commits it adds, with the
-`.gitleaks.toml` of its base so that its own allowlist cannot pass a secret it
-adds (a `.gitleaksignore` or a `gitleaks:allow` comment it adds can, in plain
-sight in its diff), and runs the two audits when it changes a lock file or
-`package.json`, failing only on an advisory its base does not have. A secret the
-scan finds fails the checks a pull request needs to merge, and keeps main from
-being published; a new advisory does not, so it cannot hold back every pull
-request. Both run weekly, and on a manual run, with a scan of the whole history,
-so new advisories show up without a push. Every GitHub Action is pinned by
-commit SHA and every container image by digest. The Codecov action would
-download the newest release of its uploader by itself, so it is given the one
-`uv.lock` pins with its hashes, in a job that holds only the coverage reports.
-Every job that checks out the repository leaves no credentials in the checkout.
-Dependabot keeps the dependencies current, and `make lock` regenerates the
-Python lock file with the newest releases the ranges allow.
+Every push to main runs `pip-audit` against what `uv.lock` pins, `npm audit`, a
+check of the signatures npm packages are published with
+(`npm audit signatures`), and a gitleaks scan of the commits since the last
+commit of main whose run ended, passed or failed, so a push whose run was
+dropped for a newer one is scanned too (the whole history when the clone lacks
+the commit main had before, as after a force push). A pull request scans the
+commits it adds, with the `.gitleaks.toml` of its base so that its own allowlist
+cannot pass a secret it adds (a `.gitleaksignore` or a `gitleaks:allow` comment
+it adds can, in plain sight in its diff), and runs all three when it changes a
+lock file or `package.json`, the audits failing only on an advisory its base
+does not have. A secret the scan finds fails the checks a pull request needs to
+merge, and keeps main from being published; a new advisory does not, so it
+cannot hold back every pull request. All three run weekly, and on a manual run,
+with a scan of the whole history, so new advisories show up without a push.
+Every GitHub Action is pinned by commit SHA and every container image by digest.
+The Codecov action would download the newest release of its uploader by itself,
+so it is given the one `uv.lock` pins with its hashes, in a job that holds only
+the coverage reports. Every job that checks out the repository leaves no
+credentials in the checkout. Dependabot keeps the dependencies current, and
+`make lock` regenerates the Python lock file with the newest releases the ranges
+allow.
 
 ## Content Security Policy
 

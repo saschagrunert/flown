@@ -17,8 +17,10 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   attempts,
+  output,
   parseArgs,
   slowestAttempts,
+  timeoutWarnings,
 } from "../../../scripts/e2e_durations.js";
 import {
   assertBuildPackages,
@@ -91,6 +93,34 @@ describe("e2e_durations", () => {
     expect(slowestAttempts([report], 3)[2]).toBe(
       "   4.5 s  10%  passed    [desktop] replay.spec.ts:12 starts (retry 1)",
     );
+  });
+
+  it("warns about an attempt that took more than a share of its timeout", () => {
+    // 9 s of 45 s are 20 %; an attempt without a timeout is close to none
+    expect(timeoutWarnings([report, {}], 20)).toEqual([]);
+    expect(timeoutWarnings([report], 19)).toEqual([
+      "::warning title=A test close to its timeout::replay.spec.ts:12 took 9.0 s of its 45.0 s, 20%25 (failed): [desktop] starts",
+    ]);
+    expect(timeoutWarnings([report], 5)).toHaveLength(2);
+    expect(parseArgs(["--warn-above", "70", "a.json"])).toMatchObject({
+      warnAbove: 70,
+    });
+    expect(() => parseArgs(["--warn-above", "a.json"])).toThrow(/usage/);
+  });
+
+  it("prints the list or the warnings of the files it is given", () => {
+    const dir = mkdtempSync(join(tmpdir(), "e2e-timings-"));
+    try {
+      const file = join(dir, "a.json");
+      writeFileSync(file, JSON.stringify(report));
+      expect(output([file])).toEqual(slowestAttempts([report], 20));
+      expect(output(["--warn-above", "19", file])).toEqual(
+        timeoutWarnings([report], 19),
+      );
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+    expect(output(["--help"])[0]).toMatch(/^usage/);
   });
 
   it("reads the files and the limit, and refuses neither", () => {
