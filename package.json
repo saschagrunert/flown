@@ -35,7 +35,7 @@
     "@fontsource/ibm-plex-mono": "5.3.2",
     "flag-icons": "7.8.0",
     "html-to-image": "1.11.13",
-    "lucide": "1.93.0",
+    "lucide": "1.96.0",
     "maplibre-gl": "6.23.1"
   },
   "//devDependencies": "Two TypeScripts: typescript7 (an alias of typescript 7) runs the type checks, called by path in the scripts above since both ship a tsc; typescript 6 stays only for typescript-eslint, which does not support 7 yet. Dependabot skips npm aliases, so typescript7 is bumped by hand (npm install -D --save-exact typescript7@npm:typescript@<version>, see doc/development/frontend.md). @babel/parser and @babel/types find the template literals scripts/build-helpers.js tightens. pyodide is the release the worker of Your flights loads from its CDN, installed for the unit test that compares its version and hashes, so that Dependabot sees it; nothing of it is published",
