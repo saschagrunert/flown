@@ -1,7 +1,7 @@
 """Per-path export helpers: path info entries and segment rows."""
 
 from itertools import pairwise
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from .constants import (
     ALTITUDE_GAIN_HYSTERESIS_FT,
@@ -9,6 +9,7 @@ from .constants import (
     METERS_TO_FEET,
 )
 from .date_tokens import strip_dates
+from .geometry import haversine_distance
 from .helpers import calculate_duration_seconds
 from .logger import logger
 from .segment_calculator import (
@@ -27,6 +28,30 @@ if TYPE_CHECKING:
 
     from .landings import FlightLandings
     from .types import FlightPath, PathInfo, PathMetadata, SegmentRow
+
+
+class PathSegments(NamedTuple):
+    """The exported segments of a path (see ``process_path_segments``)."""
+
+    #: The start point, empty without rows
+    start: list[float]
+    rows: list[SegmentRow]
+    #: The relative time at the end of the last moving segment, when known
+    end_time: float | None
+    #: What the flight list of the page adds up from the rows
+    #: (calculations/flightTotals.ts): the length of all of them, and the
+    #: seconds from the first of their times to the last, 0 without times
+    distance_km: float
+    duration_seconds: float
+
+
+class ExportedFlight(NamedTuple):
+    """A flight as the year file has it, for its link preview."""
+
+    info: PathInfo
+    #: As in ``PathSegments``
+    distance_km: float
+    duration_seconds: float
 
 
 def path_duration(metadata: PathMetadata) -> float:
@@ -131,7 +156,7 @@ def build_path_info(
     could not read (no timestamps, no airport database).
 
     The build plan records each end's accepted marker in
-    ``metadata["airport_markers"]`` (see ``pipeline.published_airports``);
+    ``metadata["airport_markers"]`` (see ``export_plan.published_airports``);
     a path without them has no airports. An airport the flight never reached
     must not enter the statistics just because another flight used it.
     Markers merged by code or location share the name in airports.json.
@@ -215,7 +240,7 @@ def exported_knots(groundspeed_knots: float | None) -> float:
 def process_path_segments(
     path: FlightPath,
     path_duration_seconds: float,
-) -> tuple[list[float], list[SegmentRow], float | None]:
+) -> PathSegments:
     """Build the exported segment rows of a path.
 
     Coordinates are rounded to ``COORDINATE_DECIMALS`` (~1 m), and only the
@@ -235,10 +260,6 @@ def process_path_segments(
     and the replay moves the airplane by them. A row's time is when its
     segment starts, while its point is where it ends: the frontend's flight
     clock reads them so (see ``types.SegmentRow``).
-
-    Returns:
-        The start point (empty without rows), rows and relative time at the
-        end of the last moving segment, when known.
     """
     path_start_time = next((point.ts for point in path if point.ts is not None), None)
 
@@ -256,6 +277,9 @@ def process_path_segments(
     start: list[float] = []
     rows: list[SegmentRow] = []
     last_end = None
+    distance_km = 0.0
+    # Of the rows, and where the last of them ends
+    times: list[float] = []
     altitude_ft: float = 0.0
     # The rounded start of the current segment, which is also the end of the
     # last exported row: a skipped segment starts and ends on it
@@ -301,6 +325,9 @@ def process_path_segments(
             row.append(round(segment.relative_time, 1))
 
         rows.append(row)
+        distance_km += haversine_distance(*previous, *end)
+        if segment.timestamp is not None:
+            times.append(segment.timestamp)
         previous = end
         last_end = (
             p2.ts
@@ -314,4 +341,13 @@ def process_path_segments(
         if last_end is not None and path_start_time is not None
         else None
     )
-    return start, rows, end_time
+    if last_end is not None:
+        times.append(last_end)
+    return PathSegments(
+        start,
+        rows,
+        end_time,
+        distance_km,
+        # In tenths of a second, as the year file has the times
+        round(max(times) - min(times), 1) if times else 0.0,
+    )

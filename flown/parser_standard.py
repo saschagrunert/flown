@@ -497,7 +497,7 @@ def _share_time_spans(
     or Document, is the time of all of them together, not of each one: taken
     for each line, it made every one of them as slow as all of them. The
     lines share it by distance (``span_share``, see
-    ``export_pipeline.path_duration``). Some writers repeat the same span on
+    ``path_segments.path_duration``). Some writers repeat the same span on
     each piece. Only group repeated spans by time when they start outside
     January 1st UTC, where the obfuscator can give separate flights
     identical timestamps.

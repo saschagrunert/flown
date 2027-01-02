@@ -23,18 +23,21 @@ from flown.site_assets import (
     build_commit,
     build_date,
     load_template,
-    minify_html,
+    minified_template,
     package_assets,
     render_html,
 )
 from tests.conftest import missing_frontend_build, pytest_terminal_summary
 
 
-def _install_vendor_files(tmp_path, monkeypatch):
-    """A static directory holding every vendored file, as the build leaves it."""
-    static = tmp_path / "static-with-vendor"
-    for name in assets_module.VENDOR_FILES:
-        path = static / "vendor" / name
+def _install_built_files(tmp_path, monkeypatch):
+    """A static directory holding every stylesheet and vendored file, as built."""
+    static = tmp_path / "static-as-built"
+    for name in (
+        *(f"css/{name}" for name in assets_module.CSS_FILES),
+        *(f"vendor/{name}" for name in assets_module.VENDOR_FILES),
+    ):
+        path = static / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(name)
     monkeypatch.setattr("flown.site_assets.STATIC_DIR", static)
@@ -132,7 +135,7 @@ class TestLoadTemplate:
         assert "</html>" in template.lower()
 
     def test_template_has_no_inline_styles_or_scripts(self):
-        """minify_html only minifies the markup."""
+        """The policy of the page allows none."""
         template = load_template()
         assert "<style" not in template
         assert all(
@@ -140,24 +143,65 @@ class TestLoadTemplate:
         )
 
 
-class TestMinifyHtml:
-    def test_minifies_markup(self):
-        html = """<html>
-          <body>
-            <div id="test">   Content   </div>
-          </body>
-        </html>"""
-        minified = minify_html(html)
-        assert "Content" in minified
-        assert len(minified) < len(html)
-
-    def test_keeps_script_sources(self):
-        minified = minify_html(
-            '<script src="a.js" defer></script>\n<script src="b.js" defer></script>'
+class TestMinifiedTemplate:
+    def test_leaves_out_what_is_for_the_readers_of_the_template(self):
+        assert minified_template(
+            """<ul class="a b">
+              <!-- A note
+                   on two lines -->
+              <li id="one"><a href="./x?y=1">One   and</a> two</li>
+              <li title="$site_title">$year_option</li>
+            </ul>
+            <input type="text" disabled />"""
+        ) == (
+            '<ul class="a b"> <li id=one><a href="./x?y=1">One and</a> two'
+            '<li title="$site_title">$year_option</ul> '
+            "<input type=text disabled />"
         )
-        assert minified.count("<script") == 2
-        assert "a.js" in minified
-        assert "b.js" in minified
+
+    def test_the_page_stays_the_same_to_a_parser(self):
+        """Every element with its attributes and its text, in their order."""
+        from lxml import html as lxml_html
+
+        def elements(text):
+            return [
+                (
+                    element.tag,
+                    sorted(element.attrib.items()),
+                    (element.text or "").split(),
+                    (element.tail or "").split(),
+                )
+                for element in lxml_html.fromstring(
+                    re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+                ).iter()
+            ]
+
+        template = load_template()
+        minified = minified_template(template)
+        values = {
+            "year_option": '<option value="2026" selected>2026</option>',
+            "base_style_preload": '<link rel="preload" href="a b" />',
+            "link_preview": '<meta property="og:url" content="x" />',
+            "robots": assets_module.ROBOTS_META,
+            "site_title": "A &amp; B",
+            "site_description": "A map",
+        }
+
+        assert "<!--" not in minified
+        assert len(minified) < 0.6 * len(template)
+        assert elements(string.Template(minified).substitute(values)) == elements(
+            string.Template(template).substitute(values)
+        )
+
+    def test_the_loading_indicator_keeps_its_gap(self):
+        """White space between the two would widen it: its margin is the gap."""
+        assert re.search(
+            r"</span ?><span id=loading-text>", minified_template(load_template())
+        )
+
+    def test_no_element_keeps_white_space(self):
+        """It would lose it: minified_template goes by text, not elements."""
+        assert not re.search(r"<(pre|textarea)\b", load_template())
 
 
 class TestRenderHtml:
@@ -716,19 +760,25 @@ class TestMissingBuildFiles:
     def test_nothing_when_the_bundles_and_the_vendored_files_are_there(
         self, tmp_path, monkeypatch, bundle
     ):
-        _install_vendor_files(tmp_path, monkeypatch)
+        _install_built_files(tmp_path, monkeypatch)
 
         assert assets_module.missing_build_files() == []
 
     def test_a_missing_bundle_is_named(self, tmp_path, monkeypatch, bundle):
-        _install_vendor_files(tmp_path, monkeypatch)
+        _install_built_files(tmp_path, monkeypatch)
         bundle.unlink()
 
         assert assets_module.missing_build_files() == [str(bundle)]
 
+    def test_a_missing_stylesheet_is_named(self, tmp_path, monkeypatch, bundle):
+        static = _install_built_files(tmp_path, monkeypatch)
+        (static / "css" / "styles.css").unlink()
+
+        assert assets_module.missing_build_files() == ["css/styles.css"]
+
     def test_a_missing_vendored_file_is_named(self, tmp_path, monkeypatch, bundle):
         """The page has no map without them, so they are part of the gate."""
-        static = _install_vendor_files(tmp_path, monkeypatch)
+        static = _install_built_files(tmp_path, monkeypatch)
         (static / "vendor" / "maplibre-gl-worker.mjs").unlink()
 
         assert assets_module.missing_build_files() == ["vendor/maplibre-gl-worker.mjs"]
@@ -738,17 +788,19 @@ class TestMissingFrontendBuild:
     """Without `npm run build` every test that builds a site fails."""
 
     def test_nothing_is_missing_after_a_build(self, tmp_path, monkeypatch, bundle):
-        _install_vendor_files(tmp_path, monkeypatch)
+        _install_built_files(tmp_path, monkeypatch)
 
         assert missing_frontend_build() == []
 
     def test_names_what_is_missing(self, tmp_path, monkeypatch, bundle):
-        static = _install_vendor_files(tmp_path, monkeypatch)
+        static = _install_built_files(tmp_path, monkeypatch)
         bundle.unlink()
+        (static / "css" / "styles.css").unlink()
         (static / "vendor" / "maplibre-gl-worker.mjs").unlink()
 
         assert missing_frontend_build() == [
             "mapApp.bundle.js",
+            "css/styles.css",
             "vendor/maplibre-gl-worker.mjs",
         ]
 
@@ -759,7 +811,7 @@ class TestMissingFrontendBuild:
     def test_a_failed_run_says_to_build_first(
         self, tmp_path, monkeypatch, bundle, exitstatus, hint
     ):
-        _install_vendor_files(tmp_path, monkeypatch)
+        _install_built_files(tmp_path, monkeypatch)
         bundle.unlink()
         lines = []
 

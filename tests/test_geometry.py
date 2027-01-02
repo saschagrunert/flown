@@ -8,7 +8,6 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 import flown.geometry as geometry_module
-from flown.export_pipeline import without_altitude_spikes
 from flown.geometry import (
     EARTH_RADIUS_KM,
     KM_PER_DEGREE,
@@ -25,6 +24,7 @@ from flown.geometry import (
     true_bearing,
     web_mercator,
 )
+from flown.path_segments import without_altitude_spikes
 from flown.types import TrackPoint
 from tests.conftest import parse_kml_coordinates
 
@@ -329,7 +329,7 @@ class TestTrimPathEndsOnTheFlight:
     def test_a_landing_whose_heights_the_logger_lost(self):
         """Flight 91: 1,000 ft low for the last two minutes of its approach,
         which hid the landing; read with them smoothed over, as the build
-        trims (``pipeline.trim_paths``), it ends after the landing roll."""
+        trims (``export_plan.trim_paths``), it ends after the landing roll."""
         _, groups, _ = parse_kml_coordinates(str(DATA_DIR / "91_DELGD_C182.kml"))
         path = groups[0]
 

@@ -1,14 +1,10 @@
 """Size budgets of the stylesheets that ship with the generated site.
 
 The JavaScript bundles have their budgets in build.js, which every production
-build enforces. The stylesheets are minified by the Python side instead (see
-``site_assets._copy_and_minify_css``), and failing a user's site generation
-over a project policy would be the wrong place for it, so their budgets are a
-test: it fails in CI on a regression and leaves ``flown`` itself alone.
-
-The measurement goes through site_assets rather than minifying the sources
-here, so that the budgets keep covering the files the site actually serves
-however the generator produces them.
+build enforces; those of the stylesheets, which it minifies one by one, are
+here. They are measured as ``site_assets`` copies them into a site, so that the
+budgets keep covering the files the site actually serves, however they are
+made.
 
 Raise a budget on purpose when a change needs the room, not to make the suite
 pass. They are separate on purpose: only styles.css is on the critical path,
@@ -20,7 +16,7 @@ import gzip
 
 import pytest
 
-from flown.site_assets import CSS_FILES, STATIC_DIR, _copy_and_minify_css
+from flown.site_assets import CSS_FILES, STATIC_DIR, _copy_css
 
 # Bytes of each minified stylesheet as the generator writes it into a site.
 #
@@ -60,7 +56,7 @@ STYLESHEET_GZIP_BUDGET_BYTES = {
 @pytest.fixture(scope="module")
 def minified_stylesheets(tmp_path_factory):
     out = tmp_path_factory.mktemp("site")
-    _copy_and_minify_css(out, STATIC_DIR)
+    _copy_css(out, STATIC_DIR)
     return {name: (out / name).read_bytes() for name in CSS_FILES}
 
 

@@ -11,6 +11,7 @@ every pool (see ``configure_workers``).
 """
 
 import contextlib
+import functools
 import math
 import multiprocessing
 import os
@@ -26,6 +27,8 @@ from .airport_lookup import (
     use_database_fingerprint,
     use_runway_database,
 )
+from .cache import cache_dir
+from .constants import CACHE_DIR_ENV
 from .logger import logger, set_log_level
 from .parser import parse_size
 
@@ -139,6 +142,8 @@ def init_worker(
     airport_database: bytes | None = None,
     runway_database: bytes | None = None,
     database_fingerprint: str | None = None,
+    *,
+    cache_directory: str | None = None,
 ) -> None:
     """Configure a worker process (log level, airport and runway databases).
 
@@ -154,6 +159,8 @@ def init_worker(
     cache keys take: a hash of the files on disk would describe the
     databases of a download that replaced them after the parent read them.
     It only counts with both databases, which it describes.
+    ``cache_directory`` is the parent's: the environment a worker starts with
+    is that of the forkserver, as it was when the first pool started.
 
     Any failure here would terminate the worker and break the whole pool,
     so nothing may escape: without a database the worker loads it itself.
@@ -167,6 +174,8 @@ def init_worker(
     if parent is not None:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         _end_with(parent)
+    if cache_directory is not None:
+        os.environ[CACHE_DIR_ENV] = cache_directory
     set_log_level(log_level)
     received = 0
     if airport_database is not None:
@@ -239,7 +248,8 @@ class WorkerPool(Executor):
     killed for its memory takes the run with it, where the pool's failure
     alone would have failed it as well.
 
-    The workers are set up by ``init_worker`` with ``initargs``.
+    The workers are set up by ``init_worker`` with ``initargs``, and use the
+    cache directory of this process.
     """
 
     def __init__(self, max_workers: int, what: str, initargs: tuple[Any, ...] = ()):
@@ -252,7 +262,11 @@ class WorkerPool(Executor):
         try:
             _preload_worker_modules()
             self._pool = ProcessPoolExecutor(
-                max_workers=max_workers, initializer=init_worker, initargs=initargs
+                max_workers=max_workers,
+                initializer=functools.partial(
+                    init_worker, cache_directory=str(cache_dir())
+                ),
+                initargs=initargs,
             )
         except _CANNOT_START as e:
             self.fall_back(e)

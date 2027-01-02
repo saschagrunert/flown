@@ -66,7 +66,7 @@ the flights is in [Rendering](rendering.md) and [Heat](heat.md), the tests in
   `wrapped.bundle.js`, `search.bundle.js`, `phone.bundle.js`,
   `extras.bundle.js`, `local.bundle.js`, `story.bundle.js`, `shared.bundle.js`,
   `yearWorker.bundle.js`, `localWorker.bundle.js`, `yearPreload.bundle.js`,
-  their source maps, `vendor/` and `flags/`)
+  their source maps, the minified stylesheets in `css/`, `vendor/` and `flags/`)
 - **Build scripts** `build.js` and `scripts/*.js`, plain JavaScript with JSDoc
   types that `tsconfig.node.json` checks (`npm run typecheck`). The type checks
   run TypeScript 7 (the `typescript7` alias of `package.json`, called by path
@@ -298,16 +298,17 @@ The styles are split the same way as the bundles and travel with them:
 `search.css`, `local.css`, `phone.css` and `extras.css` are fetched alongside
 their bundles (see `services/featureLoader.ts`), and each has its own budget in
 `tests/test_asset_budget.py` (see [Size budgets](budgets.md#stylesheets)). A
-rule belongs in `features.css` when its selector names replay, in `wrapped.css`
-when it names Wrapped or what the statistics rail renders, its tabs and the
-flight list included, in `search.css` when it names the search panel or its
-pulse on the map, in `local.css` when it names the panel of Your flights or the
-sheet over the map while files are dragged, in `phone.css` when it names the
-phone's sheet or the tabs of its bar (`.mobile-sheet`, `.sheet-*`,
-`.mobile-tab*`, the sheet's `.gradient-chip`), and in `extras.css` when it names
-an airport popup's list of flights (`.popup-flight*`, `.popup-runways`); the
-file headers spell out the rest, including the one-way dependency on
-`styles.css`.
+site gets them as `npm run build` minified them into `flown/static/css/`, so a
+change to one needs a build before the site is generated again. A rule belongs
+in `features.css` when its selector names replay, in `wrapped.css` when it names
+Wrapped or what the statistics rail renders, its tabs and the flight list
+included, in `search.css` when it names the search panel or its pulse on the
+map, in `local.css` when it names the panel of Your flights or the sheet over
+the map while files are dragged, in `phone.css` when it names the phone's sheet
+or the tabs of its bar (`.mobile-sheet`, `.sheet-*`, `.mobile-tab*`, the sheet's
+`.gradient-chip`), and in `extras.css` when it names an airport popup's list of
+flights (`.popup-flight*`, `.popup-runways`); the file headers spell out the
+rest, including the one-way dependency on `styles.css`.
 
 A surface across the whole width of the map on a phone (the tab bar, its sheet)
 takes `--color-bg-edge`, the secondary surface at an alpha of 0.99: Chrome

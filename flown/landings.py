@@ -4,7 +4,7 @@ The page only sees altitudes in steps of 20 ft and cannot tell a touchdown
 from a pass a few dozen feet up, so the flights are read here, at build
 time, from the parsed track with its full precision and its timestamps.
 Each exported flight gets four counts in its path info (see
-``export_pipeline.build_path_info``): full-stop ``landings``,
+``path_segments.build_path_info``): full-stop ``landings``,
 ``touch_and_goes``, ``go_arounds`` (a low approach looks the same at GPS
 precision, so both count as one) and the ``touchdowns`` as a list of
 ``[airport, runway]``. Nothing of it carries a time.
@@ -378,7 +378,7 @@ def _timed_fixes(path: FlightPath) -> list[_Fix]:
 def _smoothed(fixes: list[_Fix]) -> list[_Fix]:
     """The fixes with the altitudes that leap away from their neighbours on
     the line between those that do not, as the export smooths them (see
-    ``export_pipeline.without_altitude_spikes``).
+    ``path_segments.without_altitude_spikes``).
 
     Read as they are, the glitches of a logger (see
     ``spikes.altitude_spikes``) touch down wherever they happen near a

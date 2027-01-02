@@ -122,10 +122,11 @@ here, not an oversight: adding the parentheses back is undone on the next
   push to `main` (see [Publishing](doc/development/repository.md#publishing)).
 - **Nor is the frontend build output** in `flown/static/`: the bundles with
   their `.map` files (listed in
-  [Frontend](doc/development/frontend.md#architecture)), `vendor/` (the
-  third-party code copied out of `node_modules`) and `flags/` (the country flags
-  of `flag-icons`). It is built by `npm run build` and, for the image, inside
-  the Dockerfile; `make clean` removes it.
+  [Frontend](doc/development/frontend.md#architecture)), `css/` (the minified
+  stylesheets), `vendor/` (the third-party code copied out of `node_modules`)
+  and `flags/` (the country flags of `flag-icons`). It is built by
+  `npm run build` and, for the image, inside the Dockerfile; `make clean`
+  removes it.
 - **Python dependencies are declared in `pyproject.toml`.** Edit it, then run
   `uv lock`: the CI lint job fails while `uv.lock` does not match.
 - **An npm dependency with an install script** has to be listed in

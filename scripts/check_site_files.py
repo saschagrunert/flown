@@ -18,11 +18,12 @@ import sys
 from pathlib import Path
 
 # The bundles build.js writes, start.js, the stylesheets and the vendored files
-# the page imports, by their paths in the package's static/ and in a generated
-# site alike: BUNDLE_FILES, START_SCRIPT, CSS_FILES and VENDOR_FILES of
-# flown/site_assets.py, which tests/test_scripts.py holds this list to. Written
-# out rather than imported, since the builds of the image run this with a
-# Python that does not have the package.
+# the page imports, by their paths in a generated site, and in the package's
+# static/ but for the stylesheets (in css/ there): BUNDLE_FILES, START_SCRIPT,
+# CSS_FILES and VENDOR_FILES of flown/site_assets.py, which
+# tests/test_scripts.py holds this list to. Written out rather than imported,
+# since the builds of the image run this with a Python that does not have the
+# package.
 ASSETS = (
     "mapApp.bundle.js",
     "features.bundle.js",
@@ -71,7 +72,12 @@ PACKAGE_FILES = (
     "templates/map_template.html",
     # Written into the link preview pages, so no file of a site
     "templates/forward.js",
-    *(f"static/{asset}" for asset in ASSETS),
+    *(
+        f"static/css/{asset}"
+        if asset.endswith(".css") and "/" not in asset
+        else f"static/{asset}"
+        for asset in ASSETS
+    ),
 )
 
 

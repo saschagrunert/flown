@@ -20,7 +20,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 __all__ = [
-    "CACHE_DIR",
     "ENTRY_MAX_AGE_DAYS",
     "PRIVATE_FILE_MODE",
     "REGULAR_FILE_MODE",
@@ -29,6 +28,7 @@ __all__ = [
     "atomic_data_write",
     "atomic_text_write",
     "atomic_write",
+    "cache_dir",
     "decode_entry",
     "encode_entry",
     "load_bytes",
@@ -108,9 +108,9 @@ def _default_cache_dir() -> Path:
     The temp directory is shared with every other user, so the one there
     carries the user id in its name and is only used when it belongs to this
     user and nobody else can write to it (nor read it, once it is checked).
-    Otherwise the run gets a fresh one of its own, which it passes on to its
-    workers through the environment and removes as it exits; nothing is
-    cached across runs then.
+    Otherwise the run gets a fresh one of its own, which it puts into the
+    environment, where the next call finds it, and removes as it exits;
+    nothing is cached across runs then.
     """
     try:
         return Path.home() / ".cache" / "flown"
@@ -125,8 +125,9 @@ def _default_cache_dir() -> Path:
         return shared
     private = Path(tempfile.mkdtemp(prefix="flown-cache-"))
     # Gone with the run, which nothing after it uses, rather than a copy of
-    # the raw flights left in the temp directory for every run. Its workers
-    # leave without running this, and find it through the environment.
+    # the raw flights left in the temp directory for every run. Its workers,
+    # which are told where it is (see workers.WorkerPool), leave without
+    # running this.
     atexit.register(shutil.rmtree, private, ignore_errors=True)
     logger.warning(
         "Not using the cache directory %s: it is not a directory of this user "
@@ -138,8 +139,18 @@ def _default_cache_dir() -> Path:
     return private
 
 
-_cache_dir_env = os.environ.get(CACHE_DIR_ENV)
-CACHE_DIR = Path(_cache_dir_env) if _cache_dir_env else _default_cache_dir()
+def cache_dir() -> Path:
+    """The cache directory: ``FLOWN_CACHE_DIR``, or the default one.
+
+    Every path below it comes from a call of this rather than from a constant,
+    so that importing a module settles nothing: ``--cache-dir``, the browser
+    and the tests set the variable whenever they get to it. Nothing but the
+    default one in the temp directory is created here (see
+    ``_default_cache_dir``).
+    """
+    configured = os.environ.get(CACHE_DIR_ENV)
+    return Path(configured) if configured else _default_cache_dir()
+
 
 # The longest file name, in bytes, that most file systems take
 _NAME_MAX = 255

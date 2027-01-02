@@ -27,8 +27,8 @@ except ImportError:
     HAS_FCNTL = False
 
 from .cache import (
-    CACHE_DIR,
     atomic_bytes_write,
+    cache_dir,
     load_entry,
     source_fingerprint,
     store_entry,
@@ -104,12 +104,6 @@ __all__ = [
 OURAIRPORTS_URL = "https://davidmegginson.github.io/ourairports-data/airports.csv"
 
 # Cache settings
-CACHE_FILE = CACHE_DIR / "airports.csv"
-CACHE_LOCK_FILE = CACHE_DIR / "airports.lock"
-# Touched when a download fails so that the other processes of the same run
-# (and the next runs within DOWNLOAD_RETRY_SECONDS) do not each wait for the
-# timeout again while offline
-DOWNLOAD_FAILED_MARKER = CACHE_DIR / "airports.download-failed"
 CACHE_MAX_AGE_DAYS = 30
 DOWNLOAD_TIMEOUT_SECONDS = 30
 DOWNLOAD_RETRY_SECONDS = 3600
@@ -123,9 +117,6 @@ REQUIRE_DATABASE_ENV = "FLOWN_REQUIRE_AIRPORT_DB"
 # The runways of the same database, cached the same way: the landing
 # detector (flown.landings) snaps the track of a touchdown to them
 RUNWAYS_URL = "https://davidmegginson.github.io/ourairports-data/runways.csv"
-RUNWAYS_CACHE_FILE = CACHE_DIR / "runways.csv"
-RUNWAYS_LOCK_FILE = CACHE_DIR / "runways.lock"
-RUNWAYS_DOWNLOAD_FAILED_MARKER = CACHE_DIR / "runways.download-failed"
 # The list has about 48,000 rows
 MIN_RUNWAY_ROWS = 20_000
 RUNWAY_COLUMNS = ("airport_ident", "le_ident", "he_ident", "closed")
@@ -178,12 +169,6 @@ _DESIGNATOR_MAX_OFF_DEGREES = 45.0
 # that do not (04A/13D) are two strips, and neither takes the other's heading
 _RECIPROCAL_MAX_OFF_DEGREES = 30.0
 
-# The databases as this module reads them, kept by the digest of the file
-# they were read from (see _read_database): reading the CSV files took
-# 480 ms, a fifth of a build that found every flight in the parse cache,
-# reading the kept ones 85 ms. In a directory of this user's alone, as the
-# parse cache (see cache.store_entry).
-PARSED_DATABASE_DIR = CACHE_DIR / "databases"
 # The modules whose code decides what is read of a file
 _READER_MODULES = ("airport_lookup", "constants", "geometry", "helpers", "types")
 
@@ -230,7 +215,13 @@ class RunwayEnd(NamedTuple):
 
 
 class _CsvDatabase(NamedTuple):
-    """A file of OurAirports, where it comes from and where it is cached."""
+    """A file of OurAirports, where it comes from and where it is cached.
+
+    ``failed_marker`` is touched when a download fails, so that the other
+    processes of the same run (and the next runs within
+    ``DOWNLOAD_RETRY_SECONDS``) do not each wait for the timeout again while
+    offline.
+    """
 
     name: str
     url: str
@@ -243,12 +234,13 @@ class _CsvDatabase(NamedTuple):
 
 def _airports_csv() -> _CsvDatabase:
     """airports.csv, from the module's settings as they are now."""
+    directory = cache_dir()
     return _CsvDatabase(
         "airport database",
         OURAIRPORTS_URL,
-        CACHE_FILE,
-        CACHE_LOCK_FILE,
-        DOWNLOAD_FAILED_MARKER,
+        directory / "airports.csv",
+        directory / "airports.lock",
+        directory / "airports.download-failed",
         MIN_DOWNLOAD_ROWS,
         REQUIRED_COLUMNS,
     )
@@ -256,12 +248,13 @@ def _airports_csv() -> _CsvDatabase:
 
 def _runways_csv() -> _CsvDatabase:
     """runways.csv, from the module's settings as they are now."""
+    directory = cache_dir()
     return _CsvDatabase(
         "runway database",
         RUNWAYS_URL,
-        RUNWAYS_CACHE_FILE,
-        RUNWAYS_LOCK_FILE,
-        RUNWAYS_DOWNLOAD_FAILED_MARKER,
+        directory / "runways.csv",
+        directory / "runways.lock",
+        directory / "runways.download-failed",
         MIN_RUNWAY_ROWS,
         RUNWAY_COLUMNS,
     )
@@ -565,11 +558,22 @@ _STORED_RUNWAYS = _StoredRows[dict[str, tuple[RunwayEnd, ...]]](
 )
 
 
+def parsed_database_dir() -> Path:
+    """The databases as this module reads them, by the digest of their file.
+
+    See ``_read_database``: reading the CSV files took 480 ms, a fifth of a
+    build that found every flight in the parse cache, reading the kept ones
+    85 ms. A directory of this user's alone, as the parse cache (see
+    ``cache.store_entry``).
+    """
+    return cache_dir() / "databases"
+
+
 def _stored_path(stored: _StoredRows[Any], digest: bytes) -> Path:
     """Where ``stored`` of the file of ``digest`` is kept, by this code."""
     fingerprint = source_fingerprint(Path(__file__).parent, _READER_MODULES)
     name = f"{stored.name}_{digest.hex()[:32]}_{fingerprint}.json.zst"
-    return PARSED_DATABASE_DIR / name
+    return parsed_database_dir() / name
 
 
 def _read_database[T](
@@ -589,7 +593,7 @@ def _read_database[T](
     returned for a file that fails it.
 
     With ``stored``, what was read of a file is kept under its digest and
-    the code that read it (see ``PARSED_DATABASE_DIR``), and read from there
+    the code that read it (see ``parsed_database_dir``), and read from there
     the next time; the digest is of the file still. ``path`` may be the
     bytes of a file read before (see ``AirportDatabases.pin_runways``).
     """
@@ -632,9 +636,9 @@ def _ensure_cache_file(database: _CsvDatabase | None = None) -> None:
     """
     database = database or _airports_csv()
     try:
-        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        database.cache_file.parent.mkdir(parents=True, exist_ok=True)
     except OSError as e:
-        logger.debug("Cannot create cache directory %s: %s", CACHE_DIR, e)
+        logger.debug("Cannot create the directory of %s: %s", database.cache_file, e)
 
     lock_file = None
     if HAS_FCNTL:
@@ -944,14 +948,15 @@ class AirportDatabases:
             if self.airports is not None:
                 return self.airports
 
-            _ensure_cache_file()
+            database = _airports_csv()
+            _ensure_cache_file(database)
             required = _database_required()
 
             # A stale but complete cache is still used when the download failed
-            if CACHE_FILE.exists():
+            if database.cache_file.exists():
                 try:
                     loaded = _read_database(
-                        CACHE_FILE,
+                        database.cache_file,
                         _airport_rows,
                         REQUIRED_COLUMNS if required else None,
                         stored=_STORED_AIRPORTS,
@@ -973,7 +978,7 @@ class AirportDatabases:
             if required:
                 raise AirportDatabaseError(
                     "The OurAirports database could not be loaded from "
-                    f"{CACHE_FILE}, and {REQUIRE_DATABASE_ENV}=1 requires it"
+                    f"{database.cache_file}, and {REQUIRE_DATABASE_ENV}=1 requires it"
                 )
             # The run goes on: what is lost is the names and positions the
             # database gives the codes, nothing else
@@ -1113,13 +1118,14 @@ class AirportDatabases:
             if self._runway_digest is not None:
                 digest.update(self._runway_digest)
             return digest.hexdigest()[:8]
-        files = (CACHE_FILE, RUNWAYS_CACHE_FILE)
+        airports_csv = _airports_csv().cache_file
+        files = (airports_csv, _runways_csv().cache_file)
         key: list[tuple[str, int, int, int]] = []
         for path in files:
             try:
                 stat = path.stat()
             except OSError:
-                if path == CACHE_FILE:
+                if path == airports_csv:
                     return "nodb"
                 continue
             key.append((str(path), stat.st_size, stat.st_mtime_ns, stat.st_ino))
@@ -1132,7 +1138,7 @@ class AirportDatabases:
                 with open(path, "rb") as database:
                     digest.update(hashlib.file_digest(database, "sha256").digest())
             except OSError:
-                if path == CACHE_FILE:
+                if path == airports_csv:
                     return "nodb"
         token = digest.hexdigest()[:8]
         self._fingerprint = (key, token)

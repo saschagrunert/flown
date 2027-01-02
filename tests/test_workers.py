@@ -1,6 +1,7 @@
 """Tests for workers module."""
 
 import logging
+import os
 import pickle
 import signal
 import subprocess
@@ -17,6 +18,7 @@ import flown.airport_lookup as lookup_module
 import flown.workers as workers_module
 from flown.logger import logger, set_debug_mode
 from flown.workers import init_worker, parse_worker_count
+from tests.conftest import cached_in
 
 MB = 1024 * 1024
 
@@ -378,9 +380,21 @@ class TestWorkerPool:
         pool_class = MagicMock()
         with patch.object(workers_module, "ProcessPoolExecutor", pool_class):
             workers_module.WorkerPool(3, "testing", (logging.DEBUG,)).shutdown()
-        pool_class.assert_called_once_with(
-            max_workers=3, initializer=init_worker, initargs=(logging.DEBUG,)
-        )
+        kwargs = pool_class.call_args.kwargs
+        assert kwargs["max_workers"] == 3
+        assert kwargs["initializer"].func is init_worker
+        assert kwargs["initargs"] == (logging.DEBUG,)
+
+    def test_the_workers_use_the_cache_directory_of_the_parent(self, private_caches):
+        """Whatever it was when the forkserver started, whose environment they
+        are forked with."""
+        for directory in (private_caches, private_caches / "other"):
+            with (
+                cached_in(directory),
+                workers_module.WorkerPool(1, "testing", (logging.INFO,)) as pool,
+            ):
+                found = pool.submit(os.getenv, "FLOWN_CACHE_DIR").result()
+            assert found == str(directory)
 
     @pytest.mark.parametrize(
         ("method", "preloaded"), [("forkserver", True), ("spawn", False)]
@@ -433,7 +447,7 @@ class TestWorkerPool:
         imported = done.stdout.split()
         for module in (
             "flown.data_exporter",
-            "flown.pipeline",
+            "flown.parse_inputs",
             "flown.previews",
             "flown.terrain_fetch",
             "flown.workers",

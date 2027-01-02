@@ -20,7 +20,7 @@ from flown.airport_lookup import airport_icao_code
 from flown.geometry import haversine_distance
 from flown.obfuscate import obfuscate_kml_files
 from flown.path_content import PATH_ID_BITS
-from flown.pipeline import build_site
+from flown.pipeline import BuildOptions, build_site
 from flown.segment_codec import (
     ALTITUDE_STEP,
     COORDINATE_SCALE,
@@ -166,7 +166,7 @@ def _build_site(out, inputs):
             str(out / "site" / "index.html"),
             str(out / "site" / "data"),
             [DATA_DIR / "aircraft.json"],
-            terrain=Hills(),
+            options=BuildOptions(terrain=Hills()),
         )
 
 

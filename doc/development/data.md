@@ -26,7 +26,6 @@ package to its newest release.
 ### Runtime dependencies
 
 - `lxml` - Fast XML parsing for KML files
-- `rcssmin`, `minify-html` - Output minification (HTML/CSS)
 
 ## Split tracks and recordings of one flight
 
@@ -153,7 +152,7 @@ aircraft takes the name from the one it replaces (`_name_aircraft`), unless
 those name two aircraft. The warning names the files, and the order of the input
 plays no part.
 
-Both drops run in `select_exported_paths` in `flown/data_exporter.py`, before
+Both drops run in `select_exported_paths` in `flown/export_plan.py`, before
 `_export_site` in `flown/pipeline.py` takes the map extent and the airports from
 the paths that are left: a dropped copy or recording neither widens the map nor
 adds an airport.
@@ -256,7 +255,7 @@ the heat of the map moved with it.
 
 Format 6 wrote the groundspeeds in whole knots instead of tenths of a knot. The
 exporter rounds them to whole knots already (`exported_knots` in
-`flown/export_pipeline.py`), so the tenths only added a trailing zero to every
+`flown/path_segments.py`), so the tenths only added a trailing zero to every
 speed difference: 2.3 % of the year files on `data/`, 0.9 % gzipped. The encoder
 refuses a speed that is not a whole number of knots. Times stay at a tenth of a
 second, which the replay needs for fixes less than a second apart.

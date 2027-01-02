@@ -9,7 +9,7 @@
 # layer of the image. The same release as CI (scripts/check_pins.py).
 FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
-# Stage 1: build the JavaScript bundles
+# Stage 1: build the JavaScript bundles and minify the stylesheets
 FROM docker.io/library/node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS js-builder
 
 WORKDIR /build
@@ -39,8 +39,7 @@ RUN node -e ' \
     && npm install --no-save --no-audit --no-fund
 
 # Only what build.js reads: its own scripts, the compiler options, the
-# TypeScript sources and the stylesheets that are part of the source hash
-# (scripts/source-hash.js). A change to the Python side or the templates then
+# TypeScript sources and the stylesheets, which it minifies. A change to the Python side or the templates then
 # reuses the bundles of the last build.
 COPY build.js tsconfig.json ./
 COPY scripts/*.js ./scripts/
@@ -90,8 +89,8 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
 ENV PATH="/opt/venv/bin:$PATH"
 
 # The Python package with its templates and static assets, then the built
-# bundles (and their source maps), the vendored files and the flags over its
-# static directory
+# bundles (and their source maps), the minified stylesheets, the vendored
+# files and the flags over its static directory
 COPY --from=package /package/flown/ ./flown/
 COPY --from=js-builder /build/flown/static/ ./flown/static/
 COPY serve.py ./

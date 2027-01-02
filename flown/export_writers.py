@@ -142,7 +142,7 @@ def export_airports_data(
 
     file_size = airports_file.stat().st_size
 
-    logger.info(
+    logger.debug(
         "  ✓ Airports: %d locations (%.1f KB)", len(valid_airports), file_size / 1024
     )
 
@@ -188,6 +188,6 @@ def export_metadata(
 
     file_size = meta_file.stat().st_size
 
-    logger.info("  ✓ Metadata: %.1f KB", file_size / 1024)
+    logger.debug("  ✓ Metadata: %.1f KB", file_size / 1024)
 
     return str(meta_file), file_size

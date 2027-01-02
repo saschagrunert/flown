@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -14,17 +15,18 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from flown import cli as cli_module
 from flown import workers
 from flown.aircraft import merge_aircraft_data
-from flown.cli import format_listing, main
+from flown.cli import build_parser, format_listing, main
 from flown.constants import PYTHON_SOURCES_FILE
-from flown.data_exporter import ExportSelection
 from flown.exceptions import (
     ExportError,
     FlownError,
     InvalidInputError,
     OutputRefusedError,
 )
+from flown.export_plan import ExportSelection
 from flown.listing import FlightListing, _skip_reason
 from flown.logger import logger, set_info_stream, set_log_level
 from flown.terrain_fetch import TerrariumTiles
@@ -83,6 +85,29 @@ class TestArgumentParsing:
         assert "--debug" in out
         assert "IN PLACE" in out
 
+    def test_help_names_every_environment_variable_a_build_reads(self):
+        text = build_parser().format_help()
+        package = Path(cli_module.__file__).parent
+        read = {
+            name
+            for source in package.glob("*.py")
+            for name in re.findall(
+                r'"(FLOWN_[A-Z_]+[A-Z]|CARTO_API_KEY|SOURCE_DATE_EPOCH)"',
+                source.read_text(encoding="utf-8"),
+            )
+        }
+
+        assert len(read) >= 10
+        assert sorted(name for name in read if name not in text) == []
+
+    def test_the_examples_run_as_the_setup_leaves_it(self):
+        """The checkout installs no `flown` command (see CONTRIBUTING.md)."""
+        text = build_parser().format_help()
+        examples = text[text.index("examples:") :].split("\n\n")[0].splitlines()[1:]
+
+        assert examples
+        assert all(line.startswith("  python -m flown ") for line in examples)
+
     def test_version(self, capsys):
         with (
             patch("sys.argv", ["flown", "--version"]),
@@ -115,14 +140,16 @@ class TestTerrain:
 
         mock_create = _run([str(kml), "--output-dir", str(out)])
 
-        assert isinstance(mock_create.call_args.kwargs["terrain"], TerrariumTiles)
+        assert isinstance(
+            mock_create.call_args.kwargs["options"].terrain, TerrariumTiles
+        )
 
     def test_no_terrain_leaves_it_out(self, workspace):
         _, kml, out = workspace
 
         mock_create = _run([str(kml), "--output-dir", str(out), "--no-terrain"])
 
-        assert mock_create.call_args.kwargs["terrain"] is None
+        assert mock_create.call_args.kwargs["options"].terrain is None
 
     def test_the_switch_is_in_the_help(self, capsys):
         with patch("sys.argv", ["flown", "--help"]), pytest.raises(SystemExit):
@@ -172,14 +199,14 @@ class TestTrimEnds:
 
         mock_create = _run([str(kml), "--output-dir", str(out)])
 
-        assert mock_create.call_args.kwargs["trim_ends"] == 0
+        assert mock_create.call_args.kwargs["options"].trim_ends == 0
 
     def test_the_distance_is_passed_on(self, workspace):
         _, kml, out = workspace
 
         mock_create = _run([str(kml), "--output-dir", str(out), "--trim-ends", "300"])
 
-        assert mock_create.call_args.kwargs["trim_ends"] == 300
+        assert mock_create.call_args.kwargs["options"].trim_ends == 300
 
     @pytest.mark.parametrize("value", ["-1", "far", "nan", "inf"])
     def test_refuses_what_is_no_distance(self, workspace, value, capsys):
@@ -197,7 +224,7 @@ class TestSiteUrl:
         mock_create = _run([str(kml), "--output-dir", str(out)])
 
         # Resolved here, so the environment is not read a second time
-        assert mock_create.call_args.kwargs["site_url"] == ""
+        assert mock_create.call_args.kwargs["options"].site_url == ""
 
     def test_the_option_is_normalized(self, workspace, monkeypatch):
         _, kml, out = workspace
@@ -207,7 +234,7 @@ class TestSiteUrl:
             [str(kml), "--output-dir", str(out), "--site-url", "https://a.example/b/"]
         )
 
-        assert mock_create.call_args.kwargs["site_url"] == "https://a.example/b"
+        assert mock_create.call_args.kwargs["options"].site_url == "https://a.example/b"
 
     def test_the_environment_is_the_default(self, workspace, monkeypatch):
         _, kml, out = workspace
@@ -215,7 +242,7 @@ class TestSiteUrl:
 
         mock_create = _run([str(kml), "--output-dir", str(out)])
 
-        assert mock_create.call_args.kwargs["site_url"] == "https://a.example"
+        assert mock_create.call_args.kwargs["options"].site_url == "https://a.example"
 
     def test_a_relative_url_stops_before_any_work(self, workspace, capsys):
         _, kml, out = workspace
@@ -534,7 +561,7 @@ class TestOutputHandling:
 
         mock_create = _run([str(kml), "--output-dir", str(out), "--force"])
 
-        assert mock_create.call_args.kwargs["force"] is True
+        assert mock_create.call_args.kwargs["options"].force is True
 
     def test_unusable_output_dir_is_one_line(self, workspace, capsys):
         _, kml, out = workspace
@@ -1111,8 +1138,8 @@ class TestPrivate:
         _, kml, out = workspace
         plain = _run([str(kml), "--output-dir", str(out)])
         private = _run(["--private", str(kml), "--output-dir", str(out)])
-        assert plain.call_args.kwargs["private"] is False
-        assert private.call_args.kwargs["private"] is True
+        assert plain.call_args.kwargs["options"].private is False
+        assert private.call_args.kwargs["options"].private is True
 
 
 class TestJobs:
@@ -1150,7 +1177,7 @@ class TestUndecodableFileNames:
         except OSError:
             pytest.skip("the file system takes UTF-8 names only")
         result = subprocess.run(  # noqa: S603
-            [sys.executable, "-m", "flown", str(kml), "--list"],
+            [sys.executable, "-m", "flown", str(kml), "--list", "--debug"],
             env={**os.environ, "PYTHONIOENCODING": "utf-8:strict"},
             capture_output=True,
             text=True,
@@ -1204,7 +1231,7 @@ class TestCacheDir:
         assert "must be outside the output directory" in result.stderr
         assert not out.exists()
 
-    def test_is_set_before_the_pipeline_is_imported(self, workspace, monkeypatch):
+    def test_is_passed_on_through_the_environment(self, workspace, monkeypatch):
         input_dir, kml, out = workspace
         cache = input_dir.parent / "cache"
         monkeypatch.setenv("FLOWN_CACHE_DIR", "unchanged")
@@ -1213,13 +1240,13 @@ class TestCacheDir:
 
         assert os.environ["FLOWN_CACHE_DIR"] == str(cache.resolve())
 
-    def test_the_cache_module_reads_it(self, tmp_path):
+    def test_the_run_uses_it(self, tmp_path):
         """In a fresh interpreter, as a run of the command line is one."""
         script = (
             "import sys; from flown import cli; argv = sys.argv[1:]; "
             "sys.argv = ['flown', '--cache-dir', argv[0], '--list', argv[1]]\n"
             "try:\n    cli.main()\nexcept SystemExit:\n    pass\n"
-            "from flown import cache; print(cache.CACHE_DIR)"
+            "from flown.cache import cache_dir; print(cache_dir())"
         )
         empty = tmp_path / "empty"
         empty.mkdir()

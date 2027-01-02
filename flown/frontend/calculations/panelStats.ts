@@ -186,7 +186,7 @@ export function landingTotals(paths: PathInfo[]): LandingTotals | undefined {
  * Calculate altitude statistics from segments
  *
  * The range and the climb are the exact ones path_info carries for every
- * path with an altitude (export_pipeline.py writes the three together),
+ * path with an altitude (path_segments.py writes the three together),
  * summed over the paths that have a segment here.
  * @param segments - Array of segment objects
  * @param paths - Path info carrying the exact per-path altitude range and gain
@@ -227,7 +227,7 @@ export function calculateAltitudeStats(
  * Of a flight with times only the distance its time covers counts, from the
  * first segment with a time to the last logged end: a logger whose clock was
  * set in the air leaves the segments before without one, and a last segment
- * that took too long has no end (see export_pipeline.py). With their
+ * that took too long has no end (see path_segments.py). With their
  * distance the average came out above the highest speed. Segments without a
  * time between two with one lie within the span, and count.
  * @param segments - Array of segment objects
@@ -429,7 +429,7 @@ function* statisticsSteps(
   let cruiseNm = 0;
   let cruiseHours = 0;
   // Hours by altitude in 100 ft bins: the altitudes are exported in 20 ft
-  // steps (see export_pipeline.py), finer than a cruise holds. Above sea
+  // steps (see path_segments.py), finer than a cruise holds. Above sea
   // level, which a cruise holds; its height above hills is a different one
   // from one minute to the next.
   const hoursByAltitudeFt = new Map<number, number>();

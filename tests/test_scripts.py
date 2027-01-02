@@ -17,8 +17,8 @@ import pytest
 
 from flown import site_assets
 from flown.constants import KM_TO_NAUTICAL_MILES
-from flown.export_pipeline import path_duration
 from flown.geometry import haversine_distance
+from flown.path_segments import path_duration
 from flown.segment_calculator import calculate_fallback_groundspeed
 from tests.conftest import parse_kml_file
 
@@ -145,6 +145,52 @@ class TestGenerateTestData:
             contents.append([path.read_text() for path in sorted(output.iterdir())])
         assert contents[0] == contents[1]
         assert contents[0] != contents[2]
+
+    def test_points_and_years_make_a_logbook_of_any_size(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        output = tmp_path / "flights"
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "generate_test_data.py",
+                "4",
+                "--points",
+                "1500",
+                "--years",
+                "3",
+                "-o",
+                str(output),
+            ],
+        )
+
+        generate_test_data.main()
+
+        years = []
+        for path in sorted(output.iterdir()):
+            coordinates, [flight], [metadata] = parse_kml_file(str(path))
+            assert len(coordinates) == len(flight) == 1500
+            years.append(metadata["year"])
+            # As long as the way it goes, not zigzagging about it
+            length = sum(
+                haversine_distance(a.lat, a.lon, b.lat, b.lon)
+                for a, b in pairwise(flight)
+            )
+            direct = haversine_distance(
+                flight[0].lat, flight[0].lon, flight[-1].lat, flight[-1].lon
+            )
+            assert length < 2 * direct
+        assert sorted(years) == [2024, 2025, 2025, 2026]
+
+    @pytest.mark.parametrize(
+        "option", ["--points=1", "--years=0", "--years=3000", "--points=x"]
+    )
+    def test_a_size_that_makes_no_flights_is_refused(self, monkeypatch, option):
+        monkeypatch.setattr(sys, "argv", ["generate_test_data.py", option])
+        with pytest.raises(SystemExit) as refused:
+            generate_test_data.main()
+        assert refused.value.code == 2
 
     def test_an_unknown_format_is_refused(self, tmp_path):
         with pytest.raises(ValueError, match="unknown format"):
@@ -353,12 +399,12 @@ class TestCheckSiteFiles:
             capsys.readouterr().out
         )
 
-        (tmp_path / "static" / "wrapped.css").unlink()
+        (tmp_path / "static" / "css" / "wrapped.css").unlink()
         (tmp_path / "static" / "mapApp.bundle.js.map").write_text("{}")
 
         assert check_site_files.main(["--package"]) == 1
         assert capsys.readouterr().out.splitlines()[1:] == [
-            "::error::static/wrapped.css is not shipped",
+            "::error::static/css/wrapped.css is not shipped",
             "::error::static/mapApp.bundle.js.map is shipped",
         ]
 

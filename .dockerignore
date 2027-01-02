@@ -27,6 +27,7 @@ flown/static/*.bundle.js*
 flown/static/*.map
 flown/static/vendor
 flown/static/flags
+flown/static/css
 
 # IDE and AI assistant files
 .vscode
@@ -37,9 +38,8 @@ flown/static/flags
 .claude
 .playwright-mcp
 
-# Tests and type stubs: the image only runs the package
+# Tests: the image only runs the package
 tests
-stubs
 
 # Test and coverage output
 htmlcov

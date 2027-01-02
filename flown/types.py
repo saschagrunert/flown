@@ -32,7 +32,7 @@ FlightPathGroup = list[FlightPath]
 # an optional relative time in seconds (omitted when unavailable). ``lat``/``lon``
 # are the segment's END point; its start is the end of the previous row, and
 # the first row continues from the start point of the path (see
-# ``export_pipeline.process_path_segments``). The altitude is that of the end
+# ``path_segments.process_path_segments``). The altitude is that of the end
 # point too. The time, unlike the point, is
 # when the segment STARTS: the frontend's flight clock reads it so
 # (calculations/flightClock.ts).
@@ -92,7 +92,7 @@ class PathMetadata(TypedDict):
     filename: NotRequired[str | None]
     # The input file as the run was given it, folders and all, which the
     # file name alone is not: two folders may hold files of one name. Set
-    # by the run (pipeline), never cached or exported.
+    # by the run (parse_inputs), never cached or exported.
     source: NotRequired[str]
     # The canonical departure and arrival assigned after airport deduplication.
     airport_markers: NotRequired[tuple[str | None, str | None]]
@@ -102,7 +102,7 @@ class PathInfo(TypedDict):
     """Information about a complete flight path (keys with no value are omitted)."""
 
     id: int
-    year: NotRequired[int]
+    year: int
     end_time: NotRequired[float]
     aircraft_registration: NotRequired[str]
     aircraft_type: NotRequired[str]

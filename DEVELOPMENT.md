@@ -67,7 +67,9 @@ A build goes through `flown/` from top to bottom; the frontend's modules are in
 - **Entry points**: `__main__` and `cli` (the command line), `browser` (the same
   build in the page, for Your flights), `listing` (`--list`), `obfuscate`
   (`python -m flown.obfuscate`)
-- **The stages**: `pipeline` runs them, from the KML files to the written site
+- **The stages**: `pipeline` runs them, from the KML files to the written site:
+  `parse_inputs` reads the files, `export_plan` settles what is published of
+  them
 - **Reading KML**: `validation` refuses what is no KML file, `parser` reads one,
   with `parser_standard` for `<coordinates>`, `parser_gx_track` for `gx:Track`
   and `parser_common` for what both share; `parser_cache` keeps the results
@@ -83,7 +85,7 @@ A build goes through `flown/` from top to bottom; the frontend's modules are in
 - **The ground below it**: `terrain` samples the elevation tiles that
   `terrain_fetch` downloads and `terrain_pixels` decodes
 - **Writing the data**: `data_exporter` writes the JSON files with
-  `export_pipeline` (the rows of a flight), `segment_codec` (their format) and
+  `path_segments` (the rows of a flight), `segment_codec` (their format) and
   `export_writers` (airports and metadata)
 - **Writing the site**: `site_assets` (the page and its assets), `previews` (the
   link previews), `site_output` (puts all of it in place at once)

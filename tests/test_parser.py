@@ -118,16 +118,16 @@ class TestParseKmlCoordinates:
         ],
         ids=["nothing-usable", "partly-usable"],
     )
-    def test_a_cache_hit_logs_the_warnings_again(self, tmp_path, capsys, kml):
+    def test_a_cache_hit_logs_the_warnings_again(self, tmp_path, capsys, caplog, kml):
         kml_file = _write(tmp_path, "warn.kml", kml)
         first = parse_kml_coordinates(kml_file)
         warnings = capsys.readouterr().err
         assert "WARNING: warn.kml:" in warnings
 
-        assert parse_kml_coordinates(kml_file) == first
-        captured = capsys.readouterr()
-        assert "(cached)" in captured.out
-        assert captured.err == warnings
+        with caplog.at_level(logging.DEBUG, logger="flown"):
+            assert parse_kml_coordinates(kml_file) == first
+        assert "(cached)" in caplog.text
+        assert capsys.readouterr().err == warnings
 
     def test_a_corrupt_cache_entry_is_parsed_again(self, tmp_path):
         kml_file = _write(tmp_path, "corrupt.kml", GX_TRACK_KML)
@@ -724,7 +724,7 @@ class TestTimeSpanPlacemark:
     @pytest.mark.parametrize("view", ["LookAt", "Camera"])
     @pytest.mark.parametrize("kind", ["TimeSpan", "TimeStamp"])
     def test_saved_view_does_not_supply_flight_times(self, tmp_path, view, kind):
-        from flown.export_pipeline import path_duration
+        from flown.path_segments import path_duration
 
         view_time = (
             "<begin>2019-02-01T10:00:00Z</begin><end>2019-02-05T10:00:00Z</end>"
@@ -741,7 +741,7 @@ class TestTimeSpanPlacemark:
         assert path_duration(metadata[0]) == 5400.0
 
     def test_repeated_timespan_outside_january_first_is_shared(self, tmp_path):
-        from flown.export_pipeline import path_duration
+        from flown.path_segments import path_duration
 
         span = (
             "<TimeSpan><begin>2025-02-01T10:00:00Z</begin>"
@@ -756,7 +756,7 @@ class TestTimeSpanPlacemark:
 
     def test_timespan_gives_year_and_duration(self, tmp_path):
         """The obfuscator shifts TimeSpan dates; the parser must read them too."""
-        from flown.export_pipeline import path_duration
+        from flown.path_segments import path_duration
 
         kml_file = _write(tmp_path, "1_DEAGJ_DA20.kml", self.KML)
         _, _, metadata = parse_kml_coordinates(kml_file)
@@ -770,7 +770,7 @@ class TestTimeSpanPlacemark:
     @pytest.mark.parametrize("inherited", [False, True], ids=["multi", "folder"])
     def test_lines_that_share_a_timespan_share_its_duration(self, tmp_path, inherited):
         """Each line gets its part by distance, so all fly the average speed."""
-        from flown.export_pipeline import path_duration
+        from flown.path_segments import path_duration
 
         span = (
             "<TimeSpan><begin>2025-06-15T12:00:00Z</begin>"
@@ -797,8 +797,8 @@ class TestTimeSpanPlacemark:
         assert durations[1] == pytest.approx(3 * durations[0])
 
     def test_distinct_timespans_stay_independent_after_obfuscation(self, tmp_path):
-        from flown.export_pipeline import path_duration, process_path_segments
         from flown.obfuscate import obfuscate_kml_content
+        from flown.path_segments import path_duration, process_path_segments
 
         places = "".join(
             f"<Placemark><name>Flight {day}</name><TimeSpan>"
@@ -820,7 +820,7 @@ class TestTimeSpanPlacemark:
             ] == [60, 60]
 
     def test_lines_that_never_move_share_a_timespan_evenly(self, tmp_path):
-        from flown.export_pipeline import path_duration
+        from flown.path_segments import path_duration
 
         span = (
             "<TimeSpan><begin>2025-06-15T12:00:00Z</begin>"
@@ -1124,7 +1124,7 @@ class TestTimeSpanPlacemark:
         assert len(paths) == 2
 
     def test_lines_with_their_own_timespans_keep_them(self, tmp_path):
-        from flown.export_pipeline import path_duration
+        from flown.path_segments import path_duration
 
         placemarks = "".join(
             f"<Placemark><name>{hour}</name><TimeSpan>"

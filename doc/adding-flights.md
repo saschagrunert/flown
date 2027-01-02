@@ -159,9 +159,9 @@ out, without building anything.
 In the build output (on a terminal; where the output goes to a file or a pipe,
 as with `make build` and in CI, `✓` is written `[ok]` and `⚠` is written `[!]`):
 
-- `✓ Loaded N points from <file>` (or `[ok] Loaded N points from <file>`) for
-  the new file, and no warning about it (see
-  [Troubleshooting](troubleshooting.md) for the warnings that matter)
+- `Read N points from M file(s)` counts the new file, and no warning names it
+  (see [Troubleshooting](troubleshooting.md) for the warnings that matter);
+  `--debug` adds a line with the points of every file
 - A `✓` (`[ok]`) line with the registration and its model in the aircraft list;
   a `⚠` (`[!]`) line there means `aircraft.json` has no model for it
 

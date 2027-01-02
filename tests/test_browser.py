@@ -18,7 +18,7 @@ import pytest
 import flown.airport_lookup as lookup_module
 import flown.parser as parser_module
 import flown.validation as validation_module
-from flown import browser
+from flown import browser, site_assets
 from flown.exceptions import InvalidInputError
 from flown.logger import logger
 from flown.terrain_pixels import _decode_planes, decode_cached_tile
@@ -358,28 +358,25 @@ class TestBuild:
         assert not any(isinstance(h, browser._Relay) for h in logger.handlers)
 
     def test_the_tiles_missing_are_asked_of_the_worker_and_a_miss_is_taken(
-        self, tmp_path, js, monkeypatch
+        self, tmp_path, js
     ):
         """The worker fetches them; without them the build goes on without
         the ground, as it does offline."""
-        terrain = tmp_path / "cache" / "terrain"
-        monkeypatch.setattr("flown.terrain_fetch.TERRAIN_CACHE_DIR", terrain)
         inputs = tmp_path / "input"
         inputs.mkdir()
         (inputs / "1_DEAGJ_DA20.kml").write_text(KML, encoding="utf-8")
 
-        lines = []
-
+        said = []
         asked = browser.build(
             str(inputs),
             str(tmp_path / "site"),
-            report=lambda _level, message: lines.append(message),
+            report=lambda _level, message: said.append(message),
             terrain=True,
         )
 
-        # Nothing of a step after the one of the tiles, which the page counts
-        # (countSteps in ui/localMessages.ts) and would not go back to
-        assert lines == ["Reading your files…", "Finding the airports…"]
+        # Before the last step: the panel counts no step back, and would say
+        # that it writes the flights for as long as the tiles take
+        assert said == ["Reading your files…", "Finding the airports…"]
         # Asked of the worker, every one once, and none fetched here
         names = [tile["name"] for tile in asked["tiles"]]
         assert "10-546-340" in names
@@ -412,11 +409,10 @@ class TestBuild:
         ]
 
     def test_the_tiles_the_worker_fetched_are_kept_with_its_pixels(
-        self, tmp_path, js, monkeypatch
+        self, tmp_path, js, private_caches
     ):
         """Checked as a download is; the pixels it decoded spare the decode."""
-        terrain = tmp_path / "cache" / "terrain"
-        monkeypatch.setattr("flown.terrain_fetch.TERRAIN_CACHE_DIR", terrain)
+        terrain = private_caches / "terrain"
         inputs = tmp_path / "input"
         inputs.mkdir()
         (inputs / "1_DEAGJ_DA20.kml").write_text(KML, encoding="utf-8")
@@ -488,9 +484,28 @@ class TestBuild:
         with pytest.raises(InvalidInputError, match="No valid KML files"):
             browser.build(str(tmp_path / "input"), str(tmp_path / "site"))
 
-    def test_needs_no_minifier(self, tmp_path):
-        """Pyodide has lxml, and neither minify-html nor rcssmin: a build
-        that imported one of them would fail there before it starts."""
+    def test_the_sources_in_the_page_import_lxml_alone(self):
+        """Pyodide has it, and no other package: a module that imports one
+        would fail there, and only there."""
+        imported = {
+            name.split(".")[0]
+            for source in Path(browser.__file__).parent.glob("*.py")
+            if source.stem not in site_assets.NOT_IN_THE_PAGE
+            for node in ast.walk(ast.parse(source.read_text(encoding="utf-8")))
+            for name in (
+                [alias.name for alias in node.names]
+                if isinstance(node, ast.Import)
+                else [node.module or ""]
+                if isinstance(node, ast.ImportFrom) and not node.level
+                else []
+            )
+        }
+
+        # js is the browser, as Pyodide shows it
+        assert imported - sys.stdlib_module_names == {"lxml", "js"}
+
+    def test_a_build_from_a_fresh_process(self, tmp_path):
+        """Nothing another test imported or set helps it along."""
         inputs = tmp_path / "input"
         inputs.mkdir()
         (inputs / "1_DEAGJ_DA20.kml").write_text(KML, encoding="utf-8")
@@ -498,8 +513,6 @@ class TestBuild:
         # stands in, and the build goes on without the airport database
         script = (
             "import sys, types\n"
-            "sys.modules['minify_html'] = None\n"
-            "sys.modules['rcssmin'] = None\n"
             "class Request:\n"
             "    new = classmethod(lambda cls: cls())\n"
             "    def open(self, *args): pass\n"
@@ -569,13 +582,8 @@ class TestBuild:
         assert not JARGON.search(str(failed.value))
         assert "damaged.kmz: it is no KMZ file, or a damaged one" in str(failed.value)
 
-    def test_a_kmz_left_out_still_says_it_holds_more_files(
-        self, tmp_path, js, monkeypatch
-    ):
+    def test_a_kmz_left_out_still_says_it_holds_more_files(self, tmp_path, js):
         """The flight is in the file not read, which the reason cannot say."""
-        cache = tmp_path / "cache" / "kml"
-        cache.mkdir(parents=True, mode=0o700)
-        monkeypatch.setattr("flown.parser_cache.KML_CACHE_DIR", cache)
         inputs = tmp_path / "input"
         inputs.mkdir()
         (inputs / "1_DEAGJ_DA20.kml").write_text(KML, encoding="utf-8")
@@ -597,12 +605,10 @@ class TestBuild:
             ]
 
     def test_a_file_built_before_warns_in_the_same_words(
-        self, tmp_path, js, monkeypatch
+        self, tmp_path, js, private_caches
     ):
         """Its parse comes from the cache, which holds the warnings as logged."""
-        cache = tmp_path / "cache" / "kml"
-        cache.mkdir(parents=True, mode=0o700)
-        monkeypatch.setattr("flown.parser_cache.KML_CACHE_DIR", cache)
+        cache = private_caches / "kml"
         inputs = tmp_path / "input"
         inputs.mkdir()
         route = "<LineString><coordinates>12,51 13,52</coordinates></LineString>"
@@ -670,10 +676,7 @@ class TestBuild:
         self, tmp_path, js, monkeypatch
     ):
         """No download URL, no landings said twice, no runways beside them."""
-        monkeypatch.setattr(lookup_module, "CACHE_FILE", tmp_path / "airports.csv")
-        monkeypatch.setattr(
-            lookup_module, "RUNWAYS_CACHE_FILE", tmp_path / "runways.csv"
-        )
+        monkeypatch.setenv("FLOWN_CACHE_DIR", str(tmp_path / "empty"))
         inputs = tmp_path / "input"
         inputs.mkdir()
         (inputs / "1_DEAGJ_DA20.kml").write_text(KML, encoding="utf-8")
@@ -707,12 +710,10 @@ class TestBuild:
         assert not flags("two")
 
     def test_the_parses_of_removed_files_leave_the_cache(
-        self, tmp_path, js, monkeypatch
+        self, tmp_path, js, private_caches
     ):
         """Their tracks, with the real dates, are not kept for a month."""
-        cache = tmp_path / "cache" / "kml"
-        cache.mkdir(parents=True, mode=0o700)
-        monkeypatch.setattr("flown.parser_cache.KML_CACHE_DIR", cache)
+        cache = private_caches / "kml"
         inputs = tmp_path / "input"
         inputs.mkdir()
         kml = inputs / "1_DEAGJ_DA20.kml"
@@ -728,12 +729,10 @@ class TestBuild:
         assert len(list(cache.iterdir())) == 1
 
     def test_the_parses_of_removed_files_leave_the_cache_of_a_failed_build(
-        self, tmp_path, js, monkeypatch
+        self, tmp_path, js, private_caches
     ):
         """No file left makes a flight: the removed one's parse goes still."""
-        cache = tmp_path / "cache" / "kml"
-        cache.mkdir(parents=True, mode=0o700)
-        monkeypatch.setattr("flown.parser_cache.KML_CACHE_DIR", cache)
+        cache = private_caches / "kml"
         inputs = tmp_path / "input"
         inputs.mkdir()
         kml = inputs / "1_DEAGJ_DA20.kml"
@@ -749,12 +748,11 @@ class TestBuild:
         assert list(cache.iterdir()) == []
 
     def test_the_tiles_no_flight_asks_for_leave_the_cache(
-        self, tmp_path, js, monkeypatch
+        self, tmp_path, js, private_caches, monkeypatch
     ):
         """They show roughly where a removed flight went."""
-        terrain = tmp_path / "cache" / "terrain"
+        terrain = private_caches / "terrain"
         terrain.mkdir(parents=True)
-        monkeypatch.setattr("flown.terrain_fetch.TERRAIN_CACHE_DIR", terrain)
         monkeypatch.setattr("flown.terrain_fetch.time.sleep", lambda _: None)
         far = terrain / "10-1-1.png"
         far.write_bytes(terrarium_png(lambda x, y: 250.0))
@@ -805,7 +803,6 @@ class TestBuild:
         assert set(browser.PHASES) <= logged
         # In the order a build takes them
         assert list(browser.PHASES.values()) == [
-            "Reading your files…",
             "Fetching the airport names…",
             "Reading your files…",
             "Finding the airports…",
@@ -821,7 +818,7 @@ class TestBuild:
         assert logged >= browser.UNSAID
 
     def test_every_reason_reworded_is_one_the_build_gives(self):
-        sources = "parser", "pipeline"
+        sources = "parser", "parse_inputs", "pipeline"
         given = {
             template_of(node)
             for stem in sources
@@ -843,8 +840,15 @@ class TestBuild:
             # Those of a build in the page: it has no command line and, in
             # one thread, no worker processes
             if module.startswith(
-                ("aircraft", "airports", "duplicates", "parser", "path_content")
-            ) or (module == "pipeline" and "worker process" not in template):
+                (
+                    "aircraft",
+                    "airports",
+                    "duplicates",
+                    "export_plan",
+                    "parser",
+                    "path_content",
+                )
+            ) or (module == "parse_inputs" and "worker process" not in template):
                 assert template in said or not JARGON.search(template), template
 
         for words in (
@@ -995,13 +999,11 @@ class TestBuild:
         assert outcome["flights"] >= 1
 
     def test_files_refused_for_their_size_let_the_removed_ones_go(
-        self, tmp_path, js, monkeypatch
+        self, tmp_path, js, private_caches, monkeypatch
     ):
         """The parse of a file removed leaves the cache, whatever the build
         refuses."""
-        cache = tmp_path / "cache" / "kml"
-        cache.mkdir(parents=True, mode=0o700)
-        monkeypatch.setattr("flown.parser_cache.KML_CACHE_DIR", cache)
+        cache = private_caches / "kml"
         inputs = tmp_path / "input"
         inputs.mkdir()
         kml = inputs / "1_DEAGJ_DA20.kml"

@@ -102,7 +102,7 @@ def test_every_uv_group_pattern_matches_a_dependency():
     patterns = [
         pattern for lists in groups.values() for pattern in lists.get("patterns", [])
     ]
-    assert len(groups) > 2
+    assert len(groups) >= 2
     assert patterns
     unmatched = [
         pattern

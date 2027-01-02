@@ -1479,20 +1479,14 @@ class TestRunwayDatabase:
         assert runways["CCCC"] == (RunwayEnd("13D", 130.0),)
 
     def test_a_missing_list_leaves_the_runways_out(self, monkeypatch, tmp_path):
-        monkeypatch.setattr(lookup_module, "RUNWAYS_CACHE_FILE", tmp_path / "no.csv")
-        monkeypatch.setattr(
-            lookup_module, "RUNWAYS_DOWNLOAD_FAILED_MARKER", tmp_path / "failed"
-        )
-        (tmp_path / "failed").touch()
+        monkeypatch.setenv("FLOWN_CACHE_DIR", str(tmp_path))
+        (tmp_path / "runways.download-failed").touch()
 
         assert load_runway_database() == {}
 
     def test_a_required_list_that_is_missing_fails(self, monkeypatch, tmp_path):
-        monkeypatch.setattr(lookup_module, "RUNWAYS_CACHE_FILE", tmp_path / "no.csv")
-        monkeypatch.setattr(
-            lookup_module, "RUNWAYS_DOWNLOAD_FAILED_MARKER", tmp_path / "failed"
-        )
-        (tmp_path / "failed").touch()
+        monkeypatch.setenv("FLOWN_CACHE_DIR", str(tmp_path))
+        (tmp_path / "runways.download-failed").touch()
         monkeypatch.setitem(os.environ, REQUIRE_DATABASE_ENV, "1")
 
         with pytest.raises(AirportDatabaseError, match=REQUIRE_DATABASE_ENV):

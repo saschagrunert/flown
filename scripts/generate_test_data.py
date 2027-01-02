@@ -10,7 +10,8 @@ Features:
 - Curved flight paths using Bezier curves (not straight lines)
 - Random deviations to spread data across Germany
 - Realistic altitude profiles (climb, cruise, descend)
-- Configurable number of files, and the same files for the same --seed
+- Configurable number of files, points and years, and the same files for the
+  same --seed: 1000 files of 1500 points over ten years are a large logbook
 - Documented N_REGISTRATION_TYPE.kml filenames (no dates in the filename or
   the placemark name)
 - Two formats (--format):
@@ -28,6 +29,10 @@ import random
 import sys
 from itertools import pairwise
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 # The package is not installed (see [tool.uv] in pyproject.toml), so the
 # script takes the distances and the units from the checkout, as pre_push.py
@@ -61,6 +66,14 @@ GROUNDSPEED_KNOTS = (90, 150)
 FORMATS = ("gx-track", "linestring")
 # What --seed is without one: the same files on every run
 DEFAULT_SEED = 42
+# The points of a flight (--points), and the year of the last ones (--years)
+DEFAULT_POINTS = 50
+LAST_YEAR = 2026
+# Back to 1970 at most
+MOST_YEARS = LAST_YEAR - 1970 + 1
+# How far a point lies off the curve of its flight, in degrees and in feet
+POSITION_SPREAD_DEGREES = 0.02
+ALTITUDE_SPREAD_FT = 200
 
 AIRCRAFT = [
     ("D-ABCD", "DA40"),
@@ -72,9 +85,16 @@ AIRCRAFT = [
 
 
 def generate_flight_path(
-    start_coords: Coordinate, end_coords: Coordinate, num_points: int = 50
+    start_coords: Coordinate, end_coords: Coordinate, num_points: int = DEFAULT_POINTS
 ) -> list[tuple[float, float, float]]:
-    """Generate a curved flight path between two coordinates with altitude."""
+    """Generate a curved flight path between two coordinates with altitude.
+
+    The more points, the closer each lies to the curve: a kilometre off it
+    every 200 m would be no flight, and many times as long.
+    """
+    spread = min(1.0, DEFAULT_POINTS / num_points)
+    degrees = POSITION_SPREAD_DEGREES * spread
+    feet = round(ALTITUDE_SPREAD_FT * spread)
     lat1, lon1 = start_coords
     lat2, lon2 = end_coords
 
@@ -100,8 +120,8 @@ def generate_flight_path(
         lon = (1 - t) ** 2 * lon1 + 2 * (1 - t) * t * mid_lon + t**2 * lon2
 
         # Small random variations to spread the data
-        lat += random.uniform(-0.02, 0.02)
-        lon += random.uniform(-0.02, 0.02)
+        lat += random.uniform(-degrees, degrees)
+        lon += random.uniform(-degrees, degrees)
 
         # Altitude profile (climb, cruise, descend)
         if t < 0.2:
@@ -109,7 +129,7 @@ def generate_flight_path(
         elif t > 0.8:
             alt = int(cruise_alt * ((1 - t) / 0.2))
         else:
-            alt = cruise_alt + random.randint(-200, 200)
+            alt = cruise_alt + random.randint(-feet, feet)
 
         coords.append((lat, lon, alt))
 
@@ -131,9 +151,9 @@ def _point_times(
 ) -> list[datetime.datetime]:
     """When the flight passes each point, at a constant groundspeed.
 
-    The stretches between the points are a few kilometres long, so the
-    points are tens of seconds apart, as a logger that records by distance
-    writes them.
+    The stretches between the points of the default 50 are a few kilometres
+    long, so the points are tens of seconds apart, as a logger that records
+    by distance writes them.
     """
     km_per_second = groundspeed_knots / KM_TO_NAUTICAL_MILES / 3600
     times = [start_time]
@@ -204,15 +224,23 @@ def generate_kml_file(
     aircraft_type: str,
     output_dir: Path,
     kml_format: str = FORMATS[0],
+    num_points: int = DEFAULT_POINTS,
+    years: int = 1,
 ) -> str:
-    """Generate a single KML file for a flight in ``kml_format`` (see FORMATS)."""
-    coords = generate_flight_path(AIRPORTS[start_airport], AIRPORTS[end_airport])
+    """Generate a single KML file for a flight in ``kml_format`` (see FORMATS).
 
-    # Flight date (2026 only). The start and the end are carried by a
+    It has ``num_points``, and its year is one of the ``years`` up to
+    LAST_YEAR, which the flights take in turn by their ids.
+    """
+    coords = generate_flight_path(
+        AIRPORTS[start_airport], AIRPORTS[end_airport], num_points
+    )
+
+    # The flight's date. The start and the end are carried by a
     # TimeSpan element; without an end the flight has no duration, and the
     # speed layer nothing to average.
     start_time = datetime.datetime(
-        2026,
+        LAST_YEAR - flight_id % years,
         random.randint(1, 12),
         random.randint(1, 28),
         random.randint(8, 20),
@@ -249,6 +277,23 @@ def generate_kml_file(
     return filename
 
 
+def _whole_number(lowest: int, highest: int | None = None) -> Callable[[str], int]:
+    """An argument type: a whole number of at least ``lowest``.
+
+    And of at most ``highest``, when given.
+    """
+
+    def number(text: str) -> int:
+        value = int(text)
+        if value < lowest:
+            raise argparse.ArgumentTypeError(f"must be at least {lowest}, not {value}")
+        if highest is not None and value > highest:
+            raise argparse.ArgumentTypeError(f"must be at most {highest}, not {value}")
+        return value
+
+    return number
+
+
 def main() -> None:
     """Generate test KML files."""
     parser = argparse.ArgumentParser(
@@ -267,6 +312,9 @@ Examples:
 
   # Other flights, and lines without per-point times
   %(prog)s 100 --seed 7 --format linestring
+
+  # A large logbook: 1.5 million points in ten years (about 175 MB)
+  %(prog)s 1000 --points 1500 --years 10
 
   # Build and test the generated data
   make build INPUT_DIR=kml_test_10000
@@ -300,6 +348,20 @@ Examples:
         help="gx-track: a <when> for every point (default); linestring: a "
         "LineString and a TimeSpan, without per-point times",
     )
+    parser.add_argument(
+        "--points",
+        type=_whole_number(2),
+        default=DEFAULT_POINTS,
+        help="points per flight; a logger writes one to two thousand "
+        "(default: %(default)s)",
+    )
+    parser.add_argument(
+        "--years",
+        type=_whole_number(1, MOST_YEARS),
+        default=1,
+        help=f"years up to {LAST_YEAR} the flights are spread over "
+        "(default: %(default)s)",
+    )
     args = parser.parse_args()
     # Test data, not secrets: a seeded generator is the point
     random.seed(args.seed)
@@ -309,9 +371,10 @@ Examples:
     output_dir.mkdir(exist_ok=True)
 
     print(f"Generating {num_files:,} KML files in {output_dir}/")
-    # Measured: 50 points per flight come to about 6.4 KB per file with a
-    # time for each, 3.4 KB without
-    kb_per_file = 6.4 if args.kml_format == "gx-track" else 3.4
+    # Measured: what a file holds besides its points, and a point with its
+    # time or without
+    kb_per_point = 0.119 if args.kml_format == "gx-track" else 0.058
+    kb_per_file = 0.6 + args.points * kb_per_point
     estimated_size_mb = num_files * kb_per_file / 1024
     print(f"This will create approximately {estimated_size_mb:.1f} MB of test data...")
 
@@ -330,6 +393,8 @@ Examples:
             aircraft_type,
             output_dir,
             args.kml_format,
+            args.points,
+            args.years,
         )
 
         if i % 1000 == 0:

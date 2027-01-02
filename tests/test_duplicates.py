@@ -747,7 +747,7 @@ def test_the_cells_of_a_year_go_once_it_is_compared(monkeypatch):
 
 class TestKeptOverlaps:
     """A build of the same flights finds the same recordings to drop
-    (see duplicates.OVERLAPS_CACHE_DIR)."""
+    (see duplicates.overlaps_cache_dir)."""
 
     @staticmethod
     def _twice():
@@ -847,7 +847,7 @@ class TestKeptOverlaps:
         """Places beyond the paths of the year are no pairs of them."""
         paths = self._twice()
         _drop(paths)
-        (entry,) = duplicates_module.OVERLAPS_CACHE_DIR.iterdir()
+        (entry,) = duplicates_module.overlaps_cache_dir().iterdir()
         entry.write_bytes(encode_entry({"pairs": [[2, 0]]}))
         calls = _count_comparisons(monkeypatch)
         assert _drop(paths) == {2025: [1]}
@@ -855,7 +855,7 @@ class TestKeptOverlaps:
 
     def test_the_kept_entry_is_this_users_alone(self):
         _drop(self._twice())
-        directory = duplicates_module.OVERLAPS_CACHE_DIR
+        directory = duplicates_module.overlaps_cache_dir()
         (entry,) = directory.iterdir()
         assert directory.stat().st_mode & 0o777 == 0o700
         assert entry.stat().st_mode & 0o777 == 0o600
@@ -863,7 +863,7 @@ class TestKeptOverlaps:
     def test_an_entry_that_holds_no_pairs_is_compared_again(self, monkeypatch):
         paths = self._twice()
         _drop(paths)
-        (entry,) = duplicates_module.OVERLAPS_CACHE_DIR.iterdir()
+        (entry,) = duplicates_module.overlaps_cache_dir().iterdir()
         entry.write_bytes(encode_entry({"pairs": [["0", 1]]}))
         assert _drop(paths) == {2025: [1]}
         assert decode_entry(entry.read_bytes()) == {"pairs": [[0, 1]]}
