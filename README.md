@@ -5,17 +5,19 @@
 [![Demo](https://img.shields.io/badge/live-demo-blue.svg)](https://saschagrunert.github.io/flown)
 [![Coverage](https://codecov.io/gh/saschagrunert/flown/badge.svg?token=AxIuoWeFSy)](https://codecov.io/gh/saschagrunert/flown)
 
-Flown turns the KML flight logs of SkyDemon, Charterware and other aviation apps
-into a static site: a map of where the time was spent, with the flights coloured
-by altitude or groundspeed, the airports visited, statistics, replays, a 3D view
-and a year-in-review summary. The
-[live demo](https://saschagrunert.github.io/flown) shows the flights of this
-repository.
+Flown turns [the KML flight logs of aviation apps](#kml-files) into a static
+site: a map of where the time was spent, with the flights coloured by altitude
+or groundspeed, the airports visited, statistics, replays, a 3D view and a
+year-in-review summary. The [live demo](https://saschagrunert.github.io/flown)
+shows the flights of this repository.
 
 To see your own flights without setting anything up, open the live demo and drop
 your KML files on it: [Your flights](doc/features.md#your-flights) builds them
-in your browser, and they never leave it. To publish them the same way, fork
-this repository and follow
+in your browser, and they never leave it. The browser keeps them for the address
+`saschagrunert.github.io`, which the demo shares with the other GitHub Pages
+sites of that account: a script on any of them could read the files (see
+[Your flights and the origin](doc/hosting.md#your-flights-and-the-origin)). To
+publish them the same way, fork this repository and follow
 [Your own site on GitHub Pages](doc/hosting.md#your-own-site-on-github-pages);
 [Adding flights](#adding-flights) takes each new flight from the export to the
 site.
@@ -79,7 +81,8 @@ site.
 What you need depends on what you want to do:
 
 - To look at your own flights: only a current browser. Open the
-  [live demo](https://saschagrunert.github.io/flown) and drop the files on it.
+  [live demo](https://saschagrunert.github.io/flown) and drop the files on it
+  (the other sites at that address could read them, see above).
 - To build a site with `make`: git, make, and podman or docker (auto-detected,
   podman first). The container image brings Python and Node.js along.
 - To build without containers, or to develop: Python 3.14 (see
@@ -99,11 +102,12 @@ setup.
 
 ## Quick start
 
-In a clone of this repository, put your KML files into a directory of their own,
-together with an `aircraft.json` if you have one (see [KML files](#kml-files)),
-and build the site from it:
+Get a copy of this repository, put your KML files into a directory of their own
+in it, together with an `aircraft.json` if you have one (see
+[KML files](#kml-files)), and build the site from it:
 
 ```bash
+git clone https://github.com/saschagrunert/flown.git && cd flown
 mkdir flights
 # Copy your KML files into flights/, then build the container image and
 # generate docs/ from them
@@ -129,12 +133,14 @@ once all tests pass (see
 [Your own site on GitHub Pages](doc/hosting.md#your-own-site-on-github-pages)).
 
 Your KML files are read and left alone, and nothing has to be stripped from them
-first (see [Privacy](#privacy)). To scrub the files themselves as well, pass
-`--obfuscate-inputs` or run `make obfuscate INPUT_DIR=flights`; that rewrites
-them in place and cannot be undone, so keep a copy of the originals.
-`make obfuscate` runs on the host when `python` is Python 3.14: it needs nothing
-beyond its standard library, so nothing has to be installed for it. Without it,
-the target runs in the container image instead.
+first (see [Privacy](#privacy)). Files you publish yourself, in a fork say, have
+to be obfuscated: `make obfuscate INPUT_DIR=flights` (or `--obfuscate-inputs` in
+a build) moves every flight to midnight on January 1st of its year and takes the
+dates out of the names and descriptions. That rewrites the files in place and
+cannot be undone, so keep a copy of the originals. `make obfuscate` runs on the
+host when `python` is Python 3.14: it needs nothing beyond its standard library,
+so nothing has to be installed for it. Without it, the target runs in the
+container image instead.
 
 Without podman or docker, build the frontend and run the generator from the
 checkout (see [Python usage](doc/usage.md#python-usage)). The Makefile
@@ -143,13 +149,22 @@ API key are described in [Usage](doc/usage.md).
 
 ## KML files
 
-The tool reads two filename formats, and any other KML file with a track:
+Export the track log of a flight as KML, not the planned route:
 
-- SkyDemon exports, named `N_REGISTRATION_TYPE.kml` (`1_DEHYL_DA40.kml`)
-- Charterware files, with the name they come with
-  (`2026-01-12_1513h_OE-AKI_LOAV-LOAV.kml`)
-- A `.kmz` archive is read like the `.kml` file in it (unzip it before
-  committing it, since the obfuscator cannot rewrite inside an archive)
+| App            | Export                        | Times per point            | File name                                                |
+| -------------- | ----------------------------- | -------------------------- | -------------------------------------------------------- |
+| SkyDemon       | Track log as KML              | Yes                        | Rename to `N_REGISTRATION_TYPE.kml` (`1_DEHYL_DA40.kml`) |
+| ForeFlight     | Track log as KML              | Where the file has them    | Rename, as for SkyDemon                                  |
+| Charterware    | KML file of the flight        | No                         | Keep (`2026-01-12_1513h_OE-AKI_LOAV-LOAV.kml`)           |
+| Flightradar24  | KML file of the flight        | Yes, from its timed points | Rename, as for SkyDemon                                  |
+| Any other app  | KML with a track and its date | Where the file has them    | Rename, as for SkyDemon                                  |
+| GPX, IGC files | Not read: convert them first  | Yes, with GPSBabel         | Name the output as for SkyDemon                          |
+
+Without a time per point a flight has no groundspeed, flight time or replay.
+[Export the flight](doc/adding-flights.md#1-export-the-flight) says more about
+each app and has the GPSBabel command. A `.kmz` archive is read like the `.kml`
+file in it (unzip it before committing it, since the obfuscator cannot rewrite
+inside an archive).
 
 The registration in the name decides which aircraft a flight belongs to, and an
 `aircraft.json` next to the files names the model of each registration. Files
@@ -176,7 +191,7 @@ which every `make` command then needs to be told (`export INPUT_DIR=flights`):
 7. [Commit and publish](doc/adding-flights.md#7-commit-and-publish)
 
 When a flight does not come out as expected, see
-[Troubleshooting](doc/usage.md#troubleshooting).
+[Troubleshooting](doc/troubleshooting.md).
 
 ## Privacy
 
@@ -188,20 +203,25 @@ and the page ask for what, and how to scrub the KML files themselves.
 ## Documentation
 
 - [Usage](doc/usage.md): the KML file names, aircraft models, several input
-  directories, the tile API key, the Makefile, Docker and Python usage, every
-  command-line option and troubleshooting
+  directories, the tile API key, the Makefile, Docker and Python usage, and
+  every command-line option
 - [Adding flights](doc/adding-flights.md): the seven steps from an export to the
   published site
+- [Troubleshooting](doc/troubleshooting.md): a flight that is missing, doubled
+  or split, a run that stops, an airport or aircraft that is not recognized
 - [Map features](doc/features.md): the heat and the layers, the controls,
   filtering, shareable URLs and what the generator works out on its own
 - [Privacy](doc/privacy.md): what the site carries, what the page and the build
-  ask other servers for, and obfuscating the KML files
+  ask other servers for, and obfuscating the KML files; the
+  [forms of dates](doc/date-forms.md) it finds are a page of their own
 - [Output and technical details](doc/output.md): the files a run writes and
   their format, link previews, the data export, the cache directory, the airport
   database, the elevation data and the satellite imagery
 - [Hosting](doc/hosting.md): your own site on GitHub Pages, serving the site
   from any static host, in a subdirectory, the cache headers and compression,
   link previews, a login and search engines
+- [Upgrading](UPGRADING.md): what an update asks the owner of a copy to do by
+  hand
 - [Development](DEVELOPMENT.md): the developer guide, with its pages in
   [doc/development/](doc/development/)
 

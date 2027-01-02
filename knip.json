@@ -38,7 +38,9 @@
   "ignoreDependencies": [
     "flag-icons",
     "@fontsource-variable/inter",
-    "@fontsource/ibm-plex-mono"
+    "@fontsource/ibm-plex-mono",
+    // Read by its path in pyodideRelease.test.ts
+    "pyodide"
   ],
   "includeEntryExports": true
 }

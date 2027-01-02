@@ -5,7 +5,7 @@ exclude-newer-package entry of pyproject.toml has fallen behind the cutoff
 of exclude-newer, that CI and the container image run the same uv, that this
 uv can install the Python of .python-version, that the Playwright image is
 pinned by digest and matches the pinned library (the workflow and the
-commands the documentation quotes read it from one file), that the package
+Makefile read it from one file), that the package
 version is the same on both sides of the project, that every file that names
 the Python or Node.js version names the same one, and that the gitleaks
 image of CI is the release of the pre-commit hook.
@@ -27,8 +27,11 @@ error it would block every merge and deployment from one day to the next.
 --releases asks python.org and nodejs.org whether the exact releases of
 .python-version and .nvmrc have fallen behind: a patch release of that
 Python, or a security release of that major version of Node.js, that has been
-out for a week. Both are taken by hand and Dependabot moves neither, so
-without this nothing says that one was missed. For the weekly run alone.
+out for a week. It asks PyPI and the npm registry as well whether the uv of
+CI and the image, and the TypeScript the type checks run (typescript7), are
+behind a release that has been out for a month. All of them are taken by hand
+and Dependabot moves none, so without this nothing says that one was missed.
+For the weekly run alone.
 
 --fix writes the tag the library and the hook ask for into the two image
 files, with the digest the registry gives for it, then checks as --online
@@ -69,10 +72,13 @@ import urllib.parse
 import urllib.request
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ROOT = Path(__file__).resolve().parent.parent
 # The dependency group of pyproject.toml that has uv.lock pin
@@ -102,8 +108,8 @@ DOCKER_UV_IMAGE = re.compile(
 # The __version__ assignment at the top of flown/__init__.py
 PACKAGE_VERSION = re.compile(r'^__version__\s*=\s*"([^"]+)"', re.MULTILINE)
 # The images the jobs of the test workflow run, each the FROM line of a
-# Dockerfile of its own, which nothing builds: the jobs and the documented
-# commands read the reference from there, so it is written in one place, and
+# Dockerfile of its own, which nothing builds: the jobs and the Makefile
+# read the reference from there, so it is written in one place, and
 # Dependabot's docker ecosystem can bump the tag and the digest together
 # (see dependabot.yml)
 PLAYWRIGHT_DOCKERFILE = ".github/images/playwright/Dockerfile"
@@ -117,7 +123,7 @@ IMAGE_REFERENCE = re.compile(
     r"(?:@(?P<digest>sha256:[0-9a-f]{64}))?"
 )
 # Any reference to the Playwright image, in a job of the test workflow or in
-# a documented command
+# the Makefile
 PLAYWRIGHT_IMAGE_REFERENCE = re.compile(r"mcr\.microsoft\.com/playwright:[^\s`]+")
 # One of them in full, a tag and a digest (v1.2.3-noble@sha256:...). The
 # groups are the version and the digest; the digest is optional here so that
@@ -125,8 +131,8 @@ PLAYWRIGHT_IMAGE_REFERENCE = re.compile(r"mcr\.microsoft\.com/playwright:[^\s`]+
 PLAYWRIGHT_IMAGE = re.compile(
     r"mcr\.microsoft\.com/playwright:v(\S+?)-[a-z]+(?:@(sha256:[0-9a-f]{64}))?"
 )
-# The documents that quote the image for running the visual tests locally
-PLAYWRIGHT_IMAGE_DOCS = ("CONTRIBUTING.md", "doc/development/testing.md")
+# What runs the image locally: `make e2e`, `make visual`, `make visual-update`
+PLAYWRIGHT_IMAGE_USERS = ("Makefile",)
 # The workflow whose jobs run the images checked here
 WORKFLOW = ".github/workflows/test.yml"
 # The gitleaks image of the secrets job, by tag and digest
@@ -169,6 +175,14 @@ NODE_RELEASES = "https://nodejs.org/dist/index.json"
 # How long a release is out before it counts as missed: the time Dependabot
 # waits as well (see dependabot.yml)
 RELEASE_DELAY = timedelta(days=7)
+# Every release of uv and of TypeScript, likewise
+UV_RELEASES = "https://pypi.org/pypi/uv/json"
+TYPESCRIPT_RELEASES = "https://registry.npmjs.org/typescript"
+# The alias of package.json the type checks run
+TYPESCRIPT_ALIAS = "typescript7"
+# How long one of those two is out before it counts as missed. Longer, since
+# uv has a release a week: with a week, the weekly run would fail every time.
+TOOL_DELAY = timedelta(days=30)
 # An exact release, as .python-version and .nvmrc name one
 EXACT_RELEASE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 # A base image of the Dockerfile and the version of its tag, the part before
@@ -301,13 +315,12 @@ def playwright_image_mismatches() -> list[str]:
                 f"v{match.group(1)}, package-lock.json pins {pinned}"
             )
     problems.extend(workflow_reads(PLAYWRIGHT_DOCKERFILE, PLAYWRIGHT_IMAGE_REFERENCE))
-    # The documented commands are how the snapshots get regenerated, so an
-    # image other than the one CI compares in produces snapshots that fail.
-    # They read the image file as the jobs do; one that quotes the image has
-    # to quote that one. A document that is gone, or no longer names the
-    # file, is reported too: skipped, a move of the command to another page
-    # left it unchecked.
-    for name in PLAYWRIGHT_IMAGE_DOCS:
+    # `make visual-update` is how the snapshots get regenerated, so an image
+    # other than the one CI compares in produces snapshots that fail. It reads
+    # the image file as the jobs do; a file that quotes the image has to quote
+    # that one. One that is gone, or no longer names the file, is reported
+    # too: skipped, a move of the command to another file left it unchecked.
+    for name in PLAYWRIGHT_IMAGE_USERS:
         path = ROOT / name
         if not path.is_file():
             problems.append(f"{name} is missing")
@@ -569,8 +582,25 @@ def node_security_releases(index: Any) -> dict[str, str]:
     }
 
 
+def uv_releases(index: Any) -> dict[str, str]:
+    """The day each release of uv came out, by its version, without the ones
+    that were withdrawn."""
+    return {
+        str(version): str(files[0]["upload_time_iso_8601"])
+        for version, files in index["releases"].items()
+        if not all(file["yanked"] for file in files)
+    }
+
+
+def typescript_releases(index: Any) -> dict[str, str]:
+    """The day each release of TypeScript came out, by its version. The
+    index lists the nightly builds too, and "created" and "modified", none
+    of which is an exact release."""
+    return {str(version): str(time) for version, time in index["time"].items()}
+
+
 def ask_index(url: str) -> Any:
-    """One of the two release indexes above, parsed. Raises OSError when it
+    """One of the release indexes above, parsed. Raises OSError when it
     cannot be reached, ValueError when it is no JSON."""
     try:
         # https:// only
@@ -581,6 +611,72 @@ def ask_index(url: str) -> Any:
         raise OSError(f"it answered {e.code}") from None
     except http.client.HTTPException as e:
         raise OSError(f"the answer was cut short ({e!r})") from None
+
+
+def newer_release(
+    pinned: str,
+    url: str,
+    read: Callable[[Any], dict[str, str]],
+    parts: int,
+    last_day: str,
+) -> tuple[str | None, str]:
+    """The newest release that was out by ``last_day``, is newer than
+    ``pinned`` and has the same first ``parts`` numbers, with its day, or
+    None; and why the index does not say, which is empty when it does."""
+    current = [int(part) for part in pinned.split(".")]
+    try:
+        releases = read(ask_index(url))
+    except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:
+        return None, f"{url} does not say which releases are out ({e!r})"
+    if not releases:
+        return None, f"{url} lists no release"
+    newer = [
+        [int(part) for part in version.split(".")]
+        for version, day in releases.items()
+        # A day or a timestamp, both of which start with the day
+        if EXACT_RELEASE.fullmatch(version) and day[:10] <= last_day
+    ]
+    missed = max(
+        (v for v in newer if v[:parts] == current[:parts] and v > current),
+        default=None,
+    )
+    if missed is None:
+        return None, ""
+    release = ".".join(map(str, missed))
+    return f"{release} has been out since {releases[release][:10]}", ""
+
+
+def missed_tools(now: datetime | None = None) -> list[str]:
+    """Check that the uv and the TypeScript pinned by hand are not behind a
+    release that has been out for a month, whatever its version. An index
+    that cannot be asked is a problem, as in missed_releases."""
+    last_day = ((now or datetime.now(UTC)) - TOOL_DELAY).date().isoformat()
+    try:
+        uv = read_uv_release((ROOT / UV_ACTION).read_text(encoding="utf-8"))
+    except OSError:
+        uv = None
+    typescript = read_npm_version(TYPESCRIPT_ALIAS)
+    problems = []
+    if typescript is None:
+        problems.append(f"package-lock.json does not pin {TYPESCRIPT_ALIAS}")
+    for name, pinned, url, read in (
+        (f"{UV_ACTION} installs uv", uv, UV_RELEASES, uv_releases),
+        (
+            f"package-lock.json pins {TYPESCRIPT_ALIAS}",
+            typescript,
+            TYPESCRIPT_RELEASES,
+            typescript_releases,
+        ),
+    ):
+        # uv without a release is said by uv_mismatches
+        if pinned is None or not EXACT_RELEASE.fullmatch(pinned):
+            continue
+        missed, trouble = newer_release(pinned, url, read, 0, last_day)
+        if trouble:
+            problems.append(trouble)
+        elif missed is not None:
+            problems.append(f"{name} {pinned}, and {missed}")
+    return problems
 
 
 def missed_releases(now: datetime | None = None) -> list[str]:
@@ -606,30 +702,12 @@ def missed_releases(now: datetime | None = None) -> list[str]:
             continue
         if not EXACT_RELEASE.fullmatch(pinned):
             continue
-        current = [int(part) for part in pinned.split(".")]
-        try:
-            releases = read(ask_index(url))
-        except (OSError, ValueError, LookupError, TypeError) as e:
-            problems.append(f"{url} does not say which releases are out ({e!r})")
-            continue
-        if not releases:
-            problems.append(f"{url} lists no release")
-            continue
-        newer = [
-            [int(part) for part in version.split(".")]
-            for version, day in releases.items()
-            # A day or a timestamp, both of which start with the day
-            if EXACT_RELEASE.fullmatch(version) and day[:10] <= last_day
-        ]
-        missed = max(
-            (v for v in newer if v[:parts] == current[:parts] and v > current),
-            default=None,
-        )
-        if missed is not None:
-            release = ".".join(map(str, missed))
+        missed, trouble = newer_release(pinned, url, read, parts, last_day)
+        if trouble:
+            problems.append(trouble)
+        elif missed is not None:
             problems.append(
-                f"{file} names {pinned}, and {release} has been out since "
-                f"{releases[release][:10]}"
+                f"{file} names {pinned}, and {missed}"
                 + (" with security fixes" if file == ".nvmrc" else "")
             )
     return problems
@@ -1023,7 +1101,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--releases",
         action="store_true",
-        help="fail when .python-version or .nvmrc has missed a release",
+        help="fail when .python-version, .nvmrc, the pinned uv or the "
+        "TypeScript of the type checks has missed a release",
     )
     parser.add_argument(
         "--uv-requirement",
@@ -1051,6 +1130,7 @@ def main(argv: list[str] | None = None) -> int:
     image_problems = playwright_image_mismatches()
     version_problems = version_mismatches()
     toolchain_problems = toolchain_mismatches(pyproject, args.releases)
+    tool_problems = missed_tools() if args.releases else []
     gitleaks_problems = gitleaks_mismatches()
     digest_problems: list[str] = []
     if args.online or args.fix:
@@ -1075,6 +1155,7 @@ def main(argv: list[str] | None = None) -> int:
         + image_problems
         + version_problems
         + toolchain_problems
+        + tool_problems
         + gitleaks_problems
         + digest_problems
     )
@@ -1099,51 +1180,69 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     for problem in everything:
         print(f"error: {problem}", file=sys.stderr)
-    if build_problems:
-        print(
-            f"Ask for every package of build-system.requires in the "
-            f"{BUILD_GROUP} dependency group, with a range the pin meets, then run "
-            "`uv lock` and commit uv.lock.",
-            file=sys.stderr,
-        )
-    if cutoff_problems:
-        print(PASSED_ENTRY_HINT, file=sys.stderr)
-    if uv_problems:
-        print(
-            f"Set the same uv release in {UV_ACTION} and the uv image of the "
-            "Dockerfile, with the digest of its multi-arch index.",
-            file=sys.stderr,
-        )
-    if image_problems or digest_problems:
-        print(
-            f"The Playwright image of {PLAYWRIGHT_DOCKERFILE} (tag and digest) "
-            "and the @playwright/test version in package-lock.json have to "
-            "agree, and the gitleaks image of "
-            f"{GITLEAKS_DOCKERFILE} and the hook's release likewise: "
-            "`python scripts/check_pins.py --fix` writes the tags with their "
-            "digests.",
-            file=sys.stderr,
-        )
-    if version_problems:
-        print(
-            "Set the same version in flown/__init__.py and package.json, "
-            "then run `npm install` to carry it into package-lock.json.",
-            file=sys.stderr,
-        )
-    if toolchain_problems:
-        print(
-            "Move .python-version, .nvmrc, the FROM lines of the Dockerfile, "
-            "requires-python, the mypy and ruff target versions and the "
-            "engines of package.json together.",
-            file=sys.stderr,
-        )
-    if gitleaks_problems:
-        print(
-            f"Set the image of {GITLEAKS_DOCKERFILE} to the release the "
-            "pre-commit hook pins, with the digest of its multi-arch index "
-            "(`python scripts/check_pins.py --fix`).",
-            file=sys.stderr,
-        )
+    hints = (
+        (
+            build_problems,
+            (
+                f"Ask for every package of build-system.requires in the "
+                f"{BUILD_GROUP} dependency group, with a range the pin meets, then run "
+                "`uv lock` and commit uv.lock."
+            ),
+        ),
+        (cutoff_problems, PASSED_ENTRY_HINT),
+        (
+            uv_problems,
+            (
+                f"Set the same uv release in {UV_ACTION} and the uv image of the "
+                "Dockerfile, with the digest of its multi-arch index."
+            ),
+        ),
+        (
+            image_problems + digest_problems,
+            (
+                f"The Playwright image of {PLAYWRIGHT_DOCKERFILE} (tag and digest) "
+                "and the @playwright/test version in package-lock.json have to "
+                "agree, and the gitleaks image of "
+                f"{GITLEAKS_DOCKERFILE} and the hook's release likewise: "
+                "`python scripts/check_pins.py --fix` writes the tags with their "
+                "digests."
+            ),
+        ),
+        (
+            version_problems,
+            (
+                "Set the same version in flown/__init__.py and package.json, "
+                "then run `npm install` to carry it into package-lock.json."
+            ),
+        ),
+        (
+            toolchain_problems,
+            (
+                "Move .python-version, .nvmrc, the FROM lines of the Dockerfile, "
+                "requires-python, the mypy and ruff target versions and the "
+                "engines of package.json together."
+            ),
+        ),
+        (
+            tool_problems,
+            (
+                f"Move uv in {UV_ACTION} and the Dockerfile, the image with its "
+                "digest, and TypeScript with `npm install -D --save-exact "
+                f"{TYPESCRIPT_ALIAS}@npm:typescript@<version>`."
+            ),
+        ),
+        (
+            gitleaks_problems,
+            (
+                f"Set the image of {GITLEAKS_DOCKERFILE} to the release the "
+                "pre-commit hook pins, with the digest of its multi-arch index "
+                "(`python scripts/check_pins.py --fix`)."
+            ),
+        ),
+    )
+    for problems, hint in hints:
+        if problems:
+            print(hint, file=sys.stderr)
     return 1
 
 

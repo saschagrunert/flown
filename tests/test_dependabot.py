@@ -125,6 +125,17 @@ def test_the_catch_all_excludes_every_named_group():
     assert set(groups[CATCH_ALL].get("exclude-patterns", [])) == named
 
 
+def test_only_what_cannot_come_along_has_an_npm_group_of_its_own():
+    """Each group is a pull request a week, and a full CI run: the tools of
+    the tests, of the build and TypeScript had one each"""
+    assert list(_group_lists("npm")) == [
+        "playwright",
+        "pyodide",
+        "maplibre",
+        CATCH_ALL,
+    ]
+
+
 def _entries() -> list[dict[str, str]]:
     """The scalar keys of each entry of ``updates``, read line by line like
     the groups above: package-ecosystem, directory, multi-ecosystem-group"""

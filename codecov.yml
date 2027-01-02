@@ -1,12 +1,20 @@
+# The coverage job sends the reports of a pull request's run for the merge
+# commit on main as well, where that run tested the same sources (the tested
+# job of .github/workflows/test.yml), and a pull request may wait for days:
+# Codecov refuses reports older than twelve hours by default
+codecov:
+  max_report_age: off
+
 coverage:
   status:
     project:
       default:
         target: auto
         threshold: 1%
+    # The project stands at 99 %; what a change adds is held close to that
     patch:
       default:
-        target: 80%
+        target: 95%
         threshold: 2%
 
 comment:

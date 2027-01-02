@@ -42,6 +42,7 @@ GIT = shutil.which("git")
 VERSION = "1.0.0"
 RUFF = "0.16.4"
 UV = "0.13.0"
+TYPESCRIPT = "7.0.2"
 PLAYWRIGHT = "1.63.0"
 DIGEST = "sha256:" + "ab" * 32
 IMAGE = f"mcr.microsoft.com/playwright:v{PLAYWRIGHT}-noble@{DIGEST}"
@@ -72,10 +73,10 @@ WORKFLOW = (
     "      - run: |\n"
     "          image=$(sed -n 's/^FROM //p' .github/images/gitleaks/Dockerfile)\n"
 )
-# The command of the documents, which reads the Playwright image file
-DOC_COMMAND = (
-    "```sh\npodman run \"$(sed -n 's/^FROM //p' "
-    '.github/images/playwright/Dockerfile)" npx playwright test\n```\n'
+# The recipe of the Makefile, which reads the Playwright image file
+MAKE_RECIPE = (
+    "visual:\n\tpodman run $(shell sed -n 's/^FROM //p' "
+    ".github/images/playwright/Dockerfile) npx playwright test\n"
 )
 PRE_COMMIT = (
     "repos:\n"
@@ -156,6 +157,7 @@ def repo(tmp_path, monkeypatch):
                 "packages": {
                     "": {"name": "flown", "version": VERSION},
                     "node_modules/@playwright/test": {"version": PLAYWRIGHT},
+                    "node_modules/typescript7": {"version": TYPESCRIPT},
                 },
             }
         ),
@@ -172,11 +174,8 @@ def repo(tmp_path, monkeypatch):
         path.parent.mkdir(parents=True)
         path.write_text(f"# The image of a job\nFROM {image}\n", encoding="utf-8")
     (tmp_path / ".pre-commit-config.yaml").write_text(PRE_COMMIT, encoding="utf-8")
-    # The documents that run the image for the visual tests
-    for name in check_pins.PLAYWRIGHT_IMAGE_DOCS:
-        doc = tmp_path / name
-        doc.parent.mkdir(parents=True, exist_ok=True)
-        doc.write_text(DOC_COMMAND, encoding="utf-8")
+    # What runs the image for the visual tests
+    (tmp_path / "Makefile").write_text(MAKE_RECIPE, encoding="utf-8")
     package = tmp_path / "flown"
     package.mkdir()
     (package / "__init__.py").write_text(
@@ -397,8 +396,6 @@ class TestPlaywrightImage:
             f"v{PLAYWRIGHT}-noble",
             "v1.70.0-noble",
         )
-        for name in check_pins.PLAYWRIGHT_IMAGE_DOCS:
-            (repo / name).write_text(DOC_COMMAND, encoding="utf-8")
 
         assert check_pins.main() == 1
 
@@ -465,42 +462,41 @@ class TestPlaywrightImage:
             in capsys.readouterr().err
         )
 
-    def test_a_document_quoting_the_same_image_passes(self, repo):
-        (repo / "CONTRIBUTING.md").write_text(
-            DOC_COMMAND + f"\nIt is `{IMAGE}` today.\n", encoding="utf-8"
+    def test_a_makefile_quoting_the_same_image_passes(self, repo):
+        (repo / "Makefile").write_text(
+            MAKE_RECIPE + f"# It is {IMAGE} today\n", encoding="utf-8"
         )
 
         assert check_pins.main() == 0
 
-    @pytest.mark.parametrize("name", check_pins.PLAYWRIGHT_IMAGE_DOCS)
-    def test_a_missing_document_fails(self, repo, capsys, name):
-        # A document moved or renamed left its command unchecked
-        (repo / name).unlink()
+    def test_a_missing_makefile_fails(self, repo, capsys):
+        # A file moved or renamed left its command unchecked
+        (repo / "Makefile").unlink()
 
         assert check_pins.main() == 1
 
-        assert f"{name} is missing" in capsys.readouterr().err
+        assert "Makefile is missing" in capsys.readouterr().err
 
-    @pytest.mark.parametrize("name", check_pins.PLAYWRIGHT_IMAGE_DOCS)
-    def test_a_document_not_running_the_file_fails(self, repo, capsys, name):
-        (repo / name).write_text("See the testing guide.\n", encoding="utf-8")
+    def test_a_makefile_not_running_the_file_fails(self, repo, capsys):
+        (repo / "Makefile").write_text("all:\n", encoding="utf-8")
 
         assert check_pins.main() == 1
 
         assert (
-            f"{name} does not run the image of {check_pins.PLAYWRIGHT_DOCKERFILE}"
+            f"Makefile does not run the image of {check_pins.PLAYWRIGHT_DOCKERFILE}"
             in capsys.readouterr().err
         )
 
-    def test_a_document_quoting_another_image_fails(self, repo, capsys):
+    def test_a_makefile_quoting_another_image_fails(self, repo, capsys):
         stale = f"mcr.microsoft.com/playwright:v{PLAYWRIGHT}-noble"
-        doc = repo / "doc/development/testing.md"
-        doc.write_text(DOC_COMMAND + f"Or `podman run {stale}`.\n", encoding="utf-8")
+        (repo / "Makefile").write_text(
+            MAKE_RECIPE + f"\tpodman run {stale}\n", encoding="utf-8"
+        )
 
         assert check_pins.main() == 1
 
         assert (
-            f"doc/development/testing.md quotes the Playwright image {stale}, "
+            f"Makefile quotes the Playwright image {stale}, "
             f"{check_pins.PLAYWRIGHT_DOCKERFILE} names {IMAGE}"
         ) in capsys.readouterr().err
 
@@ -1238,7 +1234,8 @@ class TestOnline:
 
 
 class TestReleases:
-    """--releases asks whether a Python or Node.js release was missed."""
+    """--releases asks whether a release of Python, Node.js, uv or
+    TypeScript was missed."""
 
     PYTHONS = (
         {"name": "Python 3.14.11", "release_date": "2026-10-01T09:00:00Z"},
@@ -1251,18 +1248,43 @@ class TestReleases:
         {"version": "v26.12.1", "date": "2026-10-20", "security": False},
         {"version": "v26.12.0", "date": "2026-10-01", "security": True},
     )
+    UVS = (
+        ("0.12.9", "2026-09-01"),
+        ("0.13.0rc1", "2026-09-09"),
+        (UV, "2026-09-10"),
+    )
+    TYPESCRIPTS = (
+        ("created", "2012-10-01"),
+        ("6.0.3", "2026-09-30"),
+        (TYPESCRIPT, "2026-07-08"),
+        ("7.1.0-dev.20261001", "2026-10-01"),
+    )
 
     @pytest.fixture
     def indexes(self, monkeypatch):
-        """Answer both addresses, and let the test run on 1 December 2026."""
+        """Answer every address, and let the test run on 1 December 2026."""
 
-        def answer(pythons=(), nodes=()):
+        def answer(pythons=(), nodes=(), uvs=None, typescripts=None, yanked=()):
             bodies = {
                 check_pins.PYTHON_RELEASES: [
                     {"pre_release": "rc" in entry["name"], **entry}
                     for entry in (*self.PYTHONS, *pythons)
                 ],
                 check_pins.NODE_RELEASES: [*self.NODES, *nodes],
+                check_pins.UV_RELEASES: {
+                    "releases": {
+                        version: [
+                            {
+                                "upload_time_iso_8601": f"{day}T09:00:00Z",
+                                "yanked": version in yanked,
+                            }
+                        ]
+                        for version, day in (*self.UVS, *(uvs or {}).items())
+                    }
+                },
+                check_pins.TYPESCRIPT_RELEASES: {
+                    "time": {**dict(self.TYPESCRIPTS), **(typescripts or {})}
+                },
             }
             monkeypatch.setattr(
                 check_pins.urllib.request,
@@ -1275,6 +1297,8 @@ class TestReleases:
         now = datetime(2026, 12, 1, 5, tzinfo=UTC)
         missed = check_pins.missed_releases
         monkeypatch.setattr(check_pins, "missed_releases", lambda: missed(now))
+        tools = check_pins.missed_tools
+        monkeypatch.setattr(check_pins, "missed_tools", lambda: tools(now))
         return answer
 
     def test_releases_that_are_not_for_these_pins_pass(self, repo, indexes):
@@ -1316,6 +1340,60 @@ class TestReleases:
 
         assert check_pins.main(["--releases"]) == 0
 
+    def test_a_tool_behind_for_a_month_fails(self, repo, indexes, capsys):
+        """Of any version, as Dependabot moves neither to another one"""
+        indexes(
+            uvs={"0.13.9": "2026-10-20", "0.14.0": "2026-11-01"},
+            typescripts={"7.1.2": "2026-10-30"},
+        )
+
+        assert check_pins.main(["--releases"]) == 1
+
+        err = capsys.readouterr().err
+        assert f"installs uv {UV}, and 0.14.0 has been out since 2026-11-01\n" in err
+        assert (
+            f"pins typescript7 {TYPESCRIPT}, and 7.1.2 has been out since 2026-10-30\n"
+        ) in err
+        assert "Move uv in" in err
+        assert "Move .python-version" not in err
+        assert check_pins.main() == 0
+
+    def test_a_tool_released_this_month_or_withdrawn_passes(self, repo, indexes):
+        """uv has a release a week: the weekly run would always fail"""
+        indexes(
+            uvs={"0.13.9": "2026-10-20", "0.14.0": "2026-11-20"},
+            typescripts={"7.1.2": "2026-11-20"},
+            yanked=("0.13.9",),
+        )
+
+        assert check_pins.main(["--releases"]) == 0
+
+    def test_a_lock_without_the_alias_fails(self, repo, indexes, capsys):
+        """Once it goes, this check has to go with it"""
+        edit_json(
+            repo / "package-lock.json",
+            packages={
+                "": {"name": "flown", "version": VERSION},
+                "node_modules/@playwright/test": {"version": PLAYWRIGHT},
+            },
+        )
+        indexes()
+
+        assert check_pins.main(["--releases"]) == 1
+
+        assert "does not pin typescript7" in capsys.readouterr().err
+
+    def test_a_missing_action_is_said_once(self, repo, indexes, capsys):
+        """By the check of the uv releases, which every run makes"""
+        (repo / check_pins.UV_ACTION).unlink()
+        indexes(uvs={"0.14.0": "2026-11-01"})
+
+        assert check_pins.main(["--releases"]) == 1
+
+        err = capsys.readouterr().err
+        assert check_pins.UV_ACTION in err
+        assert "0.14.0" not in err
+
     @pytest.mark.parametrize("body", [b"<html>", b'[{"tag": "v26.13.1"}]', b"[1]"])
     def test_an_index_that_cannot_be_read_fails(self, repo, monkeypatch, capsys, body):
         monkeypatch.setattr(
@@ -1326,18 +1404,23 @@ class TestReleases:
 
         assert check_pins.main(["--releases"]) == 1
 
-        assert capsys.readouterr().err.count("does not say which releases") == 2
+        assert capsys.readouterr().err.count("does not say which releases") == 4
 
     def test_an_empty_index_fails(self, repo, monkeypatch, capsys):
         monkeypatch.setattr(
             check_pins.urllib.request,
             "urlopen",
-            lambda url, timeout: FakeResponse(body=b"[]"),
+            lambda url, timeout: FakeResponse(
+                body={
+                    check_pins.UV_RELEASES: b'{"releases": {}}',
+                    check_pins.TYPESCRIPT_RELEASES: b'{"time": {}}',
+                }.get(url, b"[]")
+            ),
         )
 
         assert check_pins.main(["--releases"]) == 1
 
-        assert capsys.readouterr().err.count("lists no release") == 2
+        assert capsys.readouterr().err.count("lists no release") == 4
 
     @pytest.mark.parametrize("cut_short", [False, True])
     def test_an_index_out_of_reach_fails(self, repo, monkeypatch, capsys, cut_short):
@@ -1350,7 +1433,7 @@ class TestReleases:
 
         assert check_pins.main(["--releases"]) == 1
 
-        assert capsys.readouterr().err.count("does not say which releases") == 2
+        assert capsys.readouterr().err.count("does not say which releases") == 4
 
 
 class TestFix:

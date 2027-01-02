@@ -4,8 +4,7 @@ How the code is tested: the Vitest unit and contract tests, the pytest suite,
 the Playwright end-to-end tests with the sites they run against, and what CI
 runs before it publishes the site. The commands are listed in
 [DEVELOPMENT.md](../../DEVELOPMENT.md#commands), and the visual snapshots, which
-run in the Playwright image only, in
-[CONTRIBUTING.md](../../CONTRIBUTING.md#visual-snapshots).
+run in the Playwright image only, in [Visual snapshots](visual-snapshots.md).
 
 ## Layout
 
@@ -68,10 +67,14 @@ well (`--sequence.shuffle`; repeat an order with `--sequence.seed=<seed>`). Each
 file has a window of its own, so a test that fails in one order only was left
 something by another test of its file: run that file alone with the seed.
 
-A test that reads named flights of `data/` is marked `repo_data`, and
-`FLOWN_OWN_FLIGHTS=1` skips it, for a copy of the repository whose `data/` holds
-flights of its own, as before `FLOWN_INPUT_DIR` (see
-[Hosting](../hosting.md#your-own-site-on-github-pages)).
+Some tests are written against the flights of this repository: the golden
+pipeline test (`GOLDEN_FILES` in `tests/test_pipeline_golden.py`), the landing
+and segment tests that read named files of `data/`, and the e2e specs, which
+drive a site built from `data/` and expect a few of this repository's flights in
+its latest year. The Python ones are marked `repo_data`, and
+`FLOWN_OWN_FLIGHTS=1` skips them, for a copy of the repository whose `data/`
+holds flights of its own, as before `FLOWN_INPUT_DIR` (see
+[Upgrading](../../UPGRADING.md#your-flights-in-data)).
 
 No test touches the network: `tests/conftest.py` fails any download of a tile
 loudly, the pipeline tests pass a tile source of their own
@@ -101,8 +104,7 @@ at what the page asks for, in a desktop Safari viewport. The `visual` project
 compares screenshots of a fixture site in Chromium, and `visual-phone` those of
 the bottom bar and its sheet on the phone of the `mobile` project. Both only
 exist inside the Playwright image (or with `VISUAL_SNAPSHOTS=1`), so a plain run
-leaves them out (see
-[Visual snapshots](../../CONTRIBUTING.md#visual-snapshots)).
+leaves them out (see [Visual snapshots](visual-snapshots.md)).
 
 The specs scan the page with axe for WCAG A and AA violations
 (`expectNoA11yViolations` in `tests/e2e/helpers.ts`) in the states a visitor
@@ -199,14 +201,14 @@ npm run test:e2e
 npm run test:e2e:mobile
 
 # On NixOS, use the system Chromium; Playwright's WebKit build does not run
-# there, but the Playwright container image carries it (the image the e2e
-# and visual jobs of .github/workflows/test.yml run, read from the same file)
+# there, but the Playwright container image carries it
 nix-shell -p chromium python3 --run 'CHROMIUM_PATH=$(which chromium) npm run test:e2e -- --project=desktop --project=mobile'
-podman run --rm --ipc=host --network host --userns=keep-id --user "$(id -u):$(id -g)" \
-  --security-opt label=disable -v "$PWD:/work" -w /work -e HOME=/tmp \
-  "$(sed -n 's/^FROM //p' .github/images/playwright/Dockerfile)" \
-  npx playwright test --project=webkit --project=webkit-desktop
+make e2e E2E_ARGS="--project=webkit --project=webkit-desktop"
 ```
+
+`make e2e` builds the site and runs every project but the visual ones in the
+image the e2e jobs of CI run (podman or docker); `E2E_ARGS` takes any options of
+`playwright test` in their place.
 
 ### Test server and reports
 
@@ -214,17 +216,17 @@ The test server (`tests/e2e/serve-site.ts`) serves `docs/` on port 8000, or on
 `E2E_PORT` when that is set, and the fixture site of the visual project on the
 port after it: two checkouts tested at the same time (git worktrees, for one)
 need a port each, or the second would reuse the first one's server and test the
-wrong site. The visual project runs in a container; with `--network host`, as in
-[CONTRIBUTING.md](../../CONTRIBUTING.md#visual-snapshots), it shares the host's
-ports and needs the variable passed in (`-e E2E_PORT`). Failed tests keep their
-traces in `test-results/`, and every run writes an HTML report to
-`playwright-report/` (`npx playwright show-report`).
+wrong site. `make e2e` and `make visual` need none: their container has a
+network of its own. Failed tests keep their traces in `test-results/`, and every
+run writes an HTML report to `playwright-report/`
+(`npx playwright show-report`).
 
 In CI every e2e job also uploads the duration of each test, as the
 `e2e-timings-<job>` artifact of every run and not only of a failed one: a test
-that creeps up on its timeout shows there before it times out.
-`node scripts/e2e_durations.js <file>` lists the 20 slowest attempts with the
-share of their timeout they took (see
+that creeps up on its timeout shows there before it times out. The summary of
+the run lists the slowest tests of each job, and the job warns of a test that
+took more than 70 % of its timeout. `node scripts/e2e_durations.js <file>` lists
+the 20 slowest attempts with the share of their timeout they took (see
 [`scripts/README.md`](../../scripts/README.md#e2e_durationsjs)).
 
 ## CI and deployment
@@ -243,13 +245,31 @@ every flight required (`FLOWN_REQUIRE_AIRPORT_DB`, `FLOWN_REQUIRE_TERRAIN`),
 stable modification times (`FLOWN_STABLE_MTIMES`), the site's address for the
 link previews (`FLOWN_SITE_URL`) and the options of the repository variable
 `FLOWN_ARGS`, none unless a copy sets it (see
-[Hosting](../hosting.md#keeping-it-out-of-search-engines)). See
-[Repository rules](../../CONTRIBUTING.md#repository-rules) for what is not
-committed. The `checks` job is the one status a merge needs (the ruleset on
-`main` requires it, see
-[Repository rules](../../CONTRIBUTING.md#repository-rules)), because it needs
-every job a pull request runs but these three and fails when any of them failed,
-was cancelled or was skipped where its own condition does not skip it.
+[Hosting](../hosting.md#keeping-it-out-of-search-engines)). The `checks` job is
+the one status a merge needs (the ruleset on `main` requires it, see
+[Repository](repository.md#settings-made-by-hand)), because it needs every job a
+pull request runs but these three and fails when any of them failed, was
+cancelled or was skipped where its own condition does not skip it.
+
+### On a push to main
+
+A pull request is up to date with `main` when it merges, so its last run has
+tested the files `main` then holds, and the push need not test them again. The
+`tested` job looks for that run. It skips the `unit`, `packaging`, `e2e-sites`,
+`e2e` and `visual` jobs only when
+
+- the commit is the merge of a pull request,
+- the newest `checks` of its head passed, and each of the five jobs ran and
+  passed in that run, none of them skipped, and
+- that run tested the very same files: its coverage reports are still there (two
+  weeks) under the name of this tree (`git rev-parse HEAD^{tree}`), and the
+  `coverage` job sends them to Codecov for the commit on `main`.
+
+In every other case, an answer GitHub does not give among them, the push tests
+everything: a commit pushed past the ruleset, a pull request an admin merged
+behind `main` or with a job skipped, a copy with `FLOWN_OWN_FLIGHTS`. A run
+started by hand (Actions > test > Run workflow) always does. The `lint`,
+`secrets`, `security` and `site` jobs run on every push.
 
 ## Test data generation
 

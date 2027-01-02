@@ -44,7 +44,11 @@ pre_push = _load_module()
 
 @pytest.fixture(autouse=True)
 def isolated_git(monkeypatch, tmp_path):
-    """Keep the user's git configuration (signing, hooks) out of the tests."""
+    """Keep the user's git configuration (signing, hooks) out of the tests,
+    and the Python that runs them first on PATH: the hook looks for one there,
+    and pytest may be started by its path, without the environment active."""
+    python = Path(sys.executable).parent
+    monkeypatch.setenv("PATH", f"{python}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     for name in ("AUTHOR", "COMMITTER"):

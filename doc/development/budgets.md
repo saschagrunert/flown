@@ -60,9 +60,9 @@ The policy is written above the budgets in `build.js`:
   that saves raw bytes by making the code harder to compress
 - Size a raise by the sizes CI prints (the "Build the JavaScript bundle" step of
   any job), not by a local build
-- Two pull requests that each fit can still not fit together, since each is
-  built against the main branch of its day; the budget is checked again on
-  `main`
+- Two pull requests that each fit can still not fit together. The second has to
+  take in the first before it merges, and its run then checks the budgets of
+  both; the `site` job checks them again on `main`
 - A Dependabot bump of MapLibre or of a font that makes it noticeably larger
   fails the build; raise its budget in the pull request of the bump, with the
   new sizes

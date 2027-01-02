@@ -18,11 +18,11 @@ Before you publish, know what becomes public, as a push cannot be taken back:
 - **Where the aircraft is parked.** The site and the committed KML files show
   where each flight starts and ends to within a few metres. Obfuscating the
   files removes dates, not positions, and `--trim-ends` hides nothing while the
-  KML files are public (see [Privacy](privacy.md#what-reaches-the-site)).
+  KML files are public (see [Privacy](privacy.md#kept)).
 - **When you flew, about.** A public repository dates every flight to the day it
   was pushed, however well the files are obfuscated. Push flights in batches,
   some time after the last of them (see
-  [Privacy](privacy.md#what-the-site-carries)).
+  [Privacy](privacy.md#what-can-still-date-a-flight)).
 - **Non-commercial imagery.** The satellite layer is licensed for non-commercial
   use only, which matters to a flying school or a charter company (see
   [Satellite imagery](output.md#satellite-imagery)).
@@ -35,70 +35,98 @@ your own machine without the ends of the flights
 output to [any static host](#any-static-host). The site carries the day it was
 built, so build it some time after the last flight as well.
 
-To publish your own flights from a copy of the repository:
+To publish your own flights from a copy of the repository, set it up on GitHub
+once, then put your flights into it from your computer.
 
-1. Fork the repository on GitHub (or create a repository from a clone of it).
-2. Enable the workflows: GitHub turns them off in a fork until you confirm them
-   on its Actions tab.
-3. Set Settings > Pages > Source to "GitHub Actions". The workflow cannot set it
-   itself: its token is not allowed to change the Pages settings.
-4. Put your flights in a directory of their own, such as `flights/`, as
-   [Adding flights](adding-flights.md) describes for `data/` (the names of the
-   files, `aircraft.json` next to them), obfuscated before they are committed
-   (`make obfuscate INPUT_DIR=flights`, and `make hooks` so a push with a real
-   date is refused; the hook needs Python 3.14 or newer, see
-   [Commit and publish](adding-flights.md#7-commit-and-publish)). The pre-commit
-   hooks check every KML file a commit stages and the pre-push hook every one a
-   push adds, wherever they are, so `flights/` is covered as well as `data/`.
-   `.gitignore` keeps every other KML file out of `git add`; a directory with
-   another name needs a `!/name/**/*.[kK][mM][lL]` line of its own there. Your
-   files may sit in subdirectories, named after a year if you like but not after
-   a day or a month. Leave `data/` as it is: an update from this repository
-   changes it (see below).
-5. Add the repository variable `FLOWN_INPUT_DIR` (Settings > Secrets and
-   variables > Actions > Variables) with the directory of your flights
-   (`flights`), which the workflow builds the site from in place of `data/`.
-6. Optionally add a CARTO tile API key as the repository secret `CARTO_API_KEY`
-   (same page, Secrets). The base map loads without one (see
-   [With an API key](usage.md#with-an-api-key-optional)).
-7. Optionally name the site with the repository variable `FLOWN_SITE_TITLE`
-   (same page, Variables), which the browser tab, the link previews and the home
-   screen of a phone show in place of "Flown" (see `--site-title` in
-   [Usage](usage.md)). It is public, as the site is.
-8. Push to `main`. Once the run is green the site is at
-   `https://<owner>.github.io/<repository>/`; the deploy job's summary names the
-   address.
+### On GitHub
 
-Build it locally with `make build INPUT_DIR=flights` (or
-`python -m flown flights`), and check it with
-`make check-obfuscation INPUT_DIR=flights`. The CI lint job checks the files of
-`FLOWN_INPUT_DIR` and of `data/`, which are just as public.
+1. Fork the repository (or create a repository from a clone of it).
+2. Open the Actions tab and enable the workflows: GitHub turns them off in a
+   fork until you confirm them.
+3. Set Settings > Pages > Source to "GitHub Actions". The workflow is not
+   allowed to change it itself.
+4. Under Settings > Secrets and variables > Actions > Variables, add the
+   variable `FLOWN_INPUT_DIR` with the value `flights`, the directory your
+   flights go into.
 
-Some tests are written against the flights of this repository: the golden
-pipeline test (`GOLDEN_FILES` in `tests/test_pipeline_golden.py`), the landing
-and segment tests that read named files of `data/` (marked `repo_data`), and the
-e2e specs, which drive a site built from `data/` and expect a few of this
-repository's flights in its latest year. With `data/` left as it is they pass in
-your copy too, and test the code your pull requests change. Your own flights are
-built by the unit job, which fails a pull request that adds a flight whose
-ground cannot be fetched, and by the job that publishes them.
+Two more are optional there: the variable `FLOWN_SITE_TITLE` names the site in
+the browser tab, the link previews and on the home screen of a phone in place of
+"Flown" (it is public, as the site is), and the secret `CARTO_API_KEY` is a tile
+API key for the base map, which loads without one (see
+[With an API key](usage.md#with-an-api-key-optional)).
 
-A copy set up before `FLOWN_INPUT_DIR`, with its flights in `data/` in place of
-the ones of this repository, fails those tests, and then nothing is published.
-The repository variable `FLOWN_OWN_FLIGHTS` with the value `1` skips them:
-pytest leaves out the tests marked `repo_data`, and the workflow skips its e2e
-jobs, which the `checks` job then accepts as skipped. Set it in the environment
-for a local `make test` as well. Better, move the flights to a directory of
-their own (below) and leave the variable unset.
+### On your computer
 
-The other repository settings are optional for a site of your own; the ones this
-repository uses are in [Repository rules](../CONTRIBUTING.md#repository-rules).
+You need git, make, podman or docker, and for the check of step 2 Python 3.14 or
+newer as `python3.14`, `python3` or `python`. Podman or docker previews the
+site, and runs step 4 where `python` is no Python 3.14. On Windows, work in WSL
+(see [Windows](../CONTRIBUTING.md#windows)). Name your files as
+[Adding flights](adding-flights.md#2-name-the-file-and-put-it-into-data) says.
+
+```bash
+# 1. Get your fork, with this repository as the one updates come from
+git clone https://github.com/<owner>/flown.git && cd flown
+git remote add upstream https://github.com/saschagrunert/flown.git
+
+# 2. Have every push checked for real flight dates
+make hooks
+
+# 3. Put your flights into a directory of their own
+mkdir flights
+cp ~/Downloads/*.kml flights/        # wherever your exports are
+
+# 4. Take the dates out of them. This cannot be undone: keep your originals
+export INPUT_DIR=flights             # once in every new shell
+make obfuscate
+make check-obfuscation               # has to count as many files as you have
+
+# 5. Look at the site on http://127.0.0.1:8000/ (Ctrl+C ends it)
+make build && make serve
+
+# 6. Publish
+git add flights
+git commit -s -m "chore: add flights"
+git push origin main
+```
+
+Once the run on the Actions tab is green the site is at
+`https://<owner>.github.io/flown/` (with the name of your repository); the
+summary of its deploy job names the address. Every later flight takes steps 3 to
+6 again, copying only the new files, and [Adding flights](adding-flights.md)
+says more about each.
+
+`make hooks` warns where the tools of the pre-commit hooks are missing; the
+pre-push hook it installs needs none of them.
+
+### What to know about the directory
+
+- The hooks check every KML file a commit stages or a push adds, wherever it is,
+  so `flights/` is covered as well as `data/`. The CI lint job checks the files
+  of `FLOWN_INPUT_DIR` and of `data/`, which are just as public.
+- `.gitignore` keeps every other KML file out of `git add`: a directory with
+  another name than `flights` needs a `!/name/**/*.[kK][mM][lL]` line of its own
+  there.
+- Your files may sit in subdirectories, named after a year if you like but not
+  after a day or a month. An `aircraft.json` next to them names your aircraft
+  (see [Aircraft model data](usage.md#aircraft-model-data)).
+- Leave `data/` as it is. An update from this repository changes it, and some
+  tests are written against its flights: they pass in your copy too, and test
+  the code your pull requests change. Your own flights are built by the unit
+  job, which fails a pull request that adds a flight whose ground cannot be
+  fetched, and by the job that publishes them.
+
+A copy older than `FLOWN_INPUT_DIR`, with its own flights in `data/`, fails
+those tests: [UPGRADING.md](../UPGRADING.md#your-flights-in-data) says how to
+move them, or how to skip the tests with `FLOWN_OWN_FLIGHTS`. The other
+repository settings are optional for a site of your own; the ones this
+repository uses are in
+[Repository](development/repository.md#settings-made-by-hand).
 
 ### Keeping it up to date
 
 Changes to the code come from this repository: "Sync fork" on the fork's page on
-GitHub merges them into your `main`, or in a clone, with this repository as the
-remote `upstream`:
+GitHub merges them into your `main`, or in your clone, with the remote
+`upstream` from above:
 
 ```bash
 git fetch upstream
@@ -114,16 +142,7 @@ it the site is built from `data/`, and every flight this repository adds would
 be published on yours as well. A merge only conflicts where you changed a file
 the update changes too, which is why `data/` is best left alone.
 
-A copy set up before `FLOWN_INPUT_DIR`, with its flights in place of the ones of
-`data/`, moves them to a directory of their own and takes `data/` back (after
-the `git fetch upstream` above), then sets `FLOWN_INPUT_DIR` and removes
-`FLOWN_OWN_FLIGHTS`:
-
-```bash
-git mv data flights
-git checkout upstream/main -- data
-git commit -s -m "chore: keep the flights in flights/"
-```
+What an update asks you to do by hand is in [UPGRADING.md](../UPGRADING.md).
 
 ## Any static host
 
@@ -263,7 +282,7 @@ framed (see [SECURITY.md](../SECURITY.md#content-security-policy)), and it
 fetches its tiles from CARTO, AWS, EOX, OpenFreeMap and open flightmaps whatever
 the login, so a network that blocks those hosts shows the flights over a black
 map (see
-[Troubleshooting](usage.md#the-flights-show-but-the-map-behind-them-is-black)).
+[Troubleshooting](troubleshooting.md#the-flights-show-but-the-map-behind-them-is-black)).
 
 ## Keeping it out of search engines
 
@@ -288,4 +307,4 @@ to `--private`: the workflow adds it to the command that builds the published
 site. It asks that for the site alone, not for the repository, which stays
 public with its KML files. For the same reason `--trim-ends` would not hide the
 ends of the flights there: the committed files keep them (see
-[Privacy](privacy.md#what-reaches-the-site)).
+[Privacy](privacy.md#kept)).

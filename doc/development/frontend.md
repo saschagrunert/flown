@@ -75,10 +75,11 @@ the flights is in [Rendering](rendering.md) and [Heat](heat.md), the tests in
   Until then `node_modules/.bin/tsc`, an editor's workspace TypeScript and the
   type-aware ESLint rules run 6.x, so check types with `npm run typecheck`, not
   a bare `tsc`. Dependabot skips npm aliases, so `typescript7` is bumped by hand
-  (`npm install -D --save-exact typescript7@npm:typescript@<version>`).
-  `scripts/build-helpers.js` finds the shaders and the popup markup it tightens
-  with `@babel/parser` and `@babel/types`, as TypeScript 7 only exports its
-  compiler API as an unstable preview
+  (`npm install -D --save-exact typescript7@npm:typescript@<version>`), and the
+  weekly run fails once it is a month behind. `scripts/build-helpers.js` finds
+  the shaders and the popup markup it tightens with `@babel/parser` and
+  `@babel/types`, as TypeScript 7 only exports its compiler API as an unstable
+  preview
 - **Tests** in `tests/frontend/` and `tests/e2e/` (see [Testing](testing.md))
 
 ## State and links
@@ -195,14 +196,17 @@ along for it. Every visit waits for it, so nothing else belongs in there.
 
 The worker loads a pinned release of Pyodide (`PYODIDE_VERSION` in
 `services/localWorker.ts`), whose files it checks against the SHA-384 each had
-when the release was pinned (`PYODIDE_INTEGRITY`). Neither Dependabot nor
-`scripts/check_pins.py` sees them, so a new release is taken by hand:
+when the release was pinned (`PYODIDE_INTEGRITY`). The npm package `pyodide` of
+the same release is a development dependency for one reason: Dependabot bumps
+it, and `tests/frontend/unit/services/pyodideRelease.test.ts` then fails until
+the worker names that release and the hashes of its files. Take the release on
+the branch of that bump:
 
 1. Take a release for the minor version of Python that `.python-version` names
    (3.14; the patch release may differ): Pyodide names its releases after it
    since 314 (`314.0.8` runs Python 3.14), and its lock file has to carry lxml.
-2. Set `PYODIDE_VERSION`, and the five hashes from the files of that release,
-   which the npm package `pyodide` of the same version holds byte for byte:
+2. Set `PYODIDE_VERSION`, and the five hashes, which the failing test prints.
+   The package holds the files of the CDN byte for byte, which this checks:
 
    ```bash
    for file in pyodide.mjs pyodide.asm.mjs pyodide.asm.wasm python_stdlib.zip pyodide-lock.json; do

@@ -218,7 +218,8 @@ The tool exports all flight data without downsampling:
   with different aircraft registrations stay separate even if every point is
   identical
 - **Split tracks joined**: The `LineString`s a logger split one flight into are
-  one path again (see [Troubleshooting](usage.md#troubleshooting))
+  one path again (see
+  [Troubleshooting](troubleshooting.md#one-flight-shows-as-several-or-two-as-one))
 - **Plausible speeds**: A groundspeed above 600 kt comes from timestamp jitter,
   not from the aircraft; it counts as unknown rather than as 0
 - **Stable path ids**: A path id is a 40-bit hash of the path's coordinates,
@@ -232,9 +233,6 @@ Parsing and the per-year export run in a process pool, so large collections
 scale with the number of CPU cores. See
 [`scripts/README.md`](../scripts/README.md) for the sizes used in performance
 testing and the measured processing time for 100,000 files.
-
-Supports KML files from Google Earth, Google Maps, SkyDemon, Charterware, and
-other aviation apps.
 
 ## Airport database
 

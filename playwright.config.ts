@@ -5,7 +5,7 @@ const isCI = !!process.env["CI"];
 /**
  * Pixel comparisons only mean anything where the rendering is fixed, so the
  * visual project exists only inside the Playwright image the snapshots were
- * generated in (see CONTRIBUTING.md). Elsewhere it is left out entirely, so
+ * generated in (see doc/development/visual-snapshots.md). Elsewhere it is left out entirely, so
  * a plain `npx playwright test` does not fail on font rendering that was
  * never going to match. The image sets PLAYWRIGHT_BROWSERS_PATH;
  * VISUAL_SNAPSHOTS=1 forces it on for anyone with an equivalent setup. Not

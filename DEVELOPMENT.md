@@ -33,7 +33,7 @@ npm run test             # Run unit tests
 npm run test:watch       # Watch mode for tests
 npm run test:ui          # Run tests with UI
 npm run test:coverage    # Generate coverage report
-npm run test:e2e         # Run E2E tests (Playwright; visual only in its image, see CONTRIBUTING.md)
+npm run test:e2e         # Run E2E tests (Playwright; the visual snapshots with `make visual`)
 npm run test:e2e:mobile  # Run E2E tests with the mobile project
 npm run test:e2e:webkit  # Run E2E tests with the WebKit projects (iPhone and desktop Safari)
 npm run test:e2e:ui      # Run E2E tests with interactive UI
@@ -58,6 +58,37 @@ typos                                   # Spell check (config in _typos.toml)
 gitleaks dir .                          # Secret scan (config in .gitleaks.toml; gitleaks is not in uv.lock, the pre-commit hook fetches its own)
 make check-obfuscation                  # data/ and visual fixtures obfuscated
 ```
+
+## The Python modules
+
+A build goes through `flown/` from top to bottom; the frontend's modules are in
+[Frontend](doc/development/frontend.md#architecture).
+
+- **Entry points**: `__main__` and `cli` (the command line), `browser` (the same
+  build in the page, for Your flights), `listing` (`--list`), `obfuscate`
+  (`python -m flown.obfuscate`)
+- **The stages**: `pipeline` runs them, from the KML files to the written site
+- **Reading KML**: `validation` refuses what is no KML file, `parser` reads one,
+  with `parser_standard` for `<coordinates>`, `parser_gx_track` for `gx:Track`
+  and `parser_common` for what both share; `parser_cache` keeps the results
+- **Cleaning the flights**: `spikes` (positions far off the flight),
+  `duplicates` (one flight recorded by two devices), `path_content` (exact
+  copies, what is exported, the ids of the flights)
+- **Dates**: `date_tokens` finds and removes them in text, with the words of
+  `date_words`
+- **What is known of a flight**: `airport_lookup` (the OurAirports database),
+  `airports` (which airport a flight used), `aircraft` (registration and model),
+  `landings` (landings and runways), `segment_calculator` (groundspeed and
+  altitude)
+- **The ground below it**: `terrain` samples the elevation tiles that
+  `terrain_fetch` downloads and `terrain_pixels` decodes
+- **Writing the data**: `data_exporter` writes the JSON files with
+  `export_pipeline` (the rows of a flight), `segment_codec` (their format) and
+  `export_writers` (airports and metadata)
+- **Writing the site**: `site_assets` (the page and its assets), `previews` (the
+  link previews), `site_output` (puts all of it in place at once)
+- **Shared**: `cache`, `constants`, `exceptions`, `geometry`, `helpers`,
+  `logger`, `png`, `types`, `workers`
 
 ## Contents
 
@@ -100,6 +131,9 @@ make check-obfuscation                  # data/ and visual fixtures obfuscated
     [Test data generation](doc/development/testing.md#test-data-generation)
 - [Size budgets](doc/development/budgets.md): the bundle and stylesheet budgets,
   how to raise one and where their history is kept
-- [Visual snapshots](CONTRIBUTING.md#visual-snapshots), in CONTRIBUTING.md
+- [Visual snapshots](doc/development/visual-snapshots.md): comparing and
+  rewriting them, and the site they are taken of
+- [Repository](doc/development/repository.md): the settings made by hand, how
+  the site is published, and how the pinned releases are moved
 - [Scripts](scripts/README.md): the build helpers, the pin check, the pre-push
   hook, the test data generator and the builder of the visual site

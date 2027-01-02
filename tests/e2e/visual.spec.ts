@@ -9,7 +9,8 @@
  *
  * They run in their own project so the rest of the suite keeps working
  * wherever it is run; the snapshots are generated in the Playwright
- * container, which is also where CI compares them (see CONTRIBUTING.md).
+ * container, which is also where CI compares them (see
+ * doc/development/visual-snapshots.md).
  *
  * That project drives visual-site/, built from the fixture flights of
  * tests/fixtures/visual/ with a fixed build stamp, and not docs/: the rail

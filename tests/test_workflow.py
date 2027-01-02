@@ -3,7 +3,9 @@
 Against real repositories, as a shallow checkout is what these steps are for.
 """
 
+import json
 import os
+import re
 import shutil
 import subprocess
 import textwrap
@@ -174,3 +176,324 @@ class TestCheckAgainThatTheCommitIsTheHeadOfMain:
 
         assert steps[0].splitlines()[0] == self.STEP
         assert "actions/deploy-pages@" in steps[-1]
+
+
+def _run(step, **env):
+    """Run a step as a runner does."""
+    assert BASH is not None
+    return subprocess.run(  # noqa: S603
+        [BASH, "-e", "-c", _script(step)],
+        env={"PATH": os.environ["PATH"], **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+TEST_JOBS = ("unit", "packaging", "e2e-sites", "e2e (desktop-1)", "visual")
+ACTIONS = {"slug": "github-actions"}
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")
+class TestLookForTheRunThatTestedTheseSources:
+    """Which pushes to main skip the test jobs (the tested job)."""
+
+    STEP = "Look for the run that tested these sources"
+    MERGED = "a" * 40
+    HEAD = "c" * 40
+    TREE = "1" * 40
+    REPORTS = f"actions/runs/99/artifacts?name=coverage-{TREE}"
+
+    @pytest.fixture
+    def answers(self):
+        """What GitHub's API says of the merge of a pull request whose run
+        tested the same sources, by the path asked for."""
+        return {
+            f"commits/{self.MERGED}/pulls": [
+                {
+                    "merged_at": "2026-12-31T21:16:18Z",
+                    "merge_commit_sha": self.MERGED,
+                    "base": {"ref": "main"},
+                    "head": {"sha": self.HEAD},
+                }
+            ],
+            f"git/commits/{self.MERGED}": {"tree": {"sha": self.TREE}},
+            f"commits/{self.HEAD}/check-runs": {
+                "check_runs": [
+                    {
+                        "id": 2,
+                        "conclusion": "success",
+                        "app": ACTIONS,
+                        "check_suite": {"id": 77},
+                        "details_url": "https://github.com/o/r/actions/runs/99/job/2",
+                    }
+                ]
+            },
+            "check-suites/77/check-runs": {
+                "check_runs": [
+                    {"name": name, "conclusion": "success", "app": ACTIONS}
+                    for name in (*TEST_JOBS, "checks")
+                ]
+            },
+            self.REPORTS: {"artifacts": [{"expired": False}]},
+        }
+
+    def _find(self, tmp_path, answers):
+        """The outputs of the step and what it printed, with a gh that gives
+        ``answers``, or the body of an error as the real one does, and a sleep
+        that does not wait."""
+        for path, answer in answers.items():
+            file = tmp_path / "api" / path / "answer.json"
+            file.parent.mkdir(parents=True)
+            file.write_text(json.dumps(answer), encoding="utf-8")
+        tools = tmp_path / "tools"
+        tools.mkdir()
+        (tools / "gh").write_text(
+            "#!/bin/sh\n"
+            'test "$1 $3" = "api --jq" || exit 2\n'
+            "path=${2#repos/owner/flown/}\n"
+            # The name of an artifact is part of the question
+            'case "$path" in *artifacts*) ;; *) path=${path%%\\?*} ;; esac\n'
+            f'answer="{tmp_path}/api/$path/answer.json"\n'
+            """test -f "$answer" || { echo '{"message":"Not Found"}'; exit 1; }\n"""
+            'exec jq -r "$4" "$answer"\n',
+            encoding="utf-8",
+        )
+        (tools / "sleep").write_text("#!/bin/sh\n", encoding="utf-8")
+        for tool in tools.iterdir():
+            tool.chmod(0o755)
+        output = tmp_path / "output"
+        output.touch()
+        result = _run(
+            self.STEP,
+            PATH=f"{tools}{os.pathsep}{os.environ['PATH']}",
+            GITHUB_REPOSITORY="owner/flown",
+            GITHUB_SHA=self.MERGED,
+            GITHUB_OUTPUT=str(output),
+        )
+        assert result.returncode == 0, result.stderr
+        return output.read_text(encoding="utf-8").splitlines(), result.stdout
+
+    def test_the_merge_of_a_tested_pull_request(self, tmp_path, answers):
+        outputs, _ = self._find(tmp_path, answers)
+
+        assert outputs == ["run=99", "tested=true"]
+
+    def test_a_push_without_a_pull_request_is_tested(self, tmp_path, answers):
+        answers[f"commits/{self.MERGED}/pulls"] = []
+
+        outputs, printed = self._find(tmp_path, answers)
+
+        assert outputs == []
+        assert "no pull request merged" in printed
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            # A commit of an open branch, the end of another merge, a merge
+            # into another branch
+            {"merged_at": None},
+            {"merge_commit_sha": "d" * 40},
+            {"base": {"ref": "next"}},
+        ],
+    )
+    def test_another_pull_request_proves_nothing(self, tmp_path, answers, change):
+        answers[f"commits/{self.MERGED}/pulls"][0].update(change)
+
+        assert self._find(tmp_path, answers)[0] == []
+
+    def test_other_files_are_tested(self, tmp_path, answers):
+        """The run tested the merge into a main that has moved on since, or
+        into another branch."""
+        answers[f"git/commits/{self.MERGED}"] = {"tree": {"sha": "2" * 40}}
+
+        outputs, printed = self._find(tmp_path, answers)
+
+        assert outputs == []
+        assert "tested other files" in printed
+
+    @pytest.mark.parametrize(
+        "run",
+        [
+            {"id": 3, "conclusion": "failure"},
+            {"id": 3, "conclusion": None},
+            # A green one of another app beside one of ours that failed
+            {"id": 2, "conclusion": "success", "app": {"slug": "other"}},
+        ],
+    )
+    def test_the_newest_checks_have_to_pass(self, tmp_path, answers, run):
+        runs = answers[f"commits/{self.HEAD}/check-runs"]["check_runs"]
+        other = {**runs[0], **run}
+        answers[f"commits/{self.HEAD}/check-runs"]["check_runs"] = (
+            [runs[0], other] if run["id"] == 3 else [other]
+        )
+
+        outputs, printed = self._find(tmp_path, answers)
+
+        assert outputs == []
+        assert "did not pass" in printed
+
+    @pytest.mark.parametrize("job", range(len(TEST_JOBS)))
+    @pytest.mark.parametrize("conclusion", ["skipped", "missing"])
+    def test_a_job_the_run_skipped_is_tested(self, tmp_path, answers, job, conclusion):
+        """`checks` passes on the skips of a Playwright bump as well."""
+        runs = answers["check-suites/77/check-runs"]["check_runs"]
+        if conclusion == "missing":
+            del runs[job]
+        else:
+            runs[job]["conclusion"] = conclusion
+
+        outputs, printed = self._find(tmp_path, answers)
+
+        assert outputs == []
+        assert "skipped a test job" in printed
+
+    def test_expired_coverage_reports_are_made_again(self, tmp_path, answers):
+        answers[self.REPORTS]["artifacts"][0]["expired"] = True
+
+        outputs, printed = self._find(tmp_path, answers)
+
+        assert outputs == []
+        assert "coverage reports are gone" in printed
+
+    def test_the_reports_are_named_after_the_files_tested(self, tmp_path, monkeypatch):
+        """By the unit job, from its checkout."""
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+        monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        git(tmp_path, "init", "-q")
+        (tmp_path / "a").write_text("a", encoding="utf-8")
+        git(tmp_path, "add", "a")
+        identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
+        git(tmp_path, *identity, "commit", "-qm", "c")
+        output = tmp_path / "output"
+        subprocess.run(  # noqa: S603
+            [str(BASH), "-e", "-c", _script("Look up the tree of the sources")],
+            cwd=tmp_path,
+            env={"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(output)},
+            check=True,
+        )
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+
+        assert (
+            output.read_text(encoding="utf-8")
+            == f"tree={git(tmp_path, 'write-tree')}\n"
+        )
+        assert "name: coverage-${{ steps.sources.outputs.tree }}\n" in workflow
+        assert "pattern: coverage-*\n" in workflow
+
+    def test_every_unanswered_question_is_tested(self, tmp_path, answers):
+        for number, path in enumerate(answers):
+            directory = tmp_path / str(number)
+            directory.mkdir()
+            rest = {key: value for key, value in answers.items() if key != path}
+
+            assert self._find(directory, rest)[0] == [], path
+
+    def test_the_jobs_it_names_are_the_ones_skipped(self):
+        """Those whose condition asks for its answer, or that need one that
+        does."""
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        jobs = re.findall(
+            r"^  ([\w-]+):\n((?:(?:    .*|  #.*)?\n)+)", workflow, re.MULTILINE
+        )
+        skipped = [
+            name
+            for name, body in jobs
+            if re.search(r"if: (&|\*)test-the-sources", body)
+            or "needs.e2e-sites.result == 'success'" in body
+        ]
+
+        assert skipped == ["unit", "packaging", "e2e-sites", "e2e", "visual"]
+        quoted = ", ".join(f'"{name}"' for name in skipped)
+        assert f"[({quoted}) as $job" in _script(self.STEP)
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")
+class TestCheckThatEveryTestJobPassed:
+    """The one status a merge and a deployment wait for (the checks job)."""
+
+    SKIPPABLE = ("unit", "packaging", "e2e-sites", "e2e", "visual")
+
+    def _check(self, tested="", own_flights="", playwright="false", **results):
+        jobs = dict.fromkeys(("lint", "secrets", *self.SKIPPABLE), "success")
+        jobs["tested"] = "success" if tested else "skipped"
+        jobs.update(results)
+        return _run(
+            "Check that every test job passed",
+            RESULTS=json.dumps({name: {"result": r} for name, r in jobs.items()}),
+            SKIPS_ALLOWED=playwright,
+            OWN_FLIGHTS=own_flights,
+            TESTED=tested,
+        )
+
+    def test_passes_when_every_job_did(self):
+        assert self._check().returncode == 0
+
+    def test_the_jobs_a_pull_request_has_run_may_skip(self):
+        skipped = dict.fromkeys(self.SKIPPABLE, "skipped")
+
+        assert self._check(tested="true", **skipped).returncode == 0
+        assert self._check(**skipped).returncode == 1
+
+    @pytest.mark.parametrize("job", ["lint", "secrets"])
+    @pytest.mark.parametrize("result", ["skipped", "failure", "cancelled"])
+    def test_no_other_job_may_skip(self, job, result):
+        checked = self._check(tested="true", **{job: result})
+
+        assert checked.returncode == 1
+        assert f"::error::did not pass: {job}" in checked.stdout
+
+    @pytest.mark.parametrize("result", ["failure", "cancelled"])
+    def test_a_skippable_job_may_not_fail(self, result):
+        assert self._check(tested="true", unit=result).returncode == 1
+
+    def test_the_other_skips_are_as_before(self):
+        assert self._check(own_flights="1", e2e="skipped").returncode == 0
+        assert self._check(own_flights="1", unit="skipped").returncode == 1
+        assert self._check(playwright="true", visual="skipped").returncode == 0
+
+
+class TestListTheSlowestTests:
+    """The last step of each e2e job."""
+
+    STEP = "List the slowest tests"
+
+    def _list(self, tmp_path, reports):
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("needs node")
+        assert BASH is not None
+        (tmp_path / "scripts").symlink_to(WORKFLOW.parents[2] / "scripts")
+        for name, duration in reports.items():
+            result = {"duration": duration, "status": "passed", "retry": 0}
+            test = {"projectName": "desktop", "timeout": 1000, "results": [result]}
+            spec = {"title": name, "file": "a.spec.ts", "line": 1, "tests": [test]}
+            (tmp_path / name).mkdir()
+            (tmp_path / name / "e2e-timings.json").write_text(
+                json.dumps({"suites": [{"title": "a.spec.ts", "specs": [spec]}]}),
+                encoding="utf-8",
+            )
+        summary = tmp_path / "summary"
+        summary.touch()
+        printed = subprocess.run(  # noqa: S603
+            [BASH, "-e", "-c", _script(self.STEP)],
+            cwd=tmp_path,
+            env={"PATH": os.environ["PATH"], "GITHUB_STEP_SUMMARY": str(summary)},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        return printed, summary.read_text(encoding="utf-8")
+
+    def test_both_runs_are_listed_and_a_slow_test_warned_of(self, tmp_path):
+        printed, summary = self._list(
+            tmp_path, {"test-results": 710, "test-results-no-key": 700}
+        )
+
+        assert printed.count("::warning") == 1
+        assert "71%25" in printed
+        assert summary.startswith("```text\n")
+        assert "2 attempts in 2 file(s)\n```\n" in summary
+
+    def test_a_job_that_ran_no_test_says_nothing(self, tmp_path):
+        assert self._list(tmp_path, {}) == ("", "")
