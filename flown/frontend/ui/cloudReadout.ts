@@ -89,6 +89,7 @@ const CLEAR_GAP_PX = 4;
 const MAP_PANELS_SELECTOR = [
   MAP_CONTROLS,
   "#selection-chip",
+  "#local-cue",
   "#flight-profile",
   "#mobile-bar",
   ".color-legend",

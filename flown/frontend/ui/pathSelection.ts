@@ -17,6 +17,7 @@ import type { MapApp } from "../mapApp";
 import { loadFeatures } from "../services/featureLoader";
 import {
   applyToggleButtonState,
+  setControlLabel,
   setUnavailableFor,
 } from "../utils/buttonState";
 import {
@@ -37,7 +38,7 @@ import { loadLazyBundle, SHARE_FRAME_UNAVAILABLE_MESSAGE } from "./lazyBundles";
 import { NO_SELECTION_MESSAGE } from "./actions";
 import { flightName, flightRoute } from "../features/airports";
 import { domCache } from "../utils/domCache";
-import { pluralFlights } from "../utils/htmlGenerators";
+import { pluralFlights, pluralize } from "../utils/htmlGenerators";
 import { safeAreaInsets } from "../utils/safeArea";
 import { announceStatus, showToast } from "../utils/toast";
 
@@ -565,7 +566,9 @@ export class PathSelection {
    * how much that was. Share mode is entered (Share) and left (Exit) here
    * too, next to the link that hands the flights on: while it is on, Exit
    * and the link take the place of Share and Clear, so the flights being
-   * shown to someone are not cleared away by a slip. Called again once
+   * shown to someone are not cleared away by a slip. To whoever opened the
+   * link they are "2 shared flights", with See all flights as the way out:
+   * "Sharing" and Exit spoke of what the sender does. Called again once
    * airports.json has come, whose codes the route is named by.
    */
   updateSelectionChip(): void {
@@ -577,7 +580,10 @@ export class PathSelection {
     const selected = app.selectedPathIds.size;
     // The store ends share mode with the last flight (AppStore.settle)
     const sharing = app.isolateSelection;
-    const flights = pluralFlights(selected);
+    const received = sharing && app.stateManager?.received;
+    const flights = received
+      ? pluralize(selected, "shared flight")
+      : pluralFlights(selected);
     // Share mode keeps the flights the filter hides or the year's dataset
     // lacks, which the map cannot draw; the chip says how many, and why as
     // far as it can tell (see fitSelection): "hidden by the filter" for an
@@ -609,11 +615,19 @@ export class PathSelection {
         : undefined;
     const name = flightName(path);
     const what = name || flights;
+    // "3 shared flights" says it of itself; a route has it ahead
+    const mark = !sharing
+      ? ""
+      : !received
+        ? "Sharing "
+        : name
+          ? "Shared flight "
+          : "";
     const text =
       selected === 0
         ? ""
         : sharing
-          ? "Sharing " + what + hiddenText + filterWords
+          ? mark + what + hiddenText + filterWords
           : what + " selected";
     // Not one of the visitor's own: a browser keeps the title in its history
     // and its sync, which their address stays out of (see StateManager)
@@ -635,7 +649,7 @@ export class PathSelection {
       const rest = sharing ? filterWords : " selected";
       const route = name && flightRoute(path!);
       const words = [
-        ...(sharing ? [word("Sharing ")] : []),
+        ...(mark ? [word(mark)] : []),
         new Text(route || flights + hiddenText),
         route
           ? word(name.slice(route.length) + rest)
@@ -645,6 +659,7 @@ export class PathSelection {
     }
     chip.hidden = selected === 0;
     chip.classList.toggle("is-sharing", sharing);
+    chip.classList.toggle("is-received", received);
 
     // A button hidden under the focus would drop it to <body>: it goes to
     // the one that takes its place
@@ -663,6 +678,19 @@ export class PathSelection {
       button.hidden = !shown;
     }
     if (lost) (sharing ? exit : share)?.focus();
+    if (sharing && exit) {
+      const label = received ? "See all flights" : "Exit";
+      setControlLabel(exit, label);
+      exit.setAttribute(
+        "aria-label",
+        label +
+          (received
+            ? ", keeping these selected"
+            : " share mode, keeping the flights selected"),
+      );
+      // Its title, which a replay that holds it keeps its own for
+      setUnavailableFor(exit, null);
+    }
     this.updateLinkLabel();
 
     // The polite region rather than a live chip: the count changes on every

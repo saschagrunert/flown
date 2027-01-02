@@ -504,6 +504,25 @@ describe("what it finds", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it("lists the airport with the most flights of the filter first of those alike", () => {
+    siteData.airports = ["EDAA", "EDBB"].map((code) => ({
+      ...STUTTGART,
+      name: code + " Field",
+      code,
+    }));
+    toggleSearch(asMapApp(app));
+    type("ED");
+    expect(optionNames()).toEqual(["EDAA Field", "EDBB Field"]);
+
+    app.airportManager.airportFlightCounts.mockReturnValue({
+      "EDAA Field": 1,
+      "EDBB Field": 9,
+    });
+    type("EDB");
+    type("ED");
+    expect(optionNames()).toEqual(["EDBB Field", "EDAA Field"]);
+  });
+
   it("asks Photon nothing about the code or the name of an airport of the site", async () => {
     toggleSearch(asMapApp(app));
 

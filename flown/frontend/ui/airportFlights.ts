@@ -125,15 +125,14 @@ export function listFlights(
     host.append(label, runways);
   }
 
-  const title = document.createElement("div");
-  title.className = "popup-section-label popup-flights-label";
-  title.textContent = "Flights";
+  // Under the count of them, which says what they are
+  const count = host.querySelector(".popup-metric-flights")!;
   const list = document.createElement("div");
   list.className = "popup-flights";
   list.setAttribute("role", "group");
   list.setAttribute("aria-label", "Flights");
   list.innerHTML = trustedHtml(html);
-  host.append(title, list);
+  host.append(count, list);
   // A long list stops mid-row; the bottom fades while there is more
   listEnd?.stop();
   listEnd = watchScrollEnd(list);

@@ -35,7 +35,7 @@ export function followFlightOverview(app: MapApp): void {
       if (path.start_airport) airports.add(path.start_airport);
       if (path.end_airport) airports.add(path.end_airport);
     }
-    const distance = formatNumber(km / NAUTICAL_MILES_TO_KM) + " nm";
+    const distance = formatNumber(km / NAUTICAL_MILES_TO_KM) + " NM";
     // What the figures are of, which read as those of the whole site: the
     // year and the aircraft filtered by. The phone's pill has room for one of
     // them: the aircraft, which leaves out more and shows nowhere else there.
@@ -45,7 +45,9 @@ export function followFlightOverview(app: MapApp): void {
     const selected = app.selectedPathIds.size > 0;
     const aircraft =
       selected || app.selectedAircraft === "all" ? "" : app.selectedAircraft;
-    const scope = selected ? ", selected" : all ? ", all years" : " " + year;
+    // The flights of a link are not the visitor's selection
+    const picked = app.stateManager?.received ? ", shared" : ", selected";
+    const scope = selected ? picked : all ? ", all years" : " " + year;
     const phoneScope = aircraft || (all ? "" : year);
     // Beside a count of all the flights, the time of some of them says so
     const count =
@@ -56,6 +58,12 @@ export function followFlightOverview(app: MapApp): void {
     const fields =
       formatNumber(airports.size) +
       (airports.size === 1 ? " airport" : " airports");
+    // The visitor's own are named, for the site's to be told from them
+    const figure = app.config.localFlights
+      ? "Your flights"
+      : seconds
+        ? "Flight time"
+        : "Distance";
     for (const summary of summaries) {
       const phone = summary.parentElement?.id === "phone-summary";
       // On its own, as the plain columns leave it out (see styles.css)
@@ -64,10 +72,7 @@ export function followFlightOverview(app: MapApp): void {
       plane.textContent = aircraft && " · " + aircraft;
       summary
         .querySelector(".overview-label")!
-        .replaceChildren(
-          new Text((seconds ? "Flight time" : "Distance") + scope),
-          plane,
-        );
+        .replaceChildren(new Text(figure + scope), plane);
       summary.querySelector(".overview-time")!.textContent = seconds
         ? formatFlightTime(seconds)
         : distance;
@@ -79,7 +84,13 @@ export function followFlightOverview(app: MapApp): void {
     }
   };
   app.store.subscribeKeys(
-    ["currentData", "selectedYear", "selectedAircraft", "selectedPathIds"],
+    [
+      "currentData",
+      "selectedYear",
+      "selectedAircraft",
+      "selectedPathIds",
+      "isolateSelection",
+    ],
     refresh,
   );
   refresh();

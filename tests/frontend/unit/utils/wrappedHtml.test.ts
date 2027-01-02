@@ -73,7 +73,7 @@ describe("wrappedHtml", () => {
       expect(html).toContain('<div class="stat-value">10</div>');
       expect(html).toContain('<div class="stat-label">Airports</div>');
       expect(html).toContain(
-        '<div class="stat-value">12,345.7<span class="stat-unit">nm</span></div>',
+        '<div class="stat-value">12,345.7<span class="stat-unit">NM</span></div>',
       );
       // The metric value stands under the label, as the statistics have it
       expect(html).toContain(

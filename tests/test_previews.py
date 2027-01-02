@@ -777,7 +777,7 @@ class TestWritePreviews:
         assert _meta(page, "og:title") == [
             "Flight from EDAQ Halle-Oppin (2025) · Flown"
         ]
-        assert _meta(page, "og:description") == ["8 nm with D-EAGJ (DA20)"]
+        assert _meta(page, "og:description") == ["8 NM with D-EAGJ (DA20)"]
         # The refresh is for a browser without scripts: with them it would
         # drop the view of the link, which the script passes on
         assert tree.xpath("//noscript/meta/@http-equiv") == ["refresh"]
@@ -859,7 +859,7 @@ class TestWritePreviews:
         title = f"{start} → EDDC Dresden (2025) · Flown"
         assert _meta(page, "og:title") == [title]
         assert lxml_html.fromstring(page).findtext(".//title") == title
-        assert _meta(page, "og:description") == ["8 nm with D-<b>"]
+        assert _meta(page, "og:description") == ["8 NM with D-<b>"]
 
     def test_a_flight_without_airports(self, tmp_path):
         metadata = [{"year": 2025, "airport_name": "", "start_point": [0, 0, 0]}]
@@ -867,7 +867,7 @@ class TestWritePreviews:
 
         page = (tmp_path / "f" / "1.html").read_text()
         assert _meta(page, "og:title") == ["A flight of 2025 · Flown"]
-        assert _meta(page, "og:description") == ["8 nm"]
+        assert _meta(page, "og:description") == ["8 NM"]
 
     @pytest.mark.parametrize(
         ("markers", "title"),
@@ -894,23 +894,23 @@ class TestWritePreviews:
     @pytest.mark.parametrize(
         ("path", "description"),
         [
-            (_path((51.0, 12.0), (52.0, 12.0), step=3900.0), "60 nm"),
-            (_path((51.0, 12.0), (52.0, 12.0), step=600.0), "60 nm in 10 min"),
+            (_path((51.0, 12.0), (52.0, 12.0), step=3900.0), "60 NM"),
+            (_path((51.0, 12.0), (52.0, 12.0), step=600.0), "60 NM in 10 min"),
             # Whose difference as floats falls short of the minute
-            (_path((51.0, 12.0), (52.0, 12.0), start=4.1, step=60.0), "60 nm in 1 min"),
+            (_path((51.0, 12.0), (52.0, 12.0), start=4.1, step=60.0), "60 NM in 1 min"),
             (
                 _path((51.0, 12.0), (52.0, 12.0), (53.0, 12.0), step=600.0),
-                "120 nm in 20 min",
+                "120 NM in 20 min",
             ),
             (
                 _path(*((51.0 + i / 10, 12.0) for i in range(14)), step=300.0),
-                "78 nm in 1 h 05 min",
+                "78 NM in 1 h 05 min",
             ),
             # Standing still at either end is not in the year file, so the
             # time the logger ran there is not told
             (
                 _path((51.0, 12.0), (51.0, 12.0), (52.0, 12.0), (52.0, 12.0), step=60),
-                "60 nm in 1 min",
+                "60 NM in 1 min",
             ),
             (_path((51.0, 12.0), (51.0, 12.0)), "On the map"),
             # A row ends at a fix without a time: it has none in the file
@@ -921,7 +921,7 @@ class TestWritePreviews:
                     TrackPoint(52.0, 12.0, 500.0, 2400.0),
                     TrackPoint(52.5, 12.0, 500.0, None),
                 ],
-                "90 nm in 20 min",
+                "90 NM in 20 min",
             ),
         ],
     )

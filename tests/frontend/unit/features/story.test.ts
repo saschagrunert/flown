@@ -414,7 +414,7 @@ describe("buildStory", () => {
 
       expect(slide.notes).toEqual([
         "About as far as Halle-Oppin to London.",
-        "Longest flight: Halle-Oppin to Portorož, 371.3 nm in 2 h 55 min.",
+        "Longest flight: Halle-Oppin to Portorož, 371.3 NM in 2 h 55 min.",
       ]);
     });
 
@@ -432,7 +432,7 @@ describe("buildStory", () => {
       );
 
       expect(slide.notes[1]).toBe(
-        "Longest flight: 120.0 nm, a round trip in 30 min.",
+        "Longest flight: 120.0 NM, a round trip in 30 min.",
       );
     });
 
@@ -448,7 +448,7 @@ describe("buildStory", () => {
         "distance",
       );
 
-      expect(slide.notes[1]).toBe("Longest flight: 371.3 nm.");
+      expect(slide.notes[1]).toBe("Longest flight: 371.3 NM.");
     });
 
     it("has no longest of a single flight", () => {
@@ -485,7 +485,7 @@ describe("buildStory", () => {
       // No-break spaces, which no line ends at
       expect(slide.notes).toEqual([
         "About as far as Halle\u00a0Oppin to Buenos\u00a0Aires.",
-        "Longest flight: Halle\u00a0Oppin to Porto\u00a0Rose, 371.3 nm.",
+        "Longest flight: Halle\u00a0Oppin to Porto\u00a0Rose, 371.3 NM.",
       ]);
     });
 

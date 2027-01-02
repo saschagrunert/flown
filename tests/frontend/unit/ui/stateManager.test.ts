@@ -420,6 +420,8 @@ describe("StateManager", () => {
 
       const shared = stateManager.saveMapState();
 
+      // Which the chip and the totals call them
+      expect(stateManager.received).toBe(true);
       expect(localStorage.setItem).not.toHaveBeenCalled();
       // The link follows the state as ever, and Copy link gets it
       expect(history.replaceState).toHaveBeenCalledTimes(1);
@@ -431,9 +433,11 @@ describe("StateManager", () => {
       // Out of share mode the flights are the visitor's own, and so they
       // stay, should they share some again
       mockApp.isolateSelection = false;
+      expect(stateManager.received).toBe(false);
       stateManager.saveMapState();
       expect(savedState()["selectedPathIds"]).toEqual([7]);
       mockApp.isolateSelection = true;
+      expect(stateManager.received).toBe(false);
       stateManager.saveMapState();
       expect(savedState()["isolateSelection"]).toBe(true);
       expect(stateManager.visiting).toBe(false);

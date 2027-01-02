@@ -256,7 +256,7 @@ describe("panel statistics", () => {
       calculateSpeedStats(segments, perPathSeconds(segments));
 
     it("calculates speed statistics", () => {
-      // 60 nm in an hour and 30 nm in two: 90 nm in three hours. A mean of
+      // 60 NM in an hour and 30 NM in two: 90 NM in three hours. A mean of
       // the segments, most of them in the fast flight, gave 52.5 kt.
       const segments: PathSegment[] = [
         northward(1, 20, 60, 0),
@@ -278,7 +278,7 @@ describe("panel statistics", () => {
     });
 
     it("counts the time a flight stood", () => {
-      // 10 nm at 100 kt, and 54 minutes on the ground
+      // 10 NM at 100 kt, and 54 minutes on the ground
       const segments = [
         northward(1, 10, 100, 0),
         northward(1, 0, 0, 360, 3600),
@@ -290,7 +290,7 @@ describe("panel statistics", () => {
     });
 
     it("weighs a flight without times by the time its speeds take", () => {
-      // 60 nm at 60 kt and 60 nm at 120 kt, 1.5 hours, beside 30 nm in half
+      // 60 NM at 60 kt and 60 NM at 120 kt, 1.5 hours, beside 30 NM in half
       // an hour with times
       const untimed = [northward(1, 60, 60), northward(1, 60, 120)];
       expect(calculateSpeedStats(untimed, new Map()).avg).toBeCloseTo(80, 1);
@@ -307,7 +307,7 @@ describe("panel statistics", () => {
       ).toBeCloseTo(75, 1);
     });
 
-    // A steady 100 kt over 60 nm, a sixth of it every six minutes: whichever
+    // A steady 100 kt over 60 NM, a sixth of it every six minutes: whichever
     // times its log lacks, the average is no higher than the speed flown
     it.each<[string, (number | undefined)[], number | undefined]>([
       ["at every fix", [0, 360, 720, 1080, 1440, 1800], 2160],

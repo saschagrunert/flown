@@ -22,6 +22,7 @@
  */
 import type { MapApp } from "../mapApp";
 import {
+  closeButton,
   MobileSheet,
   watchBack,
   type SheetRow,
@@ -195,6 +196,10 @@ export class MobileBar {
   /** Ends following the phone layout (followPhoneLayout) */
   private unfollowLayout: (() => void) | null = null;
   private mounted = false;
+  /** On the statistics sheet, as on the others */
+  private readonly statsClose = closeButton("Close statistics", () => {
+    this.app.statsPanelVisible = false;
+  });
   /**
    * Ends following the replay and the hotspot tour, which the bar does
    * mounted or not
@@ -306,6 +311,8 @@ export class MobileBar {
 
     if (!this.edgeTaken()) insertBeforeMap(this.root);
     this.mountSheet();
+    // The Stats tab closes the statistics, which nothing on the sheet said
+    document.getElementById("stats-rail-header")?.append(this.statsClose);
 
     // The floating button groups are what the bar replaces
     setLegacyControlsHidden(true);
@@ -322,16 +329,19 @@ export class MobileBar {
     this.sheet.destroy();
     // A sheet hands the focus back to its tab as it closes, and a tab that
     // leaves the page drops it to <body>: it goes to the control of the
-    // columns the tab stands in for instead, once they are back
+    // columns the tab stands in for instead, once they are back, and from
+    // the close button of the statistics to the rail's own control
     const active = document.activeElement;
-    const focused =
-      active instanceof HTMLElement && this.root.contains(active)
-        ? (active.dataset["tab"] as TabId | undefined)
-        : undefined;
+    let instead: string | undefined;
+    if (active === this.statsClose) instead = "stats-collapse-btn";
+    else if (active instanceof HTMLElement && this.root.contains(active)) {
+      instead = COLUMN_CONTROLS[active.dataset["tab"] as TabId];
+    }
+    this.statsClose.remove();
     this.root.remove();
 
     setLegacyControlsHidden(false);
-    if (focused) document.getElementById(COLUMN_CONTROLS[focused])?.focus();
+    if (instead) document.getElementById(instead)?.focus();
 
     for (const unsubscribe of this.unsubscribes) unsubscribe();
     this.unsubscribes.length = 0;
@@ -730,7 +740,7 @@ export class MobileBar {
               : null,
         onSelect: () => runAction(app, "exportMap"),
       },
-      // Share mode next to the link it is for, as in the Share group
+      // Share mode next to the link it is for, as in the columns
       ...this.toggleRows("more"),
       {
         kind: "action",

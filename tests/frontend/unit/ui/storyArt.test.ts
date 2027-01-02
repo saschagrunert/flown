@@ -386,12 +386,12 @@ describe("slideSteps", () => {
 
     it("never break within a name", () => {
       const texts = noted(
-        "Longest flight: Halle-Oppin to M.\u00a0R.\u00a0Štefánik, 328.7 nm in 2 h 55 min.",
+        "Longest flight: Halle-Oppin to M.\u00a0R.\u00a0Štefánik, 328.7 NM in 2 h 55 min.",
       );
 
       expect(texts).toContain("Longest flight: Halle-Oppin to");
       expect(texts).toContain(
-        "M.\u00a0R.\u00a0Štefánik, 328.7 nm in 2 h 55 min.",
+        "M.\u00a0R.\u00a0Štefánik, 328.7 NM in 2 h 55 min.",
       );
     });
 
@@ -948,7 +948,7 @@ describe("slideSteps", () => {
       expect(texts).toContain("10,000 ft");
       // Not where the flight comes down through the words
       expect(texts).not.toContain("5,000 ft");
-      expect(texts.some((text) => / nm$/.test(text))).toBe(true);
+      expect(texts.some((text) => / NM$/.test(text))).toBe(true);
     });
 
     it("says take-off and landing where it knows no airport", () => {

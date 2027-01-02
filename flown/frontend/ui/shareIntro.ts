@@ -129,8 +129,9 @@ function showLines(app: MapApp, map: MapLibreMap, shown: boolean): void {
 /**
  * Play the intro of the shared flights of `app` (see above), unless it is
  * not to play: then the map stays as the link opened it
+ * @returns Whether it frames the flights
  */
-export function playShareIntro(app: MapApp): void {
+export function playShareIntro(app: MapApp): boolean {
   const map = app.map;
   const data = app.currentData;
   const shown = shownSelection(app);
@@ -142,15 +143,15 @@ export function playShareIntro(app: MapApp): void {
     app.mapHeld ||
     app.signal.aborted
   ) {
-    return;
+    return false;
   }
   // As the selection is framed, the tilt and the bearing kept
   const theirs = segmentsForPathIds(data.path_segments, shown);
   const camera = flightsCamera(map, theirs);
-  if (!camera) return;
+  if (!camera) return false;
   if (prefersReducedMotion()) {
     map.jumpTo(camera);
-    return;
+    return true;
   }
   // Ends the listening for input, and the player's for the map, with the
   // intro (see stop below)
@@ -167,7 +168,7 @@ export function playShareIntro(app: MapApp): void {
   const legs = player.legs;
   if (!legs) {
     input.abort();
-    return;
+    return true;
   }
   player.aim(camera.zoom);
   player.pause();
@@ -248,4 +249,5 @@ export function playShareIntro(app: MapApp): void {
   showLines(app, map, false);
   player.seek(0);
   frame = requestAnimationFrame(tick);
+  return true;
 }

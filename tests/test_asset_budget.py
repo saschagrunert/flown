@@ -33,12 +33,12 @@ from flown.site_assets import CSS_FILES, STATIC_DIR, _copy_and_minify_css
 # flights. How a budget is raised, and where the history of each is kept, is in
 # doc/development/budgets.md.
 STYLESHEET_BUDGET_BYTES = {
-    "styles.css": 49 * 1024,
+    "styles.css": int(49.75 * 1024),
     "features.css": 24 * 1024,
     "wrapped.css": int(31.25 * 1024),
     "search.css": int(5.75 * 1024),
-    "local.css": int(6.5 * 1024),
-    "phone.css": int(9.5 * 1024),
+    "local.css": int(8.25 * 1024),
+    "phone.css": 10 * 1024,
     "extras.css": int(1.5 * 1024),
 }
 
@@ -51,8 +51,8 @@ STYLESHEET_GZIP_BUDGET_BYTES = {
     "features.css": int(4.5 * 1024),
     "wrapped.css": int(5.875 * 1024),
     "search.css": int(1.375 * 1024),
-    "local.css": int(1.625 * 1024),
-    "phone.css": int(2.375 * 1024),
+    "local.css": 2 * 1024,
+    "phone.css": int(2.5 * 1024),
     "extras.css": int(0.625 * 1024),
 }
 

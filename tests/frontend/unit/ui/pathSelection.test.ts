@@ -1789,6 +1789,49 @@ describe("PathSelection", () => {
       expect(shown()).toEqual(["selection-share-btn", "selection-clear-btn"]);
     });
 
+    it("speaks to whoever opened the link of shared flights, until they leave share mode", () => {
+      mockApp.currentData = createDataset([
+        { id: 1, start_airport: "Home", end_airport: "Away" },
+        { id: 2, aircraft_registration: "D-BBBB" },
+        { id: 3, aircraft_registration: "D-BBBB" },
+      ]);
+      Object.defineProperty(mockApp.stateManager, "received", {
+        get: () => mockApp.isolateSelection,
+        configurable: true,
+      });
+      mockApp.selectedPathIds = new Set([2, 3]);
+      mockApp.isolateSelection = true;
+
+      expect(chipCount.textContent).toBe("2 shared flights");
+      expect(chip.classList.contains("is-received")).toBe(true);
+      expect(exitBtn.textContent).toBe("See all flights");
+      expect(exitBtn.getAttribute("aria-label")).toBe(
+        "See all flights, keeping these selected",
+      );
+      expect(exitBtn.title).toBe(exitBtn.getAttribute("aria-label"));
+
+      mockApp.selectedAircraft = "D-AAAA";
+      expect(chipCount.textContent).toBe(
+        "2 shared flights, all hidden by the filter",
+      );
+      mockApp.selectedAircraft = "all";
+      mockApp.selectedPathIds = new Set([1]);
+      expect(chipCount.textContent).toBe("Shared flight Home → Away");
+
+      // Share mode of their own keeps its words
+      mockApp.isolateSelection = false;
+      expect(chip.classList.contains("is-received")).toBe(false);
+      Object.defineProperty(mockApp.stateManager, "received", {
+        value: false,
+      });
+      mockApp.isolateSelection = true;
+      expect(chipCount.textContent).toBe("Sharing Home → Away");
+      expect(exitBtn.textContent).toBe("Exit");
+      expect(exitBtn.title).toBe(
+        "Exit share mode, keeping the flights selected",
+      );
+    });
+
     it("names the link anew as the layout crosses the phone's breakpoint", () => {
       const listeners: ((event: { matches: boolean }) => void)[] = [];
       let phone = false;

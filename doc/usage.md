@@ -399,11 +399,12 @@ Output:
   with the address the site, each year and each flight get a preview image (see
   [Link previews](output.md#link-previews)), without it the previews go without
   one. CI fills it in from the Pages configuration.
-- `--site-title TITLE` - What the site is called in the browser tab, in the link
-  previews and on a home screen, such as `"Flights from EDAQ"` (default:
-  `FLOWN_SITE_TITLE`, else `Flown`). It is published as it is, and a name in it
-  says whose flights they are (see [Privacy](privacy.md#what-reaches-the-site)).
-  CI takes it from the repository variable `FLOWN_SITE_TITLE`.
+- `--site-title TITLE` - What the site is called in the browser tab, by the
+  brand on the map, in the link previews and on a home screen, such as
+  `"Flights from EDAQ"` (default: `FLOWN_SITE_TITLE`, else `Flown`). It is
+  published as it is, and a name in it says whose flights they are (see
+  [Privacy](privacy.md#what-reaches-the-site)). CI takes it from the repository
+  variable `FLOWN_SITE_TITLE`.
 - `--list` - Print a table of every flight in the inputs (file, year, aircraft,
   airports as the site names them, without their dates, points, whether it has
   times) and, for each one the site would leave out, why: no year, a recording

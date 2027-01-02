@@ -26,6 +26,13 @@ describe("formatter utilities", () => {
       expect(formatFileSize(2.5 * 1024 * 1024 * 1024)).toBe("2.5 GB");
     });
 
+    it("takes the unit and the decimal of what the size rounds to (regression)", () => {
+      expect(formatFileSize(1024 * 1024 - 1)).toBe("1.0 MB");
+      expect(formatFileSize(1023.4 * 1024)).toBe("1023 KB");
+      expect(formatFileSize(9.96 * 1024 * 1024)).toBe("10 MB");
+      expect(formatFileSize(9.94 * 1024 * 1024)).toBe("9.9 MB");
+    });
+
     it("handles invalid input", () => {
       expect(formatFileSize(-1)).toBe("0 B");
       expect(formatFileSize(NaN)).toBe("0 B");

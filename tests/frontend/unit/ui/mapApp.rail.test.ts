@@ -1157,6 +1157,34 @@ describe("MapApp controls and map", () => {
       expect(app.replayManager).toBeUndefined();
     });
 
+    it("plays the replay it opens, but not with reduced motion", async () => {
+      await initializeApp(app);
+      const { toggleReplay, playReplay } = m.mockReplayManagerInstance;
+      toggleReplay.mockImplementation(() => {
+        app.replayActive = !app.replayActive;
+      });
+      playReplay.mockClear();
+      try {
+        app.toggleReplay();
+        await vi.waitFor(() => expect(playReplay).toHaveBeenCalledOnce());
+        // Closed again
+        app.toggleReplay();
+        expect(app.replayActive).toBe(false);
+        expect(playReplay).toHaveBeenCalledOnce();
+
+        vi.stubGlobal("matchMedia", (query: string) => ({
+          matches: query.includes("reduced-motion"),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }));
+        app.toggleReplay();
+        expect(app.replayActive).toBe(true);
+        expect(playReplay).toHaveBeenCalledOnce();
+      } finally {
+        toggleReplay.mockReset();
+      }
+    });
+
     it("plays several selected flights in the replay manager", async () => {
       await initializeApp(
         app,

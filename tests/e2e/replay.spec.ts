@@ -507,6 +507,27 @@ test.describe("Replay", () => {
     // the page already holds when the emulation changes
     test.use({ reducedMotion: "no-preference" });
 
+    test("starts playing as it opens, and not from the flight profile", async ({
+      page,
+    }) => {
+      await activateReplay(page);
+      await expect(page.locator("#replay-pause-btn")).toBeFocused();
+      await expect
+        .poll(
+          () => page.evaluate(() => window.mapApp!.replayState.currentTime),
+          { timeout: 15000 },
+        )
+        .toBeGreaterThan(0);
+
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#replay-controls")).toBeHidden();
+      const chart = page.locator("#flight-profile svg, #flight-profile canvas");
+      const box = (await chart.first().boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(page.locator("#replay-controls")).toBeVisible();
+      await expect(page.locator("#replay-play-btn")).toBeVisible();
+    });
+
     test("the chase view follows the track and gives the view back", async ({
       page,
     }) => {
@@ -519,6 +540,8 @@ test.describe("Replay", () => {
         await page.setViewportSize({ width: 800, height: 500 });
       }
       await activateReplay(page);
+      // It plays from the press on, with motion
+      await page.locator("#replay-pause-btn").click();
       const camera = () =>
         page.evaluate(() => {
           const map = window.mapApp!.map!;

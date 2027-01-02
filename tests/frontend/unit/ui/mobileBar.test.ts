@@ -444,6 +444,32 @@ describe("MobileBar", () => {
       expect(tab("stats").getAttribute("aria-expanded")).toBe("true");
     });
 
+    it("gives the statistics sheet the close control of the other sheets", () => {
+      const header = document.createElement("div");
+      header.id = "stats-rail-header";
+      const collapse = document.createElement("button");
+      collapse.id = "stats-collapse-btn";
+      header.append(collapse);
+      document.body.append(header);
+      bar!.destroy();
+      create();
+      app.store.set("statsPanelVisible", true);
+
+      const close = header.querySelector<HTMLElement>(".sheet-close")!;
+      expect(close.getAttribute("aria-label")).toBe("Close statistics");
+      close.click();
+      expect(app.store.get("statsPanelVisible")).toBe(false);
+
+      // The rail of a wider window has its own control, which the focus
+      // goes to
+      app.store.set("statsPanelVisible", true);
+      close.focus();
+      setWidth(DESKTOP_WIDTH);
+      expect([...header.children]).toEqual([collapse]);
+      expect(document.activeElement).toBe(collapse);
+      header.remove();
+    });
+
     it("takes the map out of reach while the statistics sheet covers it", () => {
       const map = document.createElement("div");
       map.id = "map";

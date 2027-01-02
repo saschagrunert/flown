@@ -79,6 +79,112 @@
   );
 }
 
+/* Whose flights these are (ui/localCue.ts), in the place of the selection's
+   chip (styles.css), which it gives way to, as to what takes the map or
+   opens over it */
+#local-cue {
+  position: fixed;
+  top: calc(var(--edge-gap) + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  transition: left var(--duration-base) ease;
+  z-index: var(--z-controls);
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg-secondary);
+  box-shadow: var(--shadow-panel);
+  color: var(--color-text);
+  font-size: var(--text-md);
+  white-space: nowrap;
+}
+#local-cue button {
+  min-height: 28px;
+  padding: 0 var(--space-sm);
+  border: none;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg-raised);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  #local-cue button:hover {
+    background-color: var(--color-bg-active);
+    color: var(--color-text);
+  }
+}
+@media (pointer: coarse) {
+  #local-cue {
+    padding-block: 0;
+  }
+  #local-cue button {
+    min-height: var(--btn-min-height);
+  }
+}
+.stats-open #local-cue {
+  left: calc(50% + var(--stats-rail-w) / 2);
+}
+/* Beside the statistics in a narrow window it ran over the filters: below
+   their two rows, as the chip is there */
+@media (min-width: 768px) and (max-width: 979.98px) and (min-height: 480.02px) {
+  .stats-open #local-cue {
+    top: calc(
+      var(--edge-gap) + var(--safe-top) + var(--btn-min-height) * 2 +
+        var(--space-xs) * 6 + 2px + var(--space-sm)
+    );
+  }
+}
+body:is(.replay-active, .replay-all-active, .hotspot-tour-active) #local-cue,
+body:has(#selection-chip:not([hidden]), .local-flights:not([hidden]))
+  #local-cue {
+  display: none;
+}
+@media (max-width: 767.98px), (max-height: 480px) {
+  body:is(
+      .stats-open,
+      :has(
+        .mobile-sheet.is-open,
+        .popup-airport,
+        .location-search:not([hidden])
+      )
+    )
+    #local-cue {
+    display: none;
+  }
+}
+/* Beside the phone's brand, where the link is that these have none of */
+@media (max-width: 767.98px) and (min-height: 600px) {
+  #local-cue {
+    top: calc(var(--safe-top) + var(--space-md));
+    left: auto;
+    right: calc(var(--safe-right) + var(--space-md));
+    transform: none;
+  }
+}
+/* They touched on a screen of 360 px, and on a narrower one the cue covered
+   the search: the brand, which the search stands with, goes there */
+@media (max-width: 374.98px) {
+  #local-cue {
+    gap: var(--space-xs);
+    padding-left: var(--space-sm);
+    font-size: var(--text-sm);
+  }
+}
+@media (max-width: 359.98px) {
+  body:has(#local-cue) #phone-brand .flown-brand {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #local-cue {
+    transition: none;
+  }
+}
+
 .local-flights-head {
   display: flex;
   align-items: center;
@@ -185,6 +291,7 @@
 }
 
 /* How the files are named, and the warnings of the last build */
+.local-flights-private,
 .local-flights-hint,
 .local-flights-warnings {
   margin: 0;
@@ -332,6 +439,7 @@
   font-size: var(--text-xs);
 }
 @media (prefers-contrast: more) {
+  #local-cue,
   .local-flights {
     border-width: 2px;
   }

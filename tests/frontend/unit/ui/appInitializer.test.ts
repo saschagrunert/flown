@@ -189,6 +189,18 @@ describe("appInitializer", () => {
       );
     });
 
+    it("does not repeat the text of a link that is no year", () => {
+      app.selectedYear = "Your account is locked";
+
+      resolveYearSelection(asMapApp(app), [2023, 2024]);
+
+      expect(app.selectedYear).toBe("2024");
+      expect(toastMock.showToast).toHaveBeenCalledWith(
+        "The year of this link is not available, showing 2024",
+        "info",
+      );
+    });
+
     it("falls back to 'all' when no years exist", () => {
       app.selectedYear = "1999";
 

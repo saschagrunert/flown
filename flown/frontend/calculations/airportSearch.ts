@@ -11,7 +11,9 @@
  * word of the name that does, every word typed starting a word of the
  * airport (its name, code or country, in any order, so "stuttgart germany"
  * and "germany" find it), and last what is only somewhere inside the name.
- * Among equals the shorter name goes first, then the alphabet.
+ * Among equals the airport with the most flights goes first, so that the
+ * home base leads the many whose code starts with "ed", then the shorter
+ * name, then the alphabet.
  */
 import type { Airport } from "../types";
 import { countryDisplayName, foldText } from "../utils/formatters";
@@ -114,10 +116,13 @@ export function namesAirport(
 /**
  * The airports that answer `query`, best first, at most `limit` of them;
  * none for a query of nothing but spaces
+ * @param flights - How many flights each has, by its name, for the order of
+ *   those that answer alike
  */
 export function matchAirports(
   airports: readonly Airport[],
   query: string,
+  flights: Partial<Record<string, number>> = {},
   limit = AIRPORT_RESULTS,
 ): Airport[] {
   const folded = foldText(query);
@@ -132,6 +137,8 @@ export function matchAirports(
   ranked.sort(
     (a, b) =>
       a.rank - b.rank ||
+      (flights[b.entry.airport.name] ?? 0) -
+        (flights[a.entry.airport.name] ?? 0) ||
       a.entry.name.length - b.entry.name.length ||
       a.entry.name.localeCompare(b.entry.name),
   );

@@ -437,7 +437,8 @@ export class ReplayManager {
     this.renderer.camera.watchUser();
     // Starting from the More sheet leaves focus on a tab the line above has
     // just removed from the document, so move it into the panel: to Play,
-    // as the replay opens paused and the next Space or Enter is to start it
+    // for the next Space or Enter to start it, and from there to Pause as
+    // the button that opened it starts it (MapApp.toggleReplay)
     (domCache.get("replay-play-btn") ?? exit).focus();
 
     // A toggle keeps its name, and aria-pressed says it is on; a label

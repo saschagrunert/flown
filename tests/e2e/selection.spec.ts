@@ -627,9 +627,10 @@ test.describe("Share Mode", () => {
   test("share mode button is always visible but dimmed when no paths are selected", async ({
     page,
   }) => {
-    // Scoped to the Share group: share mode is there for the link beside it
+    // Scoped to its group of the columns: share mode is there for the link
+    // beside it
     const isolateBtn = page.locator(
-      '#left-buttons .control-group[aria-labelledby="share-group-title"] #isolate-btn',
+      '#left-buttons .control-group[aria-labelledby="tools-group-title"] #isolate-btn',
     );
     await expect(isolateBtn).toBeVisible();
     await expect(isolateBtn).toHaveCSS("opacity", "0.5");
@@ -826,4 +827,26 @@ test.describe("Share Mode", () => {
       .toBeLessThan(totalBefore);
     expect(await pathCount(page, "altitude")).toBeGreaterThan(0);
   });
+});
+
+test("a click on a flight over the heatmap alone offers the Altitude layer", async ({
+  page,
+}) => {
+  await gotoApp(page);
+  const pos = (await findSegmentFarFromAirports(page))!;
+  // Said by the extras bundle, which the page fetches once it has a moment
+  await expect(async () => {
+    await page.locator("#map").click({ position: { x: pos.x, y: pos.y } });
+    await expect(toastMessage(page, "Turn on Altitude")).toBeVisible({
+      timeout: 1000,
+    });
+  }).toPass();
+
+  await page
+    .getByRole("button", { name: "Altitude", exact: true })
+    .last()
+    .click();
+
+  await expect(toastMessage(page, "Turn on Altitude")).toHaveCount(0);
+  expect(await page.evaluate(() => window.mapApp!.altitudeVisible)).toBe(true);
 });

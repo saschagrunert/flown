@@ -16,6 +16,7 @@
  * over.
  */
 import type { MapApp } from "../mapApp";
+import { isValidYear } from "../services/dataLoader";
 import { TOGGLES, type Toggle, type ToggleKey } from "../state/toggles";
 import { domCache } from "../utils/domCache";
 import { StateManager } from "./stateManager";
@@ -89,7 +90,9 @@ export function restoreState(app: MapApp): void {
       if (select) {
         select.value = year;
         if (select.value !== year) {
-          select.add(new Option(year, year, true, true));
+          // A link may carry any text as its year: that is not shown
+          const named = isValidYear(year) ? year : "Year";
+          select.add(new Option(named, year, true, true));
         }
       }
     }

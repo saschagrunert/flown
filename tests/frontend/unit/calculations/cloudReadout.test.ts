@@ -251,6 +251,22 @@ describe("makeSegmentGrid", () => {
     expect(visited).toEqual([0]);
   });
 
+  it("finds a long segment across the antimeridian in the middle (regression)", () => {
+    // Two degrees between its fixes, looked for where it crosses
+    const [segment] = flight(1, { fromLng: 7, toLng: 9, count: 1 });
+    segment!.coords = [
+      [LAT, 179],
+      [LAT, -179],
+    ];
+    for (const lng of [180, -180, 179.5, -179.5]) {
+      const visited: number[] = [];
+      makeSegmentGrid([segment!], 200)([[LAT, lng]], 100, (index) =>
+        visited.push(index),
+      );
+      expect(visited).toEqual([0]);
+    }
+  });
+
   it("finds a segment just across the antimeridian from a place", () => {
     const segments: PathSegment[] = [
       {
@@ -479,6 +495,28 @@ describe("readoutAt", () => {
     )!;
     expect(readout.band).toMatchObject({ fromFt: 700, toFt: 1100 });
     expect(readout.band.share).toBeCloseTo(2 / 3, 1);
+  });
+
+  it("names no band above 15,000 ft, where it does not tell the heights apart (regression)", () => {
+    const read = (...altitudes: number[]): CloudReadout => {
+      const segments = altitudes.flatMap((altitude, i) =>
+        flight(i + 1, { altitude }),
+      );
+      return readoutAt(
+        data(segments),
+        segmentGrid(segments, R),
+        down([LAT, LNG]),
+        R,
+        everyone,
+      )!;
+    };
+    const high = read(24000, 15000, 3000);
+    expect(high.band).toMatchObject({ fromFt: 15000, toFt: null });
+    expect(high.band.share).toBeCloseTo(2 / 3);
+    expect(readoutText(high).detail).toBe(
+      "3 flights · mostly above 15,000 ft above field",
+    );
+    expect(read(14950).band).toMatchObject({ fromFt: 14600, toFt: 15000 });
   });
 
   it("counts no segment of no heat, which the cloud leaves out", () => {

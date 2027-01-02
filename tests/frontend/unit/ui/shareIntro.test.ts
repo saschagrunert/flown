@@ -646,7 +646,7 @@ describe("playShareIntro", () => {
     share(1, 2);
     map().easeTo.mockClear();
 
-    playShareIntro(asMapApp(app));
+    expect(playShareIntro(asMapApp(app))).toBe(true);
 
     expect(map().jumpTo).toHaveBeenCalledTimes(1);
     expect(map().easeTo).not.toHaveBeenCalled();
@@ -673,7 +673,7 @@ describe("playShareIntro", () => {
       map().easeTo.mockClear();
       map().jumpTo.mockClear();
 
-      playShareIntro(asMapApp(app));
+      expect(playShareIntro(asMapApp(app))).toBe(false);
 
       expect(map().easeTo).not.toHaveBeenCalled();
       expect(map().jumpTo).not.toHaveBeenCalled();
@@ -687,7 +687,7 @@ describe("playShareIntro", () => {
   it("does not play without share mode", () => {
     app.selectedPathIds = new Set([...app.selectedPathIds, 1]);
 
-    playShareIntro(asMapApp(app));
+    expect(playShareIntro(asMapApp(app))).toBe(false);
 
     expect(onMap()).toBe(false);
     expect(map().easeTo).not.toHaveBeenCalled();
@@ -697,7 +697,7 @@ describe("playShareIntro", () => {
     share(3);
     app.selectedAircraft = "D-EAAA";
 
-    playShareIntro(asMapApp(app));
+    expect(playShareIntro(asMapApp(app))).toBe(false);
 
     expect(onMap()).toBe(false);
     expect(map().easeTo).not.toHaveBeenCalled();

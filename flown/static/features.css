@@ -881,7 +881,7 @@ body.cross-section-open .toast-stack {
 }
 /* At 400% zoom the panel takes all of the map, and the chip its controls */
 @media (max-height: 320px) {
-  body.cross-section-open #selection-chip {
+  body.cross-section-open :is(#selection-chip, #local-cue) {
     visibility: hidden;
   }
 }

@@ -114,11 +114,12 @@ const OWN_PATHS = {
 /**
  * The icons only a lazy bundle draws, which it hands over as it loads
  * (registerIcons) and draws with lazyIcon: the feature bundle the replay's
- * aircraft, the Wrapped bundle the figures of its cards. None is part of a
- * first visit, and icon(), which the first visit draws with, takes none.
+ * aircraft and the turn round the flights, the Wrapped bundle the figures of
+ * its cards. None is part of a first visit, and icon(), which the first
+ * visit draws with, takes none.
  */
 export type LazyIconName =
-  "aircraftTop" | "clock" | "earth" | "milestone" | "climb";
+  "aircraftTop" | "orbit" | "clock" | "earth" | "milestone" | "climb";
 
 /** What each name in the interface is drawn as */
 const NODES: Record<Exclude<IconName, keyof typeof OWN_PATHS>, IconNode> = {

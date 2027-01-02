@@ -63,8 +63,9 @@ const SIGHT_MAX_STEPS = 48;
 const SIGHT_MAX_GAP_RADII = 8;
 
 /**
- * The heights are counted in bins this many feet high, a higher one in the
- * last, and the band a readout names is BAND_WIDTH_BINS of them (400 ft)
+ * The heights are counted in bins this many feet high, those above
+ * SIGHT_TOP_FT in one of their own after them, and the band a readout names
+ * is BAND_WIDTH_BINS of them (400 ft)
  */
 const BAND_BIN_FT = 100;
 const BAND_BINS = SIGHT_TOP_FT / BAND_BIN_FT;
@@ -106,8 +107,8 @@ function grown(values: Int32Array): Int32Array<ArrayBuffer> {
  * The segments of a dataset by the cells of a grid they pass through, the
  * cells `cellM` high and about as wide at the first segment. A segment goes
  * into the cells of points along it no more than half a cell apart, so
- * every point of it is in the cell of one of them or in a cell next to it;
- * one across the antimeridian into the cells of its ends. The columns go
+ * every point of it is in the cell of one of them or in a cell next to it,
+ * the short way round where it crosses the antimeridian. The columns go
  * round the world a whole number of times and wrap, so a place on one
  * side of the antimeridian finds the segments on the other.
  */
@@ -135,21 +136,19 @@ export function makeSegmentGrid(
   let ofSegment = new Int32Array(inCell.length);
   let count = 0;
   segments.forEach(({ coords: [[lat0, lng0], [lat1, lng1]] }, index) => {
-    const steps =
-      Math.abs(lng1 - lng0) > 180
-        ? 1
-        : Math.ceil(
-            2 *
-              Math.max(
-                Math.abs(lng1 - lng0) / columnDeg,
-                Math.abs(lat1 - lat0) / rowDeg,
-                0.5,
-              ),
-          );
+    const turn = turnOf(lng0, lng1);
+    const steps = Math.ceil(
+      2 *
+        Math.max(
+          Math.abs(turn) / columnDeg,
+          Math.abs(lat1 - lat0) / rowDeg,
+          0.5,
+        ),
+    );
     for (let k = 0; k <= steps; k++) {
       const t = k / steps;
       const cell = cells.at(
-        wrapped(Math.floor((lng0 + (lng1 - lng0) * t) / columnDeg)),
+        wrapped(Math.floor((lng0 + turn * t) / columnDeg)),
         Math.floor((lat0 + (lat1 - lat0) * t) / rowDeg),
       );
       if (k > 0 && inCell[count - 1] === cell) continue;
@@ -444,9 +443,10 @@ export interface CloudReadout {
   flights: number;
   /**
    * The BAND_WIDTH_BINS bins of height above the ground (fromFt to toFt)
-   * that hold the most of the time, and the part of it they hold (0 to 1)
+   * that hold the most of the time, and the part of it they hold (0 to 1);
+   * toFt is null for all that is above SIGHT_TOP_FT
    */
-  band: { fromFt: number; toFt: number; share: number };
+  band: { fromFt: number; toFt: number | null; share: number };
   /** Whether all of it is above the terrain (see heightsAboveGround) */
   fromTerrain: boolean;
 }
@@ -467,6 +467,7 @@ export function readoutAt(
 ): CloudReadout | null {
   const flights = new Set<number>();
   const bins = new Float64Array(BAND_BINS);
+  let above = 0;
   let total = 0;
   let fromTerrain = sampled;
   // A place between two samples is at most half their distance from one,
@@ -500,7 +501,9 @@ export function readoutAt(
     if (segment.ground_ft === undefined) fromTerrain = false;
     flights.add(segment.path_id);
     total += spent;
-    bins[Math.min(Math.floor(heightFt / BAND_BIN_FT), BAND_BINS - 1)]! += spent;
+    const bin = Math.floor(heightFt / BAND_BIN_FT);
+    if (bin < BAND_BINS) bins[bin]! += spent;
+    else above += spent;
   });
   if (flights.size === 0) return null;
   // The run of bins that holds the most time, and of runs that hold the
@@ -522,11 +525,14 @@ export function readoutAt(
     radiusM,
     seconds: total,
     flights: flights.size,
-    band: {
-      fromFt: bestFrom * BAND_BIN_FT,
-      toFt: (bestFrom + BAND_WIDTH_BINS) * BAND_BIN_FT,
-      share: Math.min(bestSum / total, 1),
-    },
+    band:
+      above > bestSum
+        ? { fromFt: SIGHT_TOP_FT, toFt: null, share: above / total }
+        : {
+            fromFt: bestFrom * BAND_BIN_FT,
+            toFt: (bestFrom + BAND_WIDTH_BINS) * BAND_BIN_FT,
+            share: Math.min(bestSum / total, 1),
+          },
     fromTerrain,
   };
 }
@@ -557,10 +563,15 @@ export function readoutText({
 }: CloudReadout): { time: string; detail: string } {
   const radius =
     radiusM < 1000 ? `${radiusM} m` : `${formatNumber(radiusM / 1000)} km`;
+  const from = formatNumber(band.fromFt);
+  const heights =
+    band.toFt === null
+      ? `above ${from}`
+      : `${from} to ${formatNumber(band.toFt)}`;
   return {
     time: `${formatTimeSpent(seconds)} within ${radius}`,
     detail:
       `${pluralFlights(flights)} · ${band.share < 0.5 ? "most often" : "mostly"} ` +
-      `${formatNumber(band.fromFt)} to ${formatNumber(band.toFt)} ${fromTerrain ? "ft AGL" : "ft above field"}`,
+      `${heights} ${fromTerrain ? "ft AGL" : "ft above field"}`,
   };
 }

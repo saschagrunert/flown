@@ -561,9 +561,17 @@ describe("a film", () => {
     ["has no WebGL 2", null, /No WebGL 2/],
     ["cannot add up light", mockGl({ getExtension: () => null }), /No canvas/],
     [
-      "does not take a shader",
+      "does not compile a shader",
+      mockGl({
+        getShaderParameter: () => false,
+        getShaderInfoLog: () => "a word it does not know",
+      }),
+      /not compile: a word it does not know/,
+    ],
+    [
+      "does not link its shaders",
       mockGl({ getProgramParameter: () => false }),
-      /varying/,
+      /not link: a varying/,
     ],
     [
       "cannot draw into light",
@@ -575,6 +583,16 @@ describe("a film", () => {
     await expect(makeStoryFilm(TRAFFIC, FLAGS, nothing)).rejects.toThrow(
       message,
     );
+  });
+
+  it("keeps no shader beside the programs it is linked into", async () => {
+    const gl = mockGl();
+    stubCanvas(gl);
+    await makeStoryFilm(TRAFFIC, FLAGS, nothing);
+    const calls = (name: string): number =>
+      (gl[name] as ReturnType<typeof vi.fn>).mock.calls.length;
+    expect(calls("createShader")).toBeGreaterThan(0);
+    expect(calls("deleteShader")).toBe(calls("createShader"));
   });
 
   it("draws many years in longer steps", async () => {

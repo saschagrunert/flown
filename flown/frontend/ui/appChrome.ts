@@ -118,6 +118,25 @@ export function setupButtonSync(app: MapApp): void {
         { signal: app.signal },
       );
   }
+  // The name the owner gave the site (--site-title), which the tab alone had
+  const title = app.pathSelection.siteTitle;
+  if (title && title !== "Flown") {
+    for (const brand of document.querySelectorAll(".brand-name")) {
+      const name = document.createElement("small");
+      name.className = "site-title";
+      name.textContent = title;
+      // A line of its own under the search, or under the phone's brand
+      const row = brand.closest(".control-row");
+      if (row) row.after(name);
+      else brand.append(name);
+    }
+    document
+      .getElementById("phone-brand")
+      ?.setAttribute(
+        "aria-label",
+        `Flown ${title}: search for an airport or place`,
+      );
+  }
   for (const toggle of TOGGLES) {
     if ("pressed" in toggle) {
       syncToggleButton(app.store, toggle.key, toggle.button);

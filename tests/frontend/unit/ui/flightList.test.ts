@@ -404,8 +404,8 @@ describe("FlightList", () => {
         row.querySelector(selector)!.getAttribute("aria-label"),
       );
     const labels = [
-      "EDAQ → EDDP · D-EAGJ · 2025 · 11 nm",
-      "EDDP → EDAQ · D-ESST · 2024 · 38 nm",
+      "EDAQ → EDDP · D-EAGJ · 2025 · 11 NM",
+      "EDDP → EDAQ · D-ESST · 2024 · 38 NM",
       "EDDP → Somewhere <b>odd</b> · 2025",
     ];
     expect(names(".pick-box")).toEqual(labels.map((l) => "Select " + l));

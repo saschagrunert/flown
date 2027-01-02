@@ -57,14 +57,13 @@ describe("listFlights", () => {
   let mockApp: MockApp;
 
   /** The popup as AirportManager leaves it once the content is written */
+  const POPUP =
+    '<div class="popup-container popup-airport" tabindex="-1">' +
+    '<div class="popup-metric-flights">Flights 3</div></div>';
+
   function openPopup(): OpenPopup {
     const mock = new MockPopup({ focusAfterOpen: false });
-    mock
-      .setLngLat([12, 51])
-      .setHTML(
-        '<div class="popup-container popup-airport" tabindex="-1"></div>',
-      )
-      .addTo(mockApp.map!);
+    mock.setLngLat([12, 51]).setHTML(POPUP).addTo(mockApp.map!);
     return {
       popup: mock as unknown as Popup,
       mock,
@@ -126,7 +125,7 @@ describe("listFlights", () => {
       ...pathInfo[0]!,
       id,
     }));
-    // One degree of latitude is 60 nm, half of one 30 nm
+    // One degree of latitude is 60 NM, half of one 30 NM
     mockApp.currentData = createDataset(twice, [
       segmentOf({
         path_id: 11,
@@ -155,20 +154,20 @@ describe("listFlights", () => {
     listFlights(asMapApp(mockApp), popup, "EDDP Leipzig", flightTotals);
 
     expect(buttons(container).map((b) => b.textContent)).toEqual([
-      "EDAQ → EDDP · D-EAGJ · 2025 · 60 nm",
-      "EDAQ → EDDP · D-EAGJ · 2025 · 30 nm",
+      "EDAQ → EDDP · D-EAGJ · 2025 · 60 NM",
+      "EDAQ → EDDP · D-EAGJ · 2025 · 30 NM",
     ]);
     expect(
       [...container.querySelectorAll(".pick-box")].map((box) =>
         box.getAttribute("aria-label"),
       ),
     ).toEqual([
-      "Select EDAQ → EDDP · D-EAGJ · 2025 · 60 nm",
-      "Select EDAQ → EDDP · D-EAGJ · 2025 · 30 nm",
+      "Select EDAQ → EDDP · D-EAGJ · 2025 · 60 NM",
+      "Select EDAQ → EDDP · D-EAGJ · 2025 · 30 NM",
     ]);
   });
 
-  it("names no distance under half a mile, rather than 0 nm", () => {
+  it("names no distance under half a mile, rather than 0 NM", () => {
     const path = {
       id: 1,
       start_airport: "EDAQ",
@@ -179,11 +178,11 @@ describe("listFlights", () => {
 
     expect(flightLabel(path, 0.4)).toBe("EDAQ → EDAQ · D-EAGJ · 2025");
     expect(flightLabel(path)).toBe("EDAQ → EDAQ · D-EAGJ · 2025");
-    expect(flightLabel(path, 1.9)).toBe("EDAQ → EDAQ · D-EAGJ · 2025 · 1 nm");
+    expect(flightLabel(path, 1.9)).toBe("EDAQ → EDAQ · D-EAGJ · 2025 · 1 NM");
   });
 
   it("groups the digits of a long distance as the rest of the page does", () => {
-    expect(flightLabel({ id: 1 }, 1944.6)).toMatch(/1,050 nm$/);
+    expect(flightLabel({ id: 1 }, 1944.6)).toMatch(/1,050 NM$/);
   });
 
   it("lists only the flights the filter keeps", () => {
@@ -231,9 +230,7 @@ describe("listFlights", () => {
     // Every change of the filter or the selection writes it again
     const { popup, mock } = openPopup();
     for (let i = 0; i < 3; i++) {
-      mock.setHTML(
-        '<div class="popup-container popup-airport" tabindex="-1"></div>',
-      );
+      mock.setHTML(POPUP);
       listFlights(asMapApp(mockApp), popup, "EDDP Leipzig", flightTotals);
     }
 
@@ -320,11 +317,26 @@ describe("listFlights", () => {
     );
   });
 
+  it("has the count of the flights as the one heading of the list, under the elevation", () => {
+    siteData.airports = [
+      { name: "EDDP Leipzig", lat: 51.42, lon: 12.24, elevation_ft: 465 },
+    ];
+    const { popup, container } = openPopup();
+    listFlights(asMapApp(mockApp), popup, "EDDP Leipzig", flightTotals);
+    const host = container.querySelector(".popup-airport")!;
+    expect([...host.children].map((child) => child.className)).toEqual([
+      "popup-runways popup-flights-label",
+      "popup-metric-flights",
+      expect.stringContaining("popup-flights"),
+    ]);
+    expect(host.textContent.match(/Flights/g)).toHaveLength(1);
+  });
+
   it("gives the field's elevation where the database has one", () => {
     const line = (): string | undefined => {
       const { popup, container } = openPopup();
       listFlights(asMapApp(mockApp), popup, "EDDP Leipzig", flightTotals);
-      return container.querySelector(".popup-flights-label")!.textContent;
+      return container.querySelector(".popup-flights-label")?.textContent;
     };
     const airport = { name: "EDDP Leipzig", lat: 51.42, lon: 12.24 };
     siteData.airports = [{ ...airport, elevation_ft: 465 }];
@@ -333,7 +345,7 @@ describe("listFlights", () => {
     siteData.airports = [{ ...airport, elevation_ft: 0 }];
     expect(line()).toBe("Elevation 0 ft (0 m)");
     siteData.airports = [airport];
-    expect(line()).toBe("Flights");
+    expect(line()).toBeUndefined();
     resetSiteData();
   });
 
@@ -357,7 +369,6 @@ describe("listFlights", () => {
     const labels = [...container.querySelectorAll(".popup-section-label")];
     expect(labels.map((label) => label.textContent)).toEqual([
       "Runways, by share of touchdowns",
-      "Flights",
     ]);
     const runways = labels[0]!.nextElementSibling!;
     expect(runways.className).toBe("popup-runways");

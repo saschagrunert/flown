@@ -44,7 +44,8 @@
 }
 /* Beside the button the panel can stand where the selection chip is: the
    chip steps aside while it is open */
-body:has(.location-search.is-anchored:not([hidden], .is-over)) #selection-chip {
+body:has(.location-search.is-anchored:not([hidden], .is-over))
+  :is(#selection-chip, #local-cue) {
   visibility: hidden;
 }
 /* The button's place, which the script measures as the panel opens, as

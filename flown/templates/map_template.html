@@ -101,14 +101,14 @@
          which there can be dozens; this link goes past the controls. -->
     <a href="#map" class="skip-nav">Skip to map</a>
     <header>
-      <h1 class="visually-hidden">Flown</h1>
+      <h1 class="visually-hidden">$site_title</h1>
     </header>
     <!-- Left control column: what the map shows you and how to pass it on.
          Icons are injected from utils/icons.ts into every [data-icon]. -->
     <nav
       id="left-buttons"
       class="control-column is-at-end"
-      aria-label="View and share"
+      aria-label="View, flights and tools"
     >
       <div
         class="control-group"
@@ -122,7 +122,8 @@
              made) -->
         <div class="control-row">
           <span class="flown-brand" aria-hidden="true"
-            ><span data-icon="aircraft" data-icon-size="24"></span>Flown</span
+            ><span data-icon="aircraft" data-icon-size="24"></span
+            ><span class="brand-name">Flown</span></span
           >
           <button
             id="search-btn"
@@ -195,9 +196,11 @@
         class="control-group"
         id="quick-tools"
         role="group"
-        aria-labelledby="share-group-title"
+        aria-labelledby="tools-group-title"
       >
-        <h2 class="control-group-title" id="share-group-title">Share</h2>
+        <h2 class="control-group-title" id="tools-group-title">
+          Flights and tools
+        </h2>
         <!-- Your flights: the KML files a visitor drops on the page, built
              and shown in this browser in place of the site's
              (ui/localFlights.ts, in the local bundle, which sets
@@ -318,7 +321,8 @@
         data-icon="search"
       >
         <span class="flown-brand" aria-hidden="true"
-          ><span data-icon="aircraft" data-icon-size="24"></span>Flown</span
+          ><span data-icon="aircraft" data-icon-size="24"></span
+          ><span class="brand-name">Flown</span></span
         >
       </button>
       <button
@@ -764,10 +768,10 @@
           class="btn-surface"
           data-action="toggleIsolateSelection"
           data-icon="isolate"
-          title="Share mode: show only these flights and lock the selection"
-          aria-label="Share mode: show only these flights and lock the selection"
+          title="Show only these flights and lock the selection (share mode)"
+          aria-label="Show only these flights and lock the selection (share mode)"
         >
-          <span class="control-label">Share</span>
+          <span class="control-label">Show only these</span>
         </button>
         <button
           type="button"

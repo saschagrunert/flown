@@ -95,6 +95,20 @@ interface SheetActionRow extends SheetRowBase {
 
 export type SheetRow = SheetSwitchRow | SheetSelectRow | SheetActionRow;
 
+/** The close control of a sheet, of the statistics as well (ui/mobileBar.ts) */
+export function closeButton(
+  label: string,
+  close: () => void,
+): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "sheet-close";
+  button.setAttribute("aria-label", label);
+  button.innerHTML = trustedHtml(icon("close", 20));
+  button.addEventListener("click", close);
+  return button;
+}
+
 /** Controls of one rendered row, kept so refresh() can update them */
 interface RenderedRow {
   spec: SheetRow;
@@ -163,14 +177,10 @@ export class MobileSheet {
     this.titleEl.setAttribute("role", "heading");
     this.titleEl.setAttribute("aria-level", "2");
 
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "sheet-close";
-    closeBtn.setAttribute("aria-label", "Close");
-    closeBtn.innerHTML = trustedHtml(icon("close", 20));
-    closeBtn.addEventListener("click", () => this.close());
-
-    titleRow.append(this.titleEl, closeBtn);
+    titleRow.append(
+      this.titleEl,
+      closeButton("Close", () => this.close()),
+    );
 
     // The grabber drawn above the title promises what a bottom sheet does on
     // either platform: drag it down and it goes. The title row is its hit

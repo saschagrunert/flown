@@ -363,3 +363,51 @@ test.describe("The intro of a link to shared flights", () => {
     expect(await camera(page)).toEqual(view);
   });
 });
+
+/**
+ * A link without a view whose intro cannot play: its flights are brought
+ * into view as those of any other link are
+ */
+test.describe("A link to shared flights whose intro does not play", () => {
+  let startZoom = 0;
+  async function linkWithoutView(page: Page): Promise<string> {
+    await gotoApp(page);
+    startZoom = await page.evaluate(() => window.mapApp!.map!.getZoom());
+    return page.evaluate(() => {
+      const app = window.mapApp!;
+      const { id } = app.fullPathInfo![0]!;
+      return `/?y=${app.selectedYear}&p=${id.toString(36)}&sv=4&v=100100001&i=1`;
+    });
+  }
+  /** Further in than the start view of all flights, where one is a speck */
+  const closeIn = (page: Page): Promise<boolean> =>
+    page.evaluate(
+      (start) => window.mapApp!.map!.getZoom() > start + 0.3,
+      startZoom,
+    );
+
+  test("frames them without the feature bundle @desktop", async ({ page }) => {
+    const link = await linkWithoutView(page);
+    await page.route("**/features.bundle.js*", (route) => route.abort());
+    await page.goto(link);
+    await waitForAppReady(page);
+
+    await expect.poll(() => closeIn(page)).toBe(true);
+    expect(await sharedFlightsFramed(page)).toBe(true);
+  });
+
+  test("frames them once Retry loads the year that failed @desktop", async ({
+    page,
+  }) => {
+    const link = await linkWithoutView(page);
+    await page.route("**/data/*/data.json*", (route) => route.abort());
+    await page.goto(link);
+    const retry = page.getByRole("button", { name: "Retry" });
+    await expect(retry).toBeVisible();
+    await page.unroute("**/data/*/data.json*");
+    await retry.click();
+
+    await expect.poll(() => closeIn(page)).toBe(true);
+    await expect.poll(() => sharedFlightsFramed(page)).toBe(true);
+  });
+});

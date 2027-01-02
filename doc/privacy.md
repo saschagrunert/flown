@@ -159,15 +159,15 @@ and GitHub Pages for the OurAirports database as a build does (above), from a
 worker in the browser. The files dropped and everything built from them stay in
 the browser's storage; the requests carry nothing of them beyond which elevation
 tiles the flights touch, as a build's do, so AWS learns roughly where they went.
-**Without the ground under the flights**, a choice of the panel, asks AWS for
-none, and stops a build on its way that would. It is about the build alone: a
-story of Wrapped and its videos ask for the ground of the visitor's own flights
-as of any others (above), once they are pressed. Once they are shown, the map
-moves to them, so the servers of the map in view (CARTO, and AWS, EOX and open
-flightmaps while their layers are on) learn roughly where the visitor's own
-flights are, as they learn where any visitor looks. On a site at
-`<user>.github.io`, every Pages site of that account can read the storage the
-files are kept in (see [Hosting](hosting.md#your-flights-and-the-origin)).
+**Leave out the ground heights**, a choice of the panel, asks AWS for none, and
+stops a build on its way that would. It is about the build alone: a story of
+Wrapped and its videos ask for the ground of the visitor's own flights as of any
+others (above), once they are pressed. Once they are shown, the map moves to
+them, so the servers of the map in view (CARTO, and AWS, EOX and open flightmaps
+while their layers are on) learn roughly where the visitor's own flights are, as
+they learn where any visitor looks. On a site at `<user>.github.io`, every Pages
+site of that account can read the storage the files are kept in (see
+[Hosting](hosting.md#your-flights-and-the-origin)).
 
 **An airport's popup links its coordinates to Google Maps**: nothing is sent
 unless the visitor follows the link, which opens Google Maps at the airport in a

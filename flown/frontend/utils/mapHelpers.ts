@@ -631,17 +631,21 @@ export function panPopupIntoView(
   const safe = safeAreaInsets();
   let top = Math.max(frame.top, safe.top);
   // The selection's chip lies over the top of the map, and over the close
-  // button of a tall popup on a small phone. Not on a phone held sideways,
-  // which hides it under an airport's popup (phone.css).
-  const element = document.getElementById("selection-chip");
-  const chip = element?.getBoundingClientRect();
-  if (
-    chip?.height &&
-    chip.left < box.right &&
-    chip.right > box.left &&
-    getComputedStyle(element!).visibility !== "hidden"
-  )
-    top = Math.max(top, chip.bottom);
+  // button of a tall popup on a small phone; so does what says the flights
+  // are the visitor's own (ui/localCue.ts), in its place. Not on a phone held
+  // sideways, which hides them under an airport's popup (phone.css).
+  for (const element of document.querySelectorAll(
+    "#selection-chip, #local-cue",
+  )) {
+    const chip = element.getBoundingClientRect();
+    if (
+      chip.height &&
+      chip.left < box.right &&
+      chip.right > box.left &&
+      getComputedStyle(element).visibility !== "hidden"
+    )
+      top = Math.max(top, chip.bottom);
+  }
   let left = Math.max(frame.left, safe.left);
   let right = Math.min(frame.right, window.innerWidth - safe.right);
   for (const column of document.querySelectorAll(".control-column")) {

@@ -130,7 +130,7 @@ export const COLUMNS: readonly Column[] = [
   },
   {
     key: "distance",
-    label: "nm",
+    label: "NM",
     title: "Distance in nautical miles",
     numeric: true,
     value: distanceNm,

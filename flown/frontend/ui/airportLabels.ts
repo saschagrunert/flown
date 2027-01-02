@@ -215,6 +215,7 @@ const CHROME_SELECTOR = [
   "#phone-summary",
   "#phone-brand",
   "#phone-share",
+  "#local-cue",
   "#quick-tools",
   "#tools-menu",
   "#tools-menu[open] .control-row",

@@ -46,7 +46,7 @@ self.onmessage = async (event) => {
     self.postMessage({ id, error: "No file holds a flight to export (broken.kml: not a KML file)" });
     return;
   }
-  say("Parsing " + build.files.length + " KML file(s)...");
+  say("Reading your files…");
   const text = async (path) => (await fetch(new URL(path, self.location.href))).text();
   const metadata = JSON.parse(await text("data/metadata.json"));
   const files = [];
@@ -59,7 +59,7 @@ self.onmessage = async (event) => {
   const config = {};
   new Function("window", await text("map_config.js"))(config);
   const airports = JSON.parse(new TextDecoder().decode(files[1].bytes));
-  say("  Exporting data to JSON files...");
+  say("Writing your flights…");
   self.postMessage({
     id,
     done: {
@@ -208,8 +208,38 @@ test.describe("Your flights", () => {
       "local",
     );
 
+    // And says whose they are, for as long as they show
+    const cue = page.locator("#local-cue");
+    await expect(cue).toBeVisible();
+    await expect(cue).toContainText("Your flights");
+    await expect(page.locator(".overview-label").first()).toHaveText(
+      /^Your flights/,
+    );
+    await expectNoA11yViolations(page, "the cue of Your flights", (builder) =>
+      builder.include("#local-cue"),
+    );
+
+    // On the narrowest phones it leaves the search beside it to a finger,
+    // and it is not under the search that opens over it in a narrow window
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 320, height: 700 });
+    const search = page.locator("#phone-brand");
+    await expect(search).toBeVisible();
+    const searchBox = (await search.boundingBox())!;
+    expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(
+      (await cue.boundingBox())!.x,
+    );
+    await page.setViewportSize({ width: 768, height: 800 });
+    await page.keyboard.press("/");
+    await expect(page.locator(".location-search")).toBeVisible();
+    await expect(cue).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(cue).toBeVisible();
+    await page.setViewportSize(size);
+
     // Copy link has nothing to carry them in, and says so before a press
     await openPanel(page);
+    await expect(cue).toBeHidden();
     await page.keyboard.press("Escape");
     if (!(await usesMobileBar(page))) {
       await expect(page.locator("#share-btn")).toHaveAttribute(
@@ -250,6 +280,15 @@ test.describe("Your flights", () => {
     );
     await expect(shown(page)).toHaveText("Showing your 2 flights from 2 files");
     expect(fetched).toEqual([]);
+
+    // The cue has the same way back
+    await page.keyboard.press("Escape");
+    await switched(page, () => cue.getByRole("button").click());
+    await expect(shown(page)).toHaveText("Showing the site's flights");
+    await expect(cue).toHaveCount(0);
+    await switched(page, () =>
+      page.getByRole("button", { name: "Show my flights" }).click(),
+    );
 
     // Remove all, pressed again as it asks: the site's flights, nothing kept
     const removeAll = page.getByRole("button", { name: "Remove all" });

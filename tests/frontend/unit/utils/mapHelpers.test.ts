@@ -492,6 +492,22 @@ describe("mapHelpers", () => {
       }
     });
 
+    it("keeps a popup below the cue of the visitor's own flights", () => {
+      const cue = document.createElement("div");
+      cue.id = "local-cue";
+      document.body.append(cue);
+      vi.spyOn(cue, "getBoundingClientRect").mockReturnValue(
+        rect(80, 8, 320, 54),
+      );
+      try {
+        const map = mapStub();
+        panPopupIntoView(map, openPopup(map, rect(100, 26, 300, 590)), 16);
+        expect(map.panBy).toHaveBeenLastCalledWith([0, -44], { animate: true });
+      } finally {
+        cue.remove();
+      }
+    });
+
     it("keeps a popup below the selection's chip, also one too tall for the rest", () => {
       const chip = document.createElement("div");
       chip.id = "selection-chip";

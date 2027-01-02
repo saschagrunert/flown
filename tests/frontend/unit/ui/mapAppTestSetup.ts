@@ -143,7 +143,7 @@ export const localStartConfig = vi.fn(() => Promise.resolve(null));
 export const reopenAfterSwitch = vi.fn();
 export const showDropSheet = vi.fn();
 /** The feature bundle's intro of a link to shared flights */
-export const playShareIntro = vi.fn();
+export const playShareIntro = vi.fn(() => true);
 /** The phone's bottom bar, which none of these tests mounts by default */
 export const mobileBar = { mountFor: vi.fn() };
 

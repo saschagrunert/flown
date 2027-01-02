@@ -87,6 +87,7 @@ import {
   CONFIRM_CLEAR_LABEL,
   CONFIRM_CLEAR_MESSAGE,
   CONFIRM_LAPSED_MESSAGE,
+  countSteps,
   degradedMessage,
   duplicateMessage,
   FLIGHTS_REMOVED_MESSAGE,
@@ -157,6 +158,9 @@ const PANEL_HTML =
   'title="Close" aria-label="Close your flights">' +
   icon("close", 16) +
   "</button></div>" +
+  // First of all, as it is what somebody asks before they hand files over
+  '<p class="local-flights-private">Your files stay in this browser: nothing is ' +
+  "uploaded.</p>" +
   '<p class="local-flights-shown"></p>' +
   '<label class="local-flights-drop">' +
   icon("upload", 20) +
@@ -170,11 +174,10 @@ const PANEL_HTML =
   "application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz," +
   'application/json"></label>' +
   '<p class="local-flights-hint">' +
-  "The aircraft comes from each file's name, " +
-  "such as 1_DEAGJ_DA20.kml " +
+  "Any KML or KMZ track works, and the year comes from the times in it. To " +
+  "get the aircraft, name the file like 1_DEAGJ_DA20.kml " +
   `(<a href="${NAMING_DOCS_URL}" target="_blank" rel="noopener">how to ` +
-  "name them</a>), and the year from the times in it; add an aircraft.json " +
-  "for the model names. Folders too, " +
+  "name them</a>); an aircraft.json adds the model names. Folders work too, " +
   `up to ${MAX_KEPT_BYTES / 1024 / 1024} MB in all, ` +
   `${MAX_FILE_BYTES / 1024 / 1024} MB a file.</p>` +
   '<ul class="local-flights-files" aria-label="Your files"></ul>' +
@@ -182,7 +185,7 @@ const PANEL_HTML =
   '<p class="local-flights-status" role="status"></p>' +
   '<p class="local-flights-status is-error" role="alert"></p>' +
   '<label class="local-flights-terrain"><input type="checkbox"> ' +
-  "Without the ground under the flights</label>" +
+  "Leave out the ground heights (no elevation tiles from AWS)</label>" +
   '<div class="local-flights-actions">' +
   Object.entries(ACTIONS)
     .map(
@@ -196,9 +199,9 @@ const PANEL_HTML =
   '<p class="local-flights-note">The files and the map built from them are ' +
   "kept in this browser's storage, and the files never leave it. The build " +
   "fetches its Python runtime from a CDN and the airport names from " +
-  "OurAirports. For the ground under the flights it fetches the elevation " +
-  "tiles they cross from AWS, which tells AWS roughly where you flew; " +
-  "without the ground, it fetches none.</p>";
+  "OurAirports. For the heights above the ground it fetches the elevation " +
+  "tiles the flights cross from AWS, which tells AWS roughly where you " +
+  "flew; with the ground left out, it fetches none.</p>";
 
 export class LocalFlights {
   readonly panel: HTMLElement;
@@ -1405,6 +1408,7 @@ export class LocalFlights {
         retry: this.retry,
       };
       this.retry = false;
+      const steps = countSteps(terrain);
       // A file went while they were read, or all of them with the worker
       // and its cache (clear), or the build was stopped: no worker starts
       // again, with a cache of its own, for files no longer kept. And one
@@ -1418,7 +1422,7 @@ export class LocalFlights {
               terrain,
               (line) => {
                 if (generation === this.generation) {
-                  this.say(line.trim() || message);
+                  this.say(steps(line.trim()) || message);
                 }
               },
               options,

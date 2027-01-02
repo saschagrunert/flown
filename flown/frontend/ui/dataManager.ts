@@ -12,7 +12,7 @@ import type {
   PathSegment,
 } from "../types";
 import { turnOf, wrapDegrees, type Coordinate } from "../utils/geometry";
-import { DataLoader } from "../services/dataLoader";
+import { DataLoader, isValidYear } from "../services/dataLoader";
 import { datasetIndex, emphasis } from "../calculations/datasetIndex";
 import {
   segmentDistance,
@@ -730,7 +730,8 @@ export class DataManager {
       this.dismissFailures();
     } else if (!data && !this.loadErrorReported) {
       this.fail(
-        "Could not load the flights" + (year === "all" ? "" : " of " + year),
+        "Could not load the flights" +
+          (year !== "all" && isValidYear(year) ? " of " + year : ""),
         retry,
       );
     }

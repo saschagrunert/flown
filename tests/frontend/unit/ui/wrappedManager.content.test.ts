@@ -118,7 +118,7 @@ describe("WrappedManager content", () => {
     expect(cards["Airports"]).toBe("3");
     expect(cards["Flight time"]).toBe("3h 00min");
     expect(cards["Max groundspeed"]).toBe("120kt");
-    expect(cards["Distance"]).toMatch(/^\d[\d,]*\.\dnm$/);
+    expect(cards["Distance"]).toMatch(/^\d[\d,]*\.\dNM$/);
   });
 
   it("reuses the statistics the panel computed for the same filter", () => {

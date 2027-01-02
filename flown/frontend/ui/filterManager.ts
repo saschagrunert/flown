@@ -23,6 +23,13 @@ import { announceStatus, showToast } from "../utils/toast";
  */
 export const YEAR_PICK_DELAY_MS = 250;
 
+/**
+ * The shape of a registration, about that of `_REGISTRATION` in
+ * flown/aircraft.py. Only that is said back: a link may carry any text as
+ * its aircraft, which a toast of the site would say as its own.
+ */
+const REGISTRATION = /^[A-Z\d-]{2,10}$/;
+
 export class FilterManager {
   private app: MapApp;
   /**
@@ -215,7 +222,9 @@ export class FilterManager {
       // that the filter in the link was dropped
       const year = this.app.selectedYear;
       showToast(
-        currentSelection +
+        (REGISTRATION.test(currentSelection)
+          ? currentSelection
+          : "The aircraft of this link") +
           " has no flights in " +
           (year === "all" ? "the loaded years" : year) +
           ", showing all aircraft",

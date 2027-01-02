@@ -2,6 +2,7 @@ import { test, expect, holdElevationTiles, type Page } from "./fixtures";
 import {
   attachErrorCollectors,
   closeMobileSheet,
+  expectNoA11yViolations,
   firstPathId,
   expectToggle,
   gotoApp,
@@ -1082,4 +1083,67 @@ test.describe("State Persistence", () => {
       .poll(() => new URL(page.url()).searchParams.has("s"))
       .toBe(false);
   });
+});
+
+/** With reduced motion, as the projects ask for: no intro is drawn */
+test("a link of shared flights speaks to whoever opened it, with the way out in words", async ({
+  page,
+}) => {
+  await gotoApp(page);
+  const link = await page.evaluate(() => {
+    const app = window.mapApp!;
+    const ids = app.fullPathInfo!.slice(0, 2).map(({ id }) => id.toString(36));
+    // Share mode on, and the mark Copy link puts on such a link
+    return `/?y=${app.selectedYear}&p=${ids.join()}&sv=4&v=100100001&i=1`;
+  });
+  await gotoApp(page, link);
+
+  const count = page.locator("#selection-chip-count");
+  const exit = page.locator("#selection-exit-btn");
+  await expect(count).toHaveText("2 shared flights");
+  await expect(exit).toHaveAccessibleName(/^See all flights/);
+  await expect(page.locator(".overview-label").first()).toHaveText(/, shared$/);
+  // Neither cut short, on a phone either
+  for (const part of [count, exit.locator(".control-label")]) {
+    await expect(part).toBeVisible();
+    expect(
+      await part.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+  }
+  await expectNoA11yViolations(page, "a link's shared flights", (builder) =>
+    builder.include("#selection-chip"),
+  );
+
+  // Beside the statistics, and over their sheet on the narrowest phones, the
+  // words of the way out leave the count and the sheet's title alone
+  await page.evaluate(() => {
+    window.mapApp!.statsPanelVisible = true;
+  });
+  await expect(page.locator(".stats-title-text")).toHaveText(
+    "Statistics of the selection",
+  );
+  const size = page.viewportSize()!;
+  for (const width of [320, 360, 375, 768, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(exit).toBeVisible();
+    const box = (await page.locator("#selection-chip").boundingBox())!;
+    if (width < 768) {
+      const title = await page.locator(".stats-title-text").evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect().right;
+      });
+      expect(title, `the title at ${width} px`).toBeLessThanOrEqual(box.x);
+    } else {
+      expect(box.height, `one line at ${width} px`).toBeLessThan(50);
+    }
+  }
+  await page.evaluate(() => {
+    window.mapApp!.statsPanelVisible = false;
+  });
+  await page.setViewportSize(size);
+
+  await exit.click();
+  await expect(count).toHaveText("2 flights selected");
+  await expect(exit).toBeHidden();
 });

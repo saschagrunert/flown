@@ -361,6 +361,18 @@ describe("joinProfiles", () => {
     expect(joined.x[10]).toBeCloseTo(10 * STEP_KM + gap, 1);
   });
 
+  it("joins flights of more segments than a call takes arguments (regression)", () => {
+    // Some four times what fails on a page: the worker of the tests has as
+    // much more of a stack
+    const long = flightProfile(
+      flight({ altitudes: new Array<number>(800_000).fill(1000) }),
+      [],
+    )!;
+    const joined = joinProfiles([first(), long]);
+    expect(joined.segments).toHaveLength(800_010);
+    expect(joined.legs[1]).toMatchObject({ first: 10, last: 800_009 });
+  });
+
   it("finds the nearer flight in a gap", () => {
     const joined = joinProfiles([first(), second()]);
     const at = (value: number) => locateOnLegs(joined, value);

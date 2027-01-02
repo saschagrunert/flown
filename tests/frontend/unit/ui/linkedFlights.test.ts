@@ -59,6 +59,49 @@ describe("the flights of a link without a view", () => {
     expect(unframed()).toBe(false);
   });
 
+  it("are left to the intro that frames them, the address without a view until it has", async () => {
+    app.map!.isMoving.mockReturnValue(true);
+    const loadOver = followLinkedFlights(asMapApp(app));
+    app.currentData = data;
+    loadOver(Promise.resolve(true));
+    await settled();
+    expect(frameLinked).not.toHaveBeenCalled();
+    expect(unframed()).toBe(true);
+
+    app.map!.emit("moveend");
+    expect(unframed()).toBe(false);
+  });
+
+  it("come into view where the intro does not play", async () => {
+    const loadOver = followLinkedFlights(asMapApp(app));
+    app.currentData = data;
+    loadOver(Promise.resolve(false));
+    await settled();
+    expect(frameLinked).toHaveBeenCalledOnce();
+    expect(unframed()).toBe(false);
+  });
+
+  it.each<[string, () => void]>([
+    ["another year", () => (app.selectedYear = "2019")],
+    ["an aircraft", () => (app.selectedAircraft = "D-EAGJ")],
+    ["other flights", () => (app.selectedPathIds = new Set([1]))],
+  ])(
+    "stay where they are once the visitor picks %s while the code of the intro comes (regression)",
+    async (_, pick) => {
+      let decide = (_played: boolean): void => {};
+      const loadOver = followLinkedFlights(asMapApp(app));
+      app.currentData = data;
+      loadOver(new Promise((resolve) => (decide = resolve)));
+
+      pick();
+      expect(unframed()).toBe(false);
+      decide(false);
+      await settled();
+
+      expect(frameLinked).not.toHaveBeenCalled();
+    },
+  );
+
   it("come into view with a load after a failed one, once", async () => {
     open(null);
     expect(frameLinked).not.toHaveBeenCalled();
